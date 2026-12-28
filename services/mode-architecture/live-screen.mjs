@@ -238,7 +238,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
   return {run, stop, activity:stage=>{ if (pointer) halo.activity?.(stage); }, get epoch(){return epoch;}, get interruption(){return interrupted.signal;}};
 }
 
-export function createLiveScreen({worker, pointer = async () => null, browserShot = null, allowed = () => true, interrupt = () => {}, halo = null, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
+export function createLiveScreen({worker, pointer = async () => null, browserShot = null, allowed = () => true, interrupt = () => {}, interruptBrowser = () => {}, halo = null, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
   let generation = 0, rev = 1, control = null, staleAt = 0, working = null, watchers = new Set();
   let browseRevision=0,relayRevision=0;
   // One native capture per in-flight surface, not per viewer resolution.
@@ -285,16 +285,23 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   const heldSessions = new Set(), auxiliaryCalls=new Map();
   let localPause = Boolean(halo?.paused), pauseEpoch=0;
   const pendingRefresh=new Set(), observations=new Map(), pendingReads=new Map();
+  const verifiedTurns=new Set();
+  let requireRefreshAll=false;
   const pair=arg=>Number.isSafeInteger(arg?.pid) && Number.isSafeInteger(arg?.window_id) && arg.pid>0 && arg.window_id>0 ?
     arg.pid+':'+arg.window_id : '';
   const invalidate=()=>{
     pauseEpoch++;
     for (const key of heldSessions) pendingRefresh.add(key);
+    // Never drop an outstanding pause barrier on agent_end. Bound the
+    // retained keys by switching to stricter per-turn reads on overflow.
+    if(pendingRefresh.size>256){requireRefreshAll=true;pendingRefresh.clear();}
+    verifiedTurns.clear();
     observations.clear();
     pendingReads.clear();
     auxiliaryCalls.clear();
   };
   const sessionId=session=>'live-session:'+(session||'default');
+  const requiresRead=session=>requireRefreshAll||pendingRefresh.has(sessionId(session));
   const hasRead=(tool,params,session)=>{
     const seen=observations.get(session);
     if (!seen) return false;
@@ -354,25 +361,49 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     halo?.cue?.('stop');
   };
   const changed = () => { rev += 1; const list = watchers; watchers = new Set(); for (const wake of list) wake(); };
+  function interruptRelay(){
+    if(!working?.relay)return false;
+    activeRelay=null;
+    working={...working,ended:now(),target:{kind:'window'},step:'接力已中断，请先核对'};
+    relayRevision++;views.clear();
+    return true;
+  }
   halo?.onControl?.(value=>{
     localPause=value;
     if (value) {
       invalidate();
       heldSessions.clear();
-      if (DESKTOP_TOOLS.has(working?.tool)) working=null;
+      if (!interruptRelay()&&DESKTOP_TOOLS.has(working?.tool)) working=null;
       interrupt();
     }
     changed();
   });
   const nextChange = ms => new Promise(resolve => { const done = () => { clearTimeout(timer); watchers.delete(done); resolve(); }; const timer = setTimeout(done, Math.max(0, ms)); watchers.add(done); });
   const expired = () => control && now() - control.seen > silentMs;
+  let unattended=false;
+  function releaseControl(lost){
+    const previous=control;
+    control=null;
+    unattended=lost;
+    staleAt=previous.used||lost?now():0;
+    if(previous.inFlight)worker.stop();
+    halo?.manual?.(false);
+    changed();
+  }
+  function expireControl(){
+    if(!expired())return false;
+    releaseControl(true);
+    return true;
+  }
   const check = () => { if (!allowed()) throw plain('这台电脑没有开放画面，请在电脑上打开「手机连接」。'); };
   const state = who => ({rev, ...(localPause ? {paused:true} : {}), available: allowed(), working: working && {tool: working.tool, session: working.session, since: working.since, source: working.target?.kind || 'desktop', ...(working.step ? {step: working.step} : {})},
     control: control && {mine: control.who === who, name: control.name, since: control.since}});
 
   async function status(params, {who}) {
+    expireControl();
     const until = now() + clamp(params.waitMs, 0, 25_000, 0);
     while (params.rev === rev && now() < until) await nextChange(until - now());
+    expireControl();
     return state(who);
   }
 
@@ -428,6 +459,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     const until = now() + clamp(params.waitMs, 0, 10_000, 0);
     for (;;) {
       checkGeneration(epoch);
+      if(expireControl())throw plain(LEFT);
       if (control?.who === who) control.seen = now();
       const surface = activeSurface(params), key = `${maxEdge}:${quality}:${surface.tag}`;
       const view = views.get(key) || {hash: '', frame: null, at: 0, busy: null};
@@ -452,28 +484,35 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   }
 
   function setControl(params, {who, name}) {
+    expireControl();
     if (params.action === 'take') {
       check();
       if (control && control.who !== who && !expired()) throw plain(`「${control.name}」正在接管这台电脑。`);
       if (control?.who !== who) {
-        control = {who, name, since: now(), seen: now(), used: false};
+        unattended=false;
+        control = {who, name, since: now(), seen: now(), used: false, inFlight:false};
         if (halo?.onControl) invalidate();
-        clearHalo(); interrupt(); halo?.manual?.(true); changed();
+        interruptRelay(); clearHalo(); interrupt(); interruptBrowser(); halo?.manual?.(true); changed();
       }
     } else if (params.action === 'release') {
       if (control && control.who !== who) throw plain('电脑不在你手上。');
-      if (control) { staleAt = control.used ? now() : 0; control = null; halo?.manual?.(false); changed(); }
+      if (control) releaseControl(false);
     } else throw plain('action 要写 take 或 release');
     return state(who);
   }
 
   async function input(params, {who}) {
     check();
-    if (control?.who !== who) throw plain('请先接管电脑。');
+    if (expireControl() || !control || control.who !== who) throw plain('请先接管电脑。');
     const step = parseInput(params);
-    control.seen = now(); control.used = true;
-    await worker.run({op: 'input', ...step});
-    return {ok: true};
+    const owner=control;
+    if(owner.inFlight)throw plain('上一步手动操作正在进行，请等待确认。');
+    owner.seen = now(); owner.used = owner.inFlight = true;
+    try{
+      await worker.run({op:'input',...step});
+      if(control!==owner||expireControl())throw plain('接管状态已改变，操作结果未确认，请重新查看。');
+      return {ok:true};
+    }finally{owner.inFlight=false;}
   }
 
   // 碧琪要动电脑或内置浏览器时先过这里。返回要拦下的理由，或 undefined 放行。
@@ -491,19 +530,28 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
       }
       return undefined;
     }
+    const started=generation;
     let waited = false;
     while (control) {
-      if (expired()) { control = null; staleAt = 0; halo?.manual?.(false); changed(); return LEFT; }
+      if (expireControl())break;
       waited = true;
       await nextChange(Math.min(30_000, control.seen + silentMs - now() + 1));
     }
+    if(started!==generation) return LEFT;
     if (!usesScreen(tool,params)) return undefined;
+    if(unattended){
+      // A disconnected device cannot implicitly hand control back. Do not
+      // consume the warning on a capability probe, or on a queued write.
+      if(tool==='computer'&&LOOKING.has(params.action)||desktopRead(tool,params)||
+          tool==='app_browser'&&BROWSER_LOOKING.has(params.action))unattended=false;
+      else return LEFT;
+    }
     if(activeRelay&&activeRelay===working)return '跨软件接力正在进行，请等本次核对结束后再操作。';
     auxiliaryCalls.delete(session);
     const desktop=DESKTOP_TOOLS.has(tool);
     if (desktop) {
       if (localPause) { halo?.warm?.(); return pausedReason; }
-      if (pendingRefresh.has(sessionId(session)) && !hasRead(tool,params,session) && !desktopRead(tool,params) &&
+      if (requiresRead(session) && !hasRead(tool,params,session) && !desktopRead(tool,params) &&
           !(tool==='computer' && LOOKING.has(params.action)) &&
           !(tool==='computer_flow' && (params.do??'run')==='run' && Array.isArray(params.steps) && params.steps.every(s=>s?.op==='windows')))
         return readAgain;
@@ -524,9 +572,13 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     }
     if (desktop) {
       holdSession(session);
-      halo?.activity?.(pendingRefresh.has(sessionId(session)) && desktopRead(tool,params)?'refresh':activityFor(tool,params));
-      if (pendingRefresh.has(sessionId(session)) && desktopRead(tool,params)) {
-        pendingReads.set(session,{tool,callId,epoch:pauseEpoch});
+      halo?.activity?.(requiresRead(session) && desktopRead(tool,params)?'refresh':activityFor(tool,params));
+      if (requiresRead(session) && desktopRead(tool,params)) {
+        // A new failed observation must not leave an older token usable.
+        const key=tool==='computer'?pair(params.arguments):'';
+        if(key)observations.get(session)?.delete(key);
+        else observations.delete(session);
+        pendingReads.set(session,{tool,callId,epoch:pauseEpoch,key});
       }
     } else releaseSession(session);
     changed();
@@ -555,7 +607,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
         const seen=observations.get(session) || new Map();
         if (tool==='computer') {
           const key=pair(details?.observed);
-          if (key && (!pair(params.arguments) || pair(params.arguments)===key)) seen.set(key,details.observed);
+          if (key && (!read.key || read.key===key) && (!pair(params.arguments) || pair(params.arguments)===key)) seen.set(key,details.observed);
         } else for (const step of details?.results || []) {
           if (step.op==='ui' && step.ok && pair(step.observed)) seen.set(pair(step.observed),{title:step.window});
         }
@@ -566,7 +618,11 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     if (session != null && working.session !== session) return;
     if (working.callId && callId && working.callId!==callId) return;
     if(working.relay&&working.ended)return;
-    if (DESKTOP_TOOLS.has(tool)) halo?.activity?.(success?'thinking':'blocked');
+    if (DESKTOP_TOOLS.has(tool)) {
+      if(success&&working.epoch===pauseEpoch&&requiresRead(session)&&!desktopRead(tool,params)&&
+          tool==='computer'&&!LOOKING.has(params.action)&&hasRead(tool,params,session))verifiedTurns.add(session);
+      halo?.activity?.(success?'thinking':'blocked');
+    }
     if(tool==='app_browser'){
       // Only a receipt for this call may bind a newly opened tab. Parallel
       // pages follow the first successful page in request order.
@@ -587,15 +643,17 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   };
   const turnEnded = (session = '') => {
     releaseSession(session);
-    pendingRefresh.delete(sessionId(session));
+    if(verifiedTurns.delete(session))pendingRefresh.delete(sessionId(session));
     observations.delete(session);
     pendingReads.delete(session);
-    if (working?.session === session) { working = null; views.clear(); changed(); }
+    if (working?.session === session) { activeRelay=null; working = null; views.clear(); changed(); }
   };
   const reset = () => {
     generation++;
     views.clear();
+    activeRelay=null;
     working = control = null;
+    unattended=false;staleAt=0;requireRefreshAll=false;verifiedTurns.clear();
     pendingRefresh.clear(); observations.clear(); pendingReads.clear();
     halo?.manual?.(false);
     clearHalo();
@@ -614,9 +672,9 @@ const identity = client => {
   return {who: String(device || client?.connId || 'local'), name: String(info.displayName || info.id || '手机').slice(0, 60)};
 };
 
-export function registerLiveScreen(api, {root, pointer, browserShot, allowed, slot = globalThis, interrupt, worker, halo = agentHalo, prewarmHalo = false} = {}) {
+export function registerLiveScreen(api, {root, pointer, browserShot, allowed, slot = globalThis, interrupt, interruptBrowser, worker, halo = agentHalo, prewarmHalo = false} = {}) {
   // 插件会在同一进程里注册多次，接管状态只能有一份。
-  const live = slot[SLOT] ||= createLiveScreen({worker: worker || startWorker({root}), pointer, browserShot, allowed, interrupt, halo});
+  const live = slot[SLOT] ||= createLiveScreen({worker: worker || startWorker({root}), pointer, browserShot, allowed, interrupt, interruptBrowser, halo});
   for (const [name, scope, run] of [['status', 'operator.read', live.status], ['frame', 'operator.write', live.frame], ['control', 'operator.write', live.control], ['input', 'operator.write', live.input]]) {
     api.registerGatewayMethod(`pinkie.live.${name}`, async ({params, client, respond}) => {
       try { respond(true, await run(params || {}, identity(client))); }

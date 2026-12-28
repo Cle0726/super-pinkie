@@ -142,6 +142,15 @@ function defaultSystemOpener(target) {
 }
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 const liveManagers = new Set();
+// A phone takeover cancels the complete operation, including delays between
+// requests. Keep the tabs and local previews alive; never restart a batch.
+export function interruptBrowserTasks(){
+  for(const manager of liveManagers){
+    const old=manager.taskEpoch;
+    manager.taskEpoch=new AbortController();
+    old?.abort();
+  }
+}
 let exitCleanupInstalled = false;
 
 function toolResult(value) {
@@ -431,6 +440,7 @@ export class AppBrowserServers {
     this.stopGraceMs = Math.min(2_000, Math.max(1, stopGraceMs));
     this.servers = new Set();
     this.pendingRequests = new Set();
+    this.taskEpoch = new AbortController();
     this.pendingServes = new Set();
     this.disposed = false;
     liveManagers.add(this);
@@ -1057,6 +1067,8 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
       return params;
     },
     async execute(_toolCallId, params = {}, signal) {
+      const epoch=servers.taskEpoch?.signal;
+      if(epoch)signal=signal?AbortSignal.any([signal,epoch]):epoch;
       const memory = servers.memory ||= new BrowserSiteMemory('');
       const route = desktopRoute(activeContext, servers);
       if (desk && !route) return toolResult(failure('没有取得当前会话标识，未操作任何网页。'));

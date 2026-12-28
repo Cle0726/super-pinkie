@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {AppBrowserServers,createAppBrowserTool} from '../services/mode-architecture/app-browser.mjs';
+import {createLiveScreen} from '../services/mode-architecture/live-screen.mjs';
+import {AppBrowserServers,createAppBrowserTool,interruptBrowserTasks} from '../services/mode-architecture/app-browser.mjs';
 
 const url='https://example.test/notes',tabId='own';
 const fields=[{name:'标题',value:'样例草稿'},{name:'地点',value:'西湖'}];
@@ -138,4 +139,22 @@ test('draft: lost third acknowledgement only rechecks the original document; nev
     }
     assert.doesNotMatch(JSON.stringify(r),/杭州|本周六|西湖|样例草稿/);
   }
+});
+
+test('a phone takeover between draft writes invalidates the batch even after immediate handback',async t=>{
+  const live=createLiveScreen({worker:{stop(){}},interruptBrowser:interruptBrowserTasks});
+  const user={who:'test'};
+  const f=fixture(t,({n})=>{
+    if(n===2)setTimeout(()=>{
+      live.control({action:'take'},user);
+      live.control({action:'release'},user);
+    },10);
+  });
+  const r=await f.run();
+  assert.equal(r.isError,true);
+  assert.equal(r.details.pages[0].mayHaveExecuted,true);
+  assert.deepEqual(f.calls,['snapshot','type']);
+  assert.equal(f.el[1].value,'');
+  assert.equal(f.el[0].value,fields[0].value);
+  assert.equal((await f.run({fields:[fields[0]]})).details.pages[0].written,0);
 });

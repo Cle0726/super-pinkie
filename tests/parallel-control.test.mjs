@@ -554,3 +554,80 @@ test('A14: metadata stays dark and a single session can return from browser to d
   live.turnEnded('s');
   assert.deepEqual(lines,['hold','stage reading','release','hold','stage reading','release']);
 });
+
+test('pausing survives agent end, delayed receipt, second failed read and a different pinned handle',async t=>{
+  const {live,halo,say}=fixture();
+  t.after(()=>halo.close());
+  const gate=(p,id)=>live.gate('computer',p,'s',id);
+  const finish=(id,ok=true,which=target)=>live.finished('computer','s',read,ok,
+    {observed:{...which,snapshot:'s',capture:7}},id);
+  await gate(read,'old');
+  say('visible');say('pause');
+  live.turnEnded('s');say('resume');
+  finish('old');
+  assert.match(await gate(click,'before'),/重新查看/);
+  await gate(read,'one');finish('one');
+  await gate(read,'two');
+  assert.match(await gate(click,'mid'),/重新查看/);
+  finish('two',false);
+  assert.match(await gate(click,'after'),/重新查看/);
+  await gate(read,'three');finish('three',true,other);
+  assert.match(await gate(click,'swap'),/重新查看/);
+  await gate(read,'four');finish('four');
+  assert.equal(await gate(click,'verified'),undefined);
+  live.finished('computer','s',click,true,{},'verified');
+  live.turnEnded('s');
+  assert.equal(await gate(click,'next'),undefined);
+});
+test('disabled HUD, delayed visibility, crash and stale renderer signals cannot enable a write',async t=>{
+  const children=[];
+  const halo=createHalo({platform:'win32',launch:()=>{
+    const p=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()});
+    children.push(p);return p;
+  }});
+  t.after(()=>halo.close());
+  const disabled=createHalo({platform:'unavailable',launch:()=>assert.fail()});
+  const broken=createHalo({platform:'win32',launch:()=>{throw Error('boot failed');}});
+  for(const candidate of [disabled,broken,halo]){
+    let sent=0;
+    const worker=startWorker({root:'fake',pointer:true,holdBetweenCalls:false,halo:candidate,
+      forkImpl:()=>Object.assign(new EventEmitter(),{kill(){},send(){sent++;}})});
+    await assert.rejects(worker.run({op:'tool',tool:'click',args:target},{timeoutMs:35}),/提示边框/);
+    assert.equal(sent,0);
+    worker.stop();
+  }
+  const old=children[0];
+  halo.close();halo.acquire('next');
+  const next=children[1];
+  old.stdout.write('ready\nvisible\nresume\n');
+  assert.equal(halo.ready,false);
+  next.stdout.write('ready\nvisible\npause\n');
+  assert.equal(halo.paused,true);
+  old.stdout.write('resume\n');
+  assert.equal(halo.paused,true);
+  next.stdout.write('resume\n');
+  assert.equal(halo.paused,false);
+});
+
+test('an interrupted relay shows only a waiting frame after local pause or phone hand-back',async t=>{
+  for(const phase of ['pause','handoff']){
+    const {halo,say}=fixture();t.after(()=>halo.close());
+    const live=createLiveScreen({halo,worker:{async run(job){
+      assert.ok(job.op==='encode'&&job.waiting&&job.source==='window');
+      return {data:'waiting',hash:'wait',source:'window'};
+    }}});
+    await live.gate('computer',{action:'window_relay'},'s','call');
+    const relay=live.beginRelay('s','call');
+    relay.show('via',target);
+    if(phase==='pause'){say('visible');say('pause');}
+    else {
+      live.control({action:'take'},{who:'owner'});
+      live.control({action:'release'},{who:'owner'});
+    }
+    relay.show('destination',other);
+    relay.end(false);
+    const frame=await live.frame({source:'desktop'},{who:'observer'});
+    assert.equal(frame.data,'waiting');
+    assert.equal(frame.source,'window');
+  }
+});

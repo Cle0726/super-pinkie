@@ -419,3 +419,36 @@ test('desktop session prewarms halo on gateway_start and holds from first read-o
   hooks.get('gateway_stop')();
   assert.deepEqual(events, [['cue', 'stop'], ['close']]);
 });
+
+test('a timed-out phone cannot renew control via a late frame or input, and queued writes stay blocked',async()=>{
+  for(const kind of ['input','frame','status']){
+    const {live,skip,jobs}=rig({silentMs:1000});
+    live.control({action:'take'},phone);
+    skip(1200);
+    if(kind==='status')assert.equal((await live.status({},phone)).control,null);
+    if(kind==='frame')await assert.rejects(live.frame({},phone),/离开/);
+    await assert.rejects(live.input({kind:'text',text:'fixture'},phone),/接管/);
+    assert.equal(jobs.length,0);
+    for(let i=0;i<2;i++)assert.match(await live.gate('computer',{action:'click'}),/离开/);
+    assert.equal(await live.gate('computer',{action:'get_window_state'}),undefined);
+    assert.equal(live.control({action:'take'},other).control.mine,true);
+    await assert.rejects(live.input({kind:'text',text:'fixture'},phone),/接管/);
+  }
+});
+test('manual handback invalidates outstanding input and reset denies queued requests',async()=>{
+  const pending=Promise.withResolvers();
+  let stopped=0,sent=0;
+  const {live}=rig({worker:{stop(){stopped++;},run(){sent++;return pending.promise;}}});
+  live.control({action:'take'},phone);
+  const first=live.input({kind:'text',text:'fixture'},phone);
+  await assert.rejects(live.input({kind:'text',text:'other'},phone),/等待/);
+  live.control({action:'release'},phone);
+  assert.equal(stopped,1);
+  live.control({action:'take'},phone);
+  pending.resolve();
+  await assert.rejects(first,/未确认/);
+  const old=live.gate('computer',{action:'get_window_state'});
+  live.reset();
+  assert.match(await old,/离开/);
+  assert.equal(sent,1);
+});

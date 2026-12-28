@@ -811,7 +811,7 @@ export async function windowForm(driver,args,end,signal,stage) {
     });
   }
   const locked=new Set();
-  let cells=inspect(await read(),locked),filled=0;
+  let cells=inspect(await read(),locked),filled=0,pending=-1;
   try{
     for(;;){
       // Check every sibling before the next dispatch, including fields that
@@ -819,6 +819,7 @@ export async function windowForm(driver,args,end,signal,stage) {
       cells.forEach((e,i)=>{if(e.value===fields[i].value)locked.add(i);});
       const i=cells.findIndex(e=>e.value==='');
       if(i<0)break;
+      pending=i;
       stage('typing','正在后台填写第 '+(i+1)+' 个字段…');
       const receipt=await run('run_steps',{...target,steps:[{tool:'set_value',
         args:{element_token:cells[i].token,value:fields[i].value}}]});
@@ -827,9 +828,12 @@ export async function windowForm(driver,args,end,signal,stage) {
       filled++;
       stage('verifying','正在回读核对字段…');
       cells=inspect(await read(),locked);
+      pending=-1;
     }
   }catch{
-    throw Error('填写未完全确认，可能已有部分生效。已停止，先只读检查，不重复填写或提交。');
+    return {ok:false,action:'window_form',submitted:false,mayHaveExecuted:pending>=0||filled>0,
+      ...(pending>=0?{fieldIndex:pending+1}:{}),
+      error:'填写未完全确认，可能已有部分生效。已停止，先只读检查，不重复填写或提交。'};
   }
   return {ok:true,action:'window_form',verified:fields.length,filled,submitted:false};
 }

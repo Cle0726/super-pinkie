@@ -92,10 +92,13 @@ async function runWindows(driver, action, args, timeoutMs, signal, update, show,
     },show,relayOwner);
     return computerToolResult(result,!result.ok);
   }
-  if (action==='window_form') return computerToolResult(await windowForm(driver,args,end,signal,(stage,text)=>{
-    driver.activity?.(stage==='executing'?'typing':stage);
-    progress(update,stage,text);
-  }));
+  if (action==='window_form') {
+    const result=await windowForm(driver,args,end,signal,(stage,text)=>{
+      driver.activity?.(stage);
+      progress(update,stage,text);
+    });
+    return computerToolResult(result,!result.ok);
+  }
   let prefix='', matchedTitle;
   if(action==='get_window_state' && args.window_title!==undefined) {
     // Bind a text-only read to one exact window. Do not select a foreground,
