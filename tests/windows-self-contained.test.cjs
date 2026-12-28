@@ -271,9 +271,10 @@ test('Windows exe checks signed release assets and can roll back a failed update
   for (const asset of ['winexe', 'winzip']) {
     assert.ok(release.includes('sha256sum "$' + asset + '" > "$' + asset + '.sha256"'));
   }
-  assert.match(release, /\n  publish:\n    needs: \[verify, stage\]\n/);
+  assert.match(release, /\n  publish:\n    needs: \[stage\]\n/);
   assert.match(release, /tools\/release\/stage_candidate\.py/);
   const gate = read('tools/release/verified_candidate.py');
+  assert.match(gate, /"verify \/ verify"/);
   assert.match(gate, /"windows-smoke \/ smoke"/);
   assert.match(gate, /"ui-parity"/);
   assert.match(gate, /for name in REQUIRED_JOBS:[\s\S]*get\("conclusion"\) != "success"/);

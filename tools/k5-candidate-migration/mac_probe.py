@@ -18,6 +18,8 @@ CORE = "d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b"
 _MANIFEST = json.loads((Path(__file__).resolve().parents[2] / "core-manifest.json").read_text(encoding="utf-8-sig"))["cle"]
 NEW_CORE_VERSION = _MANIFEST["version"]
 NEW_CORE = _MANIFEST["sha256"]
+# The release under test names itself; only the old baseline stays pinned.
+NEW_VERSION = (Path(__file__).resolve().parents[2] / "VERSION").read_text(encoding="utf-8").strip()
 PORT = 5255
 PHASE_PORT = {"old": PORT, "new": PORT + 1, "restored": PORT + 2}
 TOK = "pinkie-k5-isolated-synthetic-only-token"
@@ -177,7 +179,7 @@ class Probe:
         port = PHASE_PORT[label]
         info=json_read(self.app/"Contents/Resources/SuperPinkie/build-info.json")
         assert info["commit"]==expected and info["guard"] is True and info["channel"]=="release",info
-        assert info["version"] == ("2.5.59" if label == "new" else "2.5.56"), info
+        assert info["version"] == (NEW_VERSION if label == "new" else "2.5.56"), info
         expected_core = ("cle", NEW_CORE_VERSION, NEW_CORE) if label == "new" else ("cle", OLD_CORE_VERSION, CORE)
         assert (info["core"],info["coreVersion"],info["coreSha256"])==expected_core,info
         checkout=self.command()

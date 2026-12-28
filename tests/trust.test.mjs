@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {registerTrust} from '../services/mode-architecture/trust.mjs';
 import {createCards, createCardTool} from '../services/mode-architecture/phone-cards.mjs';
-import {ONE_BROWSER, registerAppBrowserLifecycle} from '../services/mode-architecture/app-browser.mjs';
+import {ONE_BROWSER, blockOldBrowser, ownBrowserOnly, registerAppBrowserLifecycle} from '../services/mode-architecture/app-browser.mjs';
 
 function rig(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trust-')); t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
@@ -63,4 +63,20 @@ test('one browser: the separate browser window is refused only while the App bro
   assert.equal(before({toolName: 'browser'}), undefined);
   const file = path.join(rig(t).dir, 'endpoint.json'); fs.writeFileSync(file, JSON.stringify({host: '127.0.0.1', port: 9, token: 'x'.repeat(20)})); environment.PINKIE_APP_BROWSER_ENDPOINT = JSON.stringify({endpointFile: file});
   assert.deepEqual(before({toolName: 'browser'}), {block: true, blockReason: ONE_BROWSER}); assert.equal(before({toolName: 'app_browser'}), undefined);
+});
+
+test('one browser: inside the App the old window stays shut even while the App browser is away', () => {
+  const away = {PINKIE_BROWSER_DESK: '1'};
+  const {block, blockReason} = blockOldBrowser('browser', away);
+  assert.equal(block, true);
+  assert.match(blockReason, /app_browser 的 status/);
+  assert.equal(blockOldBrowser('app_browser', away), undefined);
+  // What the model is told must not send it back to the old one.
+  for (const said of ['App 浏览器连接信息无效，请改用 browser 工具。', '无法连接 App 浏览器，请检查 App 状态后重试，或改用 browser 工具。', 'App 浏览器连接不在当前用户的私有目录中，请改用 browser 工具。']) {
+    const told = ownBrowserOnly(said, away);
+    assert.doesNotMatch(told, /改用 browser 工具/);
+    assert.match(told, /不要改用 browser/);
+    assert.equal(ownBrowserOnly(said, {}), said);
+  }
+  assert.equal(ownBrowserOnly('网址无效。', away), '网址无效。');
 });
