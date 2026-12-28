@@ -194,4 +194,41 @@ for (const source of sources) {
     assert.deepEqual([...routes].sort(), models.map(model => `${model.provider}/${model.id}`).sort());
     assert.deepEqual(rows.filter((row) => row.getAttribute('aria-selected') === 'true').map((row) => row.dataset.chatModelOption), ['b/gpt-5.4']);
   });
+
+  test(`${source}: official models get their own tab and stay out of the brand tabs of my own models`, () => {
+    const h = harness(source);
+    const officialGlm = h.add('official/glm-5.2', 'GLM 5.2 · 官方', '1M', true);
+    const officialKimi = h.add('official/kimi-k3', 'Kimi K3', '1M');
+    const mineGlm = h.add('custom/glm-5.2', 'GLM 5.2', '200k');
+    const mineGpt = h.add('custom/gpt-new', 'GPT New', '128k');
+    const shown = () => [officialGlm, officialKimi, mineGlm, mineGpt].map((row) => !row.hidden);
+    h.sync();
+    const state = h.api.surfaceStates.get(h.details);
+    const tabs = () => state.bar.children.map((tab) => tab.dataset.pinkieModelFilter);
+    assert.deepEqual(tabs().slice(0, 3), ['common', 'official', 'all']);
+    assert.equal(tabs().includes('kimi'), false, 'a brand only the official service has gets no brand tab');
+    assert.equal(state.bar.children[1].textContent, '官方模型');
+    state.brand = 'official'; h.sync();
+    assert.deepEqual(shown(), [true, true, false, false]);
+    state.brand = 'zai'; h.sync();
+    assert.deepEqual(shown(), [false, false, true, false], 'a brand tab holds only my own models');
+    state.brand = 'all'; h.sync();
+    assert.deepEqual(shown(), [true, true, true, true]);
+  });
+
+  test(`${source}: with only one side present the brand tabs stay as they were`, () => {
+    const only = harness(source);
+    const glm = only.add('official/glm-5.2', 'GLM 5.2', '1M', true);
+    const kimi = only.add('official/kimi-k3', 'Kimi K3', '1M');
+    only.sync();
+    const state = only.api.surfaceStates.get(only.details);
+    assert.deepEqual(state.bar.children.map((tab) => tab.dataset.pinkieModelFilter), ['common', 'official', 'all', 'zai', 'kimi']);
+    state.brand = 'kimi'; only.sync();
+    assert.deepEqual([glm.hidden, kimi.hidden], [true, false]);
+
+    const mine = harness(source);
+    mine.add('custom/glm-5.2', 'GLM 5.2', '200k', true);
+    mine.sync();
+    assert.deepEqual(mine.api.surfaceStates.get(mine.details).bar.children.map((tab) => tab.dataset.pinkieModelFilter), ['common', 'all', 'zai']);
+  });
 }
