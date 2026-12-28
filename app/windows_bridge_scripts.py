@@ -180,9 +180,116 @@ BRIDGE_SCRIPT = r"""
       node.textContent = message; node.classList.add('is-visible');
       clearTimeout(node._timer); node._timer = setTimeout(() => node.classList.remove('is-visible'), 2600);
     };
+    const updateButton = controls.querySelector('[data-act="update"]');
+    const noticeKey = 'pinkie-update-downloading-v1';
+    let announced = '', transfer, progressCard, checking, lastCheck = Date.now();
+    const dismissNotice = () => document.getElementById('pinkie-update-downloading')?.remove();
+    const dismissCard = () => { progressCard?.remove(); progressCard = null; };
+    const label = text => {
+      updateButton.classList.add('has-update');
+      updateButton.title = text;
+      updateButton.setAttribute('aria-label', text);
+    };
+    const paintTransfer = () => {
+      if (!transfer) return;
+      const {version, percent, stage} = transfer;
+      const text = stage === 'failed' ? '下载没完成，点一下重试' :
+        stage === 'verify' ? '新版 ' + version + ' 正在校验' :
+        '新版 ' + version + ' 正在下载 ' + percent + '%';
+      label(text);
+      if (progressCard) {
+        progressCard.querySelector('h3').textContent = text;
+        progressCard.querySelector('progress').value = percent;
+        progressCard.querySelector('button').textContent = stage === 'failed' ? '重试下载' : '后台继续';
+      }
+    };
+    // Core queues open() until its background run ends. Show progress immediately
+    // while it owns prepare, then hand the install decision back to its dialog.
+    const showTransfer = () => {
+      dismissNotice();
+      if (!transfer || document.getElementById('pinkie-update-v2')) return;
+      if (!progressCard) {
+        const card = document.createElement('dialog');
+        card.id = 'pinkie-update-transfer';
+        card.className = 'pinkie-update-card';
+        card.setAttribute('aria-labelledby', 'pinkie-transfer-title');
+        card.innerHTML = '<h3 id="pinkie-transfer-title"></h3><progress max="100" aria-label="下载进度"></progress><div><button type="button"></button></div>';
+        card.addEventListener('cancel', dismissCard);
+        card.querySelector('button').onclick = () => {
+          dismissCard();
+          if (transfer?.stage === 'failed') void inspectUpdate(false);
+        };
+        document.body.append(card);
+        progressCard = card;
+        paintTransfer();
+        card.showModal();
+      }
+    };
+    const announce = version => {
+      if (announced === version) return;
+      announced = version;
+      try {
+        if (localStorage.getItem(noticeKey) === version ||
+            localStorage.getItem('pinkie-update-ready-notified-v1') === version) return;
+        localStorage.setItem(noticeKey, version);
+      } catch {}
+      if (progressCard || document.getElementById('pinkie-update-v2')) return;
+      dismissNotice();
+      document.getElementById('pinkie-update-ready')?.remove();
+      const node = document.createElement('button');
+      node.type = 'button';
+      node.id = 'pinkie-update-downloading';
+      node.setAttribute('aria-live', 'polite');
+      node.textContent = '发现新版 ' + version + '，正在后台下载';
+      node.onclick = showTransfer;
+      document.body.append(node);
+      setTimeout(() => node.remove(), 9000);
+    };
+    pinkie.updateStatus = event => {
+      const {stage, version} = event;
+      if (stage === 'offer' || stage === 'metadata') {
+        if (!version || (stage === 'offer' && document.getElementById('pinkie-update-v2'))) return;
+        if (stage === 'offer' && updateButton.title.startsWith('新版 ' + version + ' 已就绪')) return;
+        if (transfer?.version !== version) transfer = {version, percent: 0};
+        transfer.stage = 'download';
+        announce(version);
+      } else if (stage === 'ready') {
+        dismissNotice();
+        transfer = null;
+        // Core records the original caption before applying its ready badge.
+        updateButton.classList.remove('has-update');
+        updateButton.title = '检查更新';
+        updateButton.setAttribute('aria-label', '主动拉取更新');
+        return;
+      } else if (transfer) {
+        transfer.stage = stage;
+        if (stage === 'failed') dismissNotice();
+        if (stage === 'download' && event.total > 0) {
+          transfer.percent = Math.min(100, Math.floor(100 * event.downloaded / event.total));
+        }
+      }
+      paintTransfer();
+    };
+    const runBackground = (info, retries = 8) => {
+      if (checking || document.getElementById('pinkie-update-v2')) return checking;
+      if (!window.Pinkie?.updates?.run) {
+        if (retries) setTimeout(() => runBackground(info, retries - 1), 500);
+        return;
+      }
+      lastCheck = Date.now();
+      if (info?.allRoutes && !info.ready) pinkie.updateStatus({stage:'offer',version:info.version});
+      checking = Promise.resolve(window.Pinkie.updates.run(info)).finally(() => {
+        checking = null;
+        if (progressCard && !transfer) {
+          dismissCard();
+          document.getElementById('pinkie-update-ready')?.remove();
+          window.__pinkieUpdateDialog?.open();
+        }
+      });
+      return checking;
+    };
     window.__pinkieUpdateAvailable = info => {
-      if (!info?.available) return;
-      void window.Pinkie?.updates?.run(info);
+      if (info?.available) void runBackground(info);
     };
     const updateDialog = info => {
       if (window.__pinkieUpdateDialog?.open(info)) return;
@@ -244,7 +351,8 @@ BRIDGE_SCRIPT = r"""
     };
     window.__pinkiePresentUpdate = window.__pinkieUpdateAvailable;
     const inspectUpdate = async manual => {
-      if (!manual) return window.Pinkie?.updates?.run();
+      if (!manual || transfer?.stage === 'failed') return runBackground();
+      if (transfer && checking) return showTransfer();
       if (window.__pinkieUpdateDialog?.open()) return;
       const button = controls.querySelector('[data-act="update"]'); button?.classList.add('is-checking');
       const info = await call('check_for_updates'); button?.classList.remove('is-checking');
@@ -296,6 +404,18 @@ BRIDGE_SCRIPT = r"""
     // Native-only caption adapter: the same soft material as the Mac UI,
     // with familiar Windows actions and full-contrast, accessible SVG icons.
     style.textContent += `
+      #pinkie-update-downloading {
+        position:fixed;top:52px;right:16px;max-width:calc(100vw - 32px);z-index:2147483001;
+        padding:10px 16px;border:1px solid #8884;border-radius:12px;box-shadow:0 5px 24px #0002;
+        background:var(--metre-surface,var(--card,#fff));color:var(--metre-text,var(--text,#26222a));
+        font:inherit;font-size:13px;cursor:pointer;
+      }
+      #pinkie-update-transfer::backdrop { background:rgba(63,30,48,.16);backdrop-filter:blur(8px) }
+      #pinkie-update-transfer progress { width:100%;height:10px;margin-top:20px;accent-color:#ce487f }
+      html[data-pinkie-night] :is(#pinkie-update-downloading,#pinkie-update-transfer) {
+        color:var(--metre-text,#f5deec);background:var(--metre-surface,#30232f);border-color:#ffffff26;
+      }
+      html[data-pinkie-night] #pinkie-update-transfer button { background:#ffffff14;color:inherit }
       html[data-pinkie-platform="windows"] #pinkie-native-drag-strip {
         top:0;left:264px;right:var(--pinkie-caption-reserve,204px);width:auto;height:34px;
         border:0;border-radius:0;background:transparent;
@@ -479,7 +599,31 @@ BRIDGE_SCRIPT = r"""
       return update();
     })();
     window.__pinkieCheckForUpdates = () => inspectUpdate(false);
-    setInterval(() => inspectUpdate(false), 7200000);
+    if (pinkie.releaseChecks === false) {
+      setInterval(() => inspectUpdate(false), 7200000);
+      return true;
+    }
+    setInterval(() => {
+      if (Date.now() - lastCheck >= 600000) return inspectUpdate(false);
+    }, 7200000);
+    let heartbeat = Date.now(), recovery;
+    const resumeCheck = () => {
+      if (recovery || navigator.onLine === false) return;
+      const remaining = Math.max(0, 600000 - (Date.now() - lastCheck));
+      recovery = setTimeout(async () => {
+        if (checking) await checking.catch(() => {});
+        recovery = null;
+        if (navigator.onLine !== false && Date.now() - lastCheck >= 600000) void inspectUpdate(false);
+      }, remaining + 1000 + Math.random() * 29000);
+    };
+    window.addEventListener('online', resumeCheck);
+    document.addEventListener('resume', resumeCheck);
+    // WebView2 does not always dispatch resume after system sleep.
+    setInterval(() => {
+      const now = Date.now();
+      if (now - heartbeat > 90000) resumeCheck();
+      heartbeat = now;
+    }, 30000);
     return true;
   };
   if (!installWindowChrome()) {

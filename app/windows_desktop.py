@@ -83,7 +83,7 @@ UPDATE_RELEASES_URL = "https://github.com/Cle0726/super-pinkie/releases"
 # 国内线路：每个版本都附一份 latest.json（版本、说明、每个文件的 SHA-256 和大小），
 # 经 GitHub 加速代理或国内存储桶读它，再从同一条线路下载安装包。
 UPDATE_MANIFEST_NAME = "latest.json"
-DEFAULT_UPDATE_PROXIES = ("https://ghfast.top/", "https://gh-proxy.com/", "https://ghproxy.net/")
+DEFAULT_UPDATE_PROXIES = ("https://gh-proxy.com/", "https://ghproxy.net/", "https://gh-proxy.org/")
 # Only this configured proxy was verified to carry GitHub's public release API.
 # Do not spray API requests at other hosts or silently invent a release version.
 UPDATE_RELEASE_API_PROXY_HOSTS = frozenset({"gh-proxy.com"})
@@ -695,7 +695,9 @@ def install_native_bridge(window, updater, update_health_token=None, installed_n
                 append_log("launcher", f"update health marker not written: {error}")
 
     try:
-        window.evaluate_js(NATIVE_READING_SCRIPT + BRIDGE_SCRIPT)
+        development = getattr(updater, "release_build", None) is False
+        options = "(window.Pinkie ||= {}).releaseChecks = false;\n" if development else ""
+        window.evaluate_js(NATIVE_READING_SCRIPT + options + BRIDGE_SCRIPT)
     except Exception as error:
         append_log("launcher", f"native bridge setup skipped: {error}")
 
@@ -735,7 +737,7 @@ def install_native_bridge(window, updater, update_health_token=None, installed_n
             updater._suppress_auto_update = True
             return
         info = updater.check()
-        if info.get("temporaryError") and getattr(updater, "mirrors", None):
+        if info.get("temporaryError") and getattr(updater, "mirrors", None) and not info.get("allRoutes"):
             info = updater.check(route="mirror")
         if not info.get("available"):
             return
