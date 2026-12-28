@@ -48,7 +48,7 @@ concurrency:
 jobs:
   webkit-suite:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true || startsWith(github.event.pull_request.title, '[full-ci]')
-    runs-on: macos-15
+    runs-on: ${{ vars.PINKIE_MAC_RUNS_ON || 'macos-15' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +61,7 @@ jobs:
         id: pw
         run: echo "version=$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")" >> "$GITHUB_OUTPUT"
       - name: Cache the WebKit download
+        if: runner.environment != 'self-hosted'
         uses: actions/cache@v4
         with:
           path: ~/Library/Caches/ms-playwright
@@ -85,11 +86,12 @@ jobs:
         shell: bash
         env:
           ONLY_FILES: ${{ inputs.only }}
+          WEBKIT_CONCURRENCY: ${{ runner.environment == 'self-hosted' && '2' || '3' }}
         run: |
           args=(
             --list tests/webkit-ci.list
             --artifact-dir "$RUNNER_TEMP/macos-webkit-artifacts"
-            --concurrency 3
+            --concurrency "$WEBKIT_CONCURRENCY"
             --max-minutes 9
           )
           if [ -n "${ONLY_FILES//[[:space:]]/}" ]; then

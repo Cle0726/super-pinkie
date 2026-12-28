@@ -28,3 +28,12 @@ test('macOS bundle gate runs after verified Core fetch and Chromium dependency s
   assert.match(installStep, /playwright" install webkit chromium-headless-shell/);
   assert.match(installStep, /NODE_PATH=\$deps\/node_modules/);
 });
+
+test('macOS CI and WebKit jobs honor PINKIE_MAC_RUNS_ON with hosted macos-15 fallback', () => {
+  const ci = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
+  const ciJob = ci.split('\n  macos-check:\n')[1].split(/\n  [\w-]+:\n/)[0];
+  assert.match(ciJob, /^\s+runs-on:\s*\$\{\{\s*vars\.PINKIE_MAC_RUNS_ON\s*\|\|\s*'macos-15'\s*\}\}\s*$/m);
+
+  const webkit = fs.readFileSync(path.join(root, '.github/workflows/macos-webkit.yml'), 'utf8');
+  assert.match(webkit, /^\s+runs-on:\s*\$\{\{\s*vars\.PINKIE_MAC_RUNS_ON\s*\|\|\s*'macos-15'\s*\}\}\s*$/m);
+});
