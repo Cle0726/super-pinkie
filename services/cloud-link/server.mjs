@@ -27,6 +27,8 @@ const MAX_BODY = 64 * 1024;
 const MAX_DEVICES = 20;
 const MAX_PHONES_PER_HOST = 8;
 const MAX_BUFFER = 32 * 1024 * 1024;
+// 断线判断：连续两轮没动静才算断；还有没确认的数据时，按这个最低速度多等，最多多等五分钟。
+const QUIET_ROUNDS = 2, SLOWEST = 32 * 1024, MAX_GRACE = 5 * 60_000;
 const KEEP_EVENTS = 200;
 const EVENT_TTL_MS = 7 * 24 * 3600_000;
 const AUTH_CACHE_MS = 60_000;
@@ -90,7 +92,7 @@ export function createRelay({base, fetchImpl = globalThis.fetch, now = Date.now}
   return {request, identify, forget};
 }
 
-export function createLinkServer({store, relay, admin = null, aboutKey = process.env.ABOUT_KEY || '', WebSocketServer, now = Date.now, perMinute = 120, pingMs = 30_000, log = console.log}) {
+export function createLinkServer({store, relay, admin = null, aboutKey = process.env.ABOUT_KEY || '', WebSocketServer, now = Date.now, perMinute = 120, pingMs = 30_000, slowest = SLOWEST, log = console.log}) {
   const {s} = store;
   // 没配管理员令牌就没有会员功能，其他照常。
   const membership = admin && createMembership({db: store.db, HttpError, now, request: (route, init) => relay.request(admin.token, route, {...init, userId: admin.userId})});
@@ -235,6 +237,7 @@ export function createLinkServer({store, relay, admin = null, aboutKey = process
 
   function acceptHost(ws, device) {
     dropHost(device.id, 4002, 'replaced by a newer connection');
+    ws.isHost = true;
     const host = {ws, userId: device.user_id, phones: new Map(), next: 1};
     hosts.set(device.id, host);
     ws.on('message', (data, binary) => {
@@ -301,8 +304,9 @@ export function createLinkServer({store, relay, admin = null, aboutKey = process
         accept = ws => acceptPhone(ws, device, host, ipOf(req));
       } else throw new HttpError(404, 'NOT_FOUND', '没有这个接口。');
       wss.handleUpgrade(req, socket, head, ws => {
-        ws.alive = true;
-        ws.on('pong', () => { ws.alive = true; });
+        ws.line = socket; ws.read = socket.bytesRead; ws.heard = Date.now(); ws.acked = socket.bytesWritten;
+        // 心跳里带着「发到第几个字节」，回音就说明之前的都到了。
+        ws.on('pong', mark => { ws.heard = Date.now(); ws.acked = Math.max(ws.acked, Number(String(mark)) || 0); });
         ws.on('error', () => {});
         accept(ws);
       });
@@ -315,7 +319,18 @@ export function createLinkServer({store, relay, admin = null, aboutKey = process
 
   // Cloudflare 会断开约 100 秒没动静的连接，手机和电脑断网也要及时发现。
   const timer = setInterval(() => {
-    for (const ws of wss.clients) { if (!ws.alive) ws.terminate(); else { ws.alive = false; ws.ping(); } }
+    for (const ws of wss.clients) {
+      const {bytesRead, bytesWritten} = ws.line;
+      if (bytesRead > ws.read) {
+        ws.read = bytesRead; ws.heard = Date.now();
+        // 电脑上行慢时，它的心跳排在大块内容后面。东西在到就先回一声，免得它以为断了。
+        if (ws.isHost && ws.readyState === 1) ws.send('pong');
+      }
+      // 对方下行慢时，心跳和回音都排在数据后面，不能当成断线。
+      const grace = Math.min(MAX_GRACE, (bytesWritten - ws.acked) / slowest * 1000);
+      if (Date.now() - ws.heard > pingMs * (QUIET_ROUNDS - 0.5) + grace) ws.terminate();
+      else ws.ping(String(bytesWritten));
+    }
   }, pingMs);
   timer.unref();
   const close = () => new Promise(resolve => { clearInterval(timer); for (const ws of wss.clients) ws.terminate(); server.close(resolve); server.closeAllConnections(); });
