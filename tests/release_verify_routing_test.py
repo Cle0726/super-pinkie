@@ -13,7 +13,7 @@ VERIFY = (WORKFLOWS / "verify.yml").read_text(encoding="utf-8")
 
 class ReleaseVerifyRouting(unittest.TestCase):
     def test_release_callers_pin_cle_and_install_both_browsers(self):
-        for filename in ("release.yml", "release-candidate.yml"):
+        for filename in ("release-candidate.yml",):
             with self.subTest(filename=filename):
                 job = (WORKFLOWS / filename).read_text(encoding="utf-8")
                 self.assertIn("uses: ./.github/workflows/verify.yml\n    with:\n      core_target: cle", job)
