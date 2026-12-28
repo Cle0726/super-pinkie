@@ -29,6 +29,7 @@ const PASSWORD = 'e2e-password';
 
 // 假模型：交作品时发确认卡；用电脑时一下一下慢慢点，让手机上来得及看到小窗口。
 async function answer({said, called}) {
+  if (said.includes('【每日早报】')) return {text: '早上的三件事。\n1. 带好作业和课本。\n2. 整理实验记录，补上数据表。\n3. 午休时确认社团的报名表。'};
   if (said.includes('submit my work')) return called ? {text: '已经发到你手机上了，等你点头。'} : {tool: 'phone_card', args: {title: '把作品发给组委会', body: '您好，附件是参赛作品，请查收。', details: [{label: '收件人', value: 'contest@example.com'}, {label: '附件', value: '作品.pdf'}], editable: true, action: '发送'}};
   if (said.includes('我的选择：视频')) return {text: '那就先做视频。'};
   if (said.includes('【确认卡】')) return {text: '作品已经发出去了。'};

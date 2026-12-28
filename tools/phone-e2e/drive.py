@@ -20,6 +20,7 @@ def adb(*args, check=True, binary=False):
 
 
 # Only an explicit, manual run in the disposable emulator records the fixture session.
+COMPACT = os.environ.get('COMPACT') == 'true'
 RECORD = os.environ.get('RECORD_WINDOW') == 'true'
 
 
@@ -65,6 +66,7 @@ def box(node):
 
 
 def shot(name):
+    print('截图', name, flush=True)
     (shots / f'{name}.png').write_bytes(adb('exec-out', 'screencap', '-p', binary=True))
 
 
@@ -76,14 +78,14 @@ def wait(match, what, seconds=60, scroll=False):
         if stuck:
             tap(stuck[-1])
             continue
-        found = [n for n in seen if re.search(match, label(n))]
+        found = [n for n in seen if re.search(match, label(n)) or re.search(match, n.get('content-desc') or '')]
         if found:
             return found[-1]
         if scroll:
             adb('shell', 'input', 'swipe', '500', '1500', '500', '900', '300')
         time.sleep(1)
     shot('failed')
-    print('页面上有：', [label(n) for n in nodes() if label(n)])
+    print('页面节点数', len(nodes()))
     crash = adb('logcat', '-d', '-b', 'crash', '-v', 'raw', check=False).splitlines()
     print('闪退记录：', *[n for i, n in enumerate(crash) if i < 25 or 'ai.openclaw' in n or 'Exception' in n or 'Error' in n or n.startswith('Caused')][:70], sep='\n')
     print(adb('logcat', '-d', '-t', '150', '*:W', check=False)[-6000:])
@@ -149,6 +151,10 @@ def say(words):
     press('发送')
 
 
+if COMPACT:
+    width = int(re.findall(r'(\d+)x\d+', adb('shell', 'wm', 'size'))[-1])
+    adb('shell', 'wm', 'density', str(round(width * 160 / 360)))
+    adb('shell', 'settings', 'put', 'system', 'font_scale', '1.3')
 adb('install', '-r', '-g', apk)
 adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
 adb('logcat', '-c', check=False)
@@ -209,7 +215,7 @@ def sign_up_tour():
     press('返回登录'); empty(ACCOUNT); empty('密码'); print('✓ 注册和找回密码的每一步')
 
 
-if has('注册'):
+if not COMPACT and has('注册'):
     sign_up_tour()
 else:
     launch()  # 没有注册入口的版本，重开一次清掉刚才填错的
@@ -248,15 +254,23 @@ def letter_tour():
         if has('早报'):
             press('早报'); time.sleep(1); shot('34c-post-clock')
             press('取消'); time.sleep(1)
-            press('每日早晚报')
+            if COMPACT:
+                press('(?:送信|现在送)', scroll=True)
+                wait('^送早报$', '选择要送的信', scroll=True); shot('34d-post-select')
+                press('送早报'); wait('看全文', '收到主会话的早报', 45)
+                shot('34e-envelope'); tap(wait('看全文', '信封')); time.sleep(1); shot('34f-open')
+                adb('shell', 'input', 'swipe', '500', '1700', '500', '600', '350')
+            press('每日早晚报', scroll=True)
     press('返回'); time.sleep(1)
     menu(); press('资料 ›'); wait('^(?:我的资料|资料|个人资料)$', '资料页')
     time.sleep(2); shot('35-profile')
+    if COMPACT and has('简洁'):
+        press('简洁'); time.sleep(.6); shot('35b-profile-edit')
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
     menu(); press('电脑', scroll=True); wait('^(?:已连接|连接|我的电脑|电脑)$', '电脑页')
     time.sleep(2); shot('10-computers'); press('返回'); time.sleep(1)
     menu(); press('检查更新', scroll=True)
-    wait('^更新$', '更新页'); time.sleep(3); shot('36-update'); press('返回'); time.sleep(1)
+    wait('^更新$', '更新页'); time.sleep(1); shot('36-update-check'); time.sleep(5); shot('36-update'); press('返回'); time.sleep(1)
     if has('退出登录') or has('首页背景') or has('检查更新'):
         adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
     finish_clip(clip)
@@ -273,9 +287,14 @@ def todo_tour():
         adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); return
     clip = start_clip('20-todos')
     press('待办'); wait('^还没有待办$', '空的待办页'); time.sleep(1.2); shot('20-todos-empty')
+    if COMPACT:
+        press('(?:记一件|新建)'); wait('^什么事$', '待办编辑'); time.sleep(1); shot('23-todos-editor')
+        key('KEYCODE_BACK'); time.sleep(1); press('返回'); time.sleep(1)
+        finish_clip(clip)
+        return
 
     def add(title, day=None):
-        press('记一件')
+        press('(?:记一件|新建)')
         # 这张表单在云端模拟器上每敲一个字都慢，一次灌太长，排队的按键会被系统丢掉：分段打，每段看着字进框。
         words = title.split(' ')
         type_in('什么事', ' '.join(words[:3]).replace(' ', '%s'))
@@ -334,6 +353,40 @@ else:
 wait('那就先做视频', '选完以后接着做', 60); print('✓ 提问卡：选一个，接着做')
 
 finish_clip(chat_clip)
+if COMPACT:
+    say('tell me slowly')
+    wait('开头一句', '流式回复'); shot('7a-writing')
+    wait('最后一句', '正式回复'); time.sleep(2); shot('7b-written')
+    if has('展开工具栏'): press('展开工具栏')
+    press('工作台'); wait('^任务$', '任务邮票'); time.sleep(3); shot('30b-work-history')
+    press('摘录'); time.sleep(1); shot('32b-clippings-history')
+    press('聊天'); time.sleep(1)
+    # Give the app real content URIs from this disposable emulator. The drafts are never sent.
+    image = next(Path('cle-core/apps/android/app/src/main/res').glob('*/charm_haze.png'))
+    for filename, kind, data in [('Sky.png', 'image/png', image.read_bytes()),
+                                 ('Club_report_with_a_long_title.txt', 'text/plain', b'club report'),
+                                 ('Empty.txt', 'text/plain', b'')]:
+        media = 'images/media' if kind.startswith('image/') else 'file'
+        result = adb('shell', 'content', 'insert', '--uri', 'content://media/external/' + media,
+                     '--bind', '_display_name:s:' + filename, '--bind', 'mime_type:s:' + kind)
+        match = re.search(r'content://[^\s]+/\d+', result)
+        if match:
+            uri = match.group()
+        else:
+            rows = adb('shell', 'content', 'query', '--uri', 'content://media/external/' + media,
+                       '--projection', '_id:_display_name')
+            ids = [re.search(r'_id=(\d+)', row) for row in rows.splitlines() if filename in row]
+            if not ids or not ids[-1]:
+                raise SystemExit('媒体库没有返回附件地址')
+            uri = 'content://media/external/' + media + '/' + ids[-1].group(1)
+        if data:
+            subprocess.run(['adb', 'exec-in', 'content', 'write', '--uri', uri], input=data, check=True, timeout=20)
+        adb('shell', 'am', 'start', '-W', '-n', HOME, '-a', 'android.intent.action.SEND', '-t', kind,
+            '--grant-read-uri-permission', '--eu', 'android.intent.extra.STREAM', uri)
+        time.sleep(2)
+        shot('38-' + filename.split('.')[0])
+    print('小屏大字走查通过')
+    sys.exit(0)
 desk_clip = start_clip('02-window')
 say('use the computer')
 small = wait('^电脑小窗口$', '小窗口自己出来', 60); time.sleep(1.5); shot('6-mini'); print('✓ 碧琪一动电脑，小窗口就出来')
@@ -475,7 +528,7 @@ say('are you back'); wait('我回来了', '连回以后接着能用', 60); print
 wait('碧琪到啦', '手机上看到的自称换成了碧琪', 10); print('✓ 手机上看到的自称是碧琪')
 
 launch()
-wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 直接就能用')
+wait('^电脑在线$', '重开 App 自动连回', 90); time.sleep(2); shot('8-reopened'); print('✓ 重开 App 直接就能用')
 press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
 press('菜单'); press('退出登录', scroll=True); press('确认退出', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); print('✓ 退出登录')
 if has('注册'):
