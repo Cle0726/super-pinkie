@@ -14,7 +14,8 @@ shots = work / 'shots'; shots.mkdir(exist_ok=True)
 def adb(*args, check=True, binary=False):
     done = subprocess.run(['adb', *args], capture_output=True, timeout=120)
     if check and done.returncode:
-        raise SystemExit(f'adb {args[0]} 失败：{done.stderr.decode()[-500:]}')
+        devices = subprocess.run(['adb', 'devices'], capture_output=True, timeout=60).stdout.decode('utf8', 'replace')
+        raise SystemExit(f'adb {" ".join(args[:4])} 失败（{done.returncode}）：{done.stderr.decode()[-500:]}\n{devices}')
     return done.stdout if binary else done.stdout.decode('utf8', 'replace')
 
 
