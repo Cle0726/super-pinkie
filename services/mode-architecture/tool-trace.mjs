@@ -9,6 +9,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {createHash, randomBytes} from 'node:crypto';
 import {getActiveMetreLock} from './metre-lock.mjs';
+import {openclawStateDir} from './openclaw-paths.mjs';
 
 export const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|bmp|avif)$/i;
 const MIME = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif'};
@@ -24,10 +25,22 @@ const sessionId = key => createHash('sha256').update(String(key)).digest('hex').
 const callIdOf = (event = {}, ctx = {}) => String(event.toolCallId || event.tool_call_id || event.callId || ctx.toolCallId || '');
 const baseName = p => String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '';
 
-/** 把工具给的路径变成本机绝对路径：~、相对路径（按 cwd / 工作区）、file://、Windows 盘符和反斜杠都认。 */
-export function resolveToolPath(raw, bases = []) {
-  let p = String(raw || '').trim().replace(/^["']|["']$/g, '');
+// 聊天框里发来的附件，内核给模型的是 media://inbound/<编号>，落在 <状态目录>/media/inbound/（规则同内核 parseInboundMediaUri）。
+function inboundMediaPath(uri, stateDir) {
+  let url, id;
+  try { url = new URL(uri); id = decodeURIComponent(url.pathname.replace(/^\/+/, '')); } catch { return ''; }
+  if (url.hostname !== 'inbound' || !id || /[\\/\0]/.test(id) || id === '.' || id === '..') return '';
+  return path.join(stateDir, 'media', 'inbound', id);
+}
+// 附件落盘时内核在文件名后面加了「---<uuid>」，小框旁边的名字不带它。
+const displayName = file => baseName(file).replace(/---[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\.[^.]+$)/i, '');
+
+/** 把工具给的路径变成本机绝对路径：~、相对路径（按 cwd / 工作区）、file://、media://inbound/、Windows 盘符和反斜杠都认。 */
+export function resolveToolPath(raw, bases = [], {stateDir = openclawStateDir()} = {}) {
+  // image 工具认 @路径，这里同样去掉（只在后面确实像路径时，不误伤 @scope/ 这样的相对目录）。
+  let p = String(raw || '').trim().replace(/^["']|["']$/g, '').replace(/^@(?=[~/\\]|[a-z]:[\\/]|media:|file:)/i, '');
   if (!p || /^(?:https?|data|blob):/i.test(p)) return '';
+  if (/^media:\/\//i.test(p)) return inboundMediaPath(p, stateDir);
   if (/^file:\/\//i.test(p)) {
     try { p = decodeURIComponent(new URL(p).pathname); } catch { return ''; }
     if (/^\/[a-z]:\//i.test(p)) p = p.slice(1);
@@ -61,9 +74,10 @@ export function imageCandidates(name, params = {}, result = undefined) {
 }
 
 export class ToolTraceStore {
-  constructor({root, now = () => Date.now()} = {}) {
+  constructor({root, now = () => Date.now(), stateDir = openclawStateDir()} = {}) {
     this.root = root;
     this.now = now;
+    this.stateDir = stateDir;
     this.cache = new Map();     // sessionId → {sessionKey, calls}
     this.pending = new Map();   // toolCallId → {sessionKey, created, path}
   }
@@ -132,7 +146,7 @@ export class ToolTraceStore {
       const images = [];
       for (const candidate of imageCandidates(event.toolName || event.name, params, event.result)) {
         if (images.length >= MAX_IMAGES) break;
-        const file = resolveToolPath(candidate, [params.cwd, params.workdir, ...bases]);
+        const file = resolveToolPath(candidate, [params.cwd, params.workdir, ...bases], {stateDir: this.stateDir});
         if (!file) continue;
         let real = '';
         try { real = fs.realpathSync.native(file); } catch { continue; }
@@ -140,7 +154,7 @@ export class ToolTraceStore {
         try { stat = fs.statSync(real); } catch { continue; }
         if (!stat.isFile() || stat.size > MAX_BYTES || !IMAGE_EXT.test(real)) continue;
         if (images.some(img => img.path === real)) continue;
-        images.push({id: randomBytes(8).toString('hex'), key: randomBytes(16).toString('hex'), path: real, name: baseName(real), size: stat.size});
+        images.push({id: randomBytes(8).toString('hex'), key: randomBytes(16).toString('hex'), path: real, name: displayName(real), size: stat.size});
       }
       if (images.length) patch.images = images;
     }
