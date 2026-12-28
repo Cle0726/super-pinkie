@@ -85,10 +85,9 @@ class CandidateArtifactTests(unittest.TestCase):
         self.assertNotIn("gh release create", WORKFLOW)
 
     def test_current_release_uses_reviewed_previous_packages(self):
-        version = (ROOT / "VERSION").read_text().strip()
         self.assertIn("default: v2.5.56", WORKFLOW)
-        self.assertIn(f'"$OLD_TAG" == v2.5.56 && "$version" == {version} && "$GITHUB_RUN_ATTEMPT" == 1', WORKFLOW)
-        self.assertEqual(WORKFLOW.count(f"Trim() -ne '{version}'"), 2)
+        self.assertIn('"$OLD_TAG" == v2.5.56 && "$version" != 2.5.56 && "$GITHUB_RUN_ATTEMPT" == 1', WORKFLOW)
+        self.assertEqual(WORKFLOW.count("-le [version]'2.5.56'"), 2)
         probes = ROOT / "tools/k5-candidate-migration"
         mac, portable, exe = ((probes / name).read_text(encoding="utf-8") for name in
                               ("mac_probe.py", "windows_migration.py", "windows_onefile_migration.py"))
@@ -109,7 +108,7 @@ class CandidateArtifactTests(unittest.TestCase):
             self.assertEqual(mod.CORE, "d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b")
             self.assertEqual(mod.NEW_CORE_VERSION, manifest["version"])
             self.assertEqual(mod.NEW_CORE, manifest["sha256"])
-        self.assertIn(f'"{version}" if label == "new"', mac)
+        self.assertIn('NEW_VERSION if label == "new"', mac)
 
     def test_previous_candidate_timeout_allowance_is_not_inherited(self):
         flag = "PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT"
