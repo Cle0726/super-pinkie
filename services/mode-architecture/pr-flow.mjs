@@ -270,7 +270,7 @@ const AUTOFIX_EVERY_MS = 2 * 60_000;
 const BAD_RESULT = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ERROR']);
 const checkFailed = c => BAD_RESULT.has(String(c.conclusion || c.state || '').toUpperCase());
 const checkPending = c => (c.status ? String(c.status).toUpperCase() !== 'COMPLETED' : ['PENDING', 'EXPECTED'].includes(String(c.state || '').toUpperCase()));
-// 检查名是 GitHub 上来的字：去掉换行和控制字符、截短，只当名字用。
+// 不把外部检查名拼进自动发送的指令。
 const passed = c => ['SUCCESS', 'SKIPPED', 'NEUTRAL'].includes(String(c.conclusion || c.state || '').toUpperCase());
 export function autoFixMessage({number}) {
   return `【PR 自动修】PR #${number} 的检查没过。`
@@ -282,6 +282,7 @@ export class PrAutoFix {
   constructor({flow, file, send, isBusy = () => false, isLocked = () => false, now = Date.now, settleMs = 10 * 60_000, log = () => {}}) {
     Object.assign(this, {flow, file, send, isBusy, isLocked, now, settleMs, log});
     this.running = false;
+    this.enabling = new Map();
   }
 
   load() {
@@ -306,20 +307,32 @@ export class PrAutoFix {
   async set(params = {}) {
     const number = num(params.number);
     const {key} = this.flow.where(params, PANEL);
-    const old = this.load()[`${key}#${number}`];
+    const id = `${key}#${number}`;
     // A local cancellation must work even if gh lost authentication or the folder moved.
     if (params.on !== true) {
+      this.enabling.delete(id);
       this.save({key, number, on: false});
       return this.state(key, number);
     }
-    const r = await this.flow.ready(params, PANEL); if (!r.ready) throw fail(r.why);
-    const pr = await this.flow.json(['pr', 'view', '--json', PR_FIELDS], r.scope.root);
-    if (pr.number !== number || pr.state !== 'OPEN' || pr.isCrossRepository !== false || !pr.url || !pr.headRefName)
-      throw fail('只能给当前分支在本仓库打开的 PR 开启自动修。');
-    if (!old?.on || old.url !== pr.url || old.root !== r.scope.root)
-      this.save({key, number, root: r.scope.root, url: pr.url, branch: pr.headRefName,
-        generation: crypto.randomUUID(), on: true, tries: 0, head: '', note: '', failHead: '', failSince: 0});
-    return this.state(r.key, number);
+    const request = Symbol();
+    const previous = this.load()[id];
+    this.enabling.set(id, request);
+    try {
+      const r = await this.flow.ready(params, PANEL); if (!r.ready) throw fail(r.why);
+      const pr = await this.flow.json(['pr', 'view', '--json', PR_FIELDS], r.scope.root);
+      if (this.enabling.get(id) !== request) return this.state(key, number);
+      if (pr.number !== number || pr.state !== 'OPEN' || pr.isCrossRepository !== false || !pr.url || !pr.headRefName
+          || this.flow.where(params, PANEL).scope?.root !== r.scope.root)
+        throw fail('只能给当前分支在本仓库打开的 PR 开启自动修。');
+      const old = this.load()[id];
+      if (previous?.on && !old?.on) return this.state(key, number);
+      if (!old?.on || old.url !== pr.url || old.root !== r.scope.root)
+        this.save({key, number, root: r.scope.root, url: pr.url, branch: pr.headRefName,
+          generation: crypto.randomUUID(), on: true, tries: 0, head: '', note: '', failHead: '', failSince: 0});
+      return this.state(r.key, number);
+    } finally {
+      if (this.enabling.get(id) === request) this.enabling.delete(id);
+    }
   }
 
   async tick() {
@@ -327,7 +340,7 @@ export class PrAutoFix {
     this.running = true;
     try {
       for (const watch of Object.values(this.load())) {
-        if (!watch.on) continue;
+        if (watch?.on !== true || !watch.generation) continue;
         try { await this.check(watch); }
         catch (error) { this.log(`看不了 PR #${watch.number}：${redact(error?.message || error).slice(0, 200)}`); }
       }
@@ -352,7 +365,7 @@ export class PrAutoFix {
       if (!pending && rollup.every(passed) && rollup.some(c => (c.conclusion || c.state) === 'SUCCESS') && (watch.tries || watch.note)) update({tries: 0, note: '', failHead: '', failSince: 0});
       return;
     }
-    if (!pr.headRefOid || pr.headRefOid === watch.head) return;
+    if (!pr.headRefOid || pr.headRefOid === watch.head || watch.sentHeads?.includes(pr.headRefOid)) return;
     const since = watch.failHead === pr.headRefOid && watch.failSince ? watch.failSince : this.now();
     if (pending && this.now() - since < this.settleMs) return update({failHead: pr.headRefOid, failSince: since});
     const tries = watch.tries + 1;
@@ -371,7 +384,7 @@ export class PrAutoFix {
         this.isBusy(key) || this.isLocked(key) || this.flow.where({sessionKey: key}, PANEL).scope?.root !== cwd) return;
     // Reserve the attempt durably before the RPC, even when its acknowledgment is lost.
     const on = tries < AUTOFIX_MAX;
-    update({tries, on, head: pr.headRefOid, failHead: '', failSince: 0,
+    update({tries, on, head: pr.headRefOid, sentHeads: [...(watch.sentHeads || []), pr.headRefOid].slice(-AUTOFIX_MAX), failHead: '', failSince: 0,
       note: on ? `已请求第 ${tries} 次自动修。` : '已请求第 3 次自动修，自动修已停下。'});
     await this.send(key, autoFixMessage({number}), `pinkie-autofix-${number}-${pr.headRefOid}`);
   }

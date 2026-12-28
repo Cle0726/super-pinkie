@@ -322,3 +322,31 @@ test('自动修丢回执或重启不重复派发，重复开启不清零，取�
   pr.isCrossRepository = true;
   await assert.rejects(restart().set(opts), /当前分支/);
 });
+
+test('开启期间点关闭后，迟到的 GitHub 响应不能重开自动修', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-cancel-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const {flow} = harness();
+  const params = {sessionKey:KEY, number:7};
+  const waiting = Promise.withResolvers(), started = Promise.withResolvers();
+  flow.json = () => { started.resolve(); return waiting.promise; };
+  const auto = new PrAutoFix({flow, file:path.join(dir,'watch.json')});
+  const opening = auto.set({...params, on:true});
+  await started.promise;
+  await auto.set({...params, on:false});
+  waiting.resolve(PR);
+  assert.equal((await opening).on, false);
+  assert.equal(auto.state(KEY,7).on, false);
+});
+
+test('PR 回到已处理过的提交不重复请求自动修', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-repeat-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const pr = {...PR, statusCheckRollup:[{conclusion:'FAILURE'}]};
+  const {flow} = harness({pr});
+  let sent = 0;
+  const auto = new PrAutoFix({flow, file:path.join(dir,'watch.json'), send:async () => { sent++; }});
+  await auto.set({sessionKey:KEY, number:7, on:true});
+  for (const head of ['a','b','a']) { pr.headRefOid = head; await auto.tick(); }
+  assert.equal(sent, 2);
+});
