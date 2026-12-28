@@ -61,6 +61,20 @@ def phone_status(run, built):
     return f"手机包：{'和'.join(labels)}{note}。"
 
 
+def phone_line(base, commit):
+    """Never stops the computer release, not even when the phone run cannot be read."""
+    try:
+        runs = json.loads(gh(f"{base}/actions/workflows/release-phone.yml/runs?head_sha={commit}&per_page=30"))
+        run = phone_packages.latest_run(runs["workflow_runs"], commit)
+        built = set()
+        if run and run["status"] == "completed":
+            listed = json.loads(gh(f"{base}/actions/runs/{run['id']}/artifacts?per_page=100"))
+            built = {item["name"] for item in listed["artifacts"]}
+    except (subprocess.SubprocessError, ValueError, KeyError) as error:
+        return f"手机包：状态读不到（{type(error).__name__}）。"
+    return phone_status(run, built)
+
+
 def tag_message(version, run_id, platforms):
     return f"Super Pinkie v{version}\n\nCandidate-Run: {run_id}\nCandidate-Platforms: {platforms}\n"
 
@@ -94,13 +108,7 @@ def main():
     verified_candidate.validate_metadata(run, jobs, artifacts, repository=REPOSITORY, commit=run["head_sha"],
                                          run_id=run["id"], platforms=platforms)
     print("平台：" + ("Windows 和 Mac" if mac else "只有 Windows"))
-    phone_runs = json.loads(gh(f"{base}/actions/workflows/release-phone.yml/runs?head_sha={run['head_sha']}&per_page=30"))
-    phone_run = phone_packages.latest_run(phone_runs["workflow_runs"], run["head_sha"])
-    built = set()
-    if phone_run and phone_run["status"] == "completed":
-        listed = json.loads(gh(f"{base}/actions/runs/{phone_run['id']}/artifacts?per_page=100"))
-        built = {item["name"] for item in listed["artifacts"]}
-    print(phone_status(phone_run, built))
+    print(phone_line(base, run["head_sha"]))
     if not args.publish:
         return 0
     tag = json.loads(gh(f"{base}/git/tags", "--input", "-", payload=json.dumps({
