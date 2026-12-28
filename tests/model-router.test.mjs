@@ -11,6 +11,7 @@ import {
   createModelRouter,
   defaultFallbacksForModel,
   defaultTimeoutForModel,
+  estimateRequestInputTokens,
   isLightweightModel,
   LIGHTWEIGHT_SAFETY_CHAIN,
   UNIVERSAL_CHAT_SAFETY_NET,
@@ -1112,6 +1113,77 @@ test('model-router: transient New-API 403 Database error retries primary model w
     assert.equal(r.headers.get('x-pinkie-served-model'), 'gpt-6.3-astra');
     assert.equal((await r.json()).choices[0].message.content, 'DB_RETRY_OK');
     assert.equal(router.listState().cooldowns.length, 0, 'transient DB lock must not cool down primary model');
+  } finally {
+    await app.close();
+    await new Promise(r => mockUpstream.close(r));
+  }
+});
+
+test('model-router: Chinese-aware context estimation skips smaller-window fallbacks and rescues primary context overflow onto larger-window models without cooldown', async () => {
+  // 1. 中文 20 万字（~600KB UTF-8）必须估算 > 300K token，绝不按 rawBuf/4 低估成 150K；且 base64 图片不虚增文本估算
+  const zhBig = Buffer.from(JSON.stringify({model: 'claude-opus-5-5', messages: [{role: 'user', content: '测'.repeat(200_000)}]}));
+  assert.ok(estimateRequestInputTokens(zhBig) > 300_000, `Chinese 200k chars should estimate >300k tokens, got ${estimateRequestInputTokens(zhBig)}`);
+  const imgTiny = Buffer.from(JSON.stringify({model: 'gpt-6.3-astra', messages: [{role: 'user', content: [{type: 'text', text: '看图'}, {type: 'image_url', image_url: {url: 'data:image/png;base64,' + 'A'.repeat(1_200_000)}}]}]}));
+  assert.ok(estimateRequestInputTokens(imgTiny) < 5_000, `base64 image payload should not inflate text estimate, got ${estimateRequestInputTokens(imgTiny)}`);
+
+  const seen = [];
+  const mockUpstream = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    seen.push(body.model);
+    if (body.model === 'claude-opus-5-5') {
+      res.writeHead(503, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {message: 'overloaded'}}));
+      return;
+    }
+    if (body.model === 'gpt-6.3-astra') {
+      res.writeHead(400, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {code: 'context_length_exceeded', message: 'This model maximum context length is 272000 tokens.'}}));
+      return;
+    }
+    if (body.model === 'qwen4-max') {
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({id: 'chatcmpl-1m', choices: [{message: {role: 'assistant', content: 'BIG_CTX_OK'}}]}));
+      return;
+    }
+    res.writeHead(502, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({error: {message: `unexpected fallback ${body.model}`}}));
+  });
+  await new Promise(r => mockUpstream.listen(0, '127.0.0.1', r));
+  const upPort = mockUpstream.address().port;
+
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  const router = createModelRouter({db, relayBase: `http://127.0.0.1:${upPort}`});
+  // 自定义规则故意把 272K 的 gpt-6.3-astra 与 128K 的 spark-x2.6 排在 1M 的 qwen4-max 前面，验证路由器 0ms 跳过装不下的小窗口模型
+  router.saveRule({model: 'claude-opus-5-5', timeoutMs: 30_000, cooldownMs: 60_000, fallbacks: ['spark-x2.6', 'gpt-6.3-astra', 'qwen4-max']});
+  const fakeRelay = {members: async () => [], usage: async () => [], byDay: () => [{requests: 0, tokens: 0, cost: 0}], byModel: () => []};
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter: router});
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const port = app.server.address().port;
+
+  try {
+    // 2. 1M 长对话失败降级：必须直接跳过 128K spark-x2.6 和 272K gpt-6.3-astra，一步落到 1M qwen4-max
+    const r1 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-pro', 'Content-Type': 'application/json'},
+      body: zhBig,
+    });
+    assert.equal(r1.status, 200);
+    assert.equal(r1.headers.get('x-pinkie-served-model'), 'qwen4-max');
+    assert.deepEqual(seen, ['claude-opus-5-5', 'qwen4-max'], `smaller-window fallbacks must be skipped in 0ms, saw: ${JSON.stringify(seen)}`);
+
+    // 3. 主模型 272K gpt-6.3-astra 自身报 context_length_exceeded -> 自动救场切到更大窗口 1M qwen4-max，且绝不冷却 gpt-6.3-astra
+    seen.length = 0;
+    const r2 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-pro', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'gpt-6.3-astra', stream: false, messages: [{role: 'user', content: 'simulate overflow'}]}),
+    });
+    assert.equal(r2.status, 200);
+    assert.equal(r2.headers.get('x-pinkie-served-model'), 'qwen4-max');
+    assert.ok(!router.listState().cooldowns.some(c => c.model === 'gpt-6.3-astra'), 'context overflow must not cool down primary model');
   } finally {
     await app.close();
     await new Promise(r => mockUpstream.close(r));

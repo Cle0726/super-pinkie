@@ -282,6 +282,27 @@ function freeFirst(list) {
 // 账号额度用完或登录失效，几十秒内不会自己好，冷却久一点，免得每次都先撞一遍。
 const EXHAUSTED_RE = /out of credits|usage_limit|usage limit|auth_unavailable|no auth available|refused the sign-in|invalid_grant|insufficient balance|credentials.*cooling down|accounts are cooling down|没有可用|账号均请求失败|has ended/i;
 
+// 上下文超长报错特征：在降级候选上命中时绝不计冷却/重试次数，直接跳去更大窗口模型；
+// 在主模型上命中时，仅允许切向严格更大窗口的备模（绝不平级或往小窗口盲试）。
+const CONTEXT_OVERFLOW_RE = /context_length_exceeded|maximum context length|context window|too many tokens|prompt is too long|input is too long|exceeds.*(?:context|token|max)|token limit|上下文.*超|超出.*上下文/i;
+
+// 估算请求正文实际输入 token（区分 ASCII ~4B/tok 与中文等 UTF-8 多字节 ~2B/tok，剥离 base64 图片避免误判，留 10% 余量）
+export function estimateRequestInputTokens(rawBuf) {
+  if (!rawBuf || !rawBuf.length) return 0;
+  let buf = rawBuf;
+  if (rawBuf.includes(';base64,')) {
+    const stripped = rawBuf.toString('utf8').replace(/;base64,[A-Za-z0-9+/=]{64,}/g, ';base64,');
+    buf = Buffer.from(stripped, 'utf8');
+  }
+  let ascii = 0;
+  let multi = 0;
+  for (let i = 0; i < buf.length; i++) {
+    if (buf[i] < 0x80) ascii++;
+    else multi++;
+  }
+  return Math.ceil((ascii / 4 + multi / 2) * 1.1);
+}
+
 // New-API SQLite 并发写锁瞬时报错（常以 HTTP 403/500 返回），属于中转库短暂拥堵，绝非用户权限拒绝或模型故障
 const TRANSIENT_DB_ERROR_RE = /database error|database is locked|sqlite_busy|too many connections|deadlock/i;
 
@@ -359,11 +380,15 @@ export function isClientAuthOrTierRejection(status, bodyText) {
   if (status === 404 && /not configured for group|not in |无权|no permission|group/i.test(msg)) {
     return {clientReject: true, fatalAuth: false, tierDenied: true};
   }
+  // 上下文超长（400 / 413）：在备模上免费跳过不记冷却；在主模型上允许切向严格更大窗口备模救场
+  if ((status === 400 || status === 413) && (code === 'context_length_exceeded' || CONTEXT_OVERFLOW_RE.test(msg))) {
+    return {clientReject: true, fatalAuth: false, tierDenied: false, contextOverflow: true};
+  }
   // 真实请求参数错误（400 且并非上游账号/配额/限流封装的 400）
   if (status === 400 && !/upstream|上游|overloaded|cooling|capacity|rate.?limit|quota|credit|积分|打卡|sign.?in|refresh token|account|账号|has ended|deprecated|retired/i.test(msg)) {
-    return {clientReject: true, fatalAuth: false, tierDenied: false};
+    return {clientReject: true, fatalAuth: false, tierDenied: false, contextOverflow: false};
   }
-  return {clientReject: false, fatalAuth: false, tierDenied: false};
+  return {clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
 }
 
 export function classifyAttemptFailure(status, bodyText) {
@@ -372,9 +397,9 @@ export function classifyAttemptFailure(status, bodyText) {
   const errDb = parseErrorJson(bodyText);
   const msgDb = String(errDb?.message || bodyText || '');
   if (TRANSIENT_DB_ERROR_RE.test(msgDb)) {
-    return {retryable: true, transientRelayDb: true, clientReject: false, fatalAuth: false, tierDenied: false};
+    return {retryable: true, transientRelayDb: true, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
   }
-  if (RETRYABLE_STATUS.has(status)) return {retryable: true, clientReject: false, fatalAuth: false, tierDenied: false};
+  if (RETRYABLE_STATUS.has(status)) return {retryable: true, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
   // 上游渠道自身的 401/402/403/404/400（如 AWS Quick 登录过期 401、a6api 未打卡 403、zrouter 免费模型下线 404、上游欠费 402）
   if (status === 400 || status === 401 || status === 402 || status === 403 || status === 404) {
     const err = parseErrorJson(bodyText);
@@ -382,10 +407,10 @@ export function classifyAttemptFailure(status, bodyText) {
     const msg = String(err?.message || bodyText || '');
     if (type === 'upstream_error' || type === 'not_found_error' ||
       /upstream|上游|amazon quick|refused the sign-in|invalid_grant|打卡|has ended|cooling|no.?account|账号|积分|credit|provider|rate.?limit|capacity|temporarily|unavailable|deprecated|retired|overloaded/i.test(msg)) {
-      return {retryable: true, clientReject: false, fatalAuth: false, tierDenied: false};
+      return {retryable: true, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
     }
   }
-  return {retryable: false, clientReject: false, fatalAuth: false, tierDenied: false};
+  return {retryable: false, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
 }
 
 function tokenScopeOf(headers) {
@@ -719,8 +744,9 @@ export function createModelRouter({
         transientRelayDb: Boolean(cls.transientRelayDb),
         fatalAuth: cls.fatalAuth,
         tierDenied: cls.tierDenied,
+        contextOverflow: Boolean(cls.contextOverflow),
         status: res.status,
-        reason: cls.transientRelayDb ? `HTTP ${res.status} (relay_db_busy)` : `HTTP ${res.status}`,
+        reason: cls.transientRelayDb ? `HTTP ${res.status} (relay_db_busy)` : cls.contextOverflow ? `HTTP ${res.status} (context_overflow)` : `HTTP ${res.status}`,
         body: text,
         contentType: ct,
       };
@@ -931,7 +957,9 @@ export function createModelRouter({
     ordered = ordered.slice(0, maxCandidates);
 
     const reqStart = now();
-    const hasInlineMedia = rawBuf.includes(';base64,');
+    const estimatedTokens = isImagePath ? 0 : estimateRequestInputTokens(rawBuf);
+    const primaryCtx = resolveModelSpec(effectiveModel)?.contextWindow || 0;
+    let minRequiredCtx = estimatedTokens;
     const deadlineMs = isStream && !isImagePath ? Math.min(streamDeadlineMs, totalDeadlineMs) : totalDeadlineMs;
     const triedChain = [];
     let activeAttempts = 0;
@@ -950,8 +978,9 @@ export function createModelRouter({
       // 中控台里手动设过超时的模型听手动的。
       const waitMs = isStream && !isImagePath && !candRule.custom ? Math.min(baseTimeout, streamFirstTokenTimeout(candidate, rawBuf.length)) : baseTimeout;
       const attemptTimeout = i === 0 ? waitMs : Math.min(waitMs, remainBudget);
-      // 输入明显装不下的备用模型直接跳过（按 4 字节 1 个词粗估，带图片的不估）。
-      if (i > 0 && !isPrimary && !hasInlineMedia && rawBuf.length / 4 > (resolveModelSpec(candidate)?.contextWindow || Infinity)) continue;
+      // 备模窗口装不下当前上下文（含中文多字节估算或上一跳实测超长门槛）直接 0ms 跳过，绝不往小窗口模型硬塞
+      const candCtx = resolveModelSpec(candidate)?.contextWindow || Infinity;
+      if (i > 0 && !isPrimary && minRequiredCtx > 0 && candCtx < minRequiredCtx) continue;
       triedChain.push(candidate);
       let attempt = await tryOneAttempt({
         pathname, headers, bodyObj, candidateModel: candidate, requestedModel,
@@ -1056,6 +1085,17 @@ export function createModelRouter({
         res.writeHead(attempt.status, {'Content-Type': attempt.contentType, 'Cache-Control': 'no-store'});
         res.end(attempt.body);
         return;
+      }
+      // 主模型上下文超长：仅当后续存在严格更大窗口备模时救场（不记主模型冷却）；否则原样返回 400
+      if (attempt.contextOverflow) {
+        if (candCtx < Infinity) minRequiredCtx = Math.max(minRequiredCtx, candCtx + 1);
+        const hasLarger = ordered.slice(i + 1).some(m => (resolveModelSpec(m)?.contextWindow || 0) >= Math.max(minRequiredCtx, primaryCtx + 1));
+        if (isPrimary && !hasLarger) {
+          res.writeHead(attempt.status, {'Content-Type': attempt.contentType, 'Cache-Control': 'no-store'});
+          res.end(attempt.body);
+          return;
+        }
+        continue;
       }
       // 主模型返回用户鉴权/分组无权/真实参数错：原样返回，绝不越权兜底
       if (isPrimary && !attempt.retryable) {
