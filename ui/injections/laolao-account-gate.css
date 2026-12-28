@@ -4,7 +4,7 @@
   --rose: #822744; --fill: #822744; --wash: rgba(130, 39, 68, 0.055); --field: rgba(255, 253, 248, 0.56); --good: #32654d;
   --song: "Songti SC", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", STSong, SimSun, serif;
   --display: PinkieCormorant, "Cormorant Garamond", Georgia, "Times New Roman", serif;
-  position: fixed; inset: 0; z-index: 2147482900; overflow-y: auto; overflow-x: hidden;
+  position: fixed; inset: 0; z-index: 2147482900; isolation: isolate; overflow-y: auto; overflow-x: hidden;
   background: var(--paper); color: var(--ink);
   font: 15px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
 }
@@ -22,7 +22,7 @@ html[data-theme-mode="dark"] #pinkie-account-gate {
 #pinkie-account-gate .pinkie-gate__symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
 #pinkie-account-gate .pinkie-gate__atmos,
 #pinkie-account-gate .pinkie-gate__atmos div,
-#pinkie-account-gate .pinkie-gate__atmos::before { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+#pinkie-account-gate .pinkie-gate__atmos::before { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
 #pinkie-account-gate .pinkie-gate__atmos::before {
   content: "";
   background: linear-gradient(121deg, transparent 12%, rgba(255, 255, 255, 0.4) 20%, transparent 27%, rgba(255, 255, 255, 0.4) 44%, transparent 56%),
@@ -52,7 +52,7 @@ html[data-theme-mode="dark"] #pinkie-account-gate .pinkie-gate__drop {
 }
 
 #pinkie-account-gate .pinkie-gate__frame {
-  position: relative; z-index: 1; width: min(1110px, 88%); margin: 0 auto; min-height: 100%;
+  width: min(1110px, 88%); margin: 0 auto; min-height: 100%;
   display: flex; flex-direction: column;
 }
 #pinkie-account-gate svg {
@@ -96,15 +96,15 @@ html[data-theme-mode="dark"] #pinkie-account-gate .pinkie-gate__drop {
 #pinkie-account-gate .pinkie-gate__main { flex: 1; display: grid; align-items: center; padding: 36px 0; }
 #pinkie-account-gate .pinkie-gate__grid { display: grid; grid-template-columns: 1fr 1px 1fr; align-items: center; }
 #pinkie-account-gate .pinkie-gate__cover { display: grid; justify-items: center; gap: 22px; padding-right: 10%; }
-#pinkie-account-gate .pinkie-gate__wordmark { white-space: nowrap; font: italic 500 clamp(50px, 6.2vw, 86px)/1 var(--display); letter-spacing: -0.04em; }
-#pinkie-account-gate .pinkie-gate__wordmark i { color: var(--rose); font-style: italic; }
+#pinkie-account-gate .pinkie-gate__wordmark { white-space: nowrap; font: 400 clamp(50px, 6.2vw, 86px)/1 var(--display); letter-spacing: -0.06em; }
+#pinkie-account-gate .pinkie-gate__wordmark i { color: var(--rose); font-style: italic; letter-spacing: -0.05em; }
 #pinkie-account-gate .pinkie-gate__art { width: min(88%, 380px, 46vh); position: relative; }
-#pinkie-account-gate .pinkie-gate__cover img { display: block; width: 100%; height: auto; filter: contrast(1.05); mix-blend-mode: multiply; }
-#pinkie-account-gate .pinkie-gate__desk,
-#pinkie-account-gate[data-view="login"] .pinkie-gate__letter,
-#pinkie-account-gate[data-view="done"] .pinkie-gate__letter { display: none; }
-#pinkie-account-gate[data-view="login"] .pinkie-gate__desk,
-#pinkie-account-gate[data-view="done"] .pinkie-gate__desk { display: block; }
+#pinkie-account-gate .pinkie-gate__cover img { display: block; width: 100%; height: auto; filter: contrast(1.06); mix-blend-mode: multiply; }
+#pinkie-account-gate .pinkie-gate__cover .pinkie-gate__desk,
+#pinkie-account-gate[data-view="login"] .pinkie-gate__cover .pinkie-gate__letter,
+#pinkie-account-gate[data-view="done"] .pinkie-gate__cover .pinkie-gate__letter { display: none; }
+#pinkie-account-gate[data-view="login"] .pinkie-gate__cover .pinkie-gate__desk,
+#pinkie-account-gate[data-view="done"] .pinkie-gate__cover .pinkie-gate__desk { display: block; }
 #pinkie-account-gate .pinkie-gate__glow { display: none; }
 #pinkie-account-gate[data-view="login"] .pinkie-gate__glow,
 #pinkie-account-gate[data-view="done"] .pinkie-gate__glow {
