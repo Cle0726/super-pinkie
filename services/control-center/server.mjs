@@ -784,6 +784,9 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     }
   });
   server.requestTimeout = 600_000;
+  // Must stay above Nginx upstream/client keepalive_timeout (65s) so pooled keep-alive sockets are never closed mid-turn at Node's 5s default.
+  server.keepAliveTimeout = 75_000;
+  server.headersTimeout = 80_000;
   return {server, close: async () => {
     if (browser) await browser.closeAll().catch(() => {});
     if (mailBridge) await mailBridge.close().catch(() => {});

@@ -251,13 +251,14 @@ export function defaultTimeoutForModel(model, isImagePath = false) {
   return 120_000;
 }
 
-// 流式请求的首字等待（12-28 按线上实测定：轻量模型多在 1-10 秒出字，旗舰 2-35 秒）。
-// 到点没出字就换下一个，不再干等一两分钟；输入很长时按体积放宽。Gemini 系列本来就慢，保持原来的等待。
+// 流式请求的首字等待（12-28 按线上实测定：轻量模型短对话多在 1-10 秒出字，10 万 token 长上下文 prefill 可达 25-30 秒）。
+// 到点没出字就换下一个，不再干等一两分钟；输入很长时按字节与中文估算 token 双指标放宽，避免长任务做到一半误杀。Gemini 系列本来就慢，保持原来的等待。
 // 非流式要等整段写完，仍用 defaultTimeoutForModel。
-export function streamFirstTokenTimeout(model, bodyBytes = 0) {
+export function streamFirstTokenTimeout(model, bodyBytes = 0, estimatedTokens = 0) {
   const m = String(model || '').toLowerCase();
   if (/^gemini-(?:web|4|helium)/.test(m)) return defaultTimeoutForModel(m);
-  const extra = Math.min(30_000, Math.floor(bodyBytes / 100_000) * 10_000);
+  const scaleUnits = Math.max(Math.floor(bodyBytes / 100_000), Math.floor(estimatedTokens / 30_000));
+  const extra = Math.min(60_000, scaleUnits * 15_000);
   if (isLightweightModel(m)) return 15_000 + extra;
   if (/opus|sonnet|gpt-5\.|gpt-6|dot-|cue-|hark-|muse-|aws-smart|reasoning|codex/.test(m)) return 90_000 + extra;
   return 45_000 + extra;
@@ -976,7 +977,7 @@ export function createModelRouter({
       // 降级候选保留充足思考等待时间（文本 120s / 生图 180s），保持思考开启不误杀
       const baseTimeout = isPrimary ? candRule.timeoutMs : Math.min(candRule.timeoutMs, isImagePath ? 180_000 : 120_000);
       // 中控台里手动设过超时的模型听手动的。
-      const waitMs = isStream && !isImagePath && !candRule.custom ? Math.min(baseTimeout, streamFirstTokenTimeout(candidate, rawBuf.length)) : baseTimeout;
+      const waitMs = isStream && !isImagePath && !candRule.custom ? Math.min(baseTimeout, streamFirstTokenTimeout(candidate, rawBuf.length, estimatedTokens)) : baseTimeout;
       const attemptTimeout = i === 0 ? waitMs : Math.min(waitMs, remainBudget);
       // 备模窗口装不下当前上下文（含中文多字节估算或上一跳实测超长门槛）直接 0ms 跳过，绝不往小窗口模型硬塞
       const candCtx = resolveModelSpec(candidate)?.contextWindow || Infinity;

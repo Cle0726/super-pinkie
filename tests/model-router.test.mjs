@@ -13,6 +13,7 @@ import {
   defaultTimeoutForModel,
   estimateRequestInputTokens,
   isLightweightModel,
+  streamFirstTokenTimeout,
   LIGHTWEIGHT_SAFETY_CHAIN,
   UNIVERSAL_CHAT_SAFETY_NET,
   UNIVERSAL_IMAGE_SAFETY_NET,
@@ -1188,4 +1189,20 @@ test('model-router: Chinese-aware context estimation skips smaller-window fallba
     await app.close();
     await new Promise(r => mockUpstream.close(r));
   }
+});
+
+test('server & model-router: keepAliveTimeout exceeds Nginx 65s and long-context lightweight TTFB scales by Chinese tokens', async () => {
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  const fakeRelay = {members: async () => [], usage: async () => [], byDay: () => [{requests: 0, tokens: 0, cost: 0}], byModel: () => []};
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}});
+  try {
+    assert.ok(app.server.keepAliveTimeout >= 75_000, `keepAliveTimeout must exceed Nginx 65s, got ${app.server.keepAliveTimeout}`);
+    assert.ok(app.server.headersTimeout > app.server.keepAliveTimeout, 'headersTimeout must exceed keepAliveTimeout');
+  } finally {
+    await app.close();
+  }
+  assert.equal(streamFirstTokenTimeout('hy4-flash', 2_000, 500), 15_000, 'short prompt still fails fast in 15s');
+  assert.ok(streamFirstTokenTimeout('hy4-flash', 180_000, 100_000) >= 60_000, '100K-token Chinese context must not be aborted at 25s');
+  assert.ok(streamFirstTokenTimeout('deepseek-v4.1-flash', 250_000, 110_000) >= 60_000, '110K-token multi-step context gets generous prefill window');
 });
