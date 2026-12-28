@@ -11,16 +11,17 @@ const OLD = 'agent:main:pinkie-phone-11111111-2222-3333-4444-555555555555';
 
 // 内核那边的会话名单，只模拟用到的几个方法。
 function kernel(clock = () => 0) {
-  const sessions = new Map(), sent = [];
+  const sessions = new Map(), sent = [], named = [];
   const used = (label, key) => [...sessions.values()].some(row => row.label === label && row.key !== key);
   const rpc = async (method, p) => {
     if (method === 'sessions.list') return {sessions: [...sessions.values()].filter(row => Boolean(row.archived) === (p.archived === true))};
     if (method === 'sessions.create') { if (used(p.label)) throw new Error('label already in use: x'); sessions.set(p.key, {key: p.key, label: p.label, updatedAt: clock()}); return {key: p.key}; }
     if (method === 'sessions.patch') { if (p.label && used(p.label, p.key)) throw new Error('label already in use: x'); Object.assign(sessions.get(p.key), p.label ? {label: p.label} : {}, 'archived' in p ? {archived: p.archived} : {}); return {}; }
+    if (method === 'pinkie.session.rename') { if (used(p.title, p.key)) throw new Error('label already in use: x'); Object.assign(sessions.get(p.key), {label: p.title}); named.push(p.title); return {}; }
     if (method === 'chat.send') { sent.push(p); return {}; }
     return [];
   };
-  return {sessions, sent, rpc};
+  return {sessions, sent, named, rpc};
 }
 function rig(t) {
   let at = 1_000_000; const k = kernel(() => at), asks = [], file = path.join(temp(t), 'rooms.json');
@@ -62,6 +63,7 @@ test('rooms: working, waiting, failed and unread follow the runs, and survive a 
 test('rooms: rename, archive, restore and remove; a busy one is not archived; other chats cannot be touched', async t => {
   const r = rig(t), {room: {key}} = await r.rooms.create({title: '港赛'}); await r.rooms.create({title: '作业'});
   assert.equal((await r.rooms.change({key, action: 'rename', title: '香港比赛'})).room.title, '香港比赛');
+  assert.deepEqual(r.named, ['港赛', '作业', '香港比赛'], '短名字也登记成用户起的，自动起标题不会盖掉');
   await assert.rejects(r.rooms.change({key, action: 'rename', title: '作业'}), /同名/);
   r.rooms.began(key, 'a'); await assert.rejects(r.rooms.change({key, action: 'archive'}), /正在干活/); r.rooms.ended(key, {success: true}, 'a');
   assert.equal((await r.rooms.change({key, action: 'archive'})).room.archived, true);

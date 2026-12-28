@@ -74,6 +74,8 @@ export function createRooms({file, rpc, waiting = async () => [], now = Date.now
     const key = `${AGENT}pinkie-phone-${uuid()}`;
     try { await rpc('sessions.create', {agentId: 'main', key, label: title}); }
     catch (error) { throw taken(error) ? plain('这个名字已经有别的对话在用，换一个。') : error; }
+    // 登记成用户起的名：自动起标题把不足 4 个字的名字当没起名，「港赛」会被第一句话盖掉。
+    await rpc('pinkie.session.rename', {key, title}).catch(() => {});
     note(key, {title, about: text(params.about, 200), updatedAt: now()});
     return {room: show(key, null, read()[key], new Set(), false), existed: false};
   }
@@ -87,7 +89,7 @@ export function createRooms({file, rpc, waiting = async () => [], now = Date.now
       case 'rename': {
         const title = text(params.title, MAX_TITLE + 1);
         if (!title || Array.from(title).length > MAX_TITLE) throw plain(`名字要写 1 到 ${MAX_TITLE} 个字。`);
-        try { await rpc('sessions.patch', {key, agentId: 'main', label: title}); }
+        try { await rpc('pinkie.session.rename', {key, title}); }
         catch (error) { throw taken(error) ? plain('已经有同名的对话了。') : error; }
         note(key, {title}); return {room: await find(key, true)};
       }
