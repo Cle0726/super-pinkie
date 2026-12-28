@@ -243,7 +243,11 @@ def todo_tour():
     press('Pay dorm fee'); wait('^删除$', '修改'); time.sleep(1); shot('23-todos-editor')
     press('删除'); tap(wait('^撤销$', '删掉能撤销')); wait('^Pay dorm fee$', '删掉的回来了')
     press('记一件'); wait('^什么事$', '空白的编辑'); time.sleep(1); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.2)
-    adb('shell', 'input', 'swipe', '700', '200', '700', '1700', '500'); time.sleep(1.5)
+    shot('24-todos-before-pull')
+    adb('shell', 'input', 'swipe', '700', '230', '700', '1700', '500'); time.sleep(3)
+    if has('记一件') or has('下一件'):
+        print('✗ 下拉一次没缩回待办页'); shot('25-todos-pull-failed')
+        adb('shell', 'input', 'swipe', '700', '230', '700', '2200', '900'); time.sleep(3)
     wait('^电脑在线$', '下拉缩回首页')
     press('菜单'); press('待办'); wait('^Math homework$', '再进来还在'); time.sleep(1); press('返回'); time.sleep(1.5)
     finish_clip(clip)
