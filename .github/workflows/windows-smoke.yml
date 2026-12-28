@@ -138,7 +138,7 @@ jobs:
       - name: Run smoke test
         shell: pwsh
         run: |
-          $arguments = @('tools\windows-smoke\smoke.py', '--app', 'smoke-app', '--out', 'smoke-out', '--strict', '--upstream-probe')
+          $arguments = @('tools\windows-smoke\smoke.py', '--app', 'smoke-app', '--out', 'smoke-out', '--strict')
           if ($env:PACKAGE -ne 'release') { $arguments += '--metre-sidebar' }
           if (Test-Path smoke-old) { $arguments += @('--old-app', 'smoke-old') }
           if ($env:OLD_TAG -eq 'metre-only') { $arguments += '--metre-sidebar-only' }

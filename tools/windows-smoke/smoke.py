@@ -741,7 +741,11 @@ def scenario(label, exe, profile, out, old_exe=None, *, metre_roles=False):
             preserved = seed_metre_user_data(exe, profile)
         # Judge the new version on its own log lines only.
         shutil.rmtree(profile / "local/SuperPinkie/logs", ignore_errors=True)
-    process, ready, seconds = launch(exe, env, out, label)
+    run_env = dict(env, NODE_OPTIONS="--inspect=127.0.0.1:0", OPENCLAW_DIAGNOSTICS="1",
+                   OPENCLAW_DIAGNOSTICS_TIMELINE_PATH=str((out / f"{label}-timeline.jsonl").resolve()))
+    process, ready, seconds = launch(exe, run_env, out, label)
+    from upstream_probe import start_gateway_profiler, stop_gateway_profiler
+    profiler = start_gateway_profiler(exe, profile / "local/SuperPinkie/logs/gateway.log", 0, out)
     summary.update({"gateway_ready": ready, "seconds": seconds})
     try:
         if ready:
@@ -769,6 +773,7 @@ def scenario(label, exe, profile, out, old_exe=None, *, metre_roles=False):
     except Exception as error:
         summary["error"] = repr(error)
     finally:
+        stop_gateway_profiler(profiler)
         summary["files"] = collect_files(profile, out, label)
         kill_app(exe.parent)
     modes = summary.get("ui", {}).get("modes", {})
