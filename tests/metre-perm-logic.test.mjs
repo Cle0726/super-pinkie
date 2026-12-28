@@ -449,5 +449,5 @@ test('审批还要等多久：秒 / 分 / 时有中文，认不出就保持原�
   }
   await page.evaluate(()=>{document.documentElement.dataset.laolaoMode='classic';});
   const classic=await render(now+120000);
-  assert.equal(classic,'2m 后过期','离开 Metre 不改原生文案');
+  assert.equal(classic,'2 分钟后过期','离开 Metre 也用中文单位');
 });
