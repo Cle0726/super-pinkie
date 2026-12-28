@@ -37,12 +37,15 @@ function readFileOrNull(file) {
   return fs.readFileSync(file);
 }
 
+// Windows 上同一个文件夹有长、短两种写法（RUNNER~1）；native 版统一成长的。
+const realPath = file => fs.realpathSync.native(file);
+
 function insideRoot(root, relative) {
   const target = path.resolve(root, relative);
   if (!target.startsWith(root + path.sep)) throw new Error('路径越出项目');
   let parent = path.dirname(target);
   while (!fs.existsSync(parent)) parent = path.dirname(parent);
-  const real = fs.realpathSync(parent);
+  const real = realPath(parent);
   if (real !== root && !real.startsWith(root + path.sep)) throw new Error('路径越出项目');
   return target;
 }
@@ -166,8 +169,9 @@ export class TaskCopies {
   }
 
   async create(origin) {
-    const top = fs.realpathSync(await text(origin, ['rev-parse', '--show-toplevel']));
-    const inner = path.relative(top, fs.realpathSync(origin));
+    const top = realPath(await text(origin, ['rev-parse', '--show-toplevel']));
+    // 项目文件夹在仓库里的位置问 git 要；两个绝对路径相减，写法不一样时会算错。
+    const inner = (await text(origin, ['rev-parse', '--show-prefix'])).replace(/\/$/, '');
     await runGit(top, ['rev-parse', '--verify', 'HEAD']);
     const untracked = names((await runGit(top, ['ls-files', '--others', '--exclude-standard', '-z'])).stdout)
       .filter(file => !file.endsWith('/') && fs.lstatSync(path.join(top, file), {throwIfNoEntry: false})?.isFile());
@@ -176,7 +180,7 @@ export class TaskCopies {
     const name = `pinkie-${crypto.randomBytes(4).toString('hex')}`;
     const worktree = await this.rpc('worktrees.create', {repoRoot: top, name, baseRef: 'HEAD'});
     try {
-      const copy = fs.realpathSync(worktree.path);
+      const copy = realPath(worktree.path);
       // stash create 要有作者名；这个提交只是搬改动用的，不进任何分支。
       const stash = await text(top, ['-c', 'user.name=pinkie', '-c', 'user.email=pinkie@localhost', 'stash', 'create']);
       if (stash) await runGit(copy, ['stash', 'apply', stash]);

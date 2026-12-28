@@ -150,6 +150,24 @@ test('a task that did not finish is not merged', async t => {
   assert.match(await copies.parentNote(PARENT, () => ''), /没做完/);
 });
 
+test('a project folder inside a repository gets the same folder inside the copy', async t => {
+  const {project, copies, lineage, running} = setup(t);
+  write(project, 'web/index.html', 'before\n');
+  git(project, 'add', '-A');
+  git(project, 'commit', '-qm', 'web');
+  const root = path.join(project, 'web');
+  const binding = {root, name: 'web'};
+  lineage.entries[FIRST] = {parentKey: PARENT};
+  running.add(FIRST);
+  copies.claims.set(FIRST, {parentKey: PARENT, root, at: Date.now()});
+  const chosen = await copies.folderFor(lineage, PARENT, SECOND, binding);
+  assert.notEqual(chosen.path, root);
+  assert.equal(path.basename(chosen.path), 'web');
+  write(chosen.path, 'index.html', 'after\n');
+  await copies.finish(SECOND, true);
+  assert.equal(read(root, 'index.html'), 'after\n');
+});
+
 test('a folder that is not a git repository is shared as before', async t => {
   const {dir, copies, lineage, running, calls} = setup(t);
   const plain = path.join(dir, 'plain');
