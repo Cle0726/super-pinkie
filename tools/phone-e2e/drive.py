@@ -84,6 +84,7 @@ def wait(match, what, seconds=60, scroll=False):
         time.sleep(1)
     shot('failed')
     print('页面上有：', [label(n) for n in nodes() if label(n)])
+    print('闪退记录：', adb('logcat', '-d', '-b', 'crash', '-t', '80', check=False)[-6000:])
     print(adb('logcat', '-d', '-t', '150', '*:W', check=False)[-6000:])
     raise SystemExit(f'没等到：{what}')
 
