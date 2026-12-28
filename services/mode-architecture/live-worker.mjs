@@ -367,12 +367,14 @@ export function createWorker({call, photon, desktopCapture}) {
     return pointer;
   };
 
-  async function tool({tool: name, args: given, cue}) {
+  async function tool({tool: name, args: given, cue, authorizeWrite}) {
     const args = SESSIONLESS.has(name) || given.session !== undefined ? given : {session: ME, ...given};
     const hud = (args.session === ME || SESSIONLESS.has(name)) && typeof cue === 'function';
     if (args.session === ME && name!=='get_guide') await showPointer(hud);
     const sized = /^get_(?:desktop|window)_state$/.test(name) && args.max_image_dimension === undefined ? {max_image_dimension: 1366, ...args} : args;
     if (hud) cue('hold');
+    if (authorizeWrite && (!hud || !(await authorizeWrite())))
+      throw failed('TARGET_UNAVAILABLE','写入前目标已被占用、操作已取消或核验超时。未发送这一步，请先重新查看窗口。');
     // A previous cursor state may belong to another window or command.
     // Never substitute it for a missing receipt. The HUD animates the glide
     // between verified points, and stays docked on control-only operations.
@@ -430,8 +432,26 @@ if (process.send && process.env.PINKIE_LIVE_ROOT) {
     return createWorker({call, photon: require('@silvia-odwyer/photon-node'),
       desktopCapture: process.platform === 'win32' && !endpoint ? windowsDesktop() : undefined});
   };
-  process.on('message', async ({id, useHalo, ...job}) => {
+  // One-shot decisions are tied to this child and this request. Never
+  // reuse a prior permission after an IPC stall or a renderer restart.
+  const approvals=new Map();
+  const recheck=id=>new Promise(resolve=>{
+    const finish=ok=>{clearTimeout(timer);approvals.delete(id);resolve(ok);};
+    const timer=setTimeout(()=>finish(false),2000);
+    approvals.set(id,finish);
+    if(!process.connected)return finish(false);
+    try{process.send({id,checkWindow:true},err=>{if(err)finish(false);});}
+    catch{finish(false);}
+  });
+  process.on('message', async ({id, useHalo, guardWrite, windowDecision, ...job}) => {
+    if(windowDecision!==undefined){
+      const now=Date.now();
+      approvals.get(id)?.(windowDecision===true && Number.isSafeInteger(job.at) &&
+        Number.isSafeInteger(job.until) && job.at<=now && now<job.until && job.until-job.at<=250);
+      return;
+    }
     try {
+      if(guardWrite)job.authorizeWrite=()=>recheck(id);
       const run = await (ready ||= start());
       if (useHalo && process.env.PINKIE_LIVE_POINTER==='1') {
         job.cue = (kind,position) => { if(process.connected)process.send({id,cue:{kind,position}}); };

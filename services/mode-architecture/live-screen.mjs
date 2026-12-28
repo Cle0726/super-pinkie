@@ -168,12 +168,35 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
   };
   const drop = message => { for (const job of waiting.values()) { clearTimeout(job.timer); job.reject(plain(message)); } waiting.clear(); };
   function stop(reason = '画面已停止', {immediate = true} = {}) { invalidateWorker(); clearTimeout(idle); const old = child; child = null; drop(reason); releaseDriver({immediate}); old?.kill(); }
+  // The first check precedes IPC. Recheck after startup and queueing, when
+  // the worker is ready to call the SDK. Only the parent knows the original
+  // immutable target; a child message cannot substitute a different window.
+  async function confirmWindow(proc,id,job) {
+    const guard=job.guard;
+    const current=()=>child===proc && waiting.get(id)===job;
+    const allowed=()=>current() && guard && guard.epoch===epoch && !guard.signal?.aborted &&
+      !halo.paused && guard.deadline>Date.now();
+    if(job.checking)return;
+    job.checking=true;
+    let ok=false;
+    try{
+      if(allowed())ok=await halo.backgroundTarget(guard.target,guard.deadline-Date.now());
+    }catch{ /* no permission on a failed check */ }
+    if(!current())return;
+    const at=Date.now();
+    const permit=ok===true && allowed();
+    try{
+      proc.send({id,windowDecision:permit,at,until:permit?Math.min(guard.deadline,at+250):at},
+        error=>{if(error && current())stop('窗口核验中断，未继续。');});
+    }catch{if(current())stop('窗口核验中断，未继续。');}
+  }
   function open() {
     const proc = child = forkImpl(path.join(path.dirname(fileURLToPath(import.meta.url)), 'live-worker.mjs'), [], {
       env: {...process.env, PINKIE_LIVE_ROOT: root, PINKIE_LIVE_POINTER: pointer ? '1' : '', CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_RS_UPDATE_CHECK: 'false'}, execArgv: [], stdio: ['ignore', 'ignore', pointer ? 'inherit' : 'ignore', 'ipc'], windowsHide: true});
-    proc.on('message', ({id, result, error, cue}) => {
+    proc.on('message', ({id, result, error, cue, checkWindow}) => {
       const job = waiting.get(id);
       if (!job || child !== proc) return;
+      if (checkWindow===true) { void confirmWindow(proc,id,job); return; }
       if (cue) {
         if (pointer) {
           if (cue.kind === 'hold') holdDriver();
@@ -217,9 +240,13 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
         pointerWindow=target;
       }
       const entry = {resolve, reject, timer: null};
+      if(useHalo && !holdBetweenCalls && job.args.delivery_mode==='background'){
+        const {pid,window_id}=job.args;
+        entry.guard={target:{pid,window_id},signal,epoch,deadline:Date.now()+limit};
+      }
       entry.timer = setTimeout(() => { waiting.delete(id); reject(plain('电脑没有及时响应')); stop(); }, limit);
       waiting.set(id, entry);
-      child.send({id, ...job, ...(useHalo ? {useHalo:true} : {})}, error => { if (error && waiting.delete(id)) { clearTimeout(entry.timer); if (!holdBetweenCalls && !waiting.size) releaseDriver(); reject(plain('画面组件没有启动')); } });
+      child.send({...job, id, ...(useHalo ? {useHalo:true} : {}), ...(entry.guard?{guardWrite:true}:{})}, error => { if (error && waiting.delete(id)) { clearTimeout(entry.timer); if (!holdBetweenCalls && !waiting.size) releaseDriver(); reject(plain('画面组件没有启动')); } });
     });
   }
   // A busy WPF provider can return this placeholder as a successful
@@ -241,7 +268,9 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
     if (current!==epoch || options.signal?.aborted || halo.paused) throw plain('已中断，取消控件复查。');
     const remaining=until-Date.now();
     if (remaining<=0) return failed();
-    halo.activity?.('reading');
+    // A retry inside window_wait is still the same timed wait, not a
+    // separate reading stage. Do not reset its elapsed clock.
+    if(!options.polling)halo.activity?.('reading');
     const nextRead=await dispatch(job,{...options,timeoutMs:remaining});
     if (current!==epoch || options.signal?.aborted || unavailable(nextRead) || mismatch(nextRead.data) ||
         nextRead.data?.pid!==pid || nextRead.data.window_id!==window_id) return failed();

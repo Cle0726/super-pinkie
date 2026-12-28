@@ -31,6 +31,10 @@ test('native pause during startup, batch, retry interval and readback; SDK effec
       const proc=fork(...args);
       const send=proc.send.bind(proc);
       proc.send=(msg,cb)=>{
+        if(msg.windowDecision!==undefined){
+          if(msg.windowDecision)assert.equal(received,undefined,'write authorized after pause');
+          return send(msg,cb);
+        }
         assert.ok(received===undefined,'dispatch after pause');
         assert.equal(msg.args.pid,dest.pid);
         assert.equal(msg.args.window_id,dest.window_id);

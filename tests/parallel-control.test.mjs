@@ -699,3 +699,24 @@ test('unconfirmed receipts stop busy feedback, update phone without leaking valu
   live.finished('read','s',{},true,{},'helper-2');
   assert.equal(lines.at(-1),'stage blocked');
 });
+
+test('a provider placeholder during window_wait keeps the same elapsed stage through its single retry',async t=>{
+  const {halo,live,lines,say}=fixture();t.after(()=>halo.close());
+  const sent=[];
+  const child=Object.assign(new EventEmitter(),{kill(){},send(job){
+    sent.push(job);
+    const tree=sent.length===1?"(The UIA provider for hwnd 0x53, class 'Wpf', did not answer. Refresh the window state for controls.)":'- Text "Ready"';
+    this.emit('message',{id:job.id,result:{data:{...target,window_title:'Fixture',snapshot_id:'lab',tree_markdown:tree}}});
+  }});
+  const worker=startWorker({root:'test',pointer:true,holdBetweenCalls:false,halo,forkImpl:()=>child});
+  t.after(()=>worker.stop());
+  const tool=createCuaComputerTool({},undefined,{},worker);
+  const params={action:'window_wait',arguments:{...target,window_title:'Fixture',expect_labels:['Ready'],wait_ms:1500}};
+  await live.gate('computer',params,'s','id');
+  say('visible');
+  const r=await tool.execute('id',params);
+  assert.equal(r.details.state,'already_present',r.details.error);
+  assert.equal(sent.length,2);
+  assert.ok(sent.every(m=>m.tool==='get_window_state' && m.args.include_screenshot===false));
+  assert.deepEqual(lines,['hold','stage waiting']);
+});

@@ -320,12 +320,13 @@ function checkWindow(data, target, title) {
 }
 
 function sessionDriver(driver,end,signal) {
-  return async (tool,args,{allowMissing=false}={})=>{
+  return async (tool,args,{allowMissing=false,polling=false}={})=>{
     if (signal?.aborted || Date.now()>=end) throw Error('已停止或已超时，结果不确定，请重新读取。');
     if (tool==='list_windows') driver.activity?.('locating');
     if (tool==='set_value') driver.activity?.('typing');
     if (tool==='click') driver.activity?.('executing');
-    const result=await driver.run({op:'tool',tool,args:parallelArgs(tool,args)},{timeoutMs:Math.max(1,end-Date.now())});
+    const result=await driver.run({op:'tool',tool,args:parallelArgs(tool,args)},
+      {timeoutMs:Math.max(1,end-Date.now()),...(polling?{polling:true}:{})});
     if (signal?.aborted) throw Error('操作已中断，请先核对结果。');
     if (allowMissing && result.isError) return null;
     if (result.isError || result.data?.steps?.some?.(s=>s.ok===false))
@@ -366,7 +367,7 @@ function names(list,max) {
   return Array.isArray(list) && list.length>0 && list.length<=max && new Set(list).size===list.length &&
     list.every(s=>plainLabel(s,120) && !sensitiveName.test(s));
 }
-function pinnedReader(driver,args,end,signal,options) {
+function pinnedReader(driver,args,end,signal,options,{polling=false}={}) {
   readArgs(args,['pid','window_id','window_title',...options]);
   pinned(args);
   const {pid,window_id,window_title}=args;
@@ -374,7 +375,7 @@ function pinnedReader(driver,args,end,signal,options) {
   const target={pid,window_id};
   const run=sessionDriver(driver,end,signal);
   return async()=>{
-    const data=await run('get_window_state',{...target,include_screenshot:false});
+    const data=await run('get_window_state',{...target,include_screenshot:false},{polling});
     if(Date.now()>=end)throw Error('读取窗口超时，结果未确认。');
     const items=checkWindow(data,target,window_title);
     return {items,tree:data.tree_markdown};
@@ -418,7 +419,7 @@ export async function windowWait(driver,args,end,signal,update) {
       stops.some(s=>expected.includes(s)) || !Number.isSafeInteger(limit) || limit<500 || limit>20000)
     refused('需要 1–4 个完整状态短语 expect_labels，可加不重复的 stop_labels；wait_ms 为 500–20000。');
   const until=Math.min(end,Date.now()+limit);
-  const read=pinnedReader(driver,args,until,signal,['expect_labels','stop_labels','wait_ms']);
+  const read=pinnedReader(driver,args,until,signal,['expect_labels','stop_labels','wait_ms'],{polling:true});
   let reads=0;
   const finish=(state,labels=[])=>({action:'window_wait',state,labels,reads,
     note:'只表示窗口静态文字是否出现，不证明任务或文件成功。未确认先核对，勿重复操作或循环等待。'});
