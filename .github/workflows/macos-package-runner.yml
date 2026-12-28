@@ -9,7 +9,7 @@ on:
     inputs:
       target_ref:
         description: "Exact release tag or commit to package"
-        default: "4f40e840e66b9f4139a94d41d2bf0fc6be6fce3a"
+        default: "acb46fd2ed2b3526c23c4ecc5f2b7ac455b7b7a1"
       old_tag:
         description: "Published macOS baseline tag for isolated migration check"
         default: v2.5.56
@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.target_ref || '4f40e840e66b9f4139a94d41d2bf0fc6be6fce3a' }}
+          ref: ${{ inputs.target_ref || 'acb46fd2ed2b3526c23c4ecc5f2b7ac455b7b7a1' }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -203,6 +203,20 @@ jobs:
           fi
           cp "$cached" "$root/$old_zip"
           unset GH_TOKEN
+          echo "Checking isolated test ports 5255-5257 before mac_probe:"
+          for p in 5255 5256 5257; do
+            pids="$(lsof -nP -tiTCP:$p -sTCP:LISTEN 2>/dev/null || true)"
+            for pid in $pids; do
+              cmd="$(ps -p "$pid" -o command= 2>/dev/null || true)"
+              echo "  port $p held by PID $pid: $cmd"
+              if [[ "$cmd" == *"k5-mac-migration"* || "$cmd" == *"_work/_temp"* || "$cmd" == *"pinkie-runner"* ]]; then
+                echo "  cleaning orphaned isolated runner process PID $pid"
+                kill -TERM "$pid" 2>/dev/null || true
+                sleep 1
+                kill -KILL "$pid" 2>/dev/null || true
+              fi
+            done
+          done
           python3 -u tools/k5-candidate-migration/mac_probe.py --root "$root" --source . \
             --old "$root/$old_zip" --candidate "dist/super-pinkie-macos-$TARGET_VERSION.zip"
       - name: Upload verified signed Mac release ZIP
