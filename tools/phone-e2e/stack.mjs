@@ -32,7 +32,7 @@ async function answer({said, called}) {
   if (said.includes('gesture code')) return {text: '示例如下。\n\n```kotlin\nval deckSample = listOf(1, 2, 3)\nprintln(deckSample)\n```'};
   if (said.includes('gesture short')) return {pieces: ['收到短句。', '继续吧。'], everyMs: 1100};
   if (said.includes('gesture long')) return {text: '长文已收到。'};
-  if (said.includes('burst one')) return {pieces: ['第一条收到。', '继续。'], everyMs: 5500};
+  if (said.includes('burst one')) return {pieces: ['第一条收到。', '继续。'], everyMs: 13000};
   if (said.includes('burst two')) return {text: '第二条收到。'};
   if (said.includes('retry desktop')) return {text: '电脑重试成功。'};
   if (said.includes('retry direct')) return {pieces: ['手机重试成功。', '继续吧。'], everyMs: 1200};
