@@ -277,6 +277,51 @@ def letter_tour():
     finish_clip(clip)
 
 
+def small_night_tour():
+    # Real gateway writes, isolated account. Put the model-independent paths first.
+    press('记忆'); wait('^还没有记忆$', '空的记忆页')
+    for title, pinned in [('Science club meets every Monday', True), ('Blue folder for the physics project', False)]:
+        press('新增记忆'); wait('^记一条$', '记忆编辑')
+        type_in('记忆内容（不存密码或密钥）', title.replace(' ', '%s'))
+        wait('^' + title + '$', '记忆内容完整')
+        if pinned:
+            press('置顶优先参考')
+        press('保存'); wait('^清空$', '记忆落盘')
+        time.sleep(2)
+    shot('33b-memory-filled')
+    press('聊天'); time.sleep(1)
+    menu(); press('资料 ›'); wait('^简洁$', '可编辑回复风格')
+    press('简洁'); press('保存资料')
+    wait('已保存到这台电脑', '保存回复风格'); time.sleep(1); shot('35c-saved')
+    press('返回'); time.sleep(1)
+
+    (work / 'spent').touch()
+    menu(); wait('本周用量已用完', '用量用尽'); shot('12d-no-quota')
+    press('升级'); wait('本周用完了', '额度恢复时间'); time.sleep(1); shot('12e-recovery')
+    press('兑换'); wait('请填写兑换码', '空兑换码'); shot('12f-empty-code')
+    press('返回'); time.sleep(1)
+    (work / 'spent').unlink()
+
+    # Simulate an outage only in this workflow's local test stack.
+    with open(work / 'in', 'w') as pipe:
+        pipe.write('outage 210\n')
+    wait('手机直连', '离线入口', 60)
+    shot('39-offline')
+    press('工作台'); wait('重新连接', '工作台断线'); time.sleep(1); shot('39a-work-offline')
+    press('聊天'); time.sleep(1)
+    menu(); press('资料 ›'); wait('电脑未连接', '断线资料'); time.sleep(1); shot('39b-profile-offline')
+    press('返回'); time.sleep(1)
+    menu(); press('每日早晚报 ›', scroll=True); wait('电脑未连接', '断线早晚报'); time.sleep(1); shot('39c-post-offline')
+    press('返回'); time.sleep(1)
+    tap(wait('手机直连', '直连聊天入口'))
+    wait('手机上直接聊', '直连首页'); time.sleep(1); shot('39d-direct')
+    print('夜间小屏资料、用量、断线和直连走查通过')
+
+
+if COMPACT and os.environ.get('NIGHT') == 'true':
+    small_night_tour()
+    sys.exit(0)
+
 letter_tour()
 press('加图片或文件'); time.sleep(1); shot('37-attachments')
 key('KEYCODE_BACK'); time.sleep(1)

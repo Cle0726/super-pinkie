@@ -77,7 +77,7 @@ const relayServer = http.createServer(async (req, res) => {
   if (req.headers.authorization === 'Bearer e2e-admin-token') {
     const day = 86_400, now = Math.floor(Date.now() / 1000);
     if (at === 'GET /api/subscription/admin/plans') return reply(['free', 'plus', 'pro', 'max'].map((name, i) => ({plan: {id: i + 1, title: `pinkie-${name}`}})));
-    if (at === 'GET /api/subscription/admin/users/1/subscriptions') return reply([{subscription: {plan_id: 2, status: 'active', end_time: now + 30 * day, next_reset_time: now + 3 * day, amount_total: 100, amount_used: 86}}]);
+    if (at === 'GET /api/subscription/admin/users/1/subscriptions') return reply([{subscription: {plan_id: 2, status: 'active', end_time: now + 30 * day, next_reset_time: now + 3 * day, amount_total: 100, amount_used: fs.existsSync(path.join(work, 'spent')) ? 100 : 86}}]);
     return reply(null, 404);
   }
   if (req.headers.authorization !== 'Bearer e2e-account-token-0123456789') return reply(null, 401);
