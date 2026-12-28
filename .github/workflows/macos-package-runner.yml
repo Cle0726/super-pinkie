@@ -152,8 +152,23 @@ jobs:
           npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
           "$deps/node_modules/.bin/playwright" install webkit
           control="dist/超級碧琪.app/Contents/Resources/SuperPinkie/runtime/openclaw/dist/control-ui"
+          set +e
           PINKIE_UI_DEPS="$deps" node tools/ui-parity/capture.mjs --control-ui "$control" \
             --browser webkit --label mac-release-webkit --out mac-ui-proof --strict
+          rc=$?
+          set -e
+          if [[ "$rc" -ne 0 ]]; then
+            node -e "const d=require('./mac-ui-proof/mac-release-webkit-evidence.json'); console.log('WebKit errors:', JSON.stringify(d.errors, null, 2));"
+            exit "$rc"
+          fi
+      - name: Upload WebKit UI proof
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-release-ui-proof
+          path: mac-ui-proof
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Verify isolated Mac ZIP upgrade, rollback and seven data readouts (port 5255)
         timeout-minutes: 25
         shell: bash
