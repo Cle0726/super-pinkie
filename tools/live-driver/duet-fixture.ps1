@@ -263,11 +263,12 @@ $t.Add_Tick({
    $script:valid=if($MouseOnly -or $Track){$null}else{($edit.Text -ceq '12345123451234512345')}
    if($script:rendererSeen -or $script:activated -or $script:badField){$script:state='interrupted'}
    elseif($Track){
+      Show-TrackStep
       if($script:offset -ne [DuetTrack]::ScrollOffset){
          $script:offset=[DuetTrack]::ScrollOffset
          $desc.Text="后台测试窗口 B　·　滚动 $([DuetTrack]::Scrolls) 次"
       }
-      $status.Text=if($script:round -eq 20){'最后 3 秒 · 松开按键，在粉色区域内继续移鼠'}else{"请在粉色区域内上滚、下滚、左右拖动　·　后台 $script:round / 20"}
+      $status.Text=if($script:round -eq 20){'最后 3 秒 · 松开按键，在粉色区域内继续移鼠'}else{"请按粉色区域内的提示操作　·　后台 $script:round / 20"}
    }
    elseif($MouseOnly){
      $prompt.Text="已切窗 $([DuetWindows]::Switches) 次　·　$($script:moveBins.Count) 个活跃秒"

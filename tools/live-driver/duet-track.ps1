@@ -77,7 +77,7 @@ public static class DuetTrack {
  <Canvas Name="pad" Height="105" Background="#F6E8F4" ClipToBounds="True">
   <Border Canvas.Left="12" Canvas.Top="10" Width="82" Height="85" CornerRadius="14" Background="#FFF9FC"/>
   <Border Canvas.Right="12" Canvas.Top="10" Width="82" Height="85" CornerRadius="14" Background="#FFF9FC"/>
-  <TextBlock Canvas.Left="136" Canvas.Top="42" FontSize="15" Foreground="#7B5577" Text="在色块内滚动、左右拖动"/>
+  <TextBlock Name="instruction" Canvas.Left="94" Width="292" TextAlignment="Center" Canvas.Top="39" FontSize="17" FontWeight="SemiBold" Foreground="#743457" Text="点开始后先转动滚轮"/>
   <Border Name="knob" Width="62" Height="62" CornerRadius="31" Canvas.Left="22" Canvas.Top="21" Background="#B92F73">
    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontSize="28" Text="↔"/>
   </Border>
@@ -88,10 +88,23 @@ public static class DuetTrack {
 $trackPanel=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($trackLayout))
 $pad=$trackPanel.FindName('pad')
 $pad.IsEnabled=$false
-$a.Height=492
+$instruction=$trackPanel.FindName('instruction')
+function Show-TrackStep {
+    if($script:round -ge 20){$instruction.Text='松开鼠标，快结束了';return}
+    if([DuetTrack]::Dragging){$instruction.Text='拖到另一端后，松开左键';return}
+    if([DuetTrack]::WheelUp -lt 2){$instruction.Text='① 不按键，滚轮向上滚几格';return}
+    if([DuetTrack]::WheelDown -lt 2){$instruction.Text='② 不按键，滚轮向下滚几格';return}
+    if($script:wheelRounds -lt 2){$instruction.Text='继续上下滚动，等提示变化';return}
+    if([DuetTrack]::Left -lt 2 -or [DuetTrack]::Right -lt 2 -or $script:dragRounds -lt 2 -or [DuetTrack]::Samples -lt 20){
+        $instruction.Text=if([DuetTrack]::Left -lt [DuetTrack]::Right){'④ 从右拖到左，松开左键'}else{'③ 从左拖到右，松开左键'}
+        return
+    }
+    $instruction.Text='已达标，轻轻移鼠至结束'
+}
+$a.Height=535
 $a.Title='碧琪 · 滚动和拖动测试 A'
 $a.FindName('heading').Text='滚动和拖动 · 不用打字'
-$a.FindName('guide').Text='点开始后，在粉色区域上滚和下滚。再按住鼠标左键，从左端拖到右端松开，再拖回来。反复交替，直到提示结束。'
+$a.FindName('guide').Text='先松开所有鼠标键，根据粉色区域内的提示转动滚轮。出现拖动提示后，慢慢拖到另一端，松开左键再拖回来。'
 $prompt.Visibility='Collapsed'
 $edit.Text='保持选中';$edit.FontSize=14;$edit.Height=29;$edit.Padding='3'
 $edit.IsReadOnly=$true
