@@ -275,6 +275,23 @@ def back():
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.4)
 
 
+def keyboard_up():
+    return 'mInputShown=true' in adb('shell', 'dumpsys', 'input_method', check=False)
+
+
+def ensure_home():
+    for _ in range(6):
+        if find('^菜单$') is not None:
+            return
+        time.sleep(1)
+    print('录屏：回到首页')
+    launch()
+    for _ in range(30):
+        if find('^菜单$') is not None:
+            return
+        time.sleep(1)
+
+
 def swipe(x1, y1, x2, y2, ms, after=1.4):
     adb('shell', 'input', 'swipe', str(x1), str(y1), str(x2), str(y2), str(ms)); time.sleep(after)
 
@@ -287,12 +304,16 @@ if RECORD:
     if touch('^电脑在线$'):
         back()
     finish_clip(clip)
+    ensure_home()
+    adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1', check=False)
     clip = start_clip('11-home-composer')
-    if touch('^让 Pinkie 做点什么$'):
+    if touch('^让 Pinkie 做点什么$', after=2.2) and keyboard_up():
         back()
     swipe(540, 800, 540, 1700, 350); swipe(540, 800, 540, 1700, 120)
     touch('^回到最新$')
     finish_clip(clip)
+    adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
+    ensure_home()
     clip = start_clip('12-home-dock')
     # 改前是四个弹层，改后是并排的页面；两边走同一套动作。
     for name in ('任务', '作品', '工作台', '记忆', '课表'):
@@ -301,10 +322,12 @@ if RECORD:
             back()
     touch('^收起工具栏$'); touch('^展开工具栏$')
     finish_clip(clip)
+    ensure_home()
     clip = start_clip('13-home-screen')
     if touch('^看电脑$', after=3.0):
         back()
     finish_clip(clip)
+    ensure_home()
 
 return_clip = start_clip('03-return')
 say('tell me slowly')
