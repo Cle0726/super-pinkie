@@ -93,11 +93,22 @@ def tap(node, fx=.5, fy=.5):
     time.sleep(.6)
 
 
-def fill(field, value):
+def typed(value):
+    # 录屏时模拟器慢，输入法还没把字送完就点下一步会丢尾巴：等框里是整句再走（等不到也照旧往下）。
+    end = time.time() + 20
+    while time.time() < end:
+        if any(n.get('class') == 'android.widget.EditText' and n.get('text') == value for n in nodes()):
+            return
+        time.sleep(.3)
+
+
+def fill(field, value, whole=False):
     # 输入框里的提示文字和框是父子节点，点提示文字就能聚焦。
     tap(wait(f'^{field}$', field, scroll=True))
     # 设备上的 shell 会按空格拆参数，input 用 %s 表示空格。
     adb('shell', 'input', 'text', value.replace(' ', '%s'))
+    if whole:
+        typed(value)
     adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
     time.sleep(.5)
 
@@ -140,7 +151,7 @@ def launch():
 
 
 def say(words):
-    fill('(?:让碧琪做点什么|让 Pinkie 做点什么)', words)
+    fill('(?:让碧琪做点什么|让 Pinkie 做点什么)', words, whole=True)
     press('发送')
 
 
@@ -245,7 +256,7 @@ until(lambda: pc_state().get('clicks', 0) >= 1, '手机上点一下，电脑上�
 on_screen(state['box'])
 if has('键盘'):
     press('键盘')
-fill('在电脑上打字', 'hello-from-phone'); press('打到电脑上')
+fill('在电脑上打字', 'hello-from-phone', whole=True); press('打到电脑上')
 until(lambda: pc_state().get('text') == 'hello-from-phone', '手机打的字出现在电脑上'); print('✓ 手机打字到了电脑')
 time.sleep(3); shot('7-control')
 press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ 交还')
@@ -278,7 +289,7 @@ def say_in_room(words):
     # 子聊天里不能按 ESC：键盘没弹出时它等于返回，会退回主对话。
     tap(wait('^(?:让碧琪做点什么|让 Pinkie 做点什么)$', '输入框'))
     adb('shell', 'input', 'text', words.replace(' ', '%s'))
-    time.sleep(.5)
+    typed(words)
     press('发送')
 
 
@@ -345,11 +356,11 @@ def rooms_tour():
 
     clip = start_clip('06-list')
     press('＋ 新开子聊天'); wait('^名字$', '起名字'); time.sleep(1.5); shot('r10-naming')
-    type_in('名字', 'trip'); press('创建'); wait('^‹ 主对话', '建好直接进去'); time.sleep(1); shot('r11-created')
+    type_in('名字', 'trip'); typed('trip'); press('创建'); wait('^‹ 主对话', '建好直接进去'); time.sleep(1); shot('r11-created')
     to_main(); drawer()
-    type_in('搜索', 'trip'); wait('^trip$', '搜得到'); shot('r12-search'); key('KEYCODE_DEL', 4); time.sleep(.5)
+    type_in('搜索', 'trip'); typed('trip'); wait('^trip$', '搜得到'); shot('r12-search'); key('KEYCODE_DEL', 4); time.sleep(.5)
     hold(row('trip')); wait('^改名$', '长按出操作'); shot('r13-actions')
-    press('改名'); time.sleep(.8); key('KEYCODE_MOVE_END'); key('KEYCODE_DEL', 24); adb('shell', 'input', 'text', 'travel'); press('保存')
+    press('改名'); time.sleep(.8); key('KEYCODE_MOVE_END'); key('KEYCODE_DEL', 24); adb('shell', 'input', 'text', 'travel'); typed('travel'); press('保存')
     row('travel'); print('✓ 改名')
     hold(row('travel')); press('归档'); wait('^已归档 · 1', '归档收在底部'); time.sleep(.8); shot('r14-archived')
     press('已归档 · 1.*'); hold(row('travel')); press('恢复'); time.sleep(1.5); row('travel'); print('✓ 归档和恢复')
