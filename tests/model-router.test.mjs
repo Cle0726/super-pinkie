@@ -560,7 +560,7 @@ test('model-router: free-first universal safety net, upstream 401/404/fake-200 d
     });
     assert.equal(rAws.status, 200);
     assert.equal(rAws.headers.get('x-pinkie-served-model'), 'claude-sonnet-5-5');
-    assert.equal(rAws.headers.get('x-pinkie-degraded-chain'), 'aws-smart->qwen4-max->glm-5.4->gemini-web-helium->dot-gpt-6.2-sol->claude-sonnet-5-5');
+    assert.equal(rAws.headers.get('x-pinkie-degraded-chain'), 'aws-smart->qwen4-max->glm-5.4->deepseek-v4-pro->gemini-web-helium->dot-gpt-6.2-sol->claude-sonnet-5-5');
 
     // D. 上游 404（zrouter 免费模型下线）-> 自动降级到 hy4-flash 返回 200
     const rZr = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
@@ -606,12 +606,14 @@ test('model-router: free/web/dot before subscription GPT priority, generous time
   assert.equal(defaultTimeoutForModel('gpt-image-2', true), 240_000);
   assert.equal(defaultTimeoutForModel('flow-veo-3.1-fast'), 240_000);
 
-  // 2. 全模型严格执行「免费/限免 → Gemini Web / ChatGPT·Dot → 非 GPT 付费池 → 订阅 GPT 会员号垫底」
+  // 2. 全模型严格执行「免费旗舰 → 订阅账号（Dot/Web/Claude） → 订阅 GPT 会员号垫底 → 轻量免费」
   const gpt63 = defaultFallbacksForModel('gpt-6.3-astra');
-  assert.equal(gpt63[0], 'dot-gpt-6.3-astra');
-  assert.ok(gpt63.indexOf('qwen4-max') < gpt63.indexOf('claude-opus-5-5'));
+  assert.equal(gpt63[0], 'qwen4-max');
+  assert.ok(gpt63.indexOf('qwen4-max') < gpt63.indexOf('dot-gpt-6.3-astra'));
+  assert.ok(gpt63.indexOf('dot-gpt-6.3-astra') < gpt63.indexOf('claude-opus-5-5'));
   const gpt62 = defaultFallbacksForModel('gpt-6.2-sol');
-  assert.equal(gpt62[0], 'dot-gpt-6.2-sol');
+  assert.equal(gpt62[0], 'qwen4-max');
+  assert.ok(gpt62.indexOf('dot-gpt-6.2-sol') < gpt62.indexOf('gpt-6.1-terra'));
   assert.ok(gpt62.indexOf('qwen4-max') < gpt62.indexOf('gpt-6.1-terra'));
   assert.ok(gpt62.indexOf('gemini-web-helium') < gpt62.indexOf('gpt-6-sol'));
   const gemNeon = defaultFallbacksForModel('gemini-4-neon');
@@ -1057,6 +1059,54 @@ test('model-router: Gemini Web canned Google error returned as HTTP 200 triggers
     assert.equal(rSse.headers.get('x-pinkie-served-model'), 'gemini-4-neon');
     assert.equal(rSse.headers.get('x-pinkie-failover'), '1');
     assert.match(await rSse.text(), /REAL_GEMINI4_SSE/);
+  } finally {
+    await app.close();
+    await new Promise(r => mockUpstream.close(r));
+  }
+});
+
+test('model-router: transient New-API 403 Database error retries primary model without client rejection or cooldown', async () => {
+  let hits = 0;
+  const mockUpstream = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (body.model === 'gpt-6.3-astra') {
+      hits++;
+      if (hits === 1) {
+        res.writeHead(403, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({error: {message: 'Database error, please contact the administrator', type: 'new_api_error'}}));
+        return;
+      }
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({id: 'chatcmpl-recovered', choices: [{message: {role: 'assistant', content: 'DB_RETRY_OK'}}]}));
+      return;
+    }
+    res.writeHead(502, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({error: {message: 'should not failover on single transient db lock'}}));
+  });
+  await new Promise(r => mockUpstream.listen(0, '127.0.0.1', r));
+  const upPort = mockUpstream.address().port;
+
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  const router = createModelRouter({db, relayBase: `http://127.0.0.1:${upPort}`, primaryReconnectDelayMs: 10});
+  const fakeRelay = {members: async () => [], usage: async () => [], byDay: () => [{requests: 0, tokens: 0, cost: 0}], byModel: () => []};
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter: router});
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const port = app.server.address().port;
+
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-pro', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'gpt-6.3-astra', stream: false, messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(r.status, 200);
+    assert.equal(hits, 2, 'should retry primary model once after 403 Database error');
+    assert.equal(r.headers.get('x-pinkie-served-model'), 'gpt-6.3-astra');
+    assert.equal((await r.json()).choices[0].message.content, 'DB_RETRY_OK');
+    assert.equal(router.listState().cooldowns.length, 0, 'transient DB lock must not cool down primary model');
   } finally {
     await app.close();
     await new Promise(r => mockUpstream.close(r));

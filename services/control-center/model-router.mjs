@@ -6,7 +6,7 @@
 // - 支持 SQLite 持久化自定义每模型超时时间、兜底模型链与冷却时长，并在冷却结束后自动半开探测恢复主模型。
 import crypto from 'node:crypto';
 import {HttpError, bad} from './relay.mjs';
-import {enrichModelsListPayload} from './model-catalog-meta.mjs';
+import {enrichModelsListPayload, resolveModelSpec} from './model-catalog-meta.mjs';
 
 export const ROUTED_V1_PATHS = new Set([
   '/v1/models',
@@ -26,7 +26,6 @@ export const LIGHTWEIGHT_SAFETY_CHAIN = Object.freeze([
   'qwen3.7-flash',
   'gemini-3-flash-preview',
   'flash',
-  '@cf/zai-org/glm-4.7-flash',
   'qwen3.8-flash',
   'deepseek-flash',
   'glm-5.3-flash',
@@ -36,6 +35,7 @@ export const LIGHTWEIGHT_SAFETY_CHAIN = Object.freeze([
   'glm-4.5-flash',
   'auto-fast',
   'spark-x2.6',
+  '@cf/zai-org/glm-4.7-flash',
   'openai',
 ]);
 
@@ -238,7 +238,7 @@ export const DEFAULT_MODEL_FALLBACKS = Object.freeze({
   'cue-video': ['doubao-video', 'flow-veo-3.1-fast', 'grok-imagine-video-1.5'],
 });
 
-const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
+const RETRYABLE_STATUS = new Set([408, 410, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
 
 export function defaultTimeoutForModel(model, isImagePath = false) {
   const m = String(model || '').toLowerCase();
@@ -249,6 +249,40 @@ export function defaultTimeoutForModel(model, isImagePath = false) {
   if (LIGHTWEIGHT_ALIAS_MODELS.has(m) || /flash|mini|lite|nano|fast|1\.5b|1\.7b|9b|20b|26b|30b|spark|kado|auto$|minimax-m3$/i.test(m)) return 90_000;
   return 120_000;
 }
+
+// 流式请求的首字等待（12-28 按线上实测定：轻量模型多在 1-10 秒出字，旗舰 2-35 秒）。
+// 到点没出字就换下一个，不再干等一两分钟；输入很长时按体积放宽。Gemini 系列本来就慢，保持原来的等待。
+// 非流式要等整段写完，仍用 defaultTimeoutForModel。
+export function streamFirstTokenTimeout(model, bodyBytes = 0) {
+  const m = String(model || '').toLowerCase();
+  if (/^gemini-(?:web|4|helium)/.test(m)) return defaultTimeoutForModel(m);
+  const extra = Math.min(30_000, Math.floor(bodyBytes / 100_000) * 10_000);
+  if (isLightweightModel(m)) return 25_000 + extra;
+  if (/opus|sonnet|gpt-5\.|gpt-6|dot-|cue-|hark-|muse-|aws-smart|reasoning|codex/.test(m)) return 90_000 + extra;
+  return 45_000 + extra;
+}
+
+// 客户端可以放心要最大输出：超过这个模型真实上限的压到上限，不让上游报参数错。
+export function clampOutput(body, model) {
+  const max = resolveModelSpec(model)?.maxOutputTokens;
+  if (!max) return body;
+  const out = {...body};
+  for (const k of ['max_tokens', 'max_completion_tokens', 'max_output_tokens']) if (Number(out[k]) > max) out[k] = max;
+  return out;
+}
+
+// 占用订阅账号额度的模型：兜底时排在免费额度的同级模型后面。
+const SUBSCRIPTION_MODEL_RE = /^(?:gpt-[56]|dot-|claude-|gemini-(?:web|4|helium|3\.8)|aws-|cue-|hark-|muse-|codex|doubao)/i;
+function freeFirst(list) {
+  const rank = m => (SUBSCRIPTION_MODEL_RE.test(m) ? 1 : isLightweightModel(m) ? 2 : 0);
+  return [0, 1, 2].flatMap(level => list.filter(m => rank(m) === level));
+}
+
+// 账号额度用完或登录失效，几十秒内不会自己好，冷却久一点，免得每次都先撞一遍。
+const EXHAUSTED_RE = /out of credits|usage_limit|usage limit|auth_unavailable|no auth available|refused the sign-in|invalid_grant|insufficient balance|credentials.*cooling down|accounts are cooling down|没有可用|账号均请求失败|has ended/i;
+
+// New-API SQLite 并发写锁瞬时报错（常以 HTTP 403/500 返回），属于中转库短暂拥堵，绝非用户权限拒绝或模型故障
+const TRANSIENT_DB_ERROR_RE = /database error|database is locked|sqlite_busy|too many connections|deadlock/i;
 
 export function defaultFallbacksForModel(model, isImagePath = false) {
   const clean = String(model || '').trim();
@@ -270,6 +304,8 @@ export function defaultFallbacksForModel(model, isImagePath = false) {
   } else {
     base = ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'flash', 'hy4-flash', 'deepseek-v4-flash', 'auto-fast'];
   }
+  // 音乐模型不能降级成文字模型。
+  if (/^lyria-/.test(lower)) return ['lyria-4', 'lyria-3-pro', 'lyria-3-clip'].filter(m => m !== lower);
   const seen = new Set([clean, lower]);
   const out = [];
   for (const cand of [...base, ...safetyNet]) {
@@ -280,7 +316,8 @@ export function defaultFallbacksForModel(model, isImagePath = false) {
     seen.add(cand.toLowerCase());
     out.push(cand);
   }
-  return out;
+  // 免费旗舰 → 订阅账号 → 轻量免费。Gemini 系列保持原来的顺序。
+  return isImage || isVideo || isLight || /^gemini-/.test(lower) ? out : freeFirst(out);
 }
 
 function parseErrorJson(text) {
@@ -300,10 +337,15 @@ export function isClientAuthOrTierRejection(status, bodyText) {
   const code = String(err?.code || '').toLowerCase();
   const msg = String(err?.message || bodyText || '');
 
+  // New-API 数据库锁/瞬时库错（常以 403 new_api_error 吐出）：严禁当成套餐无权直接甩给用户
+  if (TRANSIENT_DB_ERROR_RE.test(msg)) {
+    return {clientReject: false, fatalAuth: false, tierDenied: false};
+  }
+
   // 用户令牌无效 / 用户余额用尽：无论主模型还是兜底，任何时候都必须立即停止并返回
   const fatalUserAuth =
     (status === 401 && (type === 'new_api_error' || type === 'one_api_error' || /invalid token|无效的令牌|未提供令牌|missing.*api.?key|token.*expired|unauthorized token/i.test(msg))) ||
-    (type === 'insufficient_quota' || code === 'insufficient_user_quota' || (/^(?:new_api_error|one_api_error)$/.test(type) && /用户额度|余额不足|quota.*exhausted|token.*quota|remain_quota/i.test(msg)));
+    (code === 'insufficient_user_quota' || (/^(?:new_api_error|one_api_error)$/.test(type) && /用户额度|余额不足|quota.*exhausted|token.*quota|remain_quota/i.test(msg)));
   if (fatalUserAuth) return {clientReject: true, fatalAuth: true, tierDenied: false};
 
   // New-API 分组/套餐无权或模型未配置到该分组
@@ -326,6 +368,11 @@ export function isClientAuthOrTierRejection(status, bodyText) {
 export function classifyAttemptFailure(status, bodyText) {
   const reject = isClientAuthOrTierRejection(status, bodyText);
   if (reject.clientReject) return {retryable: false, ...reject};
+  const errDb = parseErrorJson(bodyText);
+  const msgDb = String(errDb?.message || bodyText || '');
+  if (TRANSIENT_DB_ERROR_RE.test(msgDb)) {
+    return {retryable: true, transientRelayDb: true, clientReject: false, fatalAuth: false, tierDenied: false};
+  }
   if (RETRYABLE_STATUS.has(status)) return {retryable: true, clientReject: false, fatalAuth: false, tierDenied: false};
   // 上游渠道自身的 401/402/403/404/400（如 AWS Quick 登录过期 401、a6api 未打卡 403、zrouter 免费模型下线 404、上游欠费 402）
   if (status === 400 || status === 401 || status === 402 || status === 403 || status === 404) {
@@ -535,10 +582,11 @@ export function createModelRouter({
   now = Date.now,
   defaultCooldownMs = 60_000,
   maxCooldownMs = 300_000,
-  idleStreamTimeoutMs = 300_000,
+  idleStreamTimeoutMs = 150_000,
   keepaliveMs = 8_000,
   maxAttempts = 16,
   totalDeadlineMs = 420_000,
+  streamDeadlineMs = 240_000,
   primaryReconnectDelayMs = 400,
   log = console.warn,
 } = {}) {
@@ -634,7 +682,7 @@ export function createModelRouter({
     const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutMs);
     const promptRule = lookupModelPrompt(candidateModel, requestedModel);
     const {body: promptInjected, applied: modelPromptApplied} = applyModelPrompt(pathname, bodyObj, promptRule);
-    const payload = JSON.stringify({...promptInjected, model: candidateModel});
+    const payload = JSON.stringify({...clampOutput(promptInjected, candidateModel), model: candidateModel});
     let res;
     try {
       res = await fetchImpl(`${upstreamBase}${pathname}`, {
@@ -667,10 +715,11 @@ export function createModelRouter({
       return {
         ok: false,
         retryable: cls.retryable,
+        transientRelayDb: Boolean(cls.transientRelayDb),
         fatalAuth: cls.fatalAuth,
         tierDenied: cls.tierDenied,
         status: res.status,
-        reason: `HTTP ${res.status}`,
+        reason: cls.transientRelayDb ? `HTTP ${res.status} (relay_db_busy)` : `HTTP ${res.status}`,
         body: text,
         contentType: ct,
       };
@@ -881,6 +930,8 @@ export function createModelRouter({
     ordered = ordered.slice(0, maxCandidates);
 
     const reqStart = now();
+    const hasInlineMedia = rawBuf.includes(';base64,');
+    const deadlineMs = isStream && !isImagePath ? Math.min(streamDeadlineMs, totalDeadlineMs) : totalDeadlineMs;
     const triedChain = [];
     let activeAttempts = 0;
     let lastFail = null;
@@ -888,30 +939,35 @@ export function createModelRouter({
       if (res.destroyed || res.writableEnded) return;
       if (activeAttempts >= Math.max(1, maxAttempts)) break;
       const elapsed = now() - reqStart;
-      if (i > 0 && elapsed >= totalDeadlineMs) break;
+      if (i > 0 && elapsed >= deadlineMs) break;
       const candidate = ordered[i];
       const isPrimary = !isLightAlias && candidate === requestedModel;
       const candRule = isPrimary ? rule : getRule(candidate, isImagePath);
-      const remainBudget = Math.max(3000, totalDeadlineMs - elapsed);
+      const remainBudget = Math.max(3000, deadlineMs - elapsed);
       // 降级候选保留充足思考等待时间（文本 120s / 生图 180s），保持思考开启不误杀
       const baseTimeout = isPrimary ? candRule.timeoutMs : Math.min(candRule.timeoutMs, isImagePath ? 180_000 : 120_000);
-      const attemptTimeout = i === 0 ? baseTimeout : Math.min(baseTimeout, remainBudget);
+      // 中控台里手动设过超时的模型听手动的。
+      const waitMs = isStream && !isImagePath && !candRule.custom ? Math.min(baseTimeout, streamFirstTokenTimeout(candidate, rawBuf.length)) : baseTimeout;
+      const attemptTimeout = i === 0 ? waitMs : Math.min(waitMs, remainBudget);
+      // 输入明显装不下的备用模型直接跳过（按 4 字节 1 个词粗估，带图片的不估）。
+      if (i > 0 && !isPrimary && !hasInlineMedia && rawBuf.length / 4 > (resolveModelSpec(candidate)?.contextWindow || Infinity)) continue;
       triedChain.push(candidate);
       let attempt = await tryOneAttempt({
         pathname, headers, bodyObj, candidateModel: candidate, requestedModel,
         timeoutMs: attemptTimeout, isStream,
       });
 
-      // 主模型遇瞬时连接闪断（非超时）：先短退避重连 1 次，仍失败再走链路降级
-      if (!attempt.ok && i === 0 && attempt.transientNetwork && !res.destroyed && !res.writableEnded &&
-          (now() - reqStart) + primaryReconnectDelayMs + 3000 < totalDeadlineMs) {
+      // 主模型遇瞬时连接闪断或中转库写锁（非超时）：先短退避重连 1 次同模型，仍失败再走链路降级
+      if (!attempt.ok && i === 0 && (attempt.transientNetwork || attempt.transientRelayDb) && !res.destroyed && !res.writableEnded &&
+          (now() - reqStart) + primaryReconnectDelayMs + 3000 < deadlineMs) {
+        const retryWait = attempt.transientRelayDb ? Math.max(primaryReconnectDelayMs, 800) : primaryReconnectDelayMs;
         try { log(`[model-router] reconnect ${candidate} (${attempt.reason})`); } catch {}
-        if (primaryReconnectDelayMs > 0) await new Promise(r => setTimeout(r, primaryReconnectDelayMs));
+        if (retryWait > 0) await new Promise(r => setTimeout(r, retryWait));
         if (res.destroyed || res.writableEnded) return;
-        const retryBudget = Math.max(3000, totalDeadlineMs - (now() - reqStart));
+        const retryBudget = Math.max(3000, deadlineMs - (now() - reqStart));
         attempt = await tryOneAttempt({
           pathname, headers, bodyObj, candidateModel: candidate, requestedModel,
-          timeoutMs: Math.min(baseTimeout, retryBudget), isStream,
+          timeoutMs: Math.min(waitMs, retryBudget), isStream,
         });
       }
 
@@ -974,6 +1030,10 @@ export function createModelRouter({
           } catch (err) {
             const abortKind = clientAborted ? 'client_abort' : streamIdleTimedOut ? 'idle_timeout' : `stream_error:${err?.message || 'aborted'}`;
             recordEvent({requested: requestedModel, served: candidate, chain: [...triedChain], path: pathname, reason: abortKind});
+            // 说到一半断了要告诉客户端，不能悄悄结束，看起来像已经说完。
+            if (!clientAborted && !res.writableEnded && !res.destroyed && pathname === '/v1/chat/completions') {
+              try { res.write(`\n\ndata: ${JSON.stringify({error: {message: '回答中途断线，请重试。', type: 'router_stream_interrupted'}})}\n\n`); } catch {}
+            }
             try { log(`[model-router] stream_abort model=${candidate} reason=${abortKind} elapsed=${now() - reqStart}ms`); } catch {}
           } finally {
             if (idleTimer) clearTimeout(idleTimer);
@@ -1007,8 +1067,8 @@ export function createModelRouter({
         continue;
       }
       activeAttempts++;
-      if (attempt.retryable) {
-        markFailed(scope, candidate, candRule.cooldownMs, attempt.reason);
+      if (attempt.retryable && !attempt.transientRelayDb) {
+        markFailed(scope, candidate, EXHAUSTED_RE.test(String(attempt.body || '').slice(0, 2000)) ? maxCooldownMs : candRule.cooldownMs, attempt.reason);
       }
     }
 
