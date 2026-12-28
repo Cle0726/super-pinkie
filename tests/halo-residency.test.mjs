@@ -35,6 +35,39 @@ test('Win32: dock, hold for five simulated minutes, pause, resume, release; no a
         }
     }
     static long testTime;
+    static bool testContrast,testMotion;
+    static int Differences(Bitmap a,Bitmap b){
+        int changed=0;
+        for(int y=0;y<a.Height;y++)for(int x=0;x<a.Width;x++)
+            if(a.GetPixel(x,y)!=b.GetPixel(x,y))changed++;
+        return changed;
+    }
+    static void RenderSamples(Bitmap art) {
+        var output=Environment.GetEnvironmentVariable("DUET_HUD_PROOF");
+        if(String.IsNullOrEmpty(output))return;
+        using(var canvas=Blank(840,600))
+        using(var g=Graphics.FromImage(canvas)){
+            for(int row=0;row<4;row++){
+                bool high=row>=2,stop=row%2!=0;
+                using(var bg=new SolidBrush(stop?Color.FromArgb(34,32,42):Color.FromArgb(250,249,252)))
+                    g.FillRectangle(bg,0,row*150,840,150);
+                var sample=new PinkieHalo {arrow=art,screen=new Rectangle(0,0,1920,1080),contrast=high,scale=2,animate=false};
+                sample.SettleAt(new Point(200,200));
+                var y=row*150+19;
+                using(var pointer=sample.Sprite(501))
+                using(var pill=Ribbon(2,Double.MaxValue,stop,phases[high?"calling":"thinking"],high))
+                using(var buttonArt=SwitchArt(2,stop,high)){
+                    g.DrawImageUnscaled(pointer,64-124,y+51-124);
+                    g.DrawImageUnscaled(pill,130,y);
+                    g.DrawImageUnscaled(buttonArt,130+458,y);
+                    if(!stop)for(int d=0;d<3;d++)using(var dot=Dot(2,d,high))
+                        g.DrawImageUnscaled(dot,130+376+d*16,y+50);
+                }
+                sample.timer.Dispose();
+            }
+            canvas.Save(output,ImageFormat.Png);
+        }
+    }
     public static void Verify(string dir) {
         try {SetThreadDpiAwarenessContext(new IntPtr(-4));}catch{}
         foreach(float dpi in new[]{1f,1.25f,1.5f,2f,3f})
@@ -54,6 +87,7 @@ test('Win32: dock, hold for five simulated minutes, pause, resume, release; no a
         LoadScore();
         using(colour=new Bitmap(System.IO.Path.Combine(dir,"pinkie-plate.png")))
         using(var art=new Bitmap(System.IO.Path.Combine(dir,"pinkie-pointer.png"))) {
+            RenderSamples(art);
             // Measure visible ink, not the transparent bitmap containing
             // the click effect. Check the actual tip in all four orientations.
             foreach(float dpi in new[]{1f,1.25f,1.5f,2f,3f}) {
@@ -72,11 +106,32 @@ test('Win32: dock, hold for five simulated minutes, pause, resume, release; no a
                         Check(nearest<=2,"tip drift at edge");
                     }
                 }
+                probe.ApplyPreferences(true,true);
+                Check(!probe.animate,"high contrast must stop animation");
+                using(var glyph=probe.Sprite(0)){
+                    int light=0,dark=0,near=999;
+                    int origin=(int)Math.Round(62*dpi);
+                    for(int j=0;j<glyph.Height;j++)for(int i=0;i<glyph.Width;i++){
+                        var c=glyph.GetPixel(i,j);
+                        if(c.A<155)continue;
+                        if(c.R>200)light++;
+                        if(c.R<55)dark++;
+                        near=Math.Min(near,Math.Max(Math.Abs(i-origin),Math.Abs(j-origin)));
+                    }
+                    Check(light>=12 && dark>=12 && near<=2,"high contrast tip lost on light/dark");
+                }
+                probe.ApplyPreferences(false,false);
+                foreach(string action in new[]{"click","drag","up","down"}){
+                    probe.gesture=action;
+                    using(var first=probe.Sprite(60))using(var last=probe.Sprite(500))
+                        Check(Differences(first,last)==0,"motion disabled but effect remained: "+action);
+                }
                 probe.timer.Dispose();
             }
             foreach(bool anim in new[]{true,false}){
                 testTime=0;
-                var hud=new PinkieHalo {arrow=art,animate=anim};
+                testMotion=anim;testContrast=false;
+                var hud=new PinkieHalo {arrow=art,animate=anim,contrast=false};
                 try {
                     hud.Handle("hold",0);hud.Step(0);hud.Step(250);
                     Check(hud.screen.Contains((int)hud.x,(int)hud.y),"bad initial dock");
@@ -91,6 +146,8 @@ test('Win32: dock, hold for five simulated minutes, pause, resume, release; no a
                     var pulse=hud.dots[0].Handle;
                     var spot=hud.tip.position;
                     long draw=hud.drawn;
+                    Check(hud.Label(4294)==phases["typing"] && hud.Label(4295).EndsWith("4 秒"),
+                        "queued activity must count time from event, not first redraw");
                     foreach(int t in new[]{1600,2000,3500,10000,60000,300000}) {
                         hud.Step(t);
                         Check(hud.tip.position==spot && hud.drawn==draw,"redrew stationary pointer");
@@ -101,7 +158,15 @@ test('Win32: dock, hold for five simulated minutes, pause, resume, release; no a
                     hud.Handle("stage blocked",300020);hud.Step(300025);
                     Check(hud.caption==phases["blocked"] && !hud.writing,"error must stop spinner");
                     hud.button.TestClick();hud.Step(300100);
-                    hud.Handle("stop",300110);hud.Handle("click 450 -15550",300200);hud.Step(360100);
+                    var handle=hud.tip.Handle;
+                    var stop=hud.button.Handle;
+                    hud.Handle("stop",300110);hud.Handle("click 450 -15550",300200);
+                    testContrast=true;hud.Step(301200);
+                    Check(hud.contrast && !hud.animate && hud.paused && hud.tip.position==spot &&
+                        hud.tip.Handle==handle && hud.button.Handle==stop,"live high contrast changed pause or replaced layer");
+                    testContrast=false;hud.Step(302300);
+                    Check(!hud.contrast && hud.animate==anim && hud.tip.Handle==handle,"preference restore");
+                    hud.Step(360100);
                     Check(hud.paused && hud.tip.position==spot,"paused pointer moved");
                     Check(!IsWindowVisible(pulse) && hud.caption==hud.Label(400000),"paused activity still animating");
                     hud.button.TestClick();hud.Handle("hold",360120);hud.Step(360130);
@@ -122,7 +187,7 @@ test('Win32: dock, hold for five simulated minutes, pause, resume, release; no a
   const run=[
     "$ErrorActionPreference='Stop'",
     "$folder=(Resolve-Path 'services/mode-architecture').Path",
-    "$src=[IO.File]::ReadAllText((Join-Path $folder 'PinkieHalo.cs')).Replace('watch.ElapsedMilliseconds','testTime').Replace('readonly bool animate','bool animate').Replace('readonly Stopwatch watch=Stopwatch.StartNew();','')",
+    "$src=[IO.File]::ReadAllText((Join-Path $folder 'PinkieHalo.cs')).Replace('watch.ElapsedMilliseconds','testTime').Replace('ApplyPreferences(SystemInformation.HighContrast,AllowsMotion());','ApplyPreferences(testContrast,testMotion);').Replace('readonly Stopwatch watch=Stopwatch.StartNew();','')",
     "$src=$src.Replace('Screen.FromPoint','LabDisplay.FromPoint').Replace('Screen.PrimaryScreen','LabDisplay.PrimaryScreen').Replace('static float ScaleAt(','static float SystemScaleAt(')",
     "$src=$src.Replace('var blend=new Blend','if(new Rectangle(position,size).IntersectsWith(SystemInformation.VirtualScreen))throw new InvalidOperationException(); var blend=new Blend')",
     "if(!$src.Contains('IntersectsWith(SystemInformation.VirtualScreen)') -or !$src.Contains('LabDisplay.PrimaryScreen') -or $src.Contains('Screen.FromPoint')){throw 'unsupported drawing path'}",
