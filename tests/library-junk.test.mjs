@@ -115,3 +115,34 @@ test('GBK 和 UTF-16 的文本预览不乱码', t => {
     assert.equal(store.read(item.id).data, '中文', name);
   }
 });
+
+test('读起来是乱码的文件，明确交付了也不进作品库；以前收进来的不再列出，文件不删', t => {
+  const {root, put} = fixture(t);
+  const works = path.join(root, 'works');
+  const store = new ArtifactStore(works);
+  const text = '今天的天气很好，这是一份关于产品设计的周报，包括本周完成的工作和下周计划。请查看附件中的数据表格，如果有问题可以随时联系我。';
+  const garbled = {
+    '二进制.txt': Buffer.from([0x50, 0x4b, 3, 4, 0, 0, 8, 0, 0x9c, 0xed, 0, 1]),
+    '读错编码.md': new TextDecoder('gb18030').decode(Buffer.from(text)),
+    '拉丁错码.csv': new TextDecoder('windows-1252').decode(Buffer.from(text)),
+    '问号.txt': '结果：' + '\ufffd'.repeat(20),
+    '解不开.json': Buffer.from([0x81, 0xff, 0xfe, 0x80, 0x81, 0xff, 0x80]),
+  };
+  const fine = {
+    '周报.md': text, 'gbk.csv': Buffer.from([0xd6, 0xd0, 0xce, 0xc4]), 'utf16.txt': Buffer.from('\uFEFF中文', 'utf16le'),
+    'cafe.txt': 'Le café est très bon à côté de l’église, déjà fermée.',
+    // 长文件只看开头，切在半个汉字上不算乱码。
+    '长文.txt': Buffer.from('长'.repeat(90_000)),
+  };
+  const files = Object.entries({...garbled, ...fine}).map(([name, data]) => put(name, data));
+  for (const file of files) store.recordDelivery({files: [file], sessionKey: key});
+  assert.deepEqual(titles(store), Object.keys(fine).sort());
+  // 旧记录：当时没有这条判断就收进来了。
+  const old = put('旧乱码.md', 'ok');
+  store.recordDelivery({files: [old], sessionKey: key});
+  const item = Object.values(store.load().items).find(entry => entry.title === '旧乱码.md');
+  fs.writeFileSync(item.versions[0].snapshot, garbled['读错编码.md']);
+  store.save();
+  assert.ok(!titles(new ArtifactStore(works)).includes('旧乱码.md'));
+  assert.ok(files.concat(old).every(file => fs.existsSync(file)));
+});

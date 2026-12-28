@@ -168,6 +168,49 @@ function decodeText(buffer) {
   return buffer.toString('utf8');
 }
 
+// A handed-over text file still has to be readable. Binary under a text name,
+// bytes no encoding explains, and text that was already mis-decoded before it
+// was saved (UTF-8 read as GBK or Latin-1) are not works.
+const READABLE_TYPES = new Set([...DELIVERY_TEXT, 'md', 'markdown', 'csv', 'tsv', 'html', 'htm', 'svg']);
+const SNIFF_BYTES = 256 * 1024;
+// Characters that UTF-8 Chinese turns into when read as GBK; all rare in real text.
+const GBK_MOJIBAKE = /[锛銆鈥鎴鐨鍛鏄鍙涓浠鍚璁鐩瀹绗妫]/g;
+const LATIN_MOJIBAKE = /[äåæçèé][\u0080-\u00bf\u0152-\u0192\u02c6-\u02dc\u2013-\u2122]{2}|[ÂÃ][\u0080-\u00bf]|â€./g;
+
+export function looksGarbledText(text) {
+  const body = String(text).replace(/\s+/g, '');
+  const share = (pattern, width = 1) => {
+    const count = (body.match(pattern) || []).length;
+    return {count, ratio: count * width / (body.length || 1)};
+  };
+  const over = ({count, ratio}, least, limit) => count >= least && ratio > limit;
+  return over(share(/\ufffd/g), 4, 0.01)
+    || over(share(/[\u0000-\u0008\u000e-\u001a\u001c-\u001f]/g), 4, 0.02)
+    || over(share(/锟斤拷|烫烫烫烫|屯屯屯屯/g, 3), 2, 0.02)
+    || over(share(GBK_MOJIBAKE), 5, 0.06)
+    || over(share(LATIN_MOJIBAKE, 2), 5, 0.15);
+}
+
+export function isGarbled(file, ext = extOf(file)) {
+  if (!READABLE_TYPES.has(ext)) return false;
+  let buffer;
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      buffer = Buffer.alloc(Math.min(SNIFF_BYTES, fs.fstatSync(fd).size));
+      buffer = buffer.subarray(0, fs.readSync(fd, buffer, 0, buffer.length, 0));
+    } finally { fs.closeSync(fd); }
+  } catch { return false; }
+  const bom = buffer.length > 1 ? buffer.readUInt16BE(0) : 0;
+  const wide = bom === 0xfffe || bom === 0xfeff;
+  if (!wide && buffer.includes(0)) return true;
+  for (const encoding of wide ? [bom === 0xfffe ? 'utf-16le' : 'utf-16be'] : ['utf-8', 'gb18030']) {
+    // stream: a character cut by the sniff limit is not an error.
+    try { return looksGarbledText(new TextDecoder(encoding, {fatal: true}).decode(buffer, {stream: true})); } catch {}
+  }
+  return true;
+}
+
 function hashFile(file) {
   const hash = createHash('sha256');
   const fd = fs.openSync(file, 'r');
@@ -187,6 +230,7 @@ export class ArtifactStore {
     this.limits = {...LIMITS, ...limits};
     this.platform = platform;
     this.cache = null;
+    this.readable = new Map();
   }
   load() {
     if (this.cache) return this.cache;
@@ -216,7 +260,7 @@ export class ArtifactStore {
         !(['delivery', 'restore'].includes(source) && DELIVERY_TEXT.has(extOf(file)))) return null;
     let stat;
     try { stat = fs.statSync(file); } catch { return null; }
-    if (!stat.isFile()) return null;
+    if (!stat.isFile() || isGarbled(file)) return null;
     const id = artifactId(file, this.platform);
     const data = this.load();
     const sha256 = hashFile(file);
@@ -251,6 +295,21 @@ export class ArtifactStore {
     const [gone] = item.versions.splice(index, 1);
     if (gone?.snapshot) { try { fs.rmSync(gone.snapshot, {force: true}); } catch {} }
   }
+  // Records made before the readability rule may point at garbled files. Judge
+  // what the library would open: the latest copy, once per content.
+  opens(item) {
+    const latest = item.versions.at(-1) || {};
+    const key = `${item.id}:${latest.sha256}`;
+    let ok = this.readable.get(key);
+    if (ok === undefined) {
+      const file = latest.snapshot && fs.existsSync(latest.snapshot) ? latest.snapshot : item.path;
+      ok = !isGarbled(file, extOf(item.path));
+      this.readable.set(key, ok);
+      if (this.readable.size > 5000) this.readable.delete(this.readable.keys().next().value);
+    }
+    return ok;
+  }
+
   // ≤ 50 versions per artifact; ≤ 2 GB of snapshots overall, oldest first.
   // The newest version of any artifact is never removed.
   prune(touched) {
@@ -296,6 +355,7 @@ export class ArtifactStore {
       .filter(item => !sessionKey || item.sessionKey === sessionKey || item.versions.some(v => v.sessionKey === sessionKey))
       .filter(item => !runId || item.runId === runId || item.versions.some(v => v.runId === runId))
       .filter(item => !needle || item.title.toLowerCase().includes(needle) || item.path.toLowerCase().includes(needle))
+      .filter(item => this.opens(item))
       .sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1));
     const start = Math.max(0, Number.parseInt(cursor, 10) || 0);
     const size = Math.max(1, Math.min(200, Number(limit) || 60));
@@ -552,7 +612,7 @@ function registerPhoneDesk(api, store, allowed) {
     const files = [];
     for (const item of Object.values(store.load().items)) {
       const version = item.versions.findLast(v => v.sessionKey === session);
-      if (!version) continue;
+      if (!version || !store.opens(item)) continue;
       files.push({id:item.id, title:path.basename(item.title), kind:item.kind, size:version.size,
         v:version.v, at:version.ts, run:version.runId || '', ready:Boolean(version.snapshot && version.size <= LIMITS.snapshotBytes), sha:version.sha256});
     }
