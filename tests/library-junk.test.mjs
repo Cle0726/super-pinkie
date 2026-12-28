@@ -146,3 +146,18 @@ test('读起来是乱码的文件，明确交付了也不进作品库；以前�
   assert.ok(!titles(new ArtifactStore(works)).includes('旧乱码.md'));
   assert.ok(files.concat(old).every(file => fs.existsSync(file)));
 });
+
+test('后台生成的图片，回复里用 MEDIA 发给用户才进作品库', t => {
+  const {root, put} = fixture(t);
+  const {store, ctx, tracker, say} = delivery(root);
+  const made = put('.openclaw/media/tool-image-generation/猫.png', 'png');
+  const other = put('.openclaw/media/inbound/用户发来的.png', 'png');
+  // 生成在交付它的这一轮之前就结束了。
+  const earlier = new Date(Date.now() - 60_000);
+  fs.utimesSync(made, earlier, earlier);
+  tracker.noteTurn({prompt: '画只猫'}, ctx);
+  say(`图在这：[猫](${made})`);
+  assert.deepEqual(titles(store), [], '只给链接不算');
+  say(`画好了\nMEDIA:${made}\nMEDIA:${other}`);
+  assert.deepEqual(titles(store), ['猫.png']);
+});

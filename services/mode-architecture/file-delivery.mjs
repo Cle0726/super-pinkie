@@ -43,7 +43,7 @@ function absolutePath(raw, home, cwd) {
 
 // Keep this policy aligned with MaterialPreviewFileAccess.validatedFile.
 // Resolve symbolic links before checking the home and sensitive directories.
-export function validateDeliveryFile(raw, {homeDirectory = os.homedir(), startedAt = 0, cwd, pages = false} = {}) {
+export function validateDeliveryFile(raw, {homeDirectory = os.homedir(), startedAt = 0, cwd, pages = false, generated = false} = {}) {
   try {
     const home = fs.realpathSync(homeDirectory);
     const requested = absolutePath(raw, home, cwd);
@@ -55,11 +55,14 @@ export function validateDeliveryFile(raw, {homeDirectory = os.homedir(), started
     const isWorkspace = (dir) => dir === 'workspace' || dir.startsWith('workspace-');
     const stateFolder = /^\.openclaw(?:-.+)?$/.test(parts[0] || '');
     const workspace = stateFolder && isWorkspace(parts[1] || '');
-    if (parts[0] === '.ssh' || (parts[0] === 'library' && parts[1] === 'keychains') || (stateFolder && !workspace)) return null;
+    // Pictures, video and music are generated in the background, before the turn
+    // that hands them over starts; only an explicit MEDIA line may reach them.
+    const made = generated && stateFolder && parts[1] === 'media' && /^tool-(?:image|video|music)-generation$/.test(parts[2] || '');
+    if (parts[0] === '.ssh' || (parts[0] === 'library' && parts[1] === 'keychains') || (stateFolder && !workspace && !made)) return null;
     const type = path.extname(file).slice(1).toLowerCase();
     if (!DELIVERY_TYPES.has(type) && !(pages && (type === 'html' || type === 'htm'))) return null;
     const stat = fs.statSync(file);
-    if (!stat.isFile() || !(stat.mtimeMs > startedAt)) return null;
+    if (!stat.isFile() || !(made || stat.mtimeMs > startedAt)) return null;
     return file;
   } catch { return null; }
 }
@@ -245,7 +248,7 @@ export class FileDeliveryTracker {
     const marked = deliveryPathsFromText(lines.join('\n'));
     const files = new Set();
     for (const candidate of [...marked, ...linkedPaths(body)]) {
-      const file = validateDeliveryFile(candidate, {homeDirectory: this.home, startedAt: record.startedAt, pages: true});
+      const file = validateDeliveryFile(candidate, {homeDirectory: this.home, startedAt: record.startedAt, pages: true, generated: marked.includes(candidate)});
       if (file && (marked.includes(candidate) || (record.paths.has(file) && !isPlainText(file)))) files.add(file);
       if (files.size === MAX_FILES) break;
     }
