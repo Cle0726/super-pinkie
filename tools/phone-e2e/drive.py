@@ -341,6 +341,20 @@ fill(ACCOUNT, 'studio'); fill('密码', 'e2e-password'); press('登录')
 wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); shot('2-home'); print('✓ 登录就连上了电脑，没有配对这一步')
 
 rooms_tour()
+# 样张里剩下的状态：长名字、等确认、断线还能点进去看、手机直连。
+drawer(); press('＋ 开一个子聊天'); wait('^名字$', '起名字'); type_in('名字', 'exchange-materials-plan'); press('创建'); wait('^‹ 主对话', '长名字子聊天'); time.sleep(1.5); shot('s1-long-empty')
+say_in_room('submit my work'); wait('等你点头', '子聊天里出确认卡', 90); time.sleep(2); shot('s2-card')
+to_main(); drawer(); time.sleep(6); shot('s3-waiting-row'); print('✓ 长名字和等确认')
+adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
+with open(work / 'in', 'w') as pipe:
+    pipe.write('outage 120\n')
+wait('^正在连接电脑$', '断开以后看得出来在连', 60); time.sleep(3)
+drawer(); wait('^重试$', '面板里看得出断线', 30); time.sleep(1); shot('s4-offline')
+tap(row('港赛')); wait('^‹ 主对话', '断线也能点进旧对话'); time.sleep(2); shot('s5-offline-room'); print('✓ 断线能看旧对话')
+to = wait('手机直连', '离线入口', 60); tap(to); wait('手机上直接聊', '直连首页'); time.sleep(2); shot('s6-direct')
+drawer(); time.sleep(1); shot('s7-direct-panel'); print('✓ 手机直连')
+adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
+wait('^电脑在线$', '服务器恢复后自己连回', 200); time.sleep(2)
 # 三键导航下从账号栏退出，必须回到登录页；进程和崩溃记录一并留下。
 before = adb('shell', 'pidof', HOME.split('/')[0], check=False).strip()
 drawer(); press('studio'); press('退出登录', scroll=True); time.sleep(1); shot('r18-signout-ask')
