@@ -34,7 +34,7 @@ export function rejectReason(text) {
   return '';
 }
 
-// 删掉的条目只把词的指纹传到别的电脑，原文不上传。
+// 词的指纹只在本机用来阻止重新学回已删除的条目。
 function words(value) {
   const text = clean(value).normalize('NFKC').toLocaleLowerCase(), found = new Set(text.match(/[a-z0-9][a-z0-9._-]+/g) || []);
   for (const run of text.match(/\p{Script=Han}{2,}/gu) || []) for (let i = 0; i < run.length - 1; i += 1) found.add(run.slice(i, i + 2));

@@ -7,10 +7,10 @@
   const B = "pinkie-user-settings__button";
   const GROUPS = [["name", "称呼"], ["tone", "语气"], ["habit", "习惯"], ["dontask", "别再问"]];
   const WHERE = {
-    synced: "已同步到你的账号，换电脑登录就有。",
-    member: "现在只存在这台电脑。开通会员后换电脑也记得住。",
-    offline: "暂时连不上服务器，先存在这台电脑。",
-    unavailable: "同步还没开通，先存在这台电脑。",
+    synced: "已同步",
+    member: "仅本机 · 需会员",
+    offline: "离线 · 待同步",
+    unavailable: "同步不可用",
   };
   const el = (tag, className, parent, text) => {
     const node = document.createElement(tag);
@@ -110,7 +110,7 @@
     const top = el("div", "pinkie-user-settings__row", state.body);
     const copy = el("div", "pinkie-user-settings__row-copy", top);
     el("span", "pinkie-user-settings__row-title", copy, "记住这些");
-    el("span", "pinkie-user-settings__hint", copy, !data.on ? "已关闭：不记新的，对话里也不用。已记下的还在。" : !data.loggedIn ? "现在只存在这台电脑。" : WHERE[data.sync] || "现在只存在这台电脑。");
+    el("span", "pinkie-user-settings__hint", copy, !data.on ? "已关闭" : !data.loggedIn ? "仅本机" : WHERE[data.sync] || "仅本机");
     const toggle = el("button", "pinkie-user-settings__switch", el("div", "pinkie-user-settings__row-control", top));
     toggle.type = "button";
     toggle.setAttribute("role", "switch");
@@ -130,7 +130,7 @@
       el("div", "pinkie-user-settings__row-control", cloud).append(control);
     }
     if (!data.items.length) {
-      el("p", "pinkie-about__empty", state.body, "还没记下什么。跟碧琪说「叫我阿哲」或「这种小事别问我」，就会记在这里。");
+      el("p", "pinkie-about__empty", state.body, "暂无记录");
     }
     for (const [kind, title] of GROUPS) {
       const items = data.items.filter((item) => item.kind === kind);
@@ -161,7 +161,6 @@
     const header = el("header", "pinkie-user-settings__card-header", card);
     Pinkie.pageTools?.putIcon(el("span", "pinkie-user-settings__icon", header), "about");
     el("h3", "pinkie-user-settings__card-title", header, "记住的你");
-    el("p", "pinkie-user-settings__card-hint", card, "怎么称呼你、喜欢的语气和习惯，还有你说过别再问的事。");
     const body = el("div", "pinkie-about__body", card);
     const status = el("p", "pinkie-user-settings__status pinkie-about__status", card);
     status.hidden = true;

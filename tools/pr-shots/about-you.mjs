@@ -34,6 +34,7 @@ window.__laolaoSidebar = {gwRequest: async (method, params) => {
   if (method === 'pinkie.about.save') { data.before = data.items; data.items = data.items.map(i => i.id === params.id ? {...i, text: params.text, said: true} : i); data.canUndo = true; }
   if (method === 'pinkie.about.undo') { data.items = data.before; data.canUndo = false; }
   if (method === 'pinkie.about.clear') { data.items = []; data.canUndo = false; }
+  if (method === 'pinkie.about.cloud') { data.cloud = params.on; data.sync = params.on ? 'synced' : 'local'; }
   if (method === 'pinkie.about.set') data.on = params.on;
   return JSON.parse(JSON.stringify(data));
 }};`;
@@ -60,6 +61,12 @@ const SCENES = {
     await card(p).getByRole('button', {name: /^删掉：改完/}).click();
   }},
   clear: {data: full, act: async p => { await card(p).getByRole('button', {name: '全部清空'}).click(); await card(p).getByRole('button', {name: '确定清空'}).waitFor(); }},
+  local: {data: full, act: async p => {
+    const cloud = card(p).getByRole('switch', {name: '会员跨设备同步与云端整理'});
+    await cloud.click();
+    await card(p).getByText('仅本机', {exact:true}).waitFor();
+    if (await cloud.getAttribute('aria-checked') !== 'false') throw new Error('同步未关闭');
+  }},
   member: {data: {...full, sync: 'member'}},
   empty: {data: {on: true, loggedIn: false, sync: 'local', canUndo: false, items: []}},
   off: {data: full, act: async p => { await card(p).getByRole('switch', {name: '记住这些'}).click(); await card(p).getByText('已关闭', {exact: false}).waitFor(); }},
@@ -107,7 +114,7 @@ const measure = () => {
   return {problems: [...out], lowest: Math.round(lowest * 100) / 100, where};
 };
 const engine = process.env.PINKIE_SHOTS_ENGINE || process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const browser = await playwright()[engine].launch({headless: true, ...(process.env.PINKIE_SHOTS_CHANNEL ? {channel: process.env.PINKIE_SHOTS_CHANNEL} : {})});
+const browser = await playwright()[engine === 'msedge' ? 'chromium' : engine].launch({headless: true, ...(engine === 'msedge' ? {channel: engine} : process.env.PINKIE_SHOTS_CHANNEL ? {channel: process.env.PINKIE_SHOTS_CHANNEL} : {})});
 const lines = [];
 try {
   for (const [label, theme] of [['day', 'data-theme-mode="light"'], ['night', 'data-theme-mode="dark" data-pinkie-night']]) {
