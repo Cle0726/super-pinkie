@@ -1,4 +1,4 @@
-// 手机端电脑操控的可复用自适应流程库与「边回复边执行」节拍指导。
+// 手机端电脑操控的可复用自适应流程库与直接执行、只回结果的指导。
 // 不写死屏幕像素坐标，而是按目标软件/网页、控件识别、批量步骤与结果核验组织流程；
 // 同时把这台电脑上通过 computer_flow save_flow 存下来的真实流程暴露给手机端（pinkie.phone.playbooks.list）。
 import {FlowStore} from './desk.mjs';
@@ -112,6 +112,18 @@ export function listPhonePlaybooks({store = new FlowStore(), platform = process.
   return {playbooks: [...builtin, ...custom], savedCount: custom.length};
 }
 
+// 用户 12-27：手机上的回答又长又乱，把过程和不是结论的话都说出来了。想清楚再决定说什么，只说用户要的。
+export function phoneReplyRules() {
+  return [
+    '【手机回答】屏幕小，用户多半在路上看。先想清楚，再只写用户需要的那部分。',
+    '- 第一句就是结论或结果。一般 1–3 句说完；确实有几件并列的事，最多 5 条，每条一行。',
+    '- 不写：思考过程、试过又放弃的办法、复述问题、「我先看看」「接下来我会」这类过程话、重复的总结、客套结尾。进展由 App 自己显示。',
+    '- 不用大标题、超过两列的表格和层层嵌套的列表。内容多就先给要点，做成文件或等用户追问再展开。',
+    '- 这些必须说，不为了短而省：没做成的、没核实的、有风险的、要用户自己动手或做决定的。',
+    '- 用户要文章、代码、教程，明说要详细，或设置了回复风格时，按用户的来。',
+  ].join('\n');
+}
+
 export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', store = new FlowStore(), platform = process.platform} = {}) {
   if (!isPhone || mode === 'none') return '';
   const text = String(prompt || '');
@@ -126,8 +138,8 @@ export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', sto
 
   const lines = [];
   lines.push(
-    '【手机远程操控 · 边回复边执行】',
-    '- 先短句接单再同步开工：调用电脑/浏览器工具前，先发一句极短中文说明正在做什么（例如「收到，正在打开 QQ 核对未读」），同一轮立刻发出工具调用，不让手机端长时间空白等待；只在关键阶段补真实进展，不单开模型轮次报进度。',
+    '【手机远程操控 · 直接执行】',
+    '- 直接调用工具开工，不先写接单的话，也不逐步播报：App 会显示正在做哪一步。做完只回一次结果；中途只有需要用户决定、接管或动手时才说话。',
     web
       ? '- 网页任务默认 app_browser，沿用现有登录态。除非用户指定其他方式或页面确实无法完成，不切换浏览器、不重复开页。涉及系统文件框或本地应用时仅那一步用桌面工具，回网页后核对结果。'
       : fileTask
