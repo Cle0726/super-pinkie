@@ -98,6 +98,8 @@ def fill(field, value):
     tap(wait(f'^{field}$', field, scroll=True))
     # 设备上的 shell 会按空格拆参数，input 用 %s 表示空格。
     adb('shell', 'input', 'text', value.replace(' ', '%s'))
+    if RECORD:
+        time.sleep(1.5)
     adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
     time.sleep(.5)
 
@@ -252,6 +254,58 @@ press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ �
 
 # 回复边写边显示：最后一句还没出来时，前面的已经在屏幕上。发布的内核带上这个改动以前只报告，不算失败。
 finish_clip(desk_clip)
+# 录屏时再走一遍首页上每天要做的动作，一步一停，事后能按帧切开。
+def find(pattern):
+    for node in nodes():
+        if re.search(pattern, label(node)):
+            return node
+
+
+def touch(pattern, hold=140, after=1.6):
+    node = find(pattern)
+    if node is None:
+        print('录屏跳过：' + pattern)
+        return False
+    b = box(node); x, y = str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)
+    adb('shell', 'input', 'swipe', x, y, x, y, str(hold)); time.sleep(after)
+    return True
+
+
+def back():
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.4)
+
+
+def swipe(x1, y1, x2, y2, ms, after=1.4):
+    adb('shell', 'input', 'swipe', str(x1), str(y1), str(x2), str(y2), str(ms)); time.sleep(after)
+
+
+if RECORD:
+    clip = start_clip('10-home-menu')
+    if touch('^菜单$'):
+        swipe(540, 900, 540, 2200, 450)
+    touch('^菜单$'); back()
+    if touch('^电脑在线$'):
+        back()
+    finish_clip(clip)
+    clip = start_clip('11-home-composer')
+    if touch('^让 Pinkie 做点什么$'):
+        back()
+    swipe(540, 800, 540, 1700, 350); swipe(540, 800, 540, 1700, 120)
+    touch('^回到最新$')
+    finish_clip(clip)
+    clip = start_clip('12-home-dock')
+    # 改前是四个弹层，改后是并排的页面；两边走同一套动作。
+    for name in ('任务', '作品', '工作台', '记忆', '课表'):
+        touch('^展开工具栏$', after=1.0)
+        if touch('^' + name + '$') and not touch('^聊天$'):
+            back()
+    touch('^收起工具栏$'); touch('^展开工具栏$')
+    finish_clip(clip)
+    clip = start_clip('13-home-screen')
+    if touch('^看电脑$', after=3.0):
+        back()
+    finish_clip(clip)
+
 return_clip = start_clip('03-return')
 say('tell me slowly')
 first = label(wait('开头一句', '慢慢说的回复', 60)); shot('7a-writing')
