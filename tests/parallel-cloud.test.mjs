@@ -59,6 +59,44 @@ test('云端入口在普通机器上先拒绝，不能创建窗口或发送输�
   assert.doesNotMatch(workflow,/secrets\.|pull_request|: write|self-hosted/);
 });
 
+test('云端连续换向和插入等待时每个编号均改变位置，离线只记录规划坐标',
+  {skip:process.platform!=='win32'},()=>{
+    const source=readFileSync('tools/live-driver/CloudInput.cs','utf8');
+    assert.match(source,/PlanRound\(r,left,right,y,Move,Digit,Button\);/);
+    // 仅编译无副作用的规划函数。测试程序集没有输入接口，也不加载发送器。
+    const plan=source.match(/public static void PlanRound\([\s\S]*?\n    \}/)?.[0];
+    assert.ok(plan);
+    assert.doesNotMatch(plan,/DllImport|SendInput|user32|CloudInput/i);
+    const code=`using System;
+public class OfflinePath {
+    ${plan}
+    public static void Check(int width,bool idle) {
+        int x=-1,y=-1,count=0;
+        Action<int,int> record=(a,b)=>{
+            if(a==x && b==y)throw new Exception("duplicate point "+count);
+            if(a<149 || a>149+width || b<353 || b>359)throw new Exception("outside pad");
+            x=a; y=b; count++;
+        };
+        for(int r=1;r<=20;r++){
+            if(idle)record(149,359);
+            PlanRound(r,149,149+width,353,record,n=>{},(f,d)=>{});
+            if(x!=(r%2==1?149+width:149) || y!=353)throw new Exception("wrong end");
+        }
+        if(count!=(idle?540:520))throw new Exception("missing points");
+    }
+}`;
+    const script=`$ErrorActionPreference='Stop'
+Add-Type -TypeDefinition @'
+${code}
+'@
+foreach ($w in 160,392,539) { [OfflinePath]::Check($w,$false); [OfflinePath]::Check($w,$true) }
+'offline paths ok'`;
+    const res=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',
+      Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,encoding:'utf8',timeout:20000});
+    assert.equal(res.status,0,res.stderr);
+    assert.match(res.stdout,/offline paths ok/);
+  });
+
 test('独立路径丢点、偏移、错键、失焦、失选、少一次滚动或拖放必须失败',()=>{
   const stats={state:'done',round:20,samples:500,clipboardChanged:false,layerGaps:0,badField:false,
     activated:false,rendererForeground:false,tipJumps:0,stillSamples:40,switches:0,focusLoss:false,

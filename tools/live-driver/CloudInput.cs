@@ -33,6 +33,19 @@ public static class CloudInput {
     static void Digit(int n){
         foreach(int flags in new[]{0,2})Send(new Input{type=1,data=new Packet{k=new Key{vk=(ushort)(48+n),flags=flags}}},"key "+n+" "+flags);
     }
+    // Plan only. Hosted input and the offline recording test use the same path.
+    public static void PlanRound(int r,int left,int right,int y,Action<int,int> move,Action<int> digit,Action<int,int> button) {
+        int start=r%2==1?left:right, stop=r%2==1?right:left;
+        // Between adjacent rounds the previous release may still be at (start,y).
+        // Approach from a distinct point, also different from idle motion at y+6.
+        move(start,y+3);
+        move(start,y);
+        digit((r-1)%5+1);
+        button(0x800,r%2==1?120:-120);
+        button(2,0);
+        for(int i=1;i<=24;i++)move(start+(stop-start)*i/24,y);
+        button(4,0);
+    }
     public static void Run(string dir,string output) {
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" || !Environment.UserInteractive)throw new Exception("CI only");
         SetProcessDPIAware();
@@ -48,14 +61,8 @@ public static class CloudInput {
                 if(DateTime.UtcNow>end||!Directory.Exists(dir))throw new Exception("deadline");
                 if(r<20 && File.Exists(Path.Combine(dir,"round-"+(r+1)))){
                     r++;
-                    int start=r%2==1?left:right, stop=r%2==1?right:left;
                     log.WriteLine("round "+r);
-                    Move(start,y);
-                    Digit((r-1)%5+1);
-                    Button(0x800,r%2==1?120:-120);
-                    Button(2,0);
-                    for(int i=1;i<=24;i++)Move(start+(stop-start)*i/24,y);
-                    Button(4,0);
+                    PlanRound(r,left,right,y,Move,Digit,Button);
                     File.WriteAllText(Path.Combine(dir,"sent-"+r),"ok");
                 }else Move(left+seq%100,y+6);
             }
