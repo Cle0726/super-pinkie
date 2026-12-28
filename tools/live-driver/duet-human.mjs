@@ -13,14 +13,19 @@ import {createHalo} from '../../services/mode-architecture/windows-halo.mjs';
 import {startWorker,createLiveScreen} from '../../services/mode-architecture/live-screen.mjs';
 import {createCuaComputerTool} from '../../services/mode-architecture/computer-tool.mjs';
 
-const smoke=process.argv[2]==='--smoke', mouseOnly=process.argv[2]==='--mouse';
+const checkTrack=process.argv[2]==='--track-check';
+const track=checkTrack||process.argv[2]==='--track';
+const smoke=process.argv[2]==='--smoke'||checkTrack, mouseOnly=process.argv[2]==='--mouse';
 const root=process.env.PINKIE_PARALLEL_TEST_ROOT;
 if(process.platform!=='win32' ||
-   (!smoke && !mouseOnly && process.argv[2]!=='--human') || !root || !fs.existsSync(root))
-  throw Error('Windows + PINKIE_PARALLEL_TEST_ROOT (isolated driver package.json) + --smoke, --mouse or --human required');
+   (!smoke && !track && !mouseOnly && process.argv[2]!=='--human') || !root || !fs.existsSync(root))
+  throw Error('Windows + PINKIE_PARALLEL_TEST_ROOT (isolated driver package.json) + --smoke, --mouse, --human, --track-check or --track required');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'duet-'));
 let renderer,child,state,closed=false,paused=false;
-const halo=createHalo({onReady:pid=>renderer=pid});
+// Isolated preflight borrows the test-only renderer, whose drawing guard
+// aborts if any layer intersects the actual desktop.
+const halo=checkTrack ? (await import('../../tests/fixtures/duet-halo.mjs')).haloLab({after(){}}).halo :
+  createHalo({onReady:pid=>renderer=pid});
 const driver=startWorker({root,pointer:true,halo,holdBetweenCalls:false});
 const live=createLiveScreen({halo,worker:{stop(){}},interrupt:()=>{paused=true;driver.stop('paused');}});
 const computer=createCuaComputerTool({},undefined,{},driver);
@@ -37,14 +42,16 @@ async function until(fn,timeout=6000) {
   }
 }
 try {
-  halo.warm({standby:true});await until(()=>renderer,12000);
+  halo.warm({standby:true});await until(()=>checkTrack?halo.ready:renderer,12000);
+  if(checkTrack)renderer=0;
   const script=fileURLToPath(new URL('./duet-fixture.ps1',import.meta.url));
   // PS 5 reads UTF-8 source reliably with a BOM. Launch only this fixture.
   const file=path.join(dir,'fixture.ps1');
   fs.writeFileSync(file,'\ufeff'+fs.readFileSync(script,'utf8').replace(/^\ufeff/,''));
+  if(track)fs.writeFileSync(path.join(dir,'duet-track.ps1'),'\ufeff'+fs.readFileSync(new URL('./duet-track.ps1',import.meta.url),'utf8'));
   const title='Duet-'+randomUUID();
   child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','Bypass',
-    '-File',file,dir,title,String(renderer),smoke?'1':'0',mouseOnly?'1':'0'],{windowsHide:true,stdio:['ignore','pipe','inherit']});
+    '-File',file,dir,title,String(renderer),smoke?'1':'0',mouseOnly?'1':'0',track?'1':'0'],{windowsHide:true,stdio:['ignore','pipe','inherit']});
   child.once('exit',()=>{closed=true;});
   createInterface({input:child.stdout}).on('line',line=>{
     try{
@@ -76,7 +83,20 @@ try {
   };
   await controls();await sleep(250);signal('armed');
   await until(()=>state.state==='running');
-  const rounds=smoke?3:20;
+  const rounds=checkTrack?4:smoke?3:20;
+  let scrolls=0;
+  const scroll=async i=>{
+    const id='track-'+i;
+    const p={action:'scroll',arguments:{...target,direction:i%2?'down':'up',by:'line',amount:1,delivery_mode:'background'}};
+    const reason=await live.gate('computer',p,'duet-test',id);
+    if(reason)throw Error('Gesture blocked');
+    const out=await computer.execute(id,p);
+    live.finished('computer','duet-test',p,!out.isError,out.details,id);
+    if(out.isError)throw Error('Fixture scroll unsupported; no retry');
+    scrolls++;
+    await until(()=>state.track.scrolls>=scrolls,1500);
+    if(state.track.scrolls!==scrolls||state.track.offset!==i%2)throw Error('Fixture scroll result mismatch');
+  };
   let visualReceipts=0,priorPoint;
   for(let i=1;i<=rounds;i++){
     await sleep(smoke?250:mouseOnly?600:980);check();
@@ -102,11 +122,12 @@ try {
         priorPoint=halo.position.x;
       }
     }
+    if(track)await scroll(i);
     if(i%5===0)console.log('confirmed background rounds:',i);
   }
   // Include a real inter-call wait longer than the former idle fade threshold.
   await sleep(smoke?2000:3000);
-  if(!smoke && !mouseOnly)await until(()=>state.correct,30000);
+  if(!smoke && !mouseOnly && !track)await until(()=>state.correct,30000);
   check();signal('done');await until(()=>state.state==='done');
   const {hwnd,...stats}=state;
   if(mouseOnly)delete stats.fieldBlur;

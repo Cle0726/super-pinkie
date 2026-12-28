@@ -1,4 +1,4 @@
-param([string]$Dir,[string]$Title,[int]$Renderer,[int]$Smoke,[int]$MouseOnly)
+param([string]$Dir,[string]$Title,[int]$Renderer,[int]$Smoke,[int]$MouseOnly,[int]$Track=0)
 # Input text is confined to the fixture. In opt-in switching mode count
 # movement and window changes only, without saving coordinates or identities.
 $ErrorActionPreference='Stop'
@@ -133,6 +133,11 @@ $save=New-Object Windows.Controls.Button;$save.Content='SaveDraft';$save.Height=
 $save.HorizontalAlignment='Left';$save.Width=115
 foreach($c in @($desc,$field,$save)){[void]$stack.Children.Add($c)}
 $b.Content=$stack
+if($Track){
+    . "$PSScriptRoot\duet-track.ps1"
+    $script:selectionErrors=0;$script:wheelRounds=0;$script:dragRounds=0
+    $script:lastWheel=0;$script:lastDrag=0
+}
 $area=[Windows.SystemParameters]::WorkArea
 $a.Left=[Math]::Max($area.X,$area.X+($area.Width-894)/2)
 $a.Top=[Math]::Max($area.Y,$area.Y+($area.Height-$a.Height)/2)
@@ -178,6 +183,13 @@ $save.Add_Click({
     if(($clock.ElapsedMilliseconds-$script:lastMove) -lt 600){$script:mixed++}
  }
  $save.Margin=[Windows.Thickness]::new((($script:round%2)*135),0,0,0)
+ if($Track){
+    $wheels=[DuetTrack]::WheelUp+[DuetTrack]::WheelDown
+    $drags=[DuetTrack]::Left+[DuetTrack]::Right
+    if($wheels -gt $script:lastWheel){$script:wheelRounds++}
+    if($drags -gt $script:lastDrag -or [DuetTrack]::Dragging){$script:dragRounds++}
+    $script:lastWheel=$wheels;$script:lastDrag=$drags
+ }
  $progress.Value=$script:round
 })
 $b.Add_Activated({$script:activated=$true})
@@ -191,10 +203,11 @@ $start.Add_Click({
  $start.Content='测试准备中';$status.Text='正在核验后台窗口与常驻指针…'
  if(!$MouseOnly){[void]$edit.Focus()}
  if(!$b.IsVisible){$b.Show()}
+ if($Track){$edit.SelectAll()}
 })
 function Report {
  # No contents, raw coordinates or individual keystrokes are returned.
- [Console]::WriteLine((@{state=$script:state;hwnd=$win.Handle.ToInt64();round=$script:round;
+ $counts=@{state=$script:state;hwnd=$win.Handle.ToInt64();round=$script:round;
   switches=[DuetWindows]::Switches;outsideRounds=$script:outside;firstSwitchRound=$script:shiftedRound;
   deactivated=$script:deactivated;fieldBlur=$script:fieldBlur;
   foregroundChange=$script:frontChange;rendererForeground=$script:rendererSeen;
@@ -204,7 +217,14 @@ function Report {
   correct=$script:valid;mixedRounds=$script:mixed;moveRounds=$script:overlap;typingRounds=$script:typingOverlap;
   moveSeconds=$script:moveBins.Count;typingSeconds=$script:bins.Count;moves=$script:moves;
   stillSamples=[DuetWindows]::StillSamples;tipJumps=[DuetWindows]::StillJumps;
-  waitingMoves=$script:waitMoves;digits=$script:inputs}|ConvertTo-Json -Compress))
+  waitingMoves=$script:waitMoves;digits=$script:inputs}
+ if($Track){
+    $counts.track=@{up=[DuetTrack]::WheelUp;down=[DuetTrack]::WheelDown;left=[DuetTrack]::Left;right=[DuetTrack]::Right;
+        dropped=[DuetTrack]::LostCapture;samples=[DuetTrack]::Samples;peak=[DuetTrack]::Peak;invalid=[DuetTrack]::Invalid;
+        scrolls=[DuetTrack]::Scrolls;offset=[DuetTrack]::ScrollOffset;
+        selectionErrors=$script:selectionErrors;wheelRounds=$script:wheelRounds;dragRounds=$script:dragRounds}
+ }
+ [Console]::WriteLine(($counts|ConvertTo-Json -Compress))
  [Console]::Out.Flush()
 }
 $script:end=0
@@ -221,7 +241,8 @@ $t.Add_Tick({
  if($script:state -eq 'arming' -and [IO.File]::Exists("$Dir\armed")){
     $script:clip=[DuetWindows]::GetClipboardSequenceNumber()
     $script:state='running';$clock.Start()
-    if(!$Smoke){$edit.IsReadOnly=[bool]$MouseOnly;$start.Content='正在测试，结束时会自动提示'}
+    if(!$Smoke){$edit.IsReadOnly=[bool]($MouseOnly -or $Track);$start.Content='正在测试，结束时会自动提示'}
+    if($Track){$pad.IsEnabled=$true;$script:offset=0}
  }
  if($script:state -eq 'running'){
    if(!$Smoke) {
@@ -237,9 +258,17 @@ $t.Add_Tick({
    }
    if($script:clip -ne [DuetWindows]::GetClipboardSequenceNumber()){$script:copied=$true}
    $script:samples++
-   if(![DuetWindows]::Layers($Renderer,($script:round -eq 20 -and ($clock.ElapsedMilliseconds-$script:lastClick) -gt 700))){$script:gaps++}
-   $script:valid=if($MouseOnly){$null}else{($edit.Text -ceq '12345123451234512345')}
+   if($Renderer -gt 0 -and ![DuetWindows]::Layers($Renderer,($script:round -eq 20 -and ($clock.ElapsedMilliseconds-$script:lastClick) -gt 700))){$script:gaps++}
+   if($Track -and !$Smoke -and $edit.SelectedText -cne '保持选中'){$script:selectionErrors++}
+   $script:valid=if($MouseOnly -or $Track){$null}else{($edit.Text -ceq '12345123451234512345')}
    if($script:rendererSeen -or $script:activated -or $script:badField){$script:state='interrupted'}
+   elseif($Track){
+      if($script:offset -ne [DuetTrack]::ScrollOffset){
+         $script:offset=[DuetTrack]::ScrollOffset
+         $desc.Text="后台测试窗口 B　·　滚动 $([DuetTrack]::Scrolls) 次"
+      }
+      $status.Text=if($script:round -eq 20){'最后 3 秒 · 松开按键，在粉色区域内继续移鼠'}else{"请在粉色区域内上滚、下滚、左右拖动　·　后台 $script:round / 20"}
+   }
    elseif($MouseOnly){
      $prompt.Text="已切窗 $([DuetWindows]::Switches) 次　·　$($script:moveBins.Count) 个活跃秒"
      $status.Text=if($script:round -eq 20){'最后 3 秒 · 继续移动，正在检测粉色指针是否跟随'}else{"后台测试　$script:round / 20　·　请切到其他窗口正常使用"}
@@ -261,6 +290,7 @@ $app=New-Object Windows.Application
 $app.ShutdownMode='OnExplicitShutdown'
 $a.Add_Closed({if(!$app.Dispatcher.HasShutdownStarted){$app.Shutdown()}});$b.Add_Closed({if(!$app.Dispatcher.HasShutdownStarted){$app.Shutdown()}})
 [DuetWindows]::PassiveFixture($win.EnsureHandle())
+if($Track){[DuetTrack]::Setup($user.EnsureHandle(),$win.Handle,$pad,$trackPanel.FindName('knob'),$trackPanel.FindName('totals'))}
 if(!$Smoke){$a.Show()}else{$b.Show();$script:state='arming'}
 $t.Start()
 [void]$app.Run()

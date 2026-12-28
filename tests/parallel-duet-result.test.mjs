@@ -22,3 +22,20 @@ test('missing motion, repeated point, activation or clipboard drift cannot pass 
     assert.ok(!result.humanOverlap&&!result.mixedSwitching&&!result.passed);
   }
 });
+
+test('gesture drill requires both scroll directions, both drag directions, fresh points, no focus, capture or selection loss',()=>{
+  const input={...mixed,mode:'track',correct:null,digits:0,typingRounds:0,mixedRounds:0,typingSeconds:0,
+    focusLoss:false,fieldBlur:false,deactivated:false,firstSwitchRound:-1,outsideRounds:0,switches:0,
+    track:{up:3,down:4,left:2,right:3,wheelRounds:3,dragRounds:4,dropped:0,selectionErrors:0,
+      scrolls:20,offset:0,samples:55,peak:1,invalid:0}};
+  assert.equal(duetResult(input).passed,true);
+  for(const bad of [{up:0},{down:0},{left:1},{right:0},{wheelRounds:0},{dragRounds:1},{dropped:1},
+    {selectionErrors:1},{scrolls:19},{offset:1},{samples:0},{peak:3},{invalid:1}]){
+    assert.equal(duetResult({...input,track:{...input.track,...bad}}).passed,false);
+  }
+  for(const bad of [{focusLoss:true},{roundsWithPoint:19},{fieldBlur:true},{switches:1},{activated:true}]){
+    assert.equal(duetResult({...input,...bad}).passed,false);
+  }
+  const preflight=duetResult({...input,mode:'track-check',round:4,track:{scrolls:4,offset:0}});
+  assert.ok(preflight.passed && preflight.scrollConfirmed && !preflight.gestureOverlap);
+});
