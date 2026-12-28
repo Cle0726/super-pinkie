@@ -621,10 +621,12 @@
     };
   };
 
-  // offset=0 is the newest page. Read only the initial window here; preserve
-  // its real cursor so older pages can be fetched later, without loading the
-  // whole transcript up front or discarding records inside a fetched page.
-  const fetchRecentHistory = async (pane, sessionKey, expectedClient) => {
+  // offset=0 is the newest page: read only the initial window and keep its real cursor for older pages.
+  // 定时对账（idle）先看尾巴变没变，没变不整段重拉（laolao-history-reuse.js）。
+  const fetchRecentHistory = (pane, sessionKey, client = gatewayClient(), idle = false) => idle && pane?.state && window.Pinkie?.historyReuse
+    ? window.Pinkie.historyReuse.read({pane, sessionKey, client, scan: scanRecentHistory, request: requestRecovery, params: historyParams, live: () => gatewayClient() === client && paneSessionKey(pane) === sessionKey})
+    : scanRecentHistory(pane, sessionKey, client);
+  const scanRecentHistory = async (pane, sessionKey, expectedClient) => {
     const client = expectedClient || gatewayClient();
     if (!recoveryTransportAvailable() || !sessionKey) return null;
     // 会话切换或 websocket 换代后，旧请求的结果绝不能写进新聊天。
@@ -633,8 +635,7 @@
     guardMessageWindow(expectedState);
     const expectedGeneration = historyEpoch(expectedState);
     const expectedSessionId = expectedState?.currentSessionId;
-    // A reset/compaction between pages invalidates every accumulated row.
-    // Retry the entire snapshot once, never join two session incarnations.
+    // A reset/compaction between pages invalidates every accumulated row: retry once, never join two incarnations.
     for (let attempt = 0; attempt < 2; attempt += 1) {
       let offset = 0;
       let pageCount = 0;
@@ -661,8 +662,7 @@
         renderable = uniqueMessages([...visiblePage, ...renderable]);
         pageCount += 1;
         hasMore = page?.hasMore === true;
-        // Projected rows may be filtered or split: only the server cursor is
-        // authoritative. Do not derive it from the visible message count.
+        // Projected rows may be filtered or split: only the server cursor is authoritative, not the visible count.
         const nextOffset = page?.nextOffset === undefined
           ? offset + rawMessages.length : page.nextOffset;
         if (hasMore && (!Number.isSafeInteger(nextOffset) || nextOffset <= offset)) return null;
@@ -1138,7 +1138,7 @@
     recovery.promise = (async () => {
       try {
         const client = gatewayClient();
-        const recent = options.recent || await fetchRecentHistory(pane, sessionKey, client);
+        const recent = options.recent || await fetchRecentHistory(pane, sessionKey, client, reason === "idle-tail-check");
         if (!recent || recoveryByPane.get(pane) !== recovery
             || pane.state !== state || paneSessionKey(pane) !== sessionKey
             || historyEpoch(state) !== expectedGeneration || pane.loadingOlder === true || earlierLoadsByPane.has(pane)
@@ -2147,7 +2147,7 @@
     try {
       const backendActive = await backendHasActiveRun(key);
       if (backendActive !== false || paneSessionKey(pane) !== key) return false;
-      const recent = await fetchRecentHistory(pane, key, gatewayClient());
+      const recent = await fetchRecentHistory(pane, key, gatewayClient(), true);
       if (!recent) return false;
       const final = recent.messages.at(-1);
       if (String(final?.role || "").toLowerCase() !== "assistant"
