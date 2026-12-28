@@ -14,6 +14,7 @@ public sealed class PinkieHalo {
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr mode);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w,IntPtr after,int x,int y,int width,int height,int flags);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll",EntryPoint="IsWindowVisible")] static extern bool LayerShown(IntPtr h);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr w,int mode);
     [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr w,IntPtr dst,ref Point pos,ref Size size,IntPtr src,ref Point zero,uint key,ref Blend blend,int flags);
@@ -505,6 +506,13 @@ public sealed class PinkieHalo {
         double u=Clamp((now-motion)/(double)glide);
         return 1-Math.Pow(1-u,3);
     }
+    // A process with a live pipe is not enough: a missing stop control
+    // must invalidate the foreground guard, even between two timer ticks.
+    bool LayersReady() {
+        if(tip==null || button==null || border.Count!=6 || !LayerShown(tip.Handle))return false;
+        foreach(var layer in border)if(!LayerShown(layer.Handle))return false;
+        return true;
+    }
     void Handle(string text,long now) {
         var parts=text.Split(' ');
         if(parts.Length==4 && parts[0]=="check") {
@@ -514,7 +522,7 @@ public sealed class PinkieHalo {
                 !Int64.TryParse(parts[3],out handle) || handle<=0)return;
             var window=new IntPtr(handle);
             var front=GetForegroundWindow();
-            bool valid=active && held && !paused && front!=window &&
+            bool valid=active && held && !paused && LayersReady() && front!=window &&
                 GetWindowThreadProcessId(window,out actual)!=0 && actual==pid;
             // During Alt+Tab Windows may have no foreground HWND briefly.
             // Only request another read; never issue permission on that sample.
@@ -625,6 +633,11 @@ public sealed class PinkieHalo {
                 tipAnimating=true;
             }
             tip.Draw(paused?alpha*0.68:alpha);
+            if((held || paused) && alpha>=0.45 && !LayersReady()) {
+                if(!paused)Report("pause");
+                quit=true; // restart paused only; never restore a command
+                return;
+            }
             if(reportVisible && held && !paused && alpha>=0.45) {
                 reportVisible=false;
                 Report("visible");
