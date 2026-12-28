@@ -1,3 +1,4 @@
+import {requireDuet, disablePcDuet} from './pc-duet.mjs';
 // Local interchange only. No scraping, application profile access, clipboard,
 // window activation, chat send or Office automation. Inputs must be explicit
 // exports in the current workspace. Reports contain counts, never cell values.
@@ -170,8 +171,8 @@ function renderDrafts(rows,{channel,recipient,template}){
 
 function zipRuntime(){
   const entry=resolveGatewayCliEntry();
-  if(!entry)stop('表格组件不可用。请更新内核。');
-  try{return createRequire(entry)('jszip');}catch{stop('缺少内核表格组件，请检查安装。');}
+  if(!entry){disablePcDuet();stop('表格组件不可用。已退回常规工具，请更新内核。');}
+  try{return createRequire(entry)('jszip');}catch{disablePcDuet();stop('缺少内核表格组件，已退回常规工具，请检查安装。');}
 }
 function xml(s){
   // Excel treats _xNNNN_ as an escaped code point even in plain strings.
@@ -349,6 +350,7 @@ async function tableOperation({action,arguments:args,outputFile},root,signal){
 }
 export async function officeBridge(params,workspaceDir,signal){
   try{
+    requireDuet();
     check(signal);
     const {action,arguments:args,outputFile}=params;
     if(SHEET_TOOLS.includes(action)){

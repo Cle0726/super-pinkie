@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 // Off-screen processes only. No desktop enumeration, external app, global
 // input, clipboard access, production gateway, or real agent HUD in this test.
 import test from 'node:test';

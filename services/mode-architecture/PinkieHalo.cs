@@ -574,11 +574,27 @@ public sealed class PinkieHalo {
         }
         return IntPtr.Zero;
     }
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr window,System.Text.StringBuilder title,int size);
+    static bool SensitiveTarget(IntPtr window,uint pid) {
+        try {
+            using(var process=Process.GetProcessById((int)pid)) {
+                if(System.Text.RegularExpressions.Regex.IsMatch(process.ProcessName,
+                    @"^(?:CredentialUIBroker|LogonUI|consent|keepass(?:xc)?|1password|bitwarden|winlogon)$",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return true;
+            }
+            var title=new System.Text.StringBuilder(1024);
+            int length=GetWindowText(window,title,title.Capacity);
+            return length>=title.Capacity-1 || System.Text.RegularExpressions.Regex.IsMatch(title.ToString(),
+                @"Windows Security|User Account Control|password|passcode|payment|checkout|verification code|Windows 安全|用户账户控制|密码|验证码|支付|付款|转账|授权登录|安全验证",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        } catch { return true; }
+    }
     static string TargetStatus(IntPtr window,uint pid,IntPtr front) {
         const uint Root=2;
         uint actual;
         if(window==IntPtr.Zero || window==front || GetWindowThreadProcessId(window,out actual)==0 ||
-            actual!=pid || !IsWindowEnabled(window) || GetAncestor(window,Root)!=window)return "stop";
+            actual!=pid || SensitiveTarget(window,pid) || !IsWindowEnabled(window) || GetAncestor(window,Root)!=window)return "stop";
         var owner=OwnerRoot(window);
         if(owner==IntPtr.Zero)return "stop";
         if(front==IntPtr.Zero)return "switching";

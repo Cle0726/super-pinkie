@@ -149,7 +149,7 @@ export function parseInput(params = {}) {
 
 // 懒启动，闲下来就退出；意外退出时把等着的请求都报错，下次再起。
 let driverSeq = 0;
-export function startWorker({root, pointer = false, halo = agentHalo, holdBetweenCalls = true, idleMs = 60_000, timeoutMs = 20_000, haloGraceMs = 1500, forkImpl = fork}) {
+export function startWorker({root, pointer = false, halo = agentHalo, holdBetweenCalls = true, idleMs = 60_000, timeoutMs = 20_000, haloGraceMs = 1500, forkImpl = fork, onCrash}) {
   let child = null, idle = null, next = 1, driverKey = '', letGo = null;
   const waiting = new Map();
   let pointerWindow='', epoch=0, interrupted=new AbortController();
@@ -177,7 +177,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
       halo.release?.(key);
     }
   };
-  const drop = message => { for (const job of waiting.values()) { clearTimeout(job.timer); job.reject(plain(message)); } waiting.clear(); };
+  const drop = (message,code) => { for (const job of waiting.values()) { clearTimeout(job.timer); job.reject(Object.assign(plain(message),{code})); } waiting.clear(); };
   function stop(reason = '画面已停止', {immediate = true} = {}) { invalidateWorker(); clearTimeout(idle); const old = child; child = null; drop(reason); releaseDriver({immediate}); old?.kill(); }
   // The first check precedes IPC. Recheck after startup and queueing, when
   // the worker is ready to call the SDK. Only the parent knows the original
@@ -222,7 +222,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
       if (holdBetweenCalls && driverKey && !waiting.size) { clearTimeout(letGo); letGo = setTimeout(() => { if (!waiting.size) releaseDriver(); }, haloGraceMs); letGo.unref?.(); }
       if (error) job.reject(Object.assign(plain(error.message), {code: error.code})); else job.resolve(result);
     });
-    const gone = () => { if (child === proc) { invalidateWorker(); child = null; drop('画面组件意外退出，请重试。'); releaseDriver({immediate: false}); } };
+    const gone = () => { if (child === proc) { onCrash?.(); invalidateWorker(); child = null; drop('画面组件意外退出，请重试。','ERR_IPC_CHANNEL_CLOSED'); releaseDriver({immediate: false}); } };
     proc.on('exit', gone); proc.on('error', gone);
   }
   async function dispatch(job, {timeoutMs: limit = timeoutMs, signal} = {}) {
@@ -261,7 +261,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
       }
       entry.timer = setTimeout(() => { waiting.delete(id); reject(plain('电脑没有及时响应')); stop(); }, limit);
       waiting.set(id, entry);
-      child.send({...job, id, ...(useHalo ? {useHalo:true} : {}), ...(entry.guard?{guardWrite:true}:{})}, error => { if (error && waiting.delete(id)) { clearTimeout(entry.timer); if (!holdBetweenCalls && !waiting.size) releaseDriver(); reject(plain('画面组件没有启动')); } });
+      child.send({...job, id, ...(useHalo ? {useHalo:true} : {}), ...(entry.guard?{guardWrite:true}:{})}, error => { if (error && waiting.delete(id)) { clearTimeout(entry.timer); if (!holdBetweenCalls && !waiting.size) releaseDriver(); reject(Object.assign(plain('画面组件没有启动'),{code:error.code})); } });
     });
   }
   // A busy WPF provider can return this placeholder as a successful

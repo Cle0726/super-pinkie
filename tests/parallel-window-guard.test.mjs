@@ -31,6 +31,9 @@ test('native target guard: independent documents vs nested dialogs, disabled and
             expect(child.Handle,pid,x,"stop");
             expect(y,pid+1,x,"stop");
             expect(y,pid,IntPtr.Zero,"switching");
+            b.Text="Windows Security";expect(y,pid,x,"stop");
+            b.Text="付款确认";expect(y,pid,x,"stop");
+            b.Text="Document";expect(y,pid,x,"ok");
             b.Enabled=false;expect(y,pid,x,"stop");
             b.Enabled=true;expect(y,pid,x,"ok");
             nested.Dispose();expect(n,pid,x,"stop");expect(y,pid,n,"switching");
@@ -47,6 +50,6 @@ test('native target guard: independent documents vs nested dialogs, disabled and
   ].join('\n');
   const log=execFileSync('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-STA','-Command',script],
     {cwd:new URL('../',import.meta.url),windowsHide:true,timeout:15000,encoding:'utf8'});
-  assert.match(log,/guard: 14 checks/);
+  assert.match(log,/guard: 17 checks/);
   t.diagnostic(log.trim());
 });

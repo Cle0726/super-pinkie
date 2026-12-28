@@ -12,6 +12,9 @@ import tempfile
 
 def check(resource_root, node, *, metre_roles=False):
     root = Path(resource_root).resolve()
+    for relative in ("tools/live-driver", "tests/fixtures"):
+        if (root / relative).exists():
+            raise RuntimeError(f"test-only directory in Mac package: {relative}")
     setup = root / "services/mode-architecture/setup.py"
     if not setup.is_file():
         raise RuntimeError(f"Mac bundle is missing mode setup: {setup}")

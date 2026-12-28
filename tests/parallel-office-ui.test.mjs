@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 // Real Windows UI Automation against three synthetic local programs only.
 // Run with PINKIE_PARALLEL_TEST_ROOT pointing at a disposable SDK package.
 import test from 'node:test';

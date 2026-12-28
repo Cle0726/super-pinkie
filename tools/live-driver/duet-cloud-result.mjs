@@ -1,3 +1,4 @@
+if (import.meta.main && (process.env.GITHUB_ACTIONS!=='true' || process.env.RUNNER_ENVIRONMENT!=='github-hosted')) throw Error('Hosted Actions only');
 import {duetResult} from './duet-result.mjs';
 
 export function cloudResult(stats,sent,received,drag){

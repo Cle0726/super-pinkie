@@ -58,7 +58,7 @@ try {
   // PS 5 reads UTF-8 source reliably with a BOM. Launch only this fixture.
   const file=path.join(dir,'fixture.ps1');
   fs.writeFileSync(file,'\ufeff'+fs.readFileSync(script,'utf8').replace(/^\ufeff/,''));
-  if(track)fs.writeFileSync(path.join(dir,'duet-track.ps1'),'\ufeff'+fs.readFileSync(new URL('./duet-track.ps1',import.meta.url),'utf8'));
+  if(track)fs.writeFileSync(path.join(dir,'duet-track.ps1'),fs.readFileSync(new URL('./duet-track.ps1',import.meta.url)));
   const title='Duet-'+randomUUID();
   child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','Bypass',
     '-File',file,dir,title,String(renderer),smoke?'1':'0',mouseOnly?'1':'0',track?'1':'0',cloud?'1':'0'],{windowsHide:true,stdio:['ignore','pipe','inherit']});

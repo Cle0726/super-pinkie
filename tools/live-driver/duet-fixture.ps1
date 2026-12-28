@@ -1,4 +1,4 @@
-param([string]$Dir,[string]$Title,[int]$Renderer,[int]$Smoke,[int]$MouseOnly,[int]$Track=0,[int]$Cloud=0)
+﻿param([string]$Dir,[string]$Title,[int]$Renderer,[int]$Smoke,[int]$MouseOnly,[int]$Track=0,[int]$Cloud=0)
 if($Cloud -and ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted')){throw 'Hosted Actions only'}
 # Input text is confined to the fixture. In opt-in switching mode count
 # movement and window changes only, without saving coordinates or identities.

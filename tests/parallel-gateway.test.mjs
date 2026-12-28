@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 // Opt-in, only a new authenticated loopback gateway, temporary account-free home.
 // No device, model, local desktop, localhost production service or chat account required.
 import test from 'node:test';
@@ -42,7 +43,7 @@ test(process.env.DUET_ACTIVITY_TEST==='1'?'A16: authenticated desktop task, nati
     OPENCLAW_NO_AUTO_UPDATE:'1',OPENCLAW_DISABLE_BONJOUR:'1',OPENCLAW_SKIP_CHANNELS:'1',
     OPENCLAW_SKIP_BROWSER_CONTROL_SERVER:'1',OPENCLAW_SKIP_GMAIL_WATCHER:'1',OPENCLAW_SKIP_CRON:'1',
     OPENCLAW_SKIP_HEARTBEAT:'1',PINKIE_STATE_ROOT:join(work,'pinkie'),PINKIE_OPENCLAW_ENTRY:entry,
-    PINKIE_MANAGED_GATEWAY:'1',PINKIE_HALO_OFF:'1',PINKIE_OFFICIAL_LOCAL:'http://127.0.0.1:0'});
+    PINKIE_PC_DUET:'1',PINKIE_MANAGED_GATEWAY:'1',PINKIE_HALO_OFF:'1',PINKIE_OFFICIAL_LOCAL:'http://127.0.0.1:0'});
   for(const p of [env.LOCALAPPDATA,env.APPDATA])mkdirSync(p,{recursive:true});
   env.PSModuleAnalysisCachePath=join(work,'ps-module-cache');
   const pagePort=process.env.DUET_GATEWAY_FIXTURE_PORT;

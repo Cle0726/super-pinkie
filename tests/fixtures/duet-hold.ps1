@@ -1,4 +1,4 @@
-param([string]$Title,[string]$Mode='success')
+﻿param([string]$Title,[string]$Mode='success')
 $ErrorActionPreference='Stop'
 $surface=Join-Path $PSScriptRoot '..\..\tools\live-driver\PinkieHoldSurface.cs'
 $src=[IO.File]::ReadAllText($surface)

@@ -22,8 +22,8 @@ export async function lab(t,{loseReceiptAt=0,overlap=false}={}){
   const dir=mkdtempSync(join(tmpdir(),'duet-offices-'));
   const file=name=>join(dir,name);
   const script=file('client.ps1');
-  writeFileSync(file('passive.ps1'),passiveWindow);
-  writeFileSync(script,'\ufeff'+readFileSync(new URL('./duet-offices.ps1',import.meta.url),'utf8'));
+  writeFileSync(file('passive.ps1'),'\ufeff'+passiveWindow);
+  writeFileSync(script,readFileSync(new URL('./duet-offices.ps1',import.meta.url)));
   const children=[],pin={},worker=startWorker({root,pointer:false});
   const session='lab-'+randomUUID();
   const state=k=>JSON.parse(readFileSync(file(k+'.json'),'utf8'));

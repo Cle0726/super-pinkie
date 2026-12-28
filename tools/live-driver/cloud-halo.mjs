@@ -1,3 +1,4 @@
+if (import.meta.main && (process.env.GITHUB_ACTIONS!=='true' || process.env.RUNNER_ENVIRONMENT!=='github-hosted')) throw Error('Hosted Actions only');
 // 托管验收单独编译原版渲染器，避免把 PowerShell 冷启动、Add-Type
 // 和绘制握手混在同一个截止时间里。正式客户端的启动方式不变。
 import {execFileSync,spawn} from 'node:child_process';

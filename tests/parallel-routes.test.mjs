@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {deskHintBlock} from '../services/mode-architecture/desk.mjs';

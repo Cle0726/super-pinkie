@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 // Production tool hooks -> SDK -> native HUD. The only allowed client is the
 // synthetic WPF form. Its own dispatcher supplies the state, never user input.
 import test from 'node:test';

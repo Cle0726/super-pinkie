@@ -1,3 +1,4 @@
+import {pcDuetEnabled, requireDuet} from './pc-duet.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -90,7 +91,7 @@ const DESK_GUIDE = [
   '继续、用户交还或忘了进度，先 {"action":"status"} 看本会话 tabs 的标题、地址、引擎、暂停和加载状态。用 snapshot + tabId 观察原页。tab 的 op 可为 list/new/switch/close。不要关闭别的任务。',
   '定位优先 ref 或 name，失效就用 locate。read 读正文。输入用 type 的 text，select 用 value。已知步骤可一次 batch，示例 {"action":"batch","steps":[{"action":"type","name":"关键词","text":"示例"},{"action":"click","name":"查找"},{"action":"wait","text":"搜索结果"}]}。wait 等目标网页文字，不要等输入框值。看 completed，不能重发已完成的步骤。',
   '控件难找就 screenshot 查看后按 viewport 的 CSS 坐标点击。hover、drag、scroll、set_slider 都在网页内进行。服务预览用 serve，文件用 show_file。',
-  '长按拖动用 drag，例 {"action":"drag","ref":"起点引用","toRef":"终点引用","holdMs":800,"durationMs":450}。先在起点按住，再移动并松开。读页面核实落点，不重复不确定的拖动。',
+  ...(pcDuetEnabled() ? ['长按拖动用 drag，例 {"action":"drag","ref":"起点引用","toRef":"终点引用","holdMs":800,"durationMs":450}。先在起点按住，再移动并松开。读页面核实落点，不重复不确定的拖动。'] : []),
   '已记住的步骤在 known 或 recipes 中。核对页面和意图吻合再 replay，用 vars 提供本次输入。完成并验证后可 remember 保存。失败先观察变化，避免盲目重复。',
   '需要登录、验证码、支付、提交或删除时请本人在侧边栏地球按钮靠近顶部点接管。paused 或 manual 时停下，交还后重新 snapshot。结果未核实就不报成功。'
 ].join('\n');
@@ -949,6 +950,7 @@ export class BrowserSiteMemory {
 
 const holdSchema = {type:'integer',minimum:0,maximum:5000,description:'仅 drag：在起点按住左键等待的毫秒数，默认 0。durationMs 单独控制随后移动的时间。'};
 function validateHold(action, params) {
+  if (params.holdMs!==undefined || params.draftWrite!==undefined) requireDuet();
   if (params.hold_ms!==undefined || (params.holdMs!==undefined && (action!=='drag' ||
       !Number.isInteger(params.holdMs) || params.holdMs<0 || params.holdMs>holdSchema.maximum)))
     throw new Error('长按只支持 drag 的 holdMs，填写 0 到 5000 的整数毫秒。');
@@ -1037,7 +1039,7 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
         ...(!desk ? {dialog: {type: 'string', enum: ['accept', 'dismiss']}, promptText: {type: 'string'}} : {}),
         toRef: {type:'string'},toSelector: {type:'string'},toX: {type:'number'},toY: {type:'number'},
         toName:{type:'string'},toRole:{type:'string'},toExact:{type:'boolean'},
-        holdMs: holdSchema, durationMs: {type:'integer',minimum:100,maximum:1500},input: {type:'string',enum:['auto','native']},
+        ...(pcDuetEnabled()?{holdMs:holdSchema}:{}), durationMs: {type:'integer',minimum:100,maximum:1500},input: {type:'string',enum:['auto','native']},
         sliderValue:{type:'number'},
         button: {type:'string',enum:['left','right']},clickCount: {type:'integer',minimum:1,maximum:3},dx:{type:'number'},
         key: {type: 'string', enum: ['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']},
@@ -1060,7 +1062,7 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
         targetTimeoutMs: {type: 'integer', minimum: 0, maximum: 5000},
         steps: {type: 'array', minItems: 1, maxItems: 12, items: {type: 'object', additionalProperties: false,
           properties: {action:{type:'string',enum:[...BATCH_ACTIONS]},ref:{type:'string'},selector:{type:'string'},name:{type:'string'},role:{type:'string'},exact:{type:'boolean'},
-            x:{type:'number'},y:{type:'number'},toRef:{type:'string'},toSelector:{type:'string'},toX:{type:'number'},toY:{type:'number'},holdMs:holdSchema,durationMs:{type:'integer',minimum:100,maximum:1500},input:{type:'string',enum:['auto','native']},button:{type:'string',enum:['left','right']},clickCount:{type:'integer',minimum:1,maximum:3},dx:{type:'number'},
+            x:{type:'number'},y:{type:'number'},toRef:{type:'string'},toSelector:{type:'string'},toX:{type:'number'},toY:{type:'number'},...(pcDuetEnabled()?{holdMs:holdSchema}:{}),durationMs:{type:'integer',minimum:100,maximum:1500},input:{type:'string',enum:['auto','native']},button:{type:'string',enum:['left','right']},clickCount:{type:'integer',minimum:1,maximum:3},dx:{type:'number'},
             sliderValue:{type:'number'},
             toName:{type:'string'},toRole:{type:'string'},toExact:{type:'boolean'},
             text:{type:'string'},value:{type:'string'},submit:{type:'boolean'},key:{type:'string',enum:['Enter','Escape','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']},dy:{type:'number'},waitFor:{type:'string',enum:['visible','hidden','attached','detached','enabled']},ms:{type:'integer',minimum:0,maximum:15000},targetTimeoutMs:{type:'integer',minimum:0,maximum:5000}},required:['action']}},

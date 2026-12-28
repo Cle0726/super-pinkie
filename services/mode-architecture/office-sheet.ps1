@@ -1,4 +1,4 @@
-# Read one small, ordinary worksheet from stdin. No file paths from the model,
+﻿# Read one small, ordinary worksheet from stdin. No file paths from the model,
 # no extraction to disk, no Office process, no fetching links or evaluating cells.
 # stdout is UTF-8 JSON or a fixed error category, never a partial table.
 $ErrorActionPreference = 'Stop'

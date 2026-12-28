@@ -44,6 +44,15 @@ class WindowsRuntimeFilesTests(unittest.TestCase):
             package, _ = self._migrated_core_package(directory)
             self.assertEqual(check.package_problems(package), [])
 
+    def test_rejects_bundled_duet_labs(self):
+        for base in ("", "_internal"):
+            for relative in ("tools/live-driver", "tests/fixtures"):
+                with self.subTest(base=base, relative=relative), tempfile.TemporaryDirectory() as tmp:
+                    package, _ = self._migrated_core_package(tmp)
+                    (package / base / relative).mkdir(parents=True)
+                    self.assertEqual(check.package_problems(package),
+                                     [f"test-only directory in Windows package: {relative}"])
+
     def test_a_patched_runtime_file_overwritten_after_the_snapshot_is_reported(self):
         # There is no more Mac snapshot to diff against; a migrated core now
         # proves a patch survived by carrying its marker string, so losing

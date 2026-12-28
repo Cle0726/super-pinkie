@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 // Opt in via windows_browser_desk_live_test.py Live.test_android_follow.
 // The existing debug-only Android DeskTestActivity supplies the actual
 // phone viewer. Only status and frame are exposed, never user desktop input.

@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 // This is not a human input test. Both synthetic documents and the HUD are
 // outside the desktop. Never operate the companion or any other application.
 import assert from 'node:assert/strict';

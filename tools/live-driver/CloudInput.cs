@@ -47,7 +47,7 @@ public static class CloudInput {
         button(4,0);
     }
     public static void Run(string dir,string output) {
-        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" || !Environment.UserInteractive)throw new Exception("CI only");
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" || Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" || !Environment.UserInteractive)throw new Exception("CI only");
         SetProcessDPIAware();
         var data=Array.ConvertAll(File.ReadAllText(Path.Combine(dir,"area")).Split(' '),long.Parse);
         editor=new IntPtr(data[0]);

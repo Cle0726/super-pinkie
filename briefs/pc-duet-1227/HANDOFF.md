@@ -25,7 +25,7 @@
 
 - 接续 9935a2493。按最终分组去重，95 个 Node 文件、766 项中 759 通过、7 项环境限制。Python 187 项中 180 通过、7 项平台限制。含 #1346 全部新增用例、体检与区域 15/15、原生长测、真网关两种任务、安卓专用模拟器。详情及首轮错误见 REPORT.md 的 R6。
 - 协调者的 52231465215 只通过手机投影，输入与显示在提示条启动时超时。两处改为预编译原版 C#、单独等就绪并记录诊断，本地离屏通过。待协调者复跑，不能记为模拟输入通过或真人通过。
-- 仅本地提交。临时日志 new-chat/work/r6-continue-2128。下一步 R7 按 b837f1224 重建差异包、核树和 CRC、同步中文资料。保留未跟踪 Microsoft/。
+- 仅本地提交。临时日志 本次隔离测试目录。下一步 R7 按 b837f1224 重建差异包、核树和 CRC、同步中文资料。保留未跟踪 Microsoft/。
 
 ### R5｜原生手势边界与查重、合计 · 2026-12-27 20:50 -08:00
 
@@ -430,7 +430,7 @@
 从下列目录读 `PLAN.md`、`ACCEPTANCE.md` 和本文件，不要从主目录旧分支重新开工。以最上面的最新记录为准，以下是计划阶段的历史检查点。
 
 ```powershell
-Set-Location -LiteralPath 'F:\Projects\pinkie-wt\pc-duet-1227'
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 git branch --show-current
 git rev-parse HEAD
 git status --short --untracked-files=all
@@ -440,7 +440,7 @@ Get-Content -Raw -Encoding utf8 briefs/pc-duet-1227/ACCEPTANCE.md
 Get-Content -Raw -Encoding utf8 briefs/pc-duet-1227/HANDOFF.md
 ```
 
-- 隔离工作区：`F:\Projects\pinkie-wt\pc-duet-1227`；分支 `feat/pc-duet-1227`；基线 `93b6c36fa1eaeece8dbbf7cb9722be3b6fc0472d`，开工时的 origin/main。主仓库 `F:\Projects\super-pinkie` 检出的是历史分支，禁止在那里改、切换或清理。
+- 隔离工作区为本分支专属工作树；分支 `feat/pc-duet-1227`；基线 `93b6c36fa1eaeece8dbbf7cb9722be3b6fc0472d`，开工时的 origin/main。主仓库检出的是历史分支，禁止在那里改、切换或清理。
 - **最初检查点的记录（现已变化）**，14 个已跟踪文件有变更，另有新模块 `parallel-control.mjs`、新实机测试 `parallel-control-real.test.mjs` 及计划目录。没有 commit、push、PR、合并或发版。不要 reset、clean、强制 checkout、丢掉未跟踪文件或盲目重放补丁。
 - 本地仅代码备份（含两个新代码文件，共 16 个文件）：`work/pc-duet-1227-source-checkpoint.patch`。已在当前工作区通过 `git apply --check --reverse` 的只检查模式。仅当工作区丢失时，先在相同基线新建空白工作区，用 `git apply --check` 确认后才考虑恢复。不要对现有工作区重复应用。计划文本另有 outputs 副本。
 - 读仓库 `AGENTS.md`、`docs/ARCHITECTURE.md`、`briefs/program-1120/CONCURRENCY.md`。恢复前复核正在发版及并行工作的文件认领。不要推送、合并或发版；正式应用、真实用户目录和网关 18789 不用于测试。
@@ -488,8 +488,8 @@ node --test --test-concurrency=3 $files
 仅在本工作区运行，使用原有隔离驱动。不要运行会在用户正常桌面合成真实键鼠动作的其他实机测试。无须新装正式应用。
 
 ```powershell
-Set-Location -LiteralPath 'F:\Projects\pinkie-wt\pc-duet-1227'
-$w=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Codex\2026-12-27\new-chat\work'
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
+$w=Join-Path (Get-Location) ".duet-test-work"
 $env:TEMP=$env:TMP=$w
 $env:HOME=$env:USERPROFILE="$w\user"
 $env:APPDATA="$w\user\AppData\Roaming"

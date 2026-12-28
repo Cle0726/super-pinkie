@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 // Optional local integration: standalone Windows driver + one disposable,
 // off-screen WPF window. A dedicated test session has no production HUD.
 // Refuse to read the tree of ANY other window, and never issue input.

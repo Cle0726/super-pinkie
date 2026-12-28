@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 // Only called by the opt-in isolated Windows BrowserManager fixture.
 import {createServer} from 'node:http';
 import {once} from 'node:events';

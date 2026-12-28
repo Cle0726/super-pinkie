@@ -1,3 +1,4 @@
+import {pcDuetEnabled, requireDuet, duetPlan, disablePcDuet} from './pc-duet.mjs';
 // computer：像人一样看屏幕、操作任何软件。底层是 cua-driver：优先按控件操作，在后台做，不抢用户的鼠标和焦点。
 //
 // Mac 走 App 自带的 CuaDriver（系统授权在它名下）；Windows 走常驻子进程，一次动作几毫秒到几十毫秒。
@@ -28,18 +29,19 @@ export function windowsDriver(slot = globalThis) {
   if (slot[SLOT] !== undefined) return slot[SLOT];
   const dist = runtimeDist(resolveGatewayCliEntry()), root = dist && path.join(dist, '..', 'package.json');
   // 控件编号只在同一个进程里有效，所以留久一点再退出。
-  return slot[SLOT] = root && fs.existsSync(path.join(dist, '..', 'node_modules', '@trycua', 'cua-driver')) ? startWorker({root, pointer: true, holdBetweenCalls: false, idleMs: 15 * 60_000}) : null;
+  return slot[SLOT] = root && fs.existsSync(path.join(dist, '..', 'node_modules', '@trycua', 'cua-driver')) ? startWorker({root, pointer: true, holdBetweenCalls: false, onCrash:disablePcDuet, idleMs: 15 * 60_000}) : null;
 }
 // Only inspect installed components. The App may publish its endpoint after
 // gateway startup, so refresh that flag when a relevant turn is planned.
 export function startupControlProfile(environment=process.env,driver=windowsDriver(),platform=process.platform) {
-  if(platform!=='win32')return;
+  if(platform!=='win32' || !pcDuetEnabled())return;
   const overlay=environment.PINKIE_HALO_OFF!=='1' &&
     ['PinkieHalo.cs','pinkie-pointer.png'].every(name=>fs.existsSync(new URL(name,import.meta.url)));
   const desktop=!overlay?'unavailable':driver?'background_only':'read_only';
   const inspect=()=>({desktop,embeddedBrowser:appBrowserAvailable(environment),
     fast:environment.PINKIE_BROWSER_DESK==='1'});
-  return {initial:inspect(),inspect};
+  const initial=duetPlan(inspect);
+  return initial && {initial,inspect};
 }
 // 用户从手机上接管时，正在做的一串动作马上停。
 export const interruptComputer = (slot = globalThis) => slot[SLOT]?.stop('用户接管了电脑，这串动作停在中间。等交还后重新看画面再继续。');
@@ -175,7 +177,7 @@ async function runWindows(driver, action, args, timeoutMs, signal, update, show,
       (typeof (data.window_title??data.title)==='string' && (data.window_title??data.title)!==matchedTitle)))
     throw Error('窗口已变化，忽略此次读取，请重新核对窗口。');
   if (action==='get_window_state') {
-    const capture=rememberDragFrame(relayOwner,verifiedTarget ? data : null,images);
+    const capture=pcDuetEnabled() && rememberDragFrame(relayOwner,verifiedTarget ? data : null,images);
     if(capture)prefix+='capture_id='+capture+' ('+data.screenshot_width+'×'+data.screenshot_height+')\n';
   }
   // 说明文字是写给模型看的；控件列表不在里面时补上（裁掉无索引空壳行省 token），都没有就给原始数据。
@@ -241,7 +243,8 @@ export function createCuaComputerTool(
   return {
     name: 'computer',
     label: '电脑操控',
-    description: OFFICE_GUIDE + TABLE_GUIDE + (driver ? WINDOWS_GUIDE : process.platform==='win32' ? '本机未发现后台执行器。网页使用 app_browser，桌面仅可通过 computer_flow 只读查看。'+PARALLEL_NOTICE : '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。'),
+    description: (pcDuetEnabled() ? OFFICE_GUIDE + TABLE_GUIDE : '') + (driver ? (pcDuetEnabled() ? WINDOWS_GUIDE :
+      '不抢用户的鼠标和焦点。查看窗口用 list_windows 或 get_window_state。已核对的窗口可用 pid、window_id 和控件编号调用 click、set_value 或 run_steps。网页只用 app_browser。不得切到前台、使用剪贴板或重发未确认的写入。密码、验证码请本人输入，发送、付款、删除须按授权规则确认。') : process.platform==='win32' ? '本机未发现后台执行器。网页使用 app_browser，桌面仅可通过 computer_flow 只读查看。'+PARALLEL_NOTICE : '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。'),
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -256,13 +259,16 @@ export function createCuaComputerTool(
       try {
         const action = String(params.action || '').trim();
         if (!action) throw new Error('action 不能为空');
+        if (action==='control_profile' || action.startsWith('window_') || OFFICE_TOOLS.includes(action)) requireDuet();
+        if (action.startsWith('window_') && !driver) throw Error('需要 Windows 后台驱动，未执行。');
         if(['drag','window_drag','run_steps'].includes(action) &&
            Object.keys(params).some(k=>/hold|dwell|delay|long_?press|press_?ms/i.test(k)))
           throw Error('不能用桌面慢拖代替原地长按，未执行。');
         if (action==='control_profile') {
           // Local presence only: a configured endpoint is not proof of liveness.
           const windows=Boolean(driver) || process.platform==='win32';
-          const profile=windows && startupControlProfile(environment,driver,'win32').initial;
+          const profile=windows && startupControlProfile(environment,driver,'win32')?.initial;
+          if(windows && !profile) return computerToolResult({action,desktop:'unavailable',templates:[]});
           const enabled=profile?.desktop==='background_only';
           return computerToolResult({action,platform:process.platform,
             fileTemplates:[...OFFICE_TOOLS],
@@ -302,6 +308,9 @@ export function createCuaComputerTool(
             details:{...result.details,saveStamp,saveState:saveStamp?'changed':'unconfirmed'}};
         }
         if (driver) {
+          // Keep the original single SDK call when disabled. The common input
+          // validator and foreground guard apply to both paths.
+          if (!pcDuetEnabled()) return await finish(await runWindows(driver,action,params.arguments || {},timeout,signal,onUpdate));
           const result=await withDesktopLease(driver,signal,async scoped=>{
             const relay=action==='window_relay'&&beginWindowRelay(context.sessionKey,_toolCallId);
             let response;

@@ -10,6 +10,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 18
     env:
+      PINKIE_PC_DUET: '1'
       OPENCLAW_GATEWAY_PORT: '1'
       PINKIE_GATEWAY_PORT: '1'
       OPENCLAW_GATEWAY_URL: ws://127.0.0.1:1

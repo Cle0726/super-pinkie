@@ -1,4 +1,4 @@
-param([string]$Title)
+﻿param([string]$Title)
 $ErrorActionPreference='Stop'
 Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition @'
 using System;

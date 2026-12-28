@@ -1,4 +1,4 @@
-# Lab only: one independent, non-activating UIA window per process. No network,
+﻿# Lab only: one independent, non-activating UIA window per process. No network,
 # SendKeys, clipboard, accounts, user files, global input or real chat messages.
 param([string]$Dir,[ValidateSet('wx','qq','wps')][string]$Kind,[string]$Title,[switch]$Overlap)
 $ErrorActionPreference = 'Stop'

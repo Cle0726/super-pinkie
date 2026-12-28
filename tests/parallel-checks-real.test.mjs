@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 // Alternate orders on the same three off-screen windows. Only read our own handles.
 import test from 'node:test';
 import {passiveWindow} from './fixtures/duet-passive.mjs';

@@ -1,4 +1,4 @@
-# Only attached to A's WPF client area and B's own synthetic controls.
+﻿# Only attached to A's WPF client area and B's own synthetic controls.
 # No global hooks or cursor sampling. Persist counts and max error only.
 Add-Type -ReferencedAssemblies PresentationFramework,PresentationCore,WindowsBase,System.Xaml -TypeDefinition @'
 using System;

@@ -24,6 +24,13 @@ class MacPackageRuntimeTests(unittest.TestCase):
         staged = set(match.group(1).split())
         self.assertEqual(sorted(windows.setup_copy_list() - staged), [])
 
+    def test_rejects_bundled_duet_labs_before_running_setup(self):
+        for relative in ("tools/live-driver", "tests/fixtures"):
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / relative).mkdir(parents=True)
+                with self.assertRaisesRegex(RuntimeError, "test-only directory"):
+                    checker.check(tmp, "node")
+
     def test_fresh_install_loads_the_complete_plugin_and_rejects_missing_import(self):
         node = shutil.which("node")
         if not node:

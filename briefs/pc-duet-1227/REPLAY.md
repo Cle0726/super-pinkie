@@ -16,6 +16,8 @@ function Set-DuetIsolation([string]$group) {
   Get-ChildItem Env: | Where-Object Name -match '^(PINKIE_|OPENCLAW_|DUET_|PLAYWRIGHT_|NODE_OPTIONS$|PYTHONHOME$|NODE_PATH$)' |
     ForEach-Object { Remove-Item -LiteralPath ("Env:"+$_.Name) }
   $env:PATH=$originalPath
+  # 仅在已隔离的验收进程内选择新版操控，正式默认关闭。
+  $env:PINKIE_PC_DUET='1'
   $env:GIT_TERMINAL_PROMPT='0'
   $env:GCM_INTERACTIVE='never'
   $env:OPENCLAW_GATEWAY_PORT=$env:PINKIE_GATEWAY_PORT='1'

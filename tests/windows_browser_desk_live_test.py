@@ -138,7 +138,7 @@ class Live(unittest.TestCase):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
         from inapp_browser import BrowserManager
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, patch.dict(os.environ, {
-            "USERPROFILE": tmp, "HOME": tmp, "OPENCLAW_STATE_DIR": tmp, "PINKIE_STATE_ROOT": tmp,
+            "PINKIE_PC_DUET": "1", "USERPROFILE": tmp, "HOME": tmp, "OPENCLAW_STATE_DIR": tmp, "PINKIE_STATE_ROOT": tmp,
         }):
             manager = BrowserManager(Path(tmp), log=print)
             server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)

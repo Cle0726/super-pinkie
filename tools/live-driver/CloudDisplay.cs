@@ -49,7 +49,7 @@ public static class CloudDisplay {
         Require(EnumWindows(visit,IntPtr.Zero),"surface count");return tips;
     }
     public static void Run(int owner,string folder){
-        Require(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"&&Environment.UserInteractive,"hosted CI only");
+        Require(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"&&Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted"&&Environment.UserInteractive,"hosted CI only");
         SetProcessDPIAware();
         var original=Current();
         int motion=Flag(0x1042),menu=Flag(0x1002);

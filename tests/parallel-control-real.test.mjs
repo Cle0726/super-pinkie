@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 // Run with a standalone tools/live-driver/install.mjs --with-photon fixture.
 // Unlike a foreground GUI test this never clicks, types into or screenshots
 // the user's desktop. Only the synthetic window's UIA tree is inspected.

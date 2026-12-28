@@ -1,3 +1,4 @@
+import {requireDuet, duetPlan} from './pc-duet.mjs';
 // Windows agent policy. Manual input from an authenticated phone owner is a
 // separate path (live-worker.input). Never infer permission from a prompt.
 import {openRelayCheckpoint} from './relay-checkpoints.mjs';
@@ -60,6 +61,7 @@ const inspect = new Set([
   'get_cursor_position','get_agent_cursor_state','debug_window_info','zoom','parse_visual_regions',
   'check_permissions','health_report','get_guide','list_tools','describe_tool',
 ]);
+const sensitiveWindow=/密码|验证码|支付|付款|转账|授权登录|安全验证|password|passcode|checkout|payment|windows security/i;
 const input = new Set(['click','double_click','right_click','drag','type_text','press_key','hotkey','set_value','scroll']);
 const flowOps = ['windows','ui','ui_click','ui_set','wait_window','wait','screenshot'];
 export const WINDOWS_FLOW_OPS = Object.freeze(flowOps);
@@ -106,6 +108,8 @@ function checkDrag(args) {
 function background(action, args, parent) {
   checkMode(args);
   pinned(args, parent);
+  if (action==='drag' || action==='scroll') requireDuet();
+  if (sensitiveWindow.test(String(args.window_title||''))) refused('敏感窗口请本人接管。');
   if (action==='drag') {
     checkDrag(args);
     if(!['from_x','from_y','to_x','to_y'].every(k=>Number.isFinite(args[k])&&args[k]>=0))
@@ -244,6 +248,9 @@ export function controlHint(prompt,platform) {
   return controlPlan(prompt,platform)?.hint || '';
 }
 export function controlPlan(prompt,platform=process.platform,profile) {
+  return duetPlan(()=>selectPlan(prompt,platform,profile));
+}
+function selectPlan(prompt,platform,profile) {
   const plan=planForIntent(prompt,platform);
   if(!plan || !profile || plan.kind==='file' || platform!=='win32')return plan;
   const local=profile.inspect();
@@ -369,6 +376,9 @@ function exactControl(items,s) {
   if (s.index===undefined && candidates.length>1) throw Error('AMBIGUOUS_ELEMENT: 控件重名，请先 ui 核对类型和序号。');
   const item=candidates[s.index??0];
   if (!item) throw Error('NO_ELEMENT: 没有唯一匹配的控件。');
+  if (sensitiveWindow.test(s.window) ||
+      /^(?:发送|提交|确认付款|删除|授权|同意授权|send|submit|pay|delete|authorize)$/i.test(item.name.trim()))
+    refused('敏感窗口或确认操作请用户本人接管。');
   if (!item.enabled || (s.op==='ui_set' ? !item.actions.includes('set_value') :
       !item.actions.some(a=>['invoke','toggle','select','expand','click'].includes(a))))
     throw Error('BACKGROUND_UNAVAILABLE: 目标控件不支持这项后台操作。');
@@ -376,6 +386,7 @@ function exactControl(items,s) {
 }
 
 function checkWindow(data, target, title) {
+  if (sensitiveWindow.test(data?.window_title??data?.title??'')) refused('敏感窗口请本人接管。');
   if (data?.pid!==target.pid || data.window_id!==target.window_id ||
       (title!==undefined && (data.window_title??data.title)!==title) || data.truncated===true)
     throw Error('窗口或控件列表已变化，请只读核对。');
@@ -590,7 +601,7 @@ export async function windowDrag(driver,args,end,signal,update,owner,hold=false)
   if(!old || old.session!==owner.sessionKey || old.epoch!==owner.driver.epoch || old.expires<=Date.now() || old.pid!==pid ||
       old.window!==window_id || old.capture!==capture_id || old.title!==window_title || !plainLabel(window_title,512))
     refused('请先看同一会话内该窗口的最新截图，核对标题和 capture_id。');
-  if(contextKind(window_title)||/\bExcel\b/i.test(window_title))refused('会话或表格需先核对上下文，不按坐标拖动。');
+  if(sensitiveWindow.test(window_title)||contextKind(window_title)||/\bExcel\b/i.test(window_title))refused('会话或表格需先核对上下文，不按坐标拖动。');
   if(!validDragLabel(expect_label)||expect_label.startsWith('PinkieHold1:'))refused('请指定完整的新状态文字。');
   if(hold && (!Number.isSafeInteger(args.hold_ms)||args.hold_ms<200||args.hold_ms>3000||
        typeof args.route!=='string'||!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(args.route)||
@@ -1174,6 +1185,7 @@ export async function windowForm(driver,args,end,signal,stage) {
 // Older PowerShell UIA providers can activate a WPF window even from
 // ValuePattern.SetValue. Route saved writes through the same SDK as computer.
 export async function runPinnedFlow(driver,steps,signal) {
+  requireDuet();
   const results=[], bound=new Map(), end=Date.now()+120000;
   const run=sessionDriver(driver,end,signal);
   const windows=async()=> (await run('list_windows',{}))?.windows || [];
@@ -1230,7 +1242,7 @@ export async function runPinnedFlow(driver,steps,signal) {
       if (step.after) await delay(step.after);
       results.push(item);
     } catch (error) {
-      results.push({op,ok:false,error:signal.aborted?'操作已中断，请重新读取窗口。':error.message});
+      results.push({op,ok:false,...(op==='windows' && ['EPIPE','ERR_IPC_CHANNEL_CLOSED','ENOENT'].includes(error.code)?{unavailable:true}:{}),error:signal.aborted?'操作已中断，请重新读取窗口。':error.message});
       break;
     }
   }

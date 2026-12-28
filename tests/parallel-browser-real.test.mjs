@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 // Local-only browser integration for Windows and Mac. Use a test runtime with
 // its own playwright-core and matching headless shell, never a personal profile.
 import test from 'node:test';

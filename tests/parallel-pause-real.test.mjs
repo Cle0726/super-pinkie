@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 // No real desktop input. The native button receives a message only on its own
 // test renderer, and the SDK may address only the synthetic WPS window.
 import test from 'node:test';

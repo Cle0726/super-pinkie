@@ -1,3 +1,4 @@
+import {pcDuetEnabled} from './pc-duet.mjs';
 // 手机端电脑操控的可复用自适应流程库与直接执行、只回结果的指导。
 // 不写死屏幕像素坐标，而是按目标软件/网页、控件识别、批量步骤与结果核验组织流程；
 // 同时把这台电脑上通过 computer_flow save_flow 存下来的真实流程暴露给手机端（pinkie.phone.playbooks.list）。
@@ -10,7 +11,7 @@ export const BUILTIN_PHONE_PLAYBOOKS = Object.freeze([
     title: 'QQ 未读与回复',
     subtitle: '核对未读、@我与截止时间，按优先级汇总',
     icon: 'forum',
-    draft: '查看电脑上的 QQ， 汇总未读消息，标出提到我、有截止时间和需要回复的内容；按我的授权设置决定先拟回复还是直接回复并核验结果。',
+    draft: '查看电脑上的 QQ，汇总未读消息，标出提到我、有截止时间和需要回复的内容；按我的授权设置决定先拟回复还是直接回复并核验结果。',
     match: /qq(?!\s*(?:邮箱|邮件|mail))|QQ群消息/i,
     steps: [
       '直接定位 QQ 窗口（Windows 优先 computer get_window_state/run_steps，或 computer_flow 查已存 QQ 流程）。',
@@ -147,7 +148,7 @@ export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', sto
   const lines = [];
   lines.push(
     '【手机远程操控 · 直接执行】',
-    ...(hint ? [hint] : platform==='win32' && !web && !fileTask ? [PARALLEL_NOTICE] : []),
+    ...(hint ? [hint] : pcDuetEnabled() && platform==='win32' && !web && !fileTask ? [PARALLEL_NOTICE] : []),
     '- 直接调用工具开工，不先写接单的话，也不逐步播报：App 会显示正在做哪一步。做完只回一次结果；中途只有需要用户决定、接管或动手时才说话。',
     web || browserOnly
       ? '- 网页任务默认 app_browser，沿用现有登录态。不另开系统浏览器、不重复开页。遇到系统文件框或缺少能力，先说明卡点，不擅自改用桌面。'

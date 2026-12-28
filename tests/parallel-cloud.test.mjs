@@ -46,7 +46,7 @@ test('托管验收两入口共用预编译的原生提示条，离屏实测待�
 test('云端入口在普通机器上先拒绝，不能创建窗口或发送输入',()=>{
   const env={...process.env,GITHUB_ACTIONS:'false',RUNNER_ENVIRONMENT:'github-hosted'};
   for(const [file,...args] of [['duet-human.mjs','--cloud'],['cloud-visual.mjs'],['cloud-drag.mjs'],
-    ['cloud-display.ps1'],['cloud-input.ps1']]){
+    ['cloud-halo.mjs'],['duet-cloud-result.mjs'],['cloud-display.ps1'],['cloud-input.ps1']]){
     const ps=file.endsWith('ps1');
     if(ps&&process.platform!=='win32')continue;
     const r=spawnSync(ps?'powershell.exe':process.execPath,[...ps?['-NoProfile','-NonInteractive','-File']:[],
