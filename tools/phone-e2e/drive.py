@@ -212,7 +212,7 @@ def sign_up_tour():
     print('✓ 进程被收掉也不丢' if adb('shell', 'pidof', package, check=False) != before else '✓ 切走再回来没丢（进程这次没被收掉）')
     empty('验证码'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')
     wait('注册过了', '邮箱已注册的提示'); shot('15-signup-taken')
-    press('忘记密码'); shot('16-forgot'); press('发邮件'); wait('去邮箱里点链接', '发完邮件'); shot('17-forgot-sent')
+    press('忘记密码'); wait('^发邮件$', '找回密码页'); time.sleep(1); shot('16-forgot'); press('发邮件'); wait('去邮箱里点链接', '发完邮件'); shot('17-forgot-sent')
     press('返回登录'); empty(ACCOUNT); empty('密码'); print('✓ 注册和找回密码的每一步')
 
 
@@ -324,7 +324,8 @@ def attachment_tour():
     image = next(Path('cle-core/apps/android/app/src/main/res').glob('*/charm_haze.png'))
     for filename, data in [('Sky.png', image.read_bytes()),
                            ('Club_report_with_a_long_title.txt', b'club report'),
-                           ('Empty.txt', b'')]:
+                           ('Empty.txt', b''),
+                         ('Large.txt', bytes(10 * 1024 * 1024 + 1))]:
         # The system picker grants access to non-media files. A shell-created MediaStore
         # URI can list the right name yet deny access to its bytes on Android 14.
         local = work / filename
@@ -352,11 +353,17 @@ def attachment_tour():
         time.sleep(1); shot('picker-' + stem)
         press('(?i:select|open|choose|done)', seconds=15)
         time.sleep(2)
-        shot('38-' + stem)
-        if data:
-            wait('移除 ' + prefix, '附件进入草稿', 20)
-        else:
+        # The image codec names its JPEG after the document URI. The first
+        # draft starts empty, so its only remove button belongs to that image.
+        if filename == 'Sky.png':
+            wait(r'^移除 .+', '图片进入空草稿', 20)
+        elif not data:
             wait('文件是空的', '空文件提示', 20)
+        elif len(data) > 10 * 1024 * 1024:
+            wait('一次最多发 10 MB', '文件超限提示', 20)
+        else:
+            wait('^移除 ' + re.escape(filename) + '$', '完整文件名进入草稿', 20)
+        shot('38-' + stem)
 
 
 if os.environ.get('FILES_ONLY') == 'true':
