@@ -309,6 +309,17 @@ def gesture_tour():
                 previous = box(fresh)
                 return same
             until(stable_button, '键盘上方的发送键稳定', 35)
+            mark('draft swipe')
+            adb('shell', flick(.84, .20, 420))
+            title('工作台')
+            until(lambda: 'mInputShown=false' in adb('shell', 'dumpsys', 'input_method'), '换页收起键盘')
+            shot('31-draft-work')
+            adb('shell', flick(.16, .86, 420))
+            title('电脑在线')
+            time.sleep(1.5)
+            tap(wait('^' + re.escape(words) + '$', '返回后草稿还在'))
+            previous = None
+            until(stable_button, '返回后键盘上方的发送键稳定', 35)
         if interrupt:
             link('link-hold')
         mark('send ' + words[:18])
@@ -388,6 +399,7 @@ def gesture_tour():
         mark('normal speed')
         send('burst one')
         send('burst two')
+        wait('第一条收到', '连发时保留第一条回复', 12)
         wait('第二条收到', '连发第二条回复', 75)
         single('burst one')
         single('burst two')
@@ -440,7 +452,48 @@ def gesture_tour():
         time.sleep(2)
     finally:
         finish_clip(clip)
-    print('✓ 半途停住、回弹、快划、反向、侧栏、代码块、长短句、连发、断线及两路重试', flush=True)
+    # 把本轮停在半页时的真实截图和一份小文本通过系统分享交给输入栏。
+    # 使用隔离模拟器的 MediaStore，避免给 App 添加测试入口或额外权限。
+    def share(collection, filename, mime, source):
+        store = 'content://media/external/' + collection
+        adb('shell', 'content', 'insert', '--uri', store, '--bind', '_display_name:s:' + filename,
+            '--bind', 'mime_type:s:' + mime)
+        entries = adb('shell', 'content', 'query', '--uri', store, '--projection', '_id:_display_name')
+        entry = next((row for row in entries.splitlines() if '_display_name=' + filename in row), '')
+        found = re.search(r'_id=(\d+)', entry)
+        if not found:
+            raise SystemExit('系统媒体库没有创建 ' + filename)
+        uri = store + '/' + found.group(1)
+        adb('shell', f'content write --uri {uri} < {source}')
+        adb('shell', 'am', 'start', '-W', '-n', HOME, '--activity-single-top', '-a', 'android.intent.action.SEND',
+            '--grant-read-uri-permission', '-d', uri, '-t', mime, '--eu', 'android.intent.extra.STREAM', uri)
+
+    name = '34-gesture-files'
+    started = time.monotonic()
+    clip = start_clip(name)
+    try:
+        adb('shell', 'echo reading > /data/local/tmp/reading.txt')
+        share('downloads', 'notes.txt', 'text/plain', '/data/local/tmp/reading.txt')
+        wait(r'^notes\.txt$', '文件进输入栏')
+        share('images/media', 'deckshot.png', 'image/png', '/sdcard/held.png')
+        until(lambda: any(label(n).endswith('.jpg') for n in nodes()) and has('notes.txt'), '图片和文件都进输入栏')
+        shot('34-files-ready')
+        send('gesture files')
+        wait('图文已收到', '图片、文件和说明一起发送', 60)
+        wait('^图片$', '气泡中有图片')
+        wait('notes.txt', '气泡中有文件')
+        single('gesture files')
+        shot('34-files-sent')
+        adb('shell', 'settings', 'put', 'global', 'animator_duration_scale', '0')
+        time.sleep(1)
+        mark('reduce')
+        send('gesture instant')
+        wait('已直接收到', '关闭动画也能发送')
+        single('gesture instant')
+        shot('34-reduced')
+    finally:
+        finish_clip(clip)
+    print('✓ 半途停住、回弹、快划、反向、侧栏、代码块、长短句、连发、断线、两路重试、图文附件、关闭动画', flush=True)
 
 
 if RECORD:
