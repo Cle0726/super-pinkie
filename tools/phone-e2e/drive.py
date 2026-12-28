@@ -164,8 +164,12 @@ launch()
 ACCOUNT = '账号(?:或邮箱)?'
 first = wait(f'^(?:跳过|{ACCOUNT})$', '引导页或登录页')
 if label(first) == '跳过':
-    tap(first)
+    time.sleep(1); shot('00-guide')
+    press('下一步'); time.sleep(1); shot('00b-guide-practice')
+    press('下一步'); time.sleep(1); shot('00c-guide-finish')
+    press('跳过')
     wait(f'^{ACCOUNT}$', '登录页')
+time.sleep(1); shot('00d-login')
 fill(ACCOUNT, 'studio'); fill('密码', 'wrong-password'); press('登录')
 wait('账号或密码不对', '密码错误的提示'); shot('0-signin'); print('✓ 密码错误有提示')
 
@@ -212,8 +216,51 @@ else:
 fill(ACCOUNT, 'studio'); fill('密码', 'e2e-password'); press('登录')
 wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); shot('2-home'); print('✓ 登录就连上了电脑，没有配对这一步')
 
+def menu():
+    press('菜单')
+    wait('^(?:本周用量(?:已用完)?|会员 ›)$', '菜单里的用量')
+    time.sleep(1.2)
+
+
+def letter_tour():
+    clip = start_clip('30-letters')
+    if has('展开工具栏'):
+        press('展开工具栏')
+    press('工作台')
+    wait('^任务$', '任务邮票'); time.sleep(3); shot('30-work')
+    press('作品'); time.sleep(1); shot('31-files')
+    press('摘录'); time.sleep(1); shot('32-clippings')
+    press('记忆'); time.sleep(2); shot('33-memory')
+    press('聊天'); time.sleep(1)
+    menu(); shot('9-menu')
+    press('(?:升级|会员 ›)'); wait('^兑换码$', '档位页'); time.sleep(1); shot('12-plans')
+    adb('shell', 'input', 'swipe', '500', '1700', '500', '500', '300')
+    time.sleep(1); shot('12b-plans-end')
+    if has('Plus'):
+        press('Plus'); time.sleep(1); shot('12c-ticket')
+    press('返回'); time.sleep(1)
+    menu(); press('每日早晚报 ›', scroll=True)
+    wait('^早晚报$', '早晚报'); time.sleep(3); shot('34-post')
+    if has('每日早晚报') and not has('早报'):
+        press('每日早晚报'); time.sleep(2); shot('34b-post-on')
+        if has('早报'):
+            press('早报'); time.sleep(1); shot('34c-post-clock')
+            press('取消'); time.sleep(1)
+            press('每日早晚报')
+    press('返回'); time.sleep(1)
+    menu(); press('资料 ›'); wait('^(?:我的资料|资料|个人资料)$', '资料页')
+    time.sleep(2); shot('35-profile')
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
+    menu(); press('电脑'); wait('^(?:已连接|连接|我的电脑|电脑)$', '电脑页')
+    time.sleep(2); shot('10-computers'); press('返回'); time.sleep(1)
+    finish_clip(clip)
+
+
+letter_tour()
+
+
 def todo_tour():
-    press('菜单'); wait('^手机记忆$', '菜单打开'); time.sleep(.8)  # 等面板滑完再看有没有待办
+    press('菜单'); wait('^(?:本周用量(?:已用完)?|会员 ›|手机记忆)$', '菜单打开'); time.sleep(.8)  # 等面板滑完再看有没有待办
     if not has('待办'):  # 还没有待办页的版本
         adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); return
     clip = start_clip('20-todos')
@@ -266,7 +313,7 @@ if RECORD:
     if not has('查看'):
         print('✗ 确认卡下拉一次没缩回'); adb('shell', 'input', 'swipe', '540', '1530', '540', '2300', '600'); time.sleep(3)
     press('查看')
-wait('contest@example.com', '卡片内容'); shot('4-card'); press('发送')
+wait('contest@example.com', '卡片内容'); time.sleep(1); shot('4-card'); press('发送')
 wait('作品已经发出去了', '点头以后碧琪接着做', 60); shot('5-approved'); print('✓ 确认卡：看到内容，点头，接着做完')
 
 say('pick for me')
@@ -420,19 +467,8 @@ wait('碧琪到啦', '手机上看到的自称换成了碧琪', 10); print('✓ 
 
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 直接就能用')
-# 会员版菜单显示本周用量，老版本显示积分。
-press('菜单'); wait('^本周已用 |^本周用量已用完$|积分$', '菜单里的用量'); shot('9-menu')
-if any(label(n) == '升级' for n in nodes()):
-    press('升级'); wait('^四种档位$', '档位页'); time.sleep(1); shot('12-plans')
-    adb('shell', 'input', 'swipe', '500', '1700', '500', '500', '300'); time.sleep(1); shot('12b-plans-end')
-    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); press('菜单'); print('✓ 能看四档')
-# 有单独页面的版本：设置、外观各截一张。
-if has('设置'):
-    press('设置'); wait('^完全访问$', '设置页'); time.sleep(1); shot('9a-settings'); press('返回'); time.sleep(1); press('菜单')
-    press('外观'); wait('^首页背景$', '外观页'); time.sleep(1); shot('9b-look'); press('返回'); time.sleep(1); press('菜单')
-press('我的电脑', scroll=True); wait('^(已连接|连接)$', '我的电脑页'); time.sleep(1); shot('10-computers'); press('返回')
 press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
-press('菜单'); press('退出登录', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); print('✓ 退出登录')
+press('菜单'); press('退出登录', scroll=True); press('确认退出', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); print('✓ 退出登录')
 if has('注册'):
     to_code_step('new@example.com'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')
     wait('^(电脑在线|正在连接电脑)$', '注册完自动登录', 90); time.sleep(2); shot('18-signup-done'); print('✓ 注册完直接进去')
