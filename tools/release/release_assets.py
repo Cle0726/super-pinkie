@@ -63,8 +63,14 @@ def local_assets(tag, commit, dist, latest, platforms="all", phone=None):
     add(latest)
     if phone is not None:
         # Phones read a list of their own; latest.json and the desktop updaters stay exactly as they were.
-        for name in phone_packages.verify(phone, version):
-            add(phone / name)
+        # The set is checked whole and dropped whole: it never holds the computer release back.
+        try:
+            names = phone_packages.verify(phone, version)
+        except Exception as error:
+            print(f"::warning title=不带手机包::手机包没有通过核对，这次发版只带电脑版：{error}", file=sys.stderr)
+        else:
+            for name in names:
+                add(phone / name)
     return upload
 
 
