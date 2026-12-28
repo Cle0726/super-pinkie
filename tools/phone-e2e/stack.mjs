@@ -32,7 +32,7 @@ async function answer({said, called}) {
   if (said.includes('gesture code')) return {text: '示例如下。\n\n```kotlin\nval deckSample = listOf(1, 2, 3)\nprintln(deckSample)\n```'};
   if (said.includes('gesture short')) return {pieces: ['收到短句。', '继续吧。'], everyMs: 1100};
   if (said.includes('gesture long')) return {text: '长文已收到。'};
-  if (said.includes('burst one')) return {pieces: ['第一条收到。', '继续。'], everyMs: 13000};
+  if (said.includes('burst one')) return {pieces: ['第一条收到。', '继续。'], everyMs: 17500};
   if (said.includes('burst two')) return {text: '第二条收到。'};
   if (said.includes('retry desktop')) return {text: '电脑重试成功。'};
   if (said.includes('retry direct')) return {pieces: ['手机重试成功。', '继续吧。'], everyMs: 1200};
@@ -43,7 +43,14 @@ async function answer({said, called}) {
   // 手机上引号外的「我」换成碧琪、引号里的原样：这一句两样都验到
   if (said.includes('are you back')) return {text: '我到啦。「我回来了」'};
   if (said.includes('pick for me')) return called ? {text: '等你选。'} : {tool: 'ask_user', args: {question: '先做哪个？', options: [{label: '海报'}, {label: '视频'}]}};
-  if (said.includes('use the computer') && called < 40) { await new Promise(resolve => setTimeout(resolve, 2500)); return {tool: 'computer', args: {action: 'get_desktop_state', arguments: {}}}; }
+  if (said.includes('use the computer') && called < 40) {
+    // A slow recorded run must still have a live task to expand and fold after hand-back.
+    const recording = fs.existsSync(path.join(work, 'checking-window'));
+    await new Promise(resolve => setTimeout(resolve, recording && called ? 4800 : 2500));
+    if (!fs.existsSync(path.join(work, 'checked-window'))) {
+      return {tool: 'computer', args: {action: 'get_desktop_state', arguments: {}}};
+    }
+  }
   return {text: '知道了。'};
 }
 
@@ -173,6 +180,12 @@ for await (const line of readline.createInterface({input: process.stdin})) {
   let reply;
   try {
     if (line === 'status') reply = await call('pinkie.live.status');
+    else if (line === 'link-hold') {
+      // Hold requests on the wire. The phone remains connected until link-down.
+      linkPaused = true;
+      for (const socket of links) socket.pause();
+      reply = {ok: links.size > 0};
+    }
     else if (line === 'link-down' || line === 'link-up') {
       linkPaused = line === 'link-down';
       if (linkPaused) for (const socket of links) socket.destroy();

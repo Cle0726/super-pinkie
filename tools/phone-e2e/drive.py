@@ -282,7 +282,7 @@ def gesture_tour():
         if not json.loads(result.read_text()).get('ok'):
             raise SystemExit('连接控制失败 ' + command)
 
-    def send(words, field='让 Pinkie 做点什么', keyboard=False):
+    def send(words, field='让 Pinkie 做点什么', keyboard=False, interrupt=False):
         # 一次最多灌入三个词，长文同样断言输入框里的全文。
         tap(wait('^' + field + '$', '输入栏'))
         parts = words.split()
@@ -295,6 +295,8 @@ def gesture_tour():
             adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
             time.sleep(.5)
         button = wait('^发送$', '发送键')
+        if interrupt:
+            link('link-hold')
         mark('send ' + words[:18])
         tap(button)
 
@@ -384,11 +386,14 @@ def gesture_tour():
     started = time.monotonic()
     clip = start_clip(name)
     try:
+        send('retry desktop', interrupt=True)
+        wait('^停止$', '消息在发送中', 15)
+        mark('link down')
         link('link-down')
         wait('^正在连接电脑$', '电脑连接中断')
-        send('retry desktop')
         wait('^重发$', '断线后气泡可重试', 30)
         single('retry desktop')
+        mark('desktop failed')
         shot('32-desktop-failed')
         press('电脑未在线 · 点此先用手机直连聊天')
         wait('^手机直连$', '转到直连')
@@ -399,6 +404,7 @@ def gesture_tour():
         press('重发')
         wait('手机重试成功', '直连重试')
         single('retry direct')
+        mark('direct answered')
         shot('32-direct-ok')
         link('link-up')
         wait('^电脑在线$', '电脑恢复', 65)
@@ -453,6 +459,8 @@ wait('那就先做视频', '选完以后接着做', 60); print('✓ 提问卡：
 
 finish_clip(chat_clip)
 desk_clip = start_clip('02-window')
+if RECORD:
+    (work / 'checking-window').touch()
 say('use the computer')
 small = wait('^电脑小窗口$', '小窗口自己出来', 60); time.sleep(1.5); shot('6-mini'); print('✓ 碧琪一动电脑，小窗口就出来')
 tap(small); wait('^接管$', '大画面'); time.sleep(4)
@@ -483,8 +491,11 @@ press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ �
 
 # 回复边写边显示：最后一句还没出来时，前面的已经在屏幕上。发布的内核带上这个改动以前只报告，不算失败。
 # 电脑画面收起时曾经闪退（弹簧冲成负的边距）。开着动效，展开、收起，再等它自己撤掉，App 得还在。
-if has('展开电脑'):
+if RECORD or has('展开电脑'):
     press('展开电脑'); time.sleep(1.5); press('收起电脑'); time.sleep(1.5)
+    wait('^展开电脑$', '电脑确实已收起')
+if RECORD:
+    (work / 'checking-window').rename(work / 'checked-window')
 until(lambda: not has('展开电脑') and not has('收起电脑'), '电脑画面自己撤掉', 150)
 time.sleep(2); wait('让(?:碧琪| Pinkie )做点什么', '电脑画面撤掉以后 App 还在'); print('✓ 电脑画面收起，没有闪退')
 finish_clip(desk_clip)
