@@ -275,6 +275,57 @@ wait('碧琪到啦', '手机上看到的自称换成了碧琪', 10); print('✓ 
 
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 直接就能用')
+# 录屏时再走一遍首页上每天要做的动作，一步一停，事后能按帧切开。
+def find(pattern):
+    for node in nodes():
+        if re.search(pattern, label(node)):
+            return node
+
+
+def touch(pattern, hold=140, after=1.6):
+    node = find(pattern)
+    if node is None:
+        print('录屏跳过：' + pattern)
+        return False
+    b = box(node); x, y = str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)
+    adb('shell', 'input', 'swipe', x, y, x, y, str(hold)); time.sleep(after)
+    return True
+
+
+def back():
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.4)
+
+
+def swipe(x1, y1, x2, y2, ms, after=1.4):
+    adb('shell', 'input', 'swipe', str(x1), str(y1), str(x2), str(y2), str(ms)); time.sleep(after)
+
+
+if RECORD:
+    clip = start_clip('10-home-menu')
+    if touch('^菜单$'):
+        swipe(540, 900, 540, 2200, 450)
+    touch('^菜单$'); back()
+    if touch('^电脑在线$'):
+        back()
+    finish_clip(clip)
+    clip = start_clip('11-home-composer')
+    if touch('^让 Pinkie 做点什么$'):
+        back()
+    swipe(540, 800, 540, 1700, 350); swipe(540, 800, 540, 1700, 120)
+    touch('^回到最新$')
+    finish_clip(clip)
+    clip = start_clip('12-home-dock')
+    for name in ('任务', '作品', '记忆', '课表'):
+        touch('^展开工具栏$', after=1.0)
+        if touch('^' + name + '$'):
+            back()
+    touch('^收起工具栏$'); touch('^展开工具栏$')
+    finish_clip(clip)
+    clip = start_clip('13-home-screen')
+    if touch('^看电脑$', after=3.0):
+        back()
+    finish_clip(clip)
+
 # 会员版菜单显示本周用量，老版本显示积分。
 press('菜单'); wait('^本周已用 |^本周用量已用完$|积分$', '菜单里的用量'); shot('9-menu')
 if any(label(n) == '升级' for n in nodes()):
