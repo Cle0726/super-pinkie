@@ -1107,9 +1107,15 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
       sample.total += added;
     }
   }
+  // 2026-12-28「只有明确交付的才进作品库」：工作守则第 10、11 条改了这两处，按原文钉住。
+  const wording = [
+    ['碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）'],
+    ['回复附截图并给出网页路径，HTML', '回复附截图，并把网页写成 [名称](/绝对路径) 链接交付；HTML'],
+    ['MEDIA: 行不要放进代码块。', 'MEDIA: 行不要放进代码块。作品库只收这样交付的文件，读过、顺手改过、只提到路径的都不算。'],
+  ];
   for (const entry of [...Object.values(expected.modes), expected.metre].filter(Boolean)) {
     for (const sample of entry.samples) {
-      const text = sample.text.replaceAll('碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）');
+      const text = wording.reduce((out, [was, now]) => out.replaceAll(was, now), sample.text);
       const longer = text.length - sample.text.length;
       Object.assign(sample, {pluginChars: sample.pluginChars + longer, total: sample.total + longer, sha256: sha(text), text});
     }

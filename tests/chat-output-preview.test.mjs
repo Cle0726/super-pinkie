@@ -21,16 +21,17 @@ const fixture = t => {
   return {root, workspaceDir, ctx:{sessionKey:key, workspaceDir, runId:'turn1',toolCallId:'tool1'}};
 };
 
-test('命令生成的文件进入作品库；只读、失败、目录外及临时会话不收录', t => {
+test('命令只给交付过的作品补版本；只读、失败、目录外及临时会话不记', t => {
   const {root, workspaceDir, ctx} = fixture(t);
   const hooks = {};
   const store = registerArtifacts({on(name,fn){hooks[name]=fn;}, registerGatewayMethod(){}},
     {root:path.join(root,'works'), stateDir:root, home:root});
-  const put = name => fs.writeFileSync(path.join(workspaceDir,name),'output');
-  put('existing.md');
-  const event = {toolName:'exec',params:{command:'python script.py existing.md "报告 初稿.docx" ../outside.md'}};
+  const put = (name, data = 'output') => fs.writeFileSync(path.join(workspaceDir,name),data);
+  for (const name of ['existing.md','报告 初稿.docx','图像 1.png','failed.pdf']) put(name, 'first');
+  store.recordDelivery({files:['existing.md','报告 初稿.docx','图像 1.png','failed.pdf'].map(name => path.join(workspaceDir,name)), sessionKey:key});
+  const event = {toolName:'exec',params:{command:'python script.py existing.md "报告 初稿.docx" ../outside.md 新图.png'}};
   hooks.before_tool_call(event,ctx);
-  put('报告 初稿.docx'); put('../outside.md'); put('图像 1.png');
+  put('报告 初稿.docx'); put('../outside.md'); put('图像 1.png'); put('新图.png');
   const later = new Date(Date.now()+1000);
   fs.utimesSync(path.join(workspaceDir,'图像 1.png'),later,later);
   hooks.after_tool_call({...event,result:{content:[{text:'MEDIA:"图像 1.png"'}]}},ctx);
@@ -43,8 +44,7 @@ test('命令生成的文件进入作品库；只读、失败、目录外及临�
     hooks.after_tool_call({...call,result},{...ctx,...change});
   }
   const list = store.list({sessionKey:key, mode:'metre'}).items;
-  assert.deepEqual(list.map(i=>i.title).sort(),['图像 1.png','报告 初稿.docx']);
-  assert.ok(list.every(i=>i.versions[0].sessionKey === key));
+  assert.deepEqual(Object.fromEntries(list.map(i=>[i.title,i.total])), {'报告 初稿.docx':2,'图像 1.png':2,'existing.md':1,'failed.pdf':1});
 });
 
 test('已验证的用户交付按回合归档，普通聊天链接和敏感路径不能读取', t => {
@@ -61,7 +61,7 @@ test('已验证的用户交付按回合归档，普通聊天链接和敏感路�
   assert.deepEqual(store.list({mode:'metre'}).items.map(i=>i.title),['测试 1.md']);
   tracker.afterTool({toolName:'write',params:{path:other}},ctx);
   const explicit = tracker.approve('已完成\nMEDIA:' + other,tracker.record({},ctx));
-  assert.deepEqual(explicit.files, [], '已经有 MEDIA 的回复不重复附加文件');
+  assert.deepEqual(explicit, [other]);
   assert.equal(store.list({mode:'metre'}).items.length,2);
 });
 
