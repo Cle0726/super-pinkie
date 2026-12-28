@@ -87,6 +87,7 @@ function makeNode(tag = 'div', ns = '') {
     },
     get innerHTML() { return node._innerHTML || ''; },
     querySelector(sel) {
+      if (sel === '.pinkie-gate__join') return children.find(c => c.className === 'pinkie-gate__join') || null;
       if (!slots.has(sel)) slots.set(sel, makeNode(sel.includes('button') ? 'button' : 'div'));
       return slots.get(sel);
     },
@@ -200,22 +201,81 @@ test('head fragment, regions.json, webp art, official service and smoke wiring a
   assert.ok(settings?.files.includes('laolao-account-gate.css'));
   assert.ok(settings?.files.includes('laolao-account-gate.js'));
 
-  for (const name of ['pinkie-account-desk.webp', 'pinkie-account-letter.webp']) {
+  for (const scene of ['desk', 'desk-night', 'letter', 'letter-night']) {
+    const name = 'pinkie-account-' + scene + '.webp';
     const buf = fs.readFileSync(path.join(ROOT, 'ui/assets', name));
     assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF', `${name} must be RIFF WebP`);
     assert.equal(buf.subarray(8, 12).toString('ascii'), 'WEBP', `${name} must be WEBP`);
+    assert.equal(buf.toString('ascii', 12, 16), 'VP8X');
+    assert.ok(buf[20] & 0x10, name + ' must have alpha');
+    assert.equal(buf.readUIntLE(24, 3), buf.readUIntLE(27, 3), name + ' must be square');
   }
 
   assert.match(OFFICIAL_JS, /Pinkie\.accountGate\?\.openLogin/);
   assert.match(OFFICIAL_JS, /Pinkie\.accountGate\?\.renderPlansSheet/);
   assert.match(OFFICIAL_JS, /syncAfterAuth/);
   assert.match(GATE_CSS, /#pinkie-account-gate\s*\{[\s\S]*isolation:\s*isolate/);
-  assert.doesNotMatch(GATE_CSS, /\.pinkie-gate__frame\s*\{[^}]*z-index:/, 'frame must not create a stacking context above atmos or mix-blend-mode white-box bugs return');
-  assert.match(GATE_CSS, /#pinkie-account-gate\s+\.pinkie-gate__cover\s+\.pinkie-gate__desk/, 'desk hide selector must outrank .pinkie-gate__cover img');
+  assert.doesNotMatch(GATE_CSS, /\.pinkie-gate__frame\s*\{[^}]*z-index:/);
   assert.match(GATE_CSS, /#pinkie-plans/);
   assert.match(SMOKE_PY, /#pinkie-account-gate/);
   assert.match(SMOKE_PY, /\[data-action="skip"\]/);
   assert.ok(HEAD_HTML.includes('<!-- Study desk:'), 'head fragment must preserve <!-- Study desk: marker for harness');
+});
+
+test('each account view selects one scene even before styles load or while paused', async () => {
+  const {gate, document, win} = loadGate({rpc: async () => ({open: true, loggedIn: true, ok: true})});
+  const root = gate.openLogin();
+  const art = root.querySelector('.pinkie-gate__art');
+  const content = root.querySelector('[data-slot="content"]');
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const check = (view, scene) => {
+    assert.equal(root.dataset.view, view);
+    assert.equal(art.dataset.scene, scene);
+    assert.equal(root.innerHTML.match(/class="pinkie-gate__art"/g)?.length, 1);
+    assert.doesNotMatch(root.innerHTML, /<img\b|<picture\b|style="[^"]*background/i);
+  };
+  const click = node => node.dispatchEvent({type: 'click'});
+  const submit = async () => {
+    content.firstElementChild.dispatchEvent({type: 'submit', preventDefault() {}});
+    await settle();
+  };
+  await settle();
+  check('login', 'desk');
+  document.hidden = true;
+  win.dispatchEvent({type: 'blur'});
+  click(content.children.at(-1).children[0]);
+  check('signup', 'letter');
+  root.querySelector('[data-field="email"]').value = 'test@example.org';
+  root.querySelector('[data-field="invite"]').value = 'invite';
+  await submit();
+  check('code', 'letter');
+  click(root.querySelector('[data-slot="switch"]').children[0]);
+  click(content.firstElementChild.children[0].children[0]);
+  check('forgot', 'letter');
+  root.querySelector('[data-field="email"]').value = 'test@example.org';
+  await submit();
+  check('reset-sent', 'letter');
+  click(content.children[0]);
+  check('login', 'desk');
+  root.querySelector('[data-field="username"]').value = 'tester';
+  root.querySelector('[data-field="password"]').value = 'fixture-only';
+  await submit();
+  check('done', 'desk');
+});
+
+test('night uses separately lit, versioned artwork without inversion or blending modes', () => {
+  const root = loadGate().gate.openLogin();
+  assert.match(root.innerHTML, /Super Pinkie/);
+  assert.doesNotMatch(root.innerHTML, /超級碧琪/);
+  for (const scene of ['desk', 'letter']) {
+    for (const time of ['day', 'night']) {
+      const file = 'pinkie-account-' + scene + (time === 'night' ? '-night' : '') + '.webp';
+      assert.ok(root.innerHTML.includes('--' + scene + '-' + time + ": url('/" + file + "?v=deadbeef01')"));
+      assert.ok(GATE_CSS.includes('--' + time + '-art: var(--' + scene + '-' + time + ')'));
+    }
+  }
+  assert.match(GATE_CSS, /--still-art:\s*var\(--night-art\)/);
+  assert.doesNotMatch(GATE_CSS + GATE_JS, /\b(?:invert|hue-rotate)\s*\(|(?:mix|background)-blend-mode/i);
 });
 
 test('thinking animation deduplication keeps Three.js C.le. stage and suppresses legacy pinkie-status and reading dots', () => {
@@ -320,4 +380,40 @@ test('checkAutoOpen waits for feedback onboarding modal before displaying the ac
   env.setFeedback(false);
   env.flushTimers();
   assert.equal(env.gate.isOpen(), true, 'should open once feedback modal is dismissed');
+});
+
+test('account gate does not sneak open before a slow release feedback prompt and pauses animations when unfocused', async () => {
+  let asked = false;
+  const env = loadGate({
+    feedback: false,
+    rpc: async (m) => {
+      if (m === 'pinkie.official.status') return {loggedIn: false};
+      if (m === 'pinkie.modelSetup.list') return {needsSetup: true};
+      if (m === 'pinkie.feedback.status') return {ok: true, isRelease: true, asked};
+      return {open: false};
+    },
+  });
+  assert.equal(await env.gate.checkAutoOpen(), true);
+  for (let i = 0; i < 6; i += 1) {
+    env.flushTimers();
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(env.gate.isOpen(), false, 'must stay closed while release feedback has not been asked yet');
+
+  asked = true;
+  for (let i = 0; i < 6; i += 1) {
+    env.flushTimers();
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(env.gate.isOpen(), true, 'opens once feedback status transitions to asked=true');
+
+  const root = env.document.getElementById('pinkie-account-gate');
+  assert.equal(root.hasAttribute('data-paused'), false);
+  env.document.hidden = true;
+  env.win.dispatchEvent({type: 'blur'});
+  assert.equal(root.hasAttribute('data-paused'), true, 'background window pauses ambient gate animations');
+  env.document.hidden = false;
+  env.win.dispatchEvent({type: 'focus'});
+  assert.equal(root.hasAttribute('data-paused'), false, 'focused visible window resumes animations');
+  assert.match(GATE_CSS, /\[data-paused\]/);
 });
