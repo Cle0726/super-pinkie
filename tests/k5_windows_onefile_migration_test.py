@@ -196,6 +196,26 @@ class OneFileMigrationTests(unittest.TestCase):
             self.assertNotEqual(run.returncode, 0)
             self.assertFalse(result.exists())
 
+    def test_startup_probe_validates_current_manifest_core_not_old_baseline(self):
+        import windows_startup_probe as startup
+        manifest = json.loads((ROOT / "core-manifest.json").read_text(encoding="utf-8-sig"))["cle"]
+        current = {
+            "guard": True,
+            "channel": "release",
+            "core": "cle",
+            "coreVersion": manifest["version"],
+            "coreSha256": manifest["sha256"],
+        }
+        startup.validate_candidate_identity(current)
+        if manifest["version"] != probe.fixture.OLD_CORE_VERSION:
+            stale = {
+                **current,
+                "coreVersion": probe.fixture.OLD_CORE_VERSION,
+                "coreSha256": probe.fixture.CORE,
+            }
+            with self.assertRaisesRegex(RuntimeError, "unexpected C\\.le\\. core"):
+                startup.validate_candidate_identity(stale)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,7 +15,11 @@ from urllib.request import ProxyHandler, build_opener
 OLD = "b0b2c7b2a6a3c395a25d1618dafa2327392ba156"
 NEW = os.environ.get("PINKIE_EXPECTED_COMMIT", "")
 NEW_VERSION = os.environ.get("PINKIE_EXPECTED_VERSION", "")
+OLD_CORE_VERSION = "2027.1.1"
 CORE = "d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b"
+_MANIFEST = json.loads((Path(__file__).resolve().parents[2] / "core-manifest.json").read_text(encoding="utf-8-sig"))["cle"]
+NEW_CORE_VERSION = _MANIFEST["version"]
+NEW_CORE = _MANIFEST["sha256"]
 ZIP_HASH = os.environ.get("PINKIE_EXPECTED_CANDIDATE_SHA", "")
 PORT = 5250
 TOK = "pinkie-k5-isolated-synthetic-only-token"
@@ -170,7 +174,8 @@ class Probe:
         info=json_read(self.app/"_internal/build-info.json")
         assert info["commit"]==expected and info["guard"] is True and info["channel"]=="release",info
         assert info["version"] == (NEW_VERSION if label == "new" else "2.5.56"), info
-        assert (info["core"],info["coreVersion"],info["coreSha256"])==("cle","2027.1.1",CORE),info
+        expected_core = ("cle", NEW_CORE_VERSION, NEW_CORE) if label == "new" else ("cle", OLD_CORE_VERSION, CORE)
+        assert (info["core"],info["coreVersion"],info["coreSha256"])==expected_core,info
         checkout=self.command()
         # Verify with the repository's trusted guard implementation rather
         # than trusting the metadata inside the package alone.
