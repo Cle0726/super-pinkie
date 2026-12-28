@@ -115,7 +115,7 @@ try {
   let visualReceipts=0,priorPoint;
   for(let i=1;i<=rounds;i++){
     if(cloud)signal('round-'+i);
-    if(cloud&&i===10)drag=await (await import('./cloud-drag.mjs')).backgroundDrag(computer,until);
+    if(cloud&&i===10)drag=await (await import('./cloud-drag.mjs')).backgroundDrag(driver,until);
     await sleep(cloud?230:smoke?250:mouseOnly?600:980);check();
     const token=await controls();
     check();

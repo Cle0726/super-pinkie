@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {createInterface} from 'node:readline';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
+import {backgroundDrag} from '../tools/live-driver/duet-pad.mjs';
 import {haloLab} from './fixtures/duet-halo.mjs';
 import {startWorker} from '../services/mode-architecture/live-screen.mjs';
 import {createCuaComputerTool} from '../services/mode-architecture/computer-tool.mjs';
@@ -43,6 +44,15 @@ test('WinForms pad: distinguish first movement latency from the time to release,
   };
   const tool=createCuaComputerTool({sessionKey:'agent:duet:pad'},undefined,{},driver);
   await sleep(250);
+  // 复现云端 52234893460：observed.capture 不代表已登记会话凭据。
+  const unbound=createCuaComputerTool({},undefined,{},driver);
+  const snap=await unbound.execute('read',{action:'get_window_state',arguments:{...args,include_screenshot:true}});
+  assert.ok(snap.details.observed.capture);
+  const denied=await unbound.execute('drag',{action:'window_drag',arguments:{...args,window_title:title,
+    capture_id:snap.details.observed.capture,from_x:90,from_y:120,to_x:320,to_y:120,duration_ms:1200,expect_label:'Archived'}});
+  assert.ok(denied.isError);
+  assert.match(denied.details.error,/同一会话/);
+  assert.equal(last.down,0);
   // A newly created offscreen form may not have painted its child controls
   // in the first frame. Wait for two identical reads *before* planning.
   let frame,prior,stable=false;
@@ -101,5 +111,20 @@ test('WinForms pad: distinguish first movement latency from the time to release,
   assert.equal(lines.filter(s=>s.startsWith('point ')).length,1);
   assert.ok(lines.includes('painted dragging'));
   t.diagnostic('verified changed label and halo hotspot at SDK release; no replay');
+  halo.release('fixture');
+});
+
+test('云端第十轮共用的离屏夹具绑定会话后仅执行一次后台拖动',
+ {skip:process.platform!=='win32'||!root,timeout:35000},async t=>{
+  const {halo,until}=haloLab(t);
+  halo.acquire('fixture');
+  assert.ok(await halo.whenVisible());
+  const driver=startWorker({root,pointer:true,halo,holdBetweenCalls:false});
+  t.after(()=>driver.stop('end'));
+  const receipt=await backgroundDrag(driver,until);
+  t.diagnostic(JSON.stringify(receipt));
+  assert.ok(receipt.verified);
+  assert.equal(receipt.down,1);
+  assert.equal(receipt.up,1);
   halo.release('fixture');
 });
