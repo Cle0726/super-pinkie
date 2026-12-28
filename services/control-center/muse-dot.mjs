@@ -443,23 +443,25 @@ export function parseDotWhamUsage(val, fallbackPlan, {now = Date.now, tbo = null
 
   // 2) 没有独立 aeon/dot/orbit 桶时，绝不把 Codex 的周限额（wham/usage.rate_limit）误判成 Dot 额度：
   //    OpenAI 官方机制下，直接与 Dot 对话独立于 Codex/共享算力限额；以 /backend-api/tbo/primary 实际状态为准，
-  //    同时把 ASB 多模型/工具共享池（wham/usage.rate_limit）作为次要进度条展示，便于区分两套额度。
+  //    同时把 ASB 多模型/工具共享池（5 小时 + 每周）都展示出来，避免 5 小时用完时只看到每周 30% 产生误判。
   if (tbo && typeof tbo === 'object') {
     const topRl = val?.rate_limit ?? val?.rateLimit ?? {};
-    const asbSec = toWin(topRl.secondary_window ?? topRl.secondaryWindow, '每周');
     const asbPri = toWin(topRl.primary_window ?? topRl.primaryWindow, '5 小时');
-    const asbWin = asbSec ? {...asbSec, name: `ASB 选模${asbSec.name}`}
-      : asbPri ? {...asbPri, name: `ASB 选模${asbPri.name}`} : null;
+    const asbSec = toWin(topRl.secondary_window ?? topRl.secondaryWindow, '每周');
+    const asbWins = [
+      asbPri ? {...asbPri, name: `ASB 选模${asbPri.name}`} : null,
+      asbSec ? {...asbSec, name: `ASB 选模${asbSec.name}`} : null,
+    ].filter(Boolean);
     if (tbo.available) {
       const quota = [
         {name: 'Dot 对话', usedPercent: 0, resetsAt: null, note: tbo.note || '独立可用（不占 Codex 额度）'},
-        asbWin,
+        ...asbWins,
         creditsRow,
       ].filter(Boolean);
       return {plan, quota, blocked: false, resumesAt: null, message: ''};
     }
-    const resumesAt = [asbSec, asbPri].find(q => q?.usedPercent >= 100 && q.resetsAt)?.resetsAt ?? null;
-    return {plan, quota: [asbWin, creditsRow].filter(Boolean), blocked: true, resumesAt, message: tbo.reason || 'Dot 暂不可用。'};
+    const resumesAt = [asbPri, asbSec].find(q => q?.usedPercent >= 100 && q.resetsAt)?.resetsAt ?? null;
+    return {plan, quota: [...asbWins, creditsRow].filter(Boolean), blocked: true, resumesAt, message: tbo.reason || 'Dot 暂不可用。'};
   }
 
   // 3) 无 tbo 上下文时的兼容解析（如离线单测）
@@ -482,9 +484,14 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
   const asb = createDotAsbBridge({fetchImpl, now, toolSettleMs, streamIdleMs});
   const deviceId = crypto.randomUUID();
   const logins = new Map();
-  // 按账号 ID 单飞锁（防并发同时消费同一张一次性 OpenAI refresh_token 导致号被吊销）+ 内存故障冷却表
+  // 按账号 ID 单飞锁（防并发同时消费同一张一次性 OpenAI refresh_token 导致号被吊销）
+  // 冷却表按「ASB 选模 / 共享工作区」与「Dot 原生对话」隔离：
+  // - ASB 工作区积分/5小时耗尽时同 workspace 所有席位一起冷却，且全员 depleted 时毫秒级快失败让路由秒切备用，绝不反复撞 30 秒
+  // - Dot 原生对话（dot-agent）不消耗 ASB 额度，不受 ASB depleted 误伤
   const refreshInFlight = new Map();
-  const accountCooldowns = new Map(); // accId -> {until, reason, kind}
+  const asbCooldowns = new Map();          // accId -> {until, reason, kind}
+  const asbWorkspaceCooldowns = new Map(); // account_id -> {until, reason, kind}
+  const nativeCooldowns = new Map();       // accId -> {until, reason, kind}
   let rr = 0;
   db.exec(`CREATE TABLE IF NOT EXISTS dot_accounts (
     id TEXT PRIMARY KEY,
@@ -614,7 +621,8 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
         const next = {...cur, ...(await exchangeToken({grant_type: 'refresh_token', refresh_token: cur.refreshToken}))};
         db.prepare("UPDATE dot_accounts SET creds_cipher = ?, state = CASE WHEN state = 'expired' THEN 'ready' ELSE state END, message = CASE WHEN state = 'expired' THEN '' ELSE message END WHERE id = ?")
           .run(crypt.encrypt(JSON.stringify(next)), row.id);
-        accountCooldowns.delete(row.id);
+        asbCooldowns.delete(row.id);
+        nativeCooldowns.delete(row.id);
         return next;
       } catch (e) {
         if (force && e?.permanentAuth) {
@@ -632,46 +640,92 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
   function asbUsedPct(row) {
     try {
       const q = JSON.parse(row.quota_json || '[]');
-      const hit = q.find(x => x && typeof x.usedPercent === 'number' && /ASB|每周|5 小时/i.test(String(x.name || '')));
-      return hit ? hit.usedPercent : 50;
+      const nums = q
+        .filter(x => x && typeof x.usedPercent === 'number' && /ASB|每周|5 小时/i.test(String(x.name || '')))
+        .map(x => x.usedPercent);
+      return nums.length ? Math.max(...nums) : 50;
     } catch { return 50; }
   }
 
-  function markAccountHealthy(acc) {
-    accountCooldowns.delete(acc.id);
+  function pruneMap(map, t) {
+    for (const [k, v] of map) if (v.until <= t) map.delete(k);
+  }
+
+  function getAsbCooldown(acc, t) {
+    const byAcc = asbCooldowns.get(acc.id);
+    if (byAcc && byAcc.until > t) return byAcc;
+    if (acc.account_id) {
+      const byWs = asbWorkspaceCooldowns.get(acc.account_id);
+      if (byWs && byWs.until > t) return byWs;
+    }
+    return null;
+  }
+
+  function markAccountHealthy(acc, {scope = 'asb'} = {}) {
+    if (scope === 'native') {
+      nativeCooldowns.delete(acc.id);
+      return;
+    }
+    asbCooldowns.delete(acc.id);
+    if (acc.account_id) asbWorkspaceCooldowns.delete(acc.account_id);
     if (acc.state === 'cooling') {
       db.prepare("UPDATE dot_accounts SET state = 'ready', message = '' WHERE id = ?").run(acc.id);
     }
   }
 
-  function markAccountFailure(acc, err) {
+  function markAccountFailure(acc, err, {scope = 'asb'} = {}) {
     const msg = String(err?.message || '');
-    const isDepleted = /out of credits|usage_limit|usage limit/i.test(msg);
+    const isWorkspaceDepleted = /workspace is out of credits|out of credits/i.test(msg);
+    const isDepleted = isWorkspaceDepleted || /usage_limit|usage limit/i.test(msg);
     const isRate = err?.status === 429;
-    const dur = isDepleted ? 15 * 60_000 : isRate ? 2 * 60_000 : 45_000;
-    accountCooldowns.set(acc.id, {until: now() + dur, reason: msg.slice(0, 120), kind: isDepleted ? 'depleted' : isRate ? 'rate' : 'transient'});
+    const dur = isDepleted ? 10 * 60_000 : isRate ? 2 * 60_000 : 45_000;
+    const entry = {until: now() + dur, reason: msg.slice(0, 140), kind: isDepleted ? 'depleted' : isRate ? 'rate' : 'transient'};
+    if (scope === 'native') {
+      nativeCooldowns.set(acc.id, entry);
+      return;
+    }
+    asbCooldowns.set(acc.id, entry);
+    if (isWorkspaceDepleted && acc.account_id) {
+      asbWorkspaceCooldowns.set(acc.account_id, entry);
+    }
     if (isDepleted) {
-      db.prepare("UPDATE dot_accounts SET state = 'cooling', message = ?, checked_at = ? WHERE id = ?")
-        .run(msg.slice(0, 120) || '工作区额度已用完（冷却中）', now(), acc.id);
+      const at = now();
+      const note = msg.slice(0, 140) || '工作区额度已用完（冷却中）';
+      if (isWorkspaceDepleted && acc.account_id) {
+        db.prepare("UPDATE dot_accounts SET state = 'cooling', message = ?, checked_at = ? WHERE account_id = ? AND state != 'expired'")
+          .run(note, at, acc.account_id);
+      } else {
+        db.prepare("UPDATE dot_accounts SET state = 'cooling', message = ?, checked_at = ? WHERE id = ?")
+          .run(note, at, acc.id);
+      }
     }
   }
 
-  function pickOrderedAccounts(parkedId = null) {
+  function pickOrderedAccounts(parkedId = null, {scope = 'asb'} = {}) {
     const t = now();
-    for (const [k, v] of accountCooldowns) if (v.until <= t) accountCooldowns.delete(k);
+    pruneMap(asbCooldowns, t);
+    pruneMap(asbWorkspaceCooldowns, t);
+    pruneMap(nativeCooldowns, t);
     const accounts = db.prepare("SELECT * FROM dot_accounts WHERE enabled = 1 AND state != 'expired' ORDER BY CASE state WHEN 'ready' THEN 0 ELSE 1 END, created_at DESC").all();
-    if (!accounts.length) return [];
-    const healthy = accounts.filter(a => !accountCooldowns.has(a.id));
-    const cooling = accounts.filter(a => accountCooldowns.has(a.id));
+    if (!accounts.length) return {ordered: [], allDepleted: false, depletedMessage: ''};
+    const cdOf = a => (scope === 'native' ? nativeCooldowns.get(a.id) : getAsbCooldown(a, t));
+    const healthy = accounts.filter(a => !cdOf(a));
+    const transientCooling = accounts.filter(a => { const c = cdOf(a); return c && c.kind !== 'depleted'; });
+    const depleted = accounts.filter(a => { const c = cdOf(a); return c && c.kind === 'depleted'; });
+    if (scope === 'asb' && !healthy.length && !transientCooling.length && depleted.length) {
+      const sample = cdOf(depleted[0])?.reason || depleted[0]?.message || '工作区/5小时额度已用完';
+      return {ordered: [], allDepleted: true, depletedMessage: sample};
+    }
     // 健康账号按轮询起点 + 低占用优先排布，避免把单个号打爆或反复撞进冷却号
     const rotated = healthy.length
       ? healthy.map((_, idx) => healthy[(rr + idx) % healthy.length])
           .sort((a, b) => Math.floor(asbUsedPct(a) / 20) - Math.floor(asbUsedPct(b) / 20))
       : [];
     if (!parkedId && healthy.length) rr = (rr + 1) % healthy.length;
-    const base = [...rotated, ...cooling];
-    if (parkedId) return [...base.filter(a => a.id === parkedId), ...base.filter(a => a.id !== parkedId)];
-    return base;
+    // 对 ASB：不再在本次请求里盲目重试已确认 depleted 的账号/工作区；仅保留健康号 + 瞬态冷却号
+    const base = scope === 'asb' ? [...rotated, ...transientCooling] : [...rotated, ...transientCooling, ...depleted];
+    const ordered = parkedId ? [...base.filter(a => a.id === parkedId), ...base.filter(a => a.id !== parkedId)] : base;
+    return {ordered, allDepleted: false, depletedMessage: ''};
   }
 
   const rowView = r => {
@@ -805,16 +859,18 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
   // - 指定 ASB 模型（dot/gpt-6.3-astra 等）或带 tools / tool_call 续跑：走 Dot Cloud ASB 原生多模型 + dynamicTools
   // - dot-agent（无工具，或全部账号 ASB 额度耗尽时回退）：走 Calpico /tbo + /messaging/rooms（不占 Codex 共享额度）
   async function generateImageOpenAI(body) {
-    const ordered = pickOrderedAccounts();
+    const {ordered, allDepleted, depletedMessage} = pickOrderedAccounts(null, {scope: 'asb'});
+    if (allDepleted) throw new HttpError(429, 'DOT_QUOTA', depletedMessage || 'Dot 账号额度已用完（冷却中）。');
     if (!ordered.length) throw new HttpError(503, 'NO_DOT', '没有可用的 Dot 账号。');
     let lastErr = null;
     for (const acc of ordered) {
+      if (getAsbCooldown(acc, now())?.kind === 'depleted') continue;
       let creds = await ensureFreshCreds(acc);
       if (!creds) continue;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const out = await asb.generateImageWithCreds(creds, body);
-          markAccountHealthy(acc);
+          markAccountHealthy(acc, {scope: 'asb'});
           return out;
         } catch (e) {
           lastErr = e;
@@ -825,7 +881,7 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
             break;
           }
           if (e?.retryableAccount || e?.status === 429 || e?.status === 403 || (e?.status >= 500 && e?.status < 600)) {
-            markAccountFailure(acc, e);
+            markAccountFailure(acc, e, {scope: 'asb'});
             break;
           }
           throw e;
@@ -837,18 +893,21 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
 
   async function runAsbAcrossAccounts(body, opts = {}) {
     const parkedId = asb.findParkedAccountId(body?.messages);
-    const ordered = pickOrderedAccounts(parkedId);
+    const {ordered, allDepleted, depletedMessage} = pickOrderedAccounts(parkedId, {scope: 'asb'});
+    if (allDepleted) throw new HttpError(429, 'DOT_QUOTA', depletedMessage || 'Dot 账号额度已用完（冷却中）。');
     if (!ordered.length) throw new HttpError(503, 'NO_DOT', '没有可用的 Dot 账号。');
 
     let lastErr = null;
     for (const acc of ordered) {
       if (opts?.signal?.aborted) throw new HttpError(499, 'CLIENT_ABORT', '客户端已取消请求。');
+      // 同一次循环中如果前一个同工作区席位刚触发 workspace out of credits，立刻跳过剩余同工作区席位
+      if (getAsbCooldown(acc, now())?.kind === 'depleted') continue;
       let creds = await ensureFreshCreds(acc);
       if (!creds) continue;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const out = await asb.runTurnWithCreds(creds, acc.id, body, opts);
-          markAccountHealthy(acc);
+          markAccountHealthy(acc, {scope: 'asb'});
           return out;
         } catch (e) {
           lastErr = e;
@@ -865,7 +924,7 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
             break;
           }
           if (e?.retryableAccount || e?.status === 429 || e?.status === 403 || e?.status === 404 || (e?.status >= 500 && e?.status < 600)) {
-            markAccountFailure(acc, e);
+            markAccountFailure(acc, e, {scope: 'asb'});
             break;
           }
           throw e;
@@ -909,7 +968,7 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
       }
     }
 
-    const accounts = pickOrderedAccounts();
+    const {ordered: accounts} = pickOrderedAccounts(null, {scope: 'native'});
     if (!accounts.length) throw new HttpError(503, 'NO_DOT', '没有可用的 Dot 账号。');
     const prompt = (Array.isArray(body?.messages) ? body.messages : []).map(m => {
       const content = typeof m?.content === 'string' ? m.content
@@ -932,12 +991,12 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
           profRes = await fetchImpl(`${DOT_BACKEND_API}/tbo?limit=25&include_room_preview=false`, {method: 'GET', headers: hdr, signal: AbortSignal.timeout(15_000)}).catch(() => null);
         }
       }
-      if (!profRes) { markAccountFailure(acc, {status: 502, message: 'Dot /tbo 连接失败'}); continue; }
+      if (!profRes) { markAccountFailure(acc, {status: 502, message: 'Dot /tbo 连接失败'}, {scope: 'native'}); continue; }
       if (profRes.status === 401) {
         if (!creds.refreshToken) db.prepare("UPDATE dot_accounts SET state = 'expired', message = '登录已过期。' WHERE id = ?").run(acc.id);
         continue;
       }
-      if (!profRes.ok) { markAccountFailure(acc, {status: profRes.status, message: `Dot /tbo HTTP ${profRes.status}`}); continue; }
+      if (!profRes.ok) { markAccountFailure(acc, {status: profRes.status, message: `Dot /tbo HTTP ${profRes.status}`}, {scope: 'native'}); continue; }
       const profJson = await profRes.json().catch(() => null);
       const list = (Array.isArray(profJson?.items) ? profJson.items : Array.isArray(profJson) ? profJson : [profJson].filter(Boolean))
         .map(x => x?.profile && typeof x.profile === 'object' ? x.profile : x)
@@ -984,7 +1043,7 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
         body: JSON.stringify({content: {text: prompt}, request_id: reqId, idempotency_token: reqId, timezone_offset_min: -480}),
       }).catch(() => null);
       if (sendRes?.status === 429) {
-        db.prepare("UPDATE dot_accounts SET state = 'cooling', message = 'Dot 请求过于频繁（429）', checked_at = ? WHERE id = ?").run(now(), acc.id);
+        markAccountFailure(acc, {status: 429, message: 'Dot 对话 429'}, {scope: 'native'});
         continue;
       }
       if (!sendRes?.ok) continue;

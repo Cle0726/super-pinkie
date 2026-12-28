@@ -281,3 +281,81 @@ test('Dot stability: stale parked tool thread auto-replays on fresh Prewarm, and
   });
   assert.equal(t3.choices[0].message.content, 'FALLBACK_ACCE2_OK');
 });
+
+test('Dot stability: workspace-level depleted fast-fail skips duplicate Team seats, exposes 5h+weekly quota, and keeps dot-agent working', async t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+
+  // 2 个共享同一 Team workspace (ws-shared) 的号 + 1 个独立 Plus 号 (ws-plus)
+  const team1 = makeJwt('t1@dot.test', 'u-t1', 'ws-shared');
+  const team2 = makeJwt('t2@dot.test', 'u-t2', 'ws-shared');
+  const plus1 = makeJwt('p1@dot.test', 'u-p1', 'ws-plus');
+  const prewarmByUser = [];
+  let tboMsgPolls = 0;
+
+  const dot = createDotPool({
+    db, secret: 'dot-stab-ws', toolSettleMs: 5,
+    fetchImpl: async (url, init = {}) => {
+      const u = new URL(url);
+      const auth = String(init.headers?.Authorization || init.headers?.authorization || '');
+      const who = auth.includes(team1) ? 't1' : auth.includes(team2) ? 't2' : 'p1';
+      if (u.pathname.includes('/wham/usage')) {
+        return jsonRes({
+          plan_type: who === 'p1' ? 'plus' : 'team',
+          rate_limit: {
+            allowed: false,
+            primary_window: {used_percent: 100, limit_window_seconds: 18000, reset_after_seconds: 3600},
+            secondary_window: {used_percent: 31, limit_window_seconds: 604800, reset_after_seconds: 200000},
+          },
+        });
+      }
+      if (u.pathname === '/backend-api/tbo/primary') return jsonRes({selection: {available: true}, profile: {id: 'prof-1', status: 'active'}});
+      if (u.pathname === '/backend-api/tbo') return jsonRes({items: [{id: 'prof-1', status: 'active', is_primary: true, messaging_room_id: 'room-1'}]});
+      if (u.pathname === '/backend-api/messaging/rooms/room-1') return jsonRes({id: 'room-1', members: [{aeon_id: 'ae1', account_user_id: 'calpico-member-1'}], latest_messages: []});
+      if (u.pathname === '/backend-api/messaging/rooms/room-1/messages' && init.method === 'POST') return jsonRes({id: 'msg-u-1'});
+      if (u.pathname === '/backend-api/messaging/rooms/room-1/messages') {
+        tboMsgPolls++;
+        if (tboMsgPolls <= 1) return jsonRes({items: []});
+        return jsonRes({items: [{id: 'msg-u-1'}, {id: 'msg-a-1', account_user_id: 'calpico-member-1', content: {text: 'DOT_NATIVE_ALIVE'}}]});
+      }
+      if (u.pathname === '/grpc') {
+        const body = JSON.parse(init.body || '{}');
+        if (body.method.endsWith('/Prewarm')) {
+          prewarmByUser.push(who);
+          return jsonRes({thread: {id: `th-${who}`}});
+        }
+        if (body.method.endsWith('/Attach')) {
+          if (who === 't1' || who === 't2') {
+            return ndjsonStream([{result: {notification: {error: {params: {error: {message: 'Your workspace is out of credits. Add credits to continue.'}}}}}}]);
+          }
+          return ndjsonStream([{result: {notification: {error: {params: {error: {message: 'You’ve hit your usage limit. Upgrade to Pro'}}}}}}]);
+        }
+        if (body.method.endsWith('/AddUserMessage')) return jsonRes({turn: {id: `turn-${who}`}});
+      }
+      return jsonRes({}, 404);
+    },
+  });
+
+  for (const tok of [team1, team2, plus1]) {
+    const l = await dot.login('token');
+    await dot.loginBack(l.loginId, tok);
+  }
+
+  // 1) 额度展示必须同时带出「ASB 选模 5 小时」与「ASB 选模每周」
+  const listed = await dot.list();
+  const names = listed[0].quota.map(q => q.name);
+  assert.ok(names.includes('ASB 选模5 小时') && names.includes('ASB 选模每周'), `expected both 5h and weekly windows, got: ${JSON.stringify(names)}`);
+
+  // 2) 第 1 次 ASB 请求：t1/t2 共享 ws-shared，命中 out of credits 后必须立刻跳过另一个同工作区席位，只打 1 次 ws-shared + 1 次 ws-plus = 共 2 次（不是 3 次）
+  await assert.rejects(() => dot.chatOpenAI({model: 'dot/gpt-6.3-astra', messages: [{role: 'user', content: 'hi'}]}), err => err.status === 429);
+  assert.equal(prewarmByUser.length, 2, `must skip duplicate workspace seat, got calls: ${JSON.stringify(prewarmByUser)}`);
+
+  // 3) 第 2 次 ASB 请求：所有账号均已 depleted 冷却 -> 必须 0 次上游请求毫秒级快失败 (429)，让 model-router 秒切备用模型！
+  const before = prewarmByUser.length;
+  await assert.rejects(() => dot.chatOpenAI({model: 'dot/gpt-6.3-astra', messages: [{role: 'user', content: 'hi again'}]}), err => err.status === 429);
+  assert.equal(prewarmByUser.length, before, 'depleted pool must fast-fail with 0 upstream calls');
+
+  // 4) 同时 dot-agent（原生对话，不耗 ASB 额度）仍可正常返回！
+  const nativeRes = await dot.chatOpenAI({model: 'dot-agent', messages: [{role: 'user', content: 'hello dot'}]});
+  assert.equal(nativeRes.choices[0].message.content, 'DOT_NATIVE_ALIVE');
+});
