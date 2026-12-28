@@ -223,6 +223,7 @@ def todo_tour():
         press('记一件'); type_in('什么事', title.replace(' ', '%s'))
         if day:
             press(day)
+        wait(f'^{title}$', f'字打全了 {title}')  # 慢模拟器上字还没进框就保存会缺半句
         press('保存'); wait(f'^{title}$', f'记下了 {title}'); time.sleep(1)
 
     add('Math homework', '今天')
