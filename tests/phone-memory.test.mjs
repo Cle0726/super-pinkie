@@ -6,7 +6,7 @@ import path from 'node:path';
 import {LongTermMemoryStore} from '../services/mode-architecture/memory.mjs';
 import {ModeArchitecture} from '../services/mode-architecture/mode-architecture-core.mjs';
 import {createPhoneMemory, isPhoneSessionKey, scopePhoneBootstrap, phoneMemorySystemRules, renderPhoneMemory} from '../services/mode-architecture/phone-memory.mjs';
-import {listPhonePlaybooks, phonePlaybookBlock} from '../services/mode-architecture/phone-playbooks.mjs';
+import {listPhonePlaybooks, phonePlaybookBlock, phoneReplyRules} from '../services/mode-architecture/phone-playbooks.mjs';
 import {FlowStore} from '../services/mode-architecture/desk.mjs';
 import {registerPhoneWork} from '../services/mode-architecture/phone-work.mjs';
 import {createLiveScreen} from '../services/mode-architecture/live-screen.mjs';
@@ -89,7 +89,8 @@ test('phone-memory: strictly isolated from desktop chat workspace memory during 
   assert.doesNotMatch(phonePrompt.appendContext || '', /DESK_ONLY_FACT/);
   assert.doesNotMatch(phonePrompt.appendSystemContext || '', /DESK_INDEX_ONLY/);
   assert.match(phonePrompt.appendSystemContext || '', /独立长期记忆引擎：phone/);
-  assert.match(phonePrompt.appendSystemContext || '', /手机远程操控 · 边回复边执行/);
+  assert.match(phonePrompt.appendSystemContext || '', /手机远程操控 · 直接执行/);
+  assert.match(phonePrompt.appendSystemContext || '', /【手机回答】/);
 
   // Explicit capture wrote ONLY into phone memory, NOT desktop memory
   assert.ok(phoneMemory.list({query: '学习通'}).records.length === 1);
@@ -164,7 +165,7 @@ test('phone-playbooks: combines built-in workflows with computer-saved FlowStore
   assert.match(savedItem.draft, /导出竞赛清单/);
 
   const block = phonePlaybookBlock('帮我打开学习通检查未完成任务点', {isPhone: true, store, platform: 'win32'});
-  assert.match(block, /手机远程操控 · 边回复边执行/);
+  assert.match(block, /手机远程操控 · 直接执行/);
   assert.match(block, /学习通任务点与考试/);
   assert.match(block, /导出竞赛清单/);
 });
@@ -217,6 +218,16 @@ test('owner comes from the computer; switched accounts and corrupt files cannot 
   fs.writeFileSync(file, '{truncated');
   assert.throws(() => createPhoneMemory({file, guardEnabled: false}).remember({text: 'new'}), /读取失败/);
   assert.equal(fs.readFileSync(file, 'utf8'), '{truncated');
+});
+
+test('phone answers lead with the result, and brevity never hides a failure', () => {
+  const rules = phoneReplyRules();
+  assert.match(rules, /第一句就是结论/);
+  assert.match(rules, /必须说[^\n]*没做成[^\n]*没核实[^\n]*有风险/);
+  assert.match(rules, /明说要详细/);
+  // The task guidance must not ask for the running commentary the reply rules forbid.
+  const task = phonePlaybookBlock('帮我打开学习通检查未完成任务点', {isPhone: true, store: {list: () => []}, platform: 'win32'});
+  assert.doesNotMatch(task, /先发一句|补真实进展/);
 });
 
 test('phone workflows leave desktop prompts and casual chat alone', () => {

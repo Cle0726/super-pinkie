@@ -3,7 +3,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {memorySystemRules, renderRetrievedMemory} from './memory.mjs';
 import {isPhoneTurn, phoneMemorySystemRules, renderPhoneMemory} from './phone-memory.mjs';
-import {phonePlaybookBlock} from './phone-playbooks.mjs';
+import {phonePlaybookBlock, phoneReplyRules} from './phone-playbooks.mjs';
 import {learningPrompt} from './learning.mjs';
 import {learningPactPrompt} from './learning-pact.mjs';
 import {spawnShouldBeSession} from './session-lineage.mjs';
@@ -365,6 +365,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     }
     const phoneTurn = isPhoneTurn(sessionKey, {resolveParent: key => this.resolveParent(key)});
     if (phoneTurn) {
+      blocks.push('\n' + phoneReplyRules() + '\n');
       try {
         if (!this.phoneMemory) throw new Error('手机记忆暂不可用');
         const preference = this.phoneMemory.preference?.();

@@ -1,4 +1,4 @@
-// 手机端电脑操控的可复用自适应流程库与「边回复边执行」节拍指导。
+// 手机端电脑操控的可复用自适应流程库与直接执行、只回结果的指导。
 // 不写死屏幕像素坐标，而是按目标软件/网页、控件识别、批量步骤与结果核验组织流程；
 // 同时把这台电脑上通过 computer_flow save_flow 存下来的真实流程暴露给手机端（pinkie.phone.playbooks.list）。
 import {declinesControl, controlPlan, PARALLEL_NOTICE} from './parallel-control.mjs';
@@ -8,13 +8,13 @@ export const BUILTIN_PHONE_PLAYBOOKS = Object.freeze([
   {
     id: 'qq-unread',
     title: 'QQ 未读与回复',
-    subtitle: '核对未读、@我与截止时间，边查边报',
+    subtitle: '核对未读、@我与截止时间，按优先级汇总',
     icon: 'forum',
-    draft: '先告诉我已开始，再打开电脑上的 QQ 汇总未读消息，标出提到我、有截止时间和需要回复的内容；按我的授权设置决定先拟回复还是直接回复并核验结果。',
+    draft: '查看电脑上的 QQ， 汇总未读消息，标出提到我、有截止时间和需要回复的内容；按我的授权设置决定先拟回复还是直接回复并核验结果。',
     match: /qq(?!\s*(?:邮箱|邮件|mail))|QQ群消息/i,
     steps: [
-      '先一句话告知已接单并同步定位 QQ 窗口（Windows 优先 computer get_window_state/run_steps，或 computer_flow 查已存 QQ 流程）。',
-      '核对当前登录账号和未读会话列表，按提及/截止时间/普通归类，边读边给简短进度。',
+      '直接定位 QQ 窗口（Windows 优先 computer get_window_state/run_steps，或 computer_flow 查已存 QQ 流程）。',
+      '核对当前登录账号和未读会话列表，按提及/截止时间/普通归类，只回核对结果。',
       '只有用户明确要求发送回复时才执行，单纯查看、整理或拟稿不发送。发送时：未开完全授权先给草稿或确认卡；已开完全授权直接发送，发完回读会话气泡确认发出成功。',
     ],
   },
@@ -23,11 +23,11 @@ export const BUILTIN_PHONE_PLAYBOOKS = Object.freeze([
     title: '学习通任务点与考试',
     subtitle: '复用已登录内置浏览器核查任务点与测验',
     icon: 'school',
-    draft: '先用保留登录态的浏览器检查学习通里的未完成任务点、作业和考试截止时间，边查边回报进度，能自动推进的直接推进，遇到验证码或需要我确认提交时停下提醒我。',
+    draft: '先用保留登录态的浏览器检查学习通里的未完成任务点、作业和考试截止时间，能自动推进的直接推进，遇到验证码或需要我确认提交时停下提醒我。',
     match: /学习通|超星|任务点|网课|章节测验|考试/i,
     steps: [
       '优先使用保留网站登录态的 app_browser 打开学习通，不要清空登录或切去重登。',
-      '一次性核查待办课程、未完成任务点与作业/考试截止时间，先报清单再推进。',
+      '一次性核查待办课程、未完成任务点与作业/考试截止时间，按授权推进并汇总结果。',
       '需要验证码、人脸识别或账号登录时立即停下请用户在手机接管输入；完成后回查任务点绿色状态确认。',
     ],
   },
@@ -113,6 +113,18 @@ export function listPhonePlaybooks({store = new FlowStore(), platform = process.
   return {playbooks: [...builtin, ...custom], savedCount: custom.length};
 }
 
+// 用户 12-27：手机上的回答又长又乱，把过程和不是结论的话都说出来了。想清楚再决定说什么，只说用户要的。
+export function phoneReplyRules() {
+  return [
+    '【手机回答】屏幕小，用户多半在路上看。先想清楚，再只写用户需要的那部分。',
+    '- 第一句就是结论或结果。一般 1–3 句说完；确实有几件并列的事，最多 5 条，每条一行。',
+    '- 不写：思考过程、试过又放弃的办法、复述问题、「我先看看」「接下来我会」这类过程话、重复的总结、客套结尾。进展由 App 自己显示。',
+    '- 不用大标题、超过两列的表格和层层嵌套的列表。内容多就先给要点，做成文件或等用户追问再展开。',
+    '- 这些必须说，不为了短而省：没做成的、没核实的、有风险的、要用户自己动手或做决定的。',
+    '- 用户要文章、代码、教程，明说要详细，或设置了回复风格时，按用户的来。',
+  ].join('\n');
+}
+
 export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', store = new FlowStore(), platform = process.platform, profile} = {}) {
   if (!isPhone || mode === 'none' || declinesControl(prompt)) return '';
   const text = String(prompt || '');
@@ -126,17 +138,17 @@ export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', sto
   const hint = plan?.hint || '';
   // Never attach saved workflows or generic Office writes to an inspection.
   if(plan?.inspection || plan?.dedicated || plan?.kind==='mixed')
-    return ['【手机远程操控 · 边回复边执行】',hint,
-      '先用一句话说明正在核对什么。报告实际结果，未确认的说清楚，不擅自补做写入动作。'].join('\n');
+    return ['【手机远程操控 · 直接执行】',hint,
+      '直接调用工具开工，做完只回一次结果，未确认的说清楚，不擅自补做写入动作。'].join('\n');
   const browserOnly=plan?.kind==='web';
   const actionLike = hint || web || office || fileTask || COMPUTER_ACTION_INTENT.test(text) || Boolean(matched);
   if (!actionLike && !/(?:已存|使用|执行)流程/.test(text)) return '';
 
   const lines = [];
   lines.push(
-    '【手机远程操控 · 边回复边执行】',
+    '【手机远程操控 · 直接执行】',
     ...(hint ? [hint] : platform==='win32' && !web && !fileTask ? [PARALLEL_NOTICE] : []),
-    '- 先短句接单再同步开工：调用电脑/浏览器工具前，先发一句极短中文说明正在做什么（例如「收到，正在打开 QQ 核对未读」），同一轮立刻发出工具调用，不让手机端长时间空白等待；只在关键阶段补真实进展，不单开模型轮次报进度。',
+    '- 直接调用工具开工，不先写接单的话，也不逐步播报：App 会显示正在做哪一步。做完只回一次结果；中途只有需要用户决定、接管或动手时才说话。',
     web || browserOnly
       ? '- 网页任务默认 app_browser，沿用现有登录态。不另开系统浏览器、不重复开页。遇到系统文件框或缺少能力，先说明卡点，不擅自改用桌面。'
       : fileTask

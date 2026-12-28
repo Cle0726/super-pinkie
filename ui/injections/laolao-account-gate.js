@@ -403,6 +403,15 @@
       else document.documentElement.toggleAttribute("data-pinkie-night");
       syncThemeButton();
     });
+    const syncPaused = () => {
+      const hidden = Boolean(document.hidden);
+      const unfocused = typeof document.hasFocus === "function" && !document.hasFocus();
+      root.toggleAttribute("data-paused", hidden || unfocused);
+    };
+    syncPaused();
+    document.addEventListener("visibilitychange", syncPaused, {signal: abort.signal});
+    window.addEventListener("blur", syncPaused, {signal: abort.signal});
+    window.addEventListener("focus", syncPaused, {signal: abort.signal});
     window.addEventListener("pinkie:night", syncThemeButton, {signal: abort.signal});
 
     if (skipBtn) {
@@ -735,9 +744,24 @@
       setTimeout(() => waitForClearStage(done, false, 0), 400);
       return;
     }
-    // 正式版首次安装可能会弹反馈同意弹窗；给它一小段挂载窗口，若出现就等用户先选完再展示登录页。
-    if (waitFeedback && tries < 10) {
-      setTimeout(() => waitForClearStage(done, true, tries + 1), 300);
+    // 正式版首次安装会先弹反馈同意弹窗；若后端仍标记 asked !== true，耐心等待弹窗出现并选完，绝不提前抢占或躲在后面空转。
+    if (waitFeedback) {
+      if (tries > 0 && tries % 5 === 0) {
+        void gw("pinkie.feedback.status", {}, 6000).then((fb) => {
+          if (skipContext()) return;
+          if (!fb?.ok || fb.isRelease !== true || fb.asked === true) {
+            waitForClearStage(done, false, 0);
+          } else if (tries < 200) {
+            setTimeout(() => waitForClearStage(done, true, tries + 1), 400);
+          }
+        }).catch(() => {
+          if (tries < 200) setTimeout(() => waitForClearStage(done, true, tries + 1), 400);
+        });
+        return;
+      }
+      if (tries < 200) {
+        setTimeout(() => waitForClearStage(done, true, tries + 1), 350);
+      }
       return;
     }
     done();

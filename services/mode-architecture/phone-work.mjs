@@ -6,6 +6,7 @@ import {ASK_USER_TOOL, normalizeAskParams} from './ask.mjs';
 import {createBriefing, createBriefingTool, BRIEFING_TOOL, isBriefingRun} from './phone-briefing.mjs';
 import {createTimetable, createTimetableTool, TIMETABLE_TOOL} from './phone-timetable.mjs';
 import {createCards, createCardTool, CARD_TOOL} from './phone-cards.mjs';
+import {createTodos, createTodoTool, TODO_TOOL} from './phone-todos.mjs';
 import {createPhoneMemory} from './phone-memory.mjs';
 import {listPhonePlaybooks} from './phone-playbooks.mjs';
 import {createWatches, createWatchTool, WATCH_TOOL} from './watch-changes.mjs';
@@ -75,12 +76,14 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner,
     const awake = createStayAwake({file: path.join(sharedDir, 'stay-awake.json'), platform, wanted: () => phone.status().enabled || watches.active > 0});
     const ledger = createRunLedger({file: path.join(stateDir, 'pinkie-runs.json'), send, entry: key => access.entry(key), log: text => api.logger?.info?.(`[resume] ${text}`)});
     const timetable = createTimetable({file: path.join(stateDir, 'pinkie-timetable.json')});
+    const remindTodo = ({title, body, session}) => cards.create({kind: 'notice', title, body}, session || 'agent:main:main');
+    const todos = createTodos({file: path.join(stateDir, 'pinkie-todos.json'), remind: remindTodo});
     const phoneMemory = createPhoneMemory({file: path.join(stateDir, 'pinkie-phone-memory.json'), owner: memoryOwner});
     const briefing = createBriefing({file: path.join(stateDir, 'pinkie-briefing.json'), send, notify: event => phone.notify(event), isBusy,
-      snapshot: (session, slot) => ({waitingCards: cards.list().cards.filter(card => card.state === 'waiting'), watches: watches.list(session), classes: timetable.briefingInfo(slot)})});
-    return {cards, watches, awake, ledger, briefing, timetable, phoneMemory, stop() { watches.stop(); awake.stop(); briefing.stop(); eyes?.stop(); eyes = null; }};
+      snapshot: (session, slot) => ({waitingCards: cards.list().cards.filter(card => card.state === 'waiting'), watches: watches.list(session), classes: timetable.briefingInfo(slot), todos: todos.briefingInfo(slot)})});
+    return {cards, watches, awake, ledger, briefing, timetable, todos, remindTodo, phoneMemory, stop() { watches.stop(); awake.stop(); briefing.stop(); todos.stop(); eyes?.stop(); eyes = null; }};
   })();
-  const {cards, watches, awake, ledger, briefing, timetable, phoneMemory} = work, shown = withApprovals(cards, (...args) => access.rpc(...args));
+  const {cards, watches, awake, ledger, briefing, timetable, todos, phoneMemory} = work, shown = withApprovals(cards, (...args) => access.rpc(...args));
   for (const [name, scope, run] of [['list', 'operator.read', shown.list], ['decide', 'operator.approvals', shown.decide]]) {
     api.registerGatewayMethod(`pinkie.cards.${name}`, async ({params, respond}) => {
       try { respond(true, await run(params || {})); }
@@ -97,6 +100,12 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner,
     api.registerGatewayMethod(`pinkie.timetable.${name}`, async ({params, respond}) => {
       try { respond(true, await run(params || {})); }
       catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '课表没有处理成功，请重试。'}); }
+    }, {scope});
+  }
+  for (const [name, scope, run] of [['list', 'operator.read', todos.list], ['add', 'operator.approvals', params => todos.add(params)], ['change', 'operator.approvals', todos.change], ['undo', 'operator.approvals', todos.undo]]) {
+    api.registerGatewayMethod(`pinkie.todos.${name}`, async ({params, respond}) => {
+      try { respond(true, await run(params || {})); }
+      catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '待办没有保存成功，请重试。'}); }
     }, {scope});
   }
   for (const [name, scope, run] of [
@@ -119,6 +128,7 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner,
   api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createCardTool(cards, own(ctx), trusted) : null), {name: CARD_TOOL});
   api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createBriefingTool(briefing, own(ctx)) : null), {name: BRIEFING_TOOL});
   api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createTimetableTool(timetable) : null), {name: TIMETABLE_TOOL});
+  api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createTodoTool(todos, own(ctx)) : null), {name: TODO_TOOL});
   api.registerTool?.(ctx => (userSession(ctx) && platform === 'win32' ? createWatchTool(watches, userSession(ctx)) : null), {name: WATCH_TOOL});
   const mine = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) && !/:(?:cron|heartbeat):/.test(key) ? key : ''; };
   api.on?.('before_agent_run', (event, ctx) => { const key = mine(ctx); if (key) ledger.began(key, event?.prompt); }, {priority: -90000});
@@ -135,7 +145,7 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner,
     if (key && !isWatchRun({runId}) && !isBriefingRun({runId}) && !/^pinkie-session-wake-/.test(String(runId || '')) && !['memory', 'heartbeat', 'cron'].includes(ctx?.trigger)) cards.settle(key);
   });
   api.on?.('gateway_start', () => {
-    watches.start(); awake.start(); briefing.start();
+    watches.start(); awake.start(); briefing.start(); todos.start();
     if (!work.booted) { work.booted = true; if (ledger.boot()) setTimeout(() => { ledger.resume().catch(() => {}); }, RESUME_AFTER_MS).unref?.(); }
   });
   api.on?.('gateway_stop', () => work.stop());
