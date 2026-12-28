@@ -253,6 +253,10 @@ def letter_tour():
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
     menu(); press('电脑'); wait('^(?:已连接|连接|我的电脑|电脑)$', '电脑页')
     time.sleep(2); shot('10-computers'); press('返回'); time.sleep(1)
+    menu(); press('检查更新', scroll=True)
+    wait('^更新$', '更新页'); time.sleep(3); shot('36-update'); press('返回'); time.sleep(1)
+    if has('退出登录') or has('首页背景'):
+        adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
     finish_clip(clip)
 
 
