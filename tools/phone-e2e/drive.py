@@ -204,7 +204,7 @@ def rooms_tour():
     else:
         wait('正在落笔构思', '等待提示', 20)
     shot('r3-waiting')
-    wait('做完了', '子聊天里出回答', 60); time.sleep(1); shot('r4-answered')
+    wait('写初稿', '子聊天里出回答', 60); time.sleep(1); shot('r4-answered')
     until(lambda: not has('停止'), '回答写完，停止键变回发送键', 90); shot('r4b-done')
     # 拖到一半又拖回去：还在子聊天里。
     touch('DOWN', 2, 1200)

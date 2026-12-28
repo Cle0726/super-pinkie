@@ -43,7 +43,7 @@ async function answer({said, called, messages}) {
     const rooms = JSON.parse(flat(messages.at(-1).content)).rooms;
     return {text: `现在有这些：\n\n${rooms.map(room => `- ${room.link}：${{working: '正在干活', waiting: '等你确认', failed: '没做成', idle: '停着'}[room.state]}`).join('\n')}`};
   }
-  if (said.includes('work slowly')) { await new Promise(resolve => setTimeout(resolve, 5000)); return {pieces: ['第一步，看题目。', '第二步，列提纲。', '第三步，找资料。', '做完了，结果在这里。'], everyMs: 6000}; }
+  if (said.includes('work slowly')) { await new Promise(resolve => setTimeout(resolve, 5000)); return {pieces: ['第一步，看题目。', '第二步，列提纲。', '第三步，找资料。', '第四步，写初稿。'], everyMs: 6000}; }
   if (said.includes('submit my work')) return called ? {text: '已经发到你手机上了，等你点头。'} : {tool: 'phone_card', args: {title: '把作品发给组委会', body: '您好，附件是参赛作品，请查收。', details: [{label: '收件人', value: 'contest@example.com'}, {label: '附件', value: '作品.pdf'}], editable: true, action: '发送'}};
   if (said.includes('我的选择：视频')) return {text: '那就先做视频。'};
   if (said.includes('【确认卡】')) return {text: '作品已经发出去了。'};
