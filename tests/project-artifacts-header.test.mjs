@@ -96,7 +96,7 @@ function probe({cover, text, dots, edges, placeholder}) {
 
 const LIBRARY = {
   cover: ['.pinkie-art-page .pinkie-art-search', '.pinkie-art-page .pinkie-art-close'],
-  text: ['.pinkie-art-page .pinkie-art-note', '.pinkie-art-page .pinkie-art-card__meta', '.pinkie-art-page .pinkie-art-close'],
+  text: ['.pinkie-art-page .pinkie-art-card__title', '.pinkie-art-page .pinkie-art-card__meta', '.pinkie-art-page .pinkie-art-close'],
   dots: [],
   edges: ['.pinkie-art-page .pinkie-art-chip[aria-pressed="false"]', '.pinkie-art-page .pinkie-art-search'],
   placeholder: ['.pinkie-art-page .pinkie-art-search'],
@@ -171,7 +171,7 @@ describe('真浏览器（server / browser 全文件复用一次）', () => {
   }, {timeout: 120_000});
   after(closeAll);
 
-  test('作品库与查看器：窗口键不遮挡、说明字 / 关闭钮 / 边框对比度达标', {timeout: 240_000}, async (t) => {
+  test('作品库与查看器：窗口键不遮挡、标题 / 关闭钮 / 边框对比度达标', {timeout: 240_000}, async (t) => {
     const problems = [];
     for (const scene of ['settings', 'home-unrestricted']) {
       for (const theme of ['day', 'night']) {
