@@ -422,9 +422,9 @@ export function createDeskTool(ctx, {store = new FlowStore(), platform = process
 
 // 消息像是要操控软件时，把这台电脑上存好的流程名放到眼前（有现成的就不用重新摸索）。
 const DESK_INTENT = /打开.{0,12}(?:软件|应用|程序|app|微信|qq|钉钉|飞书|wps|word|excel|ppt|记事本|浏览器|网易云|剪映|ps|photoshop)|操作(?:一下)?(?:电脑|软件|这个应用)|帮我(?:点|按|在.{1,12}里)|自动(?:点|填|发|操作)|发(?:个|条)?(?:微信|消息)给|在(?:微信|qq|钉钉|飞书|wps|word|excel|记事本|访达|资源管理器).{0,10}(?:里|上|中)|控制(?:我的)?电脑|\.exe\b/i;
-export function deskHintBlock(prompt = '', {mode = '', store = new FlowStore(), platform = process.platform} = {}) {
+export function deskHintBlock(prompt = '', {mode = '', store = new FlowStore(), platform = process.platform, profile} = {}) {
   if (mode === 'none' || declinesControl(prompt)) return '';
-  const plan = controlPlan(prompt,platform);
+  const plan = controlPlan(prompt,platform,profile);
   const route = plan?.hint;
   if (plan && (plan.kind!=='desktop' || plan.inspection || plan.dedicated)) return route;
   if (!route && !DESK_INTENT.test(String(prompt || ''))) return '';

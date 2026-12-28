@@ -113,7 +113,7 @@ export function listPhonePlaybooks({store = new FlowStore(), platform = process.
   return {playbooks: [...builtin, ...custom], savedCount: custom.length};
 }
 
-export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', store = new FlowStore(), platform = process.platform} = {}) {
+export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', store = new FlowStore(), platform = process.platform, profile} = {}) {
   if (!isPhone || mode === 'none' || declinesControl(prompt)) return '';
   const text = String(prompt || '');
   const matched = BUILTIN_PHONE_PLAYBOOKS.find(item => item.match.test(text));
@@ -122,7 +122,7 @@ export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', sto
     /https?:\/\/|网页|网站|浏览器|网页版|网盘|在线文档|在线表格|打开.{0,12}官网/i.test(text);
   const office = /(?:excel|word|powerpoint|wps|pptx?|xlsx?|docx?|pdf|表格|演示文稿|简报|幻灯片)/i.test(text) &&
     /生成|另存|保存|导出|填写|整理|修改|打开|制作|汇总|写入|转成|做一|做个|分析|统计|提取/.test(text);
-  const plan = controlPlan(text,platform);
+  const plan = controlPlan(text,platform,profile);
   const hint = plan?.hint || '';
   // Never attach saved workflows or generic Office writes to an inspection.
   if(plan?.inspection || plan?.dedicated || plan?.kind==='mixed')

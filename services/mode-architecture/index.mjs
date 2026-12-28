@@ -43,7 +43,7 @@ import {sessionHintBlock, noteCompaction} from './session-hints.mjs';
 import {designDirectionBlock} from './design-directions.mjs';
 import {ensureManualLimits, repairStoredModelNames} from './config-floor.mjs';
 import {createDeskTool, deskHintBlock} from './desk.mjs';
-import {createCuaComputerTool} from './computer-tool.mjs';
+import {createCuaComputerTool, startupControlProfile} from './computer-tool.mjs';
 export {createCuaComputerTool};
 import {WORK_KINDS, WORK_ROLES, waitingSection, WORK_ROLE_LABELS, artifactPaths, classifyWorkKind, clipToolOutput, toolResultText, evidenceGaps, hasEvidenceBackedReview, independentViews, isViewRole, isWorkKind, kindLabel, kindPlanSection, kindRoles, legacyKinds, milestoneCheck, refineKinds, roleFromLabel, tierName, truncatedFinal, workRoleGate, workRoleTask, workStages} from './work-kinds.mjs';
 import {BackgroundJobs, rememberKinds, runningBackgroundJobs, softenWaitNudge} from './background-jobs.mjs';
@@ -539,6 +539,7 @@ export default {
     const webGptConnection = new WebGptConnectionManager();
     architecture = new ModeArchitecture(new FileRunStore(), memory, null, learning);
     architecture.settingsGuard = settingsGuard;
+    api.on('gateway_start', () => { architecture.controlProfile = startupControlProfile(); });
     // 门禁里解析相对路径的那个工作区解析器，也优先用 API 配置，不再只读 ~/.openclaw/openclaw.json。
     setAgentWorkspaceConfig(pluginConfig());
     const integrity = new CompletionIntegrityGuard();

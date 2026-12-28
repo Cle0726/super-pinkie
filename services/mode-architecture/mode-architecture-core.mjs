@@ -482,9 +482,9 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
           if (broken) turnContext.push(broken);
           // 子会话的时机：用户多半不知道可以分会话，由引擎看情况提醒碧琪自己提出。
           // 要操控软件：指到现成动作，并把这台电脑上存好的流程放到眼前。
-          const desk = phoneTurn ? '' : deskHintBlock(routedPrompt, {mode});
+          const desk = phoneTurn ? '' : deskHintBlock(routedPrompt, {mode, profile:this.controlProfile});
           if (desk) blocks.push('\n' + desk + '\n');
-          const playbook = phonePlaybookBlock(routedPrompt, {isPhone: phoneTurn, mode});
+          const playbook = phonePlaybookBlock(routedPrompt, {isPhone: phoneTurn, mode, profile:this.controlProfile});
           if (playbook) blocks.push('\n' + playbook + '\n');
           const sessionHint = sessionHintBlock(sessionKey, routedPrompt, routed.kinds || [], {mode});
           if (sessionHint) blocks.push('\n' + sessionHint + '\n');

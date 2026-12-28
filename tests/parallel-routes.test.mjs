@@ -108,3 +108,35 @@ test('WeChat, QQ and WPS short transfers pin context, browser stays browser',asy
   assert.equal(controlPlan('打开微信网页版查看通知','win32').kind,'web');
   assert.doesNotMatch(controlPlan('打开QQ音乐查看状态','win32').hint,/context_label/);
 });
+
+import {startupControlProfile, createCuaComputerTool} from '../services/mode-architecture/computer-tool.mjs';
+import {AppBrowserServers,createAppBrowserTool} from '../services/mode-architecture/app-browser.mjs';
+test('startup adapts both planners without a desktop call, a stale flow or an external browser', async t=>{
+  const env={PINKIE_APP_BROWSER_ENDPOINT:'{invalid',PINKIE_BROWSER_DESK:'1'};
+  const profile=startupControlProfile(env,null,'win32');
+  assert.deepEqual(profile.initial,{desktop:'read_only',embeddedBrowser:false,fast:true});
+  const disabled=startupControlProfile({PINKIE_HALO_OFF:'1'},{},'win32');
+  const store={list(){assert.fail('do not list saved writes');}};
+  for(const plan of [deskHintBlock,phonePlaybookBlock]){
+    const opts={platform:'win32',profile,store,isPhone:true};
+    const hint=plan('帮我在桌面软件填写表单',opts);
+    assert.match(hint,/只读核对/);
+    assert.doesNotMatch(hint,/window_form|run_steps|save_flow/);
+    assert.match(plan('帮我在桌面软件填写表单',{...opts,profile:disabled}),/停止整机操控/);
+    assert.match(plan('查一下官网的学生月费',opts),/未连接/);
+    assert.match(plan('对比两张表 a.csv b.csv',opts),/sheet_compare/);
+    const late={inspect:()=>({...profile.initial,embeddedBrowser:true,fast:false})};
+    assert.match(plan('查一下官网的学生月费',{...opts,profile:late}),/snapshot/);
+    assert.match(plan('查一下官网的学生月费',{...opts,profile:{inspect:()=>({...profile.initial,embeddedBrowser:true})}}),/prices/);
+  }
+  const result=await createCuaComputerTool({},undefined,{PINKIE_HALO_OFF:'1'},{}).execute('test',{action:'control_profile'});
+  assert.equal(result.details.desktop,'unavailable');
+  assert.deepEqual(result.details.templates,[]);
+  const servers=new AppBrowserServers({environment:env,systemBrowser:true,systemOpener:()=>assert.fail()});
+  servers.backgroundOnly=true;
+  t.after(()=>servers.dispose());
+  const tool=createAppBrowserTool({sessionKey:'agent:main:duet'},{servers});
+  const reply=await tool.execute('offline',{action:'snapshot'});
+  assert.equal(reply.details.ok,false);
+  assert.doesNotMatch(JSON.stringify(reply),/改用 browser 工具/);
+});

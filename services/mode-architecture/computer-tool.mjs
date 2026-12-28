@@ -30,6 +30,17 @@ export function windowsDriver(slot = globalThis) {
   // 控件编号只在同一个进程里有效，所以留久一点再退出。
   return slot[SLOT] = root && fs.existsSync(path.join(dist, '..', 'node_modules', '@trycua', 'cua-driver')) ? startWorker({root, pointer: true, holdBetweenCalls: false, idleMs: 15 * 60_000}) : null;
 }
+// Only inspect installed components. The App may publish its endpoint after
+// gateway startup, so refresh that flag when a relevant turn is planned.
+export function startupControlProfile(environment=process.env,driver=windowsDriver(),platform=process.platform) {
+  if(platform!=='win32')return;
+  const overlay=environment.PINKIE_HALO_OFF!=='1' &&
+    ['PinkieHalo.cs','pinkie-pointer.png'].every(name=>fs.existsSync(new URL(name,import.meta.url)));
+  const desktop=!overlay?'unavailable':driver?'background_only':'read_only';
+  const inspect=()=>({desktop,embeddedBrowser:appBrowserAvailable(environment),
+    fast:environment.PINKIE_BROWSER_DESK==='1'});
+  return {initial:inspect(),inspect};
+}
 // 用户从手机上接管时，正在做的一串动作马上停。
 export const interruptComputer = (slot = globalThis) => slot[SLOT]?.stop('用户接管了电脑，这串动作停在中间。等交还后重新看画面再继续。');
 
@@ -248,14 +259,16 @@ export function createCuaComputerTool(
         if (action==='control_profile') {
           // Local presence only: a configured endpoint is not proof of liveness.
           const windows=Boolean(driver) || process.platform==='win32';
+          const profile=windows && startupControlProfile(environment,driver,'win32').initial;
+          const enabled=profile?.desktop==='background_only';
           return computerToolResult({action,platform:process.platform,
             fileTemplates:[...OFFICE_TOOLS],
             embeddedBrowser:appBrowserAvailable(environment)?'configured':'not_configured',
             browserDesk:environment.PINKIE_BROWSER_DESK==='1',
-            ...(windows?{desktop:driver?'background_only':'read_only',
-              desktopDrag:driver?'held_motion_and_opt_in_hold':'unavailable',
+            ...(windows?{desktop:profile.desktop,
+              desktopDrag:enabled?'held_motion_and_opt_in_hold':'unavailable',
               halo:agentHalo.paused?'paused':agentHalo.ready?'ready':'not_ready',
-              templates:driver?['window_find','window_probe','window_wait','window_status','window_drag','window_hold_drag','window_form','window_transfer','window_relay']:[],
+              templates:enabled?['window_find','window_probe','window_wait','window_status','window_drag','window_hold_drag','window_form','window_transfer','window_relay']:[],
               note:'仅检查本机配置，不代表目标可操作。网页用 app_browser；桌面按需检查控件，不支持后台就停下。'}:
               {desktop:'not_verified'})});
         }

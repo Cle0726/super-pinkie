@@ -243,7 +243,24 @@ function desktopInspection(text) {
 export function controlHint(prompt,platform) {
   return controlPlan(prompt,platform)?.hint || '';
 }
-export function controlPlan(prompt, platform = process.platform) {
+export function controlPlan(prompt,platform=process.platform,profile) {
+  const plan=planForIntent(prompt,platform);
+  if(!plan || !profile || plan.kind==='file' || platform!=='win32')return plan;
+  const local=profile.inspect();
+  const web=plan.kind!=='desktop',desktop=plan.kind!=='web';
+  const webLimit=web && (!local.embeddedBrowser || !local.fast);
+  const deskLimit=desktop && local.desktop!=='background_only';
+  if(!webLimit&&!deskLimit)return plan;
+  const parts=[];
+  if(web)parts.push(!local.embeddedBrowser?'内置悬浮浏览器未连接，先停下，不开外部浏览器、不转桌面。':
+    !local.fast?'只用内置 app_browser 的 snapshot/read 核对，写入前重查目标，未确认不重放。':
+    '网页段只用内置 app_browser。');
+  if(desktop)parts.push(local.desktop==='unavailable'?'桌面提示层不可用，停止整机操控。':
+    deskLimit?'缺少后台驱动，桌面仅用 computer_flow 的 windows/ui 只读核对，不重放流程，不写入。':
+    '桌面段另行核对目标窗口。'+PARALLEL_NOTICE);
+  return {...plan,dedicated:true,hint:'【本机操控配置】'+parts.join('')};
+}
+function planForIntent(prompt,platform) {
   const text=String(prompt || '').slice(-3000);
   if (declinesControl(text) || /(?:不要|不用|禁止|无需|勿|别)(?:再|帮我|去|实际|真的)?(?:长按|拖动|拖拽|拖到)/.test(text)) return;
   if(/\.(?:csv|tsv|xlsx)\b|Excel 导出的 Unicode/i.test(text)&&
