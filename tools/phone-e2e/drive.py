@@ -322,8 +322,8 @@ def gesture_tour():
         title('工作台')
         shot('30-work')
         mark('interrupt')
-        adb('shell', flick(.82, .46, 110) + '; sleep .045; ' + flick(.17, .91, 155))
-        time.sleep(1.2)
+        adb('shell', flick(.82, .21, 160) + '; sleep .045; ' + flick(.17, .91, 155))
+        time.sleep(2.2)
         # 接手一刻的页位置取决于云端绘制速度，最终应回到工作台或聊天，不能留在记忆。
         if any(label(n) == '手机记忆' and box(n)[1] < height * .18 for n in nodes()):
             raise SystemExit('反向手势没有接住')
@@ -334,8 +334,8 @@ def gesture_tour():
         adb('shell', flick(.12, .84, 580))
         wait('^完全访问$', '右拉展开侧栏', 20)
         shot('30-drawer')
-        adb('shell', flick(.72, .07, 300))
-        time.sleep(1.4)
+        adb('shell', flick(.72, .07, 850))
+        time.sleep(2.4)
         until(lambda: not has('完全访问'), '推回侧栏')
     finally:
         finish_clip(clip)
@@ -363,6 +363,8 @@ def gesture_tour():
         title('电脑在线')
         wait('deckSample', '代码块上横滑仍是聊天')
         shot('31-code')
+        adb('shell', 'settings', 'put', 'global', 'animator_duration_scale', '1')
+        mark('normal speed')
         send('burst one')
         send('burst two')
         wait('第二条收到', '连发第二条回复', 75)
@@ -373,6 +375,7 @@ def gesture_tour():
         adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
         finish_clip(clip)
 
+    adb('shell', 'settings', 'put', 'global', 'animator_duration_scale', '4')
     # 电脑主对话没有手机记忆路由前置条件。只断连接服务，直连假模型仍可到达。
     press('电脑在线')
     press('电脑主对话 · 电脑记忆')
@@ -414,7 +417,16 @@ def gesture_tour():
 
 
 if RECORD:
-    gesture_tour()
+    # 软件渲染下连续两帧可能相隔数百毫秒。仅诊断片段用系统 4 倍慢放，连发与后续回归原速。
+    scale = adb('shell', 'settings', 'get', 'global', 'animator_duration_scale').strip()
+    adb('shell', 'settings', 'put', 'global', 'animator_duration_scale', '4')
+    try:
+        gesture_tour()
+    finally:
+        if scale == 'null':
+            adb('shell', 'settings', 'delete', 'global', 'animator_duration_scale')
+        else:
+            adb('shell', 'settings', 'put', 'global', 'animator_duration_scale', scale)
 
 todo_tour()
 chat_clip = start_clip('01-chat')
