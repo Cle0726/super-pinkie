@@ -35,29 +35,29 @@ const EXACT_MODEL_SPECS = Object.freeze({
   'claude-opus-5-5': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: CLAUDE_EFFORTS},
   'claude-sonnet-5-5': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: CLAUDE_EFFORTS},
 
-  // ── GPT-6 / GPT-5.6 / ChatGPT·Dot（1M / 128K 输出） ──
-  'gpt-6.3-astra': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
-  'gpt-6.2-sol': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
-  'gpt-6.2-astra': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
-  'gpt-6.1-sol': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
-  'gpt-6.1-terra': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
-  'gpt-6-astra': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
-  'gpt-6-sol': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
-  'gpt-6-luna': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
-  'gpt-5.6-sol': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
-  'gpt-5.6-terra': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
-  'gpt-5.6-luna': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
-  'dot-agent': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
-  'dot-gpt-6.3-astra': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
-  'dot-gpt-6.2-sol': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
-  'dot-gpt-6.2-astra': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
-  'dot-gpt-6.1-sol': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
-  'dot-gpt-6.1-terra': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
-  'dot-gpt-6-astra': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
-  'dot-gpt-6-sol': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
-  'dot-gpt-6-luna': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
-  'dot-gpt-5.6-luna': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
-  'codex-auto-review': {contextWindow: 400_000, maxOutputTokens: 128_000, efforts: CODEX_EFFORTS},
+  // ── GPT-6 / GPT-5.6 / ChatGPT·Dot（按 OpenAI Codex/订阅通道真实下发窗口：6.3/6.2-astra/6/5.6 为 272K，6.2-sol/6.1-sol/6.1-terra 为 500K） ──
+  'gpt-6.3-astra': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
+  'gpt-6.2-sol': {contextWindow: 500_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
+  'gpt-6.2-astra': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
+  'gpt-6.1-sol': {contextWindow: 500_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
+  'gpt-6.1-terra': {contextWindow: 500_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
+  'gpt-6-astra': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
+  'gpt-6-sol': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
+  'gpt-6-luna': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
+  'gpt-5.6-sol': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
+  'gpt-5.6-terra': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
+  'gpt-5.6-luna': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
+  'dot-agent': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
+  'dot-gpt-6.3-astra': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
+  'dot-gpt-6.2-sol': {contextWindow: 500_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
+  'dot-gpt-6.2-astra': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
+  'dot-gpt-6.1-sol': {contextWindow: 500_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
+  'dot-gpt-6.1-terra': {contextWindow: 500_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
+  'dot-gpt-6-astra': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_THINK_EFFORTS},
+  'dot-gpt-6-sol': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
+  'dot-gpt-6-luna': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
+  'dot-gpt-5.6-luna': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: GPT_ALL_EFFORTS},
+  'codex-auto-review': {contextWindow: 272_000, maxOutputTokens: 128_000, efforts: CODEX_EFFORTS},
 
   // ── 腾讯 Hy4（wb_catalog: hy4-preview 1M / 64K 输出） ──
   'hy4': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
@@ -112,7 +112,7 @@ const EXACT_MODEL_SPECS = Object.freeze({
   'kimi-k3-1': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'kimi-k3.1-pro': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'kimi-k3.2-flash': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
-  'kimi-k2.8-preview': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'kimi-k2.8-preview': {contextWindow: 512_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'kimi-k2.7': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'kimi-k2.6': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   '@cf/moonshotai/kimi-k2.5': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
@@ -210,7 +210,8 @@ export function resolveModelSpec(id) {
   }
   if (/^(?:dot-)?gpt-(?:6(?:\.\d+)?|5\.[56])(?:[-_.]|$)/.test(leaf)) {
     const thinkOnly = /astra|6\.1-sol/.test(leaf);
-    return {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: thinkOnly ? GPT_THINK_EFFORTS : GPT_ALL_EFFORTS, inputModalities: VISION_INPUT};
+    const contextWindow = /(?:6\.2-sol|6\.1-(?:sol|terra))(?:[-_.]|$)/.test(leaf) ? 500_000 : 272_000;
+    return {contextWindow, maxOutputTokens: 128_000, efforts: thinkOnly ? GPT_THINK_EFFORTS : GPT_ALL_EFFORTS, inputModalities: VISION_INPUT};
   }
   if (/^deepseek-(?:v4|flash)/.test(leaf)) {
     return {contextWindow: 1_000_000, maxOutputTokens: leaf.includes('v4.1') ? 128_000 : 64_000, efforts: HIGH_ONLY, inputModalities: VISION_INPUT};

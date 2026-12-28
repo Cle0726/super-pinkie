@@ -75,9 +75,9 @@ const MODEL_META = Object.freeze({
   'glm-5.4': {name: 'GLM 5.4', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 64_000, vision: true},
   'kimi-k2.6': {name: 'Kimi K2.6', compat: HIGH_ONLY, contextWindow: 256_000, maxTokens: 32_000, vision: true},
   'kimi-k3': {name: 'Kimi K3', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 32_000, vision: true},
-  'gpt-5.6-luna': {name: 'GPT-5.6 Luna', compat: GPT_EFFORTS, contextWindow: 1_000_000, maxTokens: 128_000, vision: true},
-  'gpt-5.6-terra': {name: 'GPT-5.6 Terra', compat: GPT_EFFORTS, contextWindow: 1_000_000, maxTokens: 128_000, vision: true},
-  'gpt-6-luna': {name: 'GPT-6 Luna', compat: GPT_EFFORTS, contextWindow: 1_000_000, maxTokens: 128_000, vision: true},
+  'gpt-5.6-luna': {name: 'GPT-5.6 Luna', compat: GPT_EFFORTS, contextWindow: 272_000, maxTokens: 128_000, vision: true},
+  'gpt-5.6-terra': {name: 'GPT-5.6 Terra', compat: GPT_EFFORTS, contextWindow: 272_000, maxTokens: 128_000, vision: true},
+  'gpt-6-luna': {name: 'GPT-6 Luna', compat: GPT_EFFORTS, contextWindow: 272_000, maxTokens: 128_000, vision: true},
   'gemini-web-neon': {name: 'Gemini Web Neon', compat: GEMINI_EFFORTS, contextWindow: 1_000_000, maxTokens: 64_000, vision: true},
   'gemini-web-helium': {name: 'Gemini Web Helium', compat: GEMINI_EFFORTS, contextWindow: 1_000_000, maxTokens: 64_000, vision: true},
   'gemini-web-hydrogen': {name: 'Gemini Web Hydrogen', compat: GEMINI_EFFORTS, contextWindow: 1_000_000, maxTokens: 64_000, vision: true},
@@ -96,13 +96,15 @@ function fallbackMetaForId(id) {
   if (/^gemini(?:[-_.]|$)/.test(leaf)) return {compat: GEMINI_EFFORTS, contextWindow: 1_000_000, maxTokens: 64_000, vision: true};
   if (/^claude-(?:opus|sonnet|haiku)-(?:5|4-[789])(?:[-_.]|$)/.test(leaf)) return {compat: CLAUDE_EFFORTS, contextWindow: 1_000_000, maxTokens: leaf.includes('opus') ? 128_000 : 64_000, vision: true};
   if (/^(?:dot-)?gpt-(?:6(?:\.\d+)?|5\.[56])(?:[-_.]|$)|^dot-agent$/.test(leaf)) {
-    return {compat: /astra|6\.1-sol/.test(leaf) ? GPT_THINK_EFFORTS : GPT_EFFORTS, contextWindow: 1_000_000, maxTokens: 128_000, vision: true};
+    const contextWindow = /(?:6\.2-sol|6\.1-(?:sol|terra))(?:[-_.]|$)/.test(leaf) ? 500_000 : 272_000;
+    return {compat: /astra|6\.1-sol/.test(leaf) ? GPT_THINK_EFFORTS : GPT_EFFORTS, contextWindow, maxTokens: 128_000, vision: true};
   }
-  if (/^(?:deepseek-(?:v4|flash)|glm-5\.[2-9]|hy4(?:[-_.]|$)|qwen(?:4|3\.[789]|3-coder-plus)|kimi-(?:k3|k2\.[89])|minimax-(?:m4|m3\.1)|nemotron-?3-(?:nano|omni)|^pro$|^flash$)/.test(leaf)) {
+  if (/^kimi-k2\.8(?:[-_.]|$)/.test(leaf)) return {compat: HIGH_ONLY, contextWindow: 512_000, maxTokens: 32_000, vision: true};
+  if (/^(?:deepseek-(?:v4|flash)|glm-5\.[2-9]|hy4(?:[-_.]|$)|qwen(?:4|3\.[789]|3-coder-plus)|kimi-(?:k3|k2\.9)|minimax-(?:m4|m3\.1)|nemotron-?3-(?:nano|omni)|^pro$|^flash$)/.test(leaf)) {
     return {compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 64_000, vision: true};
   }
   if (/^minimax-m3(?:[-_.]|$)/.test(leaf)) return {compat: HIGH_ONLY, contextWindow: 512_000, maxTokens: 128_000, vision: true};
-  if (/^codex/.test(leaf)) return {contextWindow: 400_000, maxTokens: 128_000, vision: true};
+  if (/^codex/.test(leaf)) return {contextWindow: 272_000, maxTokens: 128_000, vision: true};
   if (/^gpt-5\.[34](?:[-_.]|$)/.test(leaf)) return {contextWindow: 272_000, maxTokens: 72_000, vision: true};
   if (/^(?:qwen3(?:\.[0-6])?|kimi-k2\.[567]|doubao|step-5|ling-3\.1|mimo-v2\.6|gemma-4|nemotron-3\.5|auto(?:[-_.]|$))/.test(leaf)) {
     return {contextWindow: 256_000, maxTokens: 32_000, vision: true};

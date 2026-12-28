@@ -888,6 +888,7 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
     {id: 'claude-opus-5-5', object: 'model', owned_by: 'anthropic'},
     {id: 'gpt-6.3-astra', object: 'model', owned_by: 'openai'},
     {id: 'dot-gpt-6.3-astra', object: 'model', owned_by: 'openai'},
+    {id: 'gpt-6.2-sol', object: 'model', owned_by: 'openai'},
     {id: 'qwen4-max', object: 'model', owned_by: 'qwen'},
     {id: 'deepseek-v4-pro', object: 'model', owned_by: 'deepseek'},
     {id: 'hy4-flash', object: 'model', owned_by: 'tencent'},
@@ -937,14 +938,17 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
     assert.equal(resp.headers.get('x-pinkie-models-enriched'), '1');
     const json = await resp.json();
     const byId = Object.fromEntries(json.data.map(m => [m.id, m]));
-    for (const id of ['gemini-web-neon', 'gemini-web-helium', 'gemini-web-hydrogen', 'gemini-web-argon', 'gemini-4-neon', 'claude-opus-5-5', 'gpt-6.3-astra', 'dot-gpt-6.3-astra', 'qwen4-max', 'deepseek-v4-pro', 'hy4-flash']) {
+    for (const id of ['gemini-web-neon', 'gemini-web-helium', 'gemini-web-hydrogen', 'gemini-web-argon', 'gemini-4-neon', 'claude-opus-5-5', 'qwen4-max', 'deepseek-v4-pro', 'hy4-flash']) {
       assert.equal(byId[id].context_window, 1_000_000, `${id} context_window`);
       assert.equal(byId[id].context_length, 1_000_000, `${id} context_length`);
       assert.ok(byId[id].max_output_tokens >= 64_000, `${id} max_output_tokens`);
       assert.deepEqual(byId[id].input_modalities, ['text', 'image']);
     }
+    assert.equal(byId['gpt-6.3-astra'].context_window, 272_000);
+    assert.equal(byId['dot-gpt-6.3-astra'].context_window, 272_000);
+    assert.equal(byId['gpt-6.2-sol'].context_window, 500_000);
     assert.equal(byId['minimax-m3'].context_window, 512_000);
-    assert.equal(byId['codex-auto-review'].context_window, 400_000);
+    assert.equal(byId['codex-auto-review'].context_window, 272_000);
     assert.equal(byId['doubao-xiaodou'].context_window, 256_000);
     assert.equal(byId['nemotron-3-nano-30b'].context_window, 1_000_000);
     assert.equal(byId['qwen3-coder-plus'].context_window, 1_000_000);
@@ -976,11 +980,12 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
     });
     const result = await sync.sync({force: true});
     assert.equal(result.contextUpdated, 5);
-    for (const id of ['gemini-web-neon', 'gemini-web-helium', 'gpt-6.3-astra', 'claude-opus-5-5']) {
+    for (const id of ['gemini-web-neon', 'gemini-web-helium', 'claude-opus-5-5']) {
       const m = cfg.models.providers.official.models.find(x => x.id === id);
       assert.equal(m.contextWindow, 1_000_000, `model-sync should upgrade ${id} to 1M`);
       assert.equal(m.contextTokens, 1_000_000);
     }
+    assert.equal(cfg.models.providers.official.models.find(x => x.id === 'gpt-6.3-astra').contextWindow, 272_000);
     assert.equal(cfg.models.providers.official.models.find(x => x.id === '@cf/zai-org/glm-4.7-flash').contextWindow, 200_000);
   } finally {
     await app.close();

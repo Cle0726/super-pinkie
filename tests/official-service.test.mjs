@@ -267,6 +267,7 @@ test('official login preserves upstream /v1/models context windows and applies 1
     {id: 'gemini-4-neon'},
     {id: 'claude-opus-5-5'},
     {id: 'gpt-6.3-astra'},
+    {id: 'gpt-6.2-sol'},
     {id: 'qwen4-max'},
     {id: 'minimax-m3'},
     {id: 'custom-2m-model', context_window: 2_000_000, max_output_tokens: 64_000, supported_reasoning_efforts: ['low', 'high']},
@@ -274,11 +275,13 @@ test('official login preserves upstream /v1/models context windows and applies 1
   const h = harness(relay({'GET /v1/models': () => ({body: {data: rows}})}));
   await h.service.login({username: 'studio01', password: PASSWORD});
   const byId = Object.fromEntries(h.cfg.models.providers.official.models.map(m => [m.id, m]));
-  for (const id of ['gemini-web-neon', 'gemini-web-helium', 'gemini-web-hydrogen', 'gemini-web-argon', 'gemini-4-neon', 'claude-opus-5-5', 'gpt-6.3-astra', 'qwen4-max']) {
+  for (const id of ['gemini-web-neon', 'gemini-web-helium', 'gemini-web-hydrogen', 'gemini-web-argon', 'gemini-4-neon', 'claude-opus-5-5', 'qwen4-max']) {
     assert.equal(byId[id].contextWindow, 1_000_000, `${id} should default to 1M`);
     assert.equal(byId[id].contextTokens, 1_000_000, `${id} contextTokens should match 1M`);
     assert.deepEqual(byId[id].input, ['text', 'image']);
   }
+  assert.equal(byId['gpt-6.3-astra'].contextWindow, 272_000);
+  assert.equal(byId['gpt-6.2-sol'].contextWindow, 500_000);
   assert.equal(byId['minimax-m3'].contextWindow, 512_000);
   assert.equal(byId['custom-2m-model'].contextWindow, 2_000_000);
   assert.equal(byId['custom-2m-model'].maxTokens, 64_000);

@@ -78,33 +78,34 @@ export const UNIVERSAL_VIDEO_SAFETY_NET = Object.freeze([
 // 按模型级别内置的「免费优先 + 能力匹配 + 逐级降级」默认兜底链（运行时仍受用户自身 New-API 套餐鉴权约束，遇无权候选自动秒跳过不耗次数）
 export const DEFAULT_MODEL_FALLBACKS = Object.freeze({
   // ── 免费 / Flash / 手机日常与保底轻量档（严格只走轻量免费多厂商链，绝不升级到重型/付费旗舰） ──
-  'hy4-flash': ['deepseek-v4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', '@cf/zai-org/glm-4.7-flash', 'qwen3.8-flash', 'deepseek-flash', 'glm-5.3-flash', 'minimax-m3.1-flash', 'minimax-m3', 'deepseek-v4.1-flash', 'glm-4.5-flash', 'auto-fast', 'spark-x2.6', 'openai'],
+  'hy4-flash': ['deepseek-v4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', 'qwen3.8-flash', 'deepseek-flash', 'glm-5.3-flash', 'minimax-m3.1-flash', 'minimax-m3', 'deepseek-v4.1-flash', 'glm-4.5-flash', 'auto-fast', 'spark-x2.6', '@cf/zai-org/glm-4.7-flash', 'openai'],
   'phone-default': [...LIGHTWEIGHT_SAFETY_CHAIN],
   'pinkie-light': [...LIGHTWEIGHT_SAFETY_CHAIN],
   'light-default': [...LIGHTWEIGHT_SAFETY_CHAIN],
   'hy4': ['hy4-flash', 'deepseek-v4-pro', 'glm-5.3', 'qwen4-max', 'flash', 'deepseek-v4-flash'],
-  'deepseek-v4-flash': ['hy4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', '@cf/zai-org/glm-4.7-flash', 'deepseek-flash', 'glm-5.3-flash', 'auto-fast'],
-  'deepseek-v4.1-flash': ['deepseek-v4-flash', 'deepseek-flash', 'hy4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', '@cf/zai-org/glm-4.7-flash', 'glm-5.3-flash', 'auto-fast'],
+  'deepseek-v4-flash': ['hy4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', 'deepseek-flash', 'glm-5.3-flash', 'auto-fast', '@cf/zai-org/glm-4.7-flash'],
+  'deepseek-v4.1-flash': ['deepseek-v4-flash', 'deepseek-flash', 'hy4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', 'glm-5.3-flash', 'auto-fast', '@cf/zai-org/glm-4.7-flash'],
   'deepseek-v4.1-flash-free': ['deepseek-v4-flash', 'deepseek-flash', 'hy4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
   'deepseek-v4.1-flash-1214': ['deepseek-v4-flash', 'deepseek-flash', 'hy4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
   'deepseek-v4.1-flash-1017': ['deepseek-v4-flash', 'deepseek-flash', 'hy4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
-  'deepseek-flash': ['deepseek-v4-flash', 'hy4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', '@cf/zai-org/glm-4.7-flash', 'auto-fast'],
-  'glm-4.5-flash': ['@cf/zai-org/glm-4.7-flash', 'glm-5.3-flash', 'hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
-  'glm-4.5-flash:free': ['@cf/zai-org/glm-4.7-flash', 'glm-4.5-flash', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast'],
-  'glm-4.7-flash:free': ['@cf/zai-org/glm-4.7-flash', 'glm-4.5-flash', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast'],
-  'glm-4.6v-flash:free': ['@cf/zai-org/glm-4.7-flash', 'glm-4.5-flash', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast'],
-  'glm-5.3-flash': ['@cf/zai-org/glm-4.7-flash', 'hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'glm-4.5-flash', 'auto-fast'],
-  'glm-5.3-flash-uncensored': ['glm-5.3-flash', '@cf/zai-org/glm-4.7-flash', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast'],
+  'deepseek-flash': ['deepseek-v4-flash', 'hy4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', 'auto-fast', '@cf/zai-org/glm-4.7-flash'],
+  'glm-4.5-flash': ['glm-5.3-flash', 'hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'auto-fast', '@cf/zai-org/glm-4.7-flash'],
+  'glm-4.5-flash:free': ['glm-4.5-flash', 'glm-5.3-flash', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast', '@cf/zai-org/glm-4.7-flash'],
+  'glm-4.7-flash:free': ['glm-5.3-flash', 'glm-4.5-flash', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast', '@cf/zai-org/glm-4.7-flash'],
+  'glm-4.6v-flash:free': ['glm-5.3-flash', 'glm-4.5-flash', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast', '@cf/zai-org/glm-4.7-flash'],
+  'glm-5.3-flash': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'glm-4.5-flash', 'auto-fast', '@cf/zai-org/glm-4.7-flash'],
+  'glm-5.3-flash-uncensored': ['glm-5.3-flash', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast', '@cf/zai-org/glm-4.7-flash'],
   'minimax-m3': ['minimax-m3.1-flash', 'hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
   'minimax-m3.1-flash': ['minimax-m3', 'hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
   'minimax-m4': ['qwen4-max', 'pro', 'minimax-m3', 'glm-5.3', 'flash', 'hy4-flash'],
-  'flash': ['qwen3.8-flash', 'qwen3.7-flash', 'hy4-flash', 'deepseek-v4-flash', 'gemini-3-flash-preview', '@cf/zai-org/glm-4.7-flash', 'auto-fast'],
-  'qwen3.8-flash': ['flash', 'qwen3.7-flash', 'hy4-flash', 'deepseek-v4-flash', 'gemini-3-flash-preview', '@cf/zai-org/glm-4.7-flash', 'auto-fast'],
-  'qwen3.7-flash': ['qwen3.8-flash', 'flash', 'hy4-flash', 'deepseek-v4-flash', 'gemini-3-flash-preview', '@cf/zai-org/glm-4.7-flash', 'auto-fast'],
+  'flash': ['qwen3.8-flash', 'qwen3.7-flash', 'hy4-flash', 'deepseek-v4-flash', 'gemini-3-flash-preview', 'auto-fast', '@cf/zai-org/glm-4.7-flash'],
+  'qwen3.8-flash': ['flash', 'qwen3.7-flash', 'hy4-flash', 'deepseek-v4-flash', 'gemini-3-flash-preview', 'auto-fast', '@cf/zai-org/glm-4.7-flash'],
+  'qwen3.7-flash': ['qwen3.8-flash', 'flash', 'hy4-flash', 'deepseek-v4-flash', 'gemini-3-flash-preview', 'auto-fast', '@cf/zai-org/glm-4.7-flash'],
+  'gemma-4-26b': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'gemini-3-flash-preview', 'glm-5.3-flash', 'auto-fast'],
   'ling-3.1-flash': ['flash', 'qwen3.8-flash', 'qwen3.7-flash', 'hy4-flash', 'deepseek-v4-flash', 'auto-fast'],
-  'gemini-3-flash-preview': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', '@cf/zai-org/glm-4.7-flash', 'auto-fast'],
-  'auto': ['auto-fast', 'hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', '@cf/zai-org/glm-4.7-flash', 'spark-x2.6'],
-  'auto-fast': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', '@cf/zai-org/glm-4.7-flash', 'spark-x2.6'],
+  'gemini-3-flash-preview': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'auto-fast', '@cf/zai-org/glm-4.7-flash'],
+  'auto': ['auto-fast', 'hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', 'spark-x2.6', '@cf/zai-org/glm-4.7-flash'],
+  'auto-fast': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', 'spark-x2.6', '@cf/zai-org/glm-4.7-flash'],
   'auto-code': ['qwen3-coder-30b', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'hy4-flash', 'auto-fast'],
   'qwen3-coder-30b': ['auto-code', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'hy4-flash', 'auto-fast'],
   'subq-savant-1.4': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', '@cf/zai-org/glm-4.7-flash', 'auto-fast'],
@@ -257,7 +258,7 @@ export function streamFirstTokenTimeout(model, bodyBytes = 0) {
   const m = String(model || '').toLowerCase();
   if (/^gemini-(?:web|4|helium)/.test(m)) return defaultTimeoutForModel(m);
   const extra = Math.min(30_000, Math.floor(bodyBytes / 100_000) * 10_000);
-  if (isLightweightModel(m)) return 25_000 + extra;
+  if (isLightweightModel(m)) return 15_000 + extra;
   if (/opus|sonnet|gpt-5\.|gpt-6|dot-|cue-|hark-|muse-|aws-smart|reasoning|codex/.test(m)) return 90_000 + extra;
   return 45_000 + extra;
 }
