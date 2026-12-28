@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import sys
@@ -18,7 +17,7 @@ def version_tuple(tag):
     return tuple(map(int, match.groups())) if match else None
 
 
-def local_assets(tag, commit, dist, latest, platforms="all", phone=None, phone_cert=""):
+def local_assets(tag, commit, dist, latest, platforms="all", phone=None):
     if platforms not in ("all", "windows"):
         raise ValueError("expected platforms to be all or windows")
     version = tag.removeprefix("v")
@@ -64,7 +63,7 @@ def local_assets(tag, commit, dist, latest, platforms="all", phone=None, phone_c
     add(latest)
     if phone is not None:
         # Phones read a list of their own; latest.json and the desktop updaters stay exactly as they were.
-        for name in phone_packages.verify(phone, version, phone_cert):
+        for name in phone_packages.verify(phone, version):
             add(phone / name)
     return upload
 
@@ -108,7 +107,7 @@ def main(command, *args):
         tag, commit, dist, latest = rest
         phone = Path(options["--phone"]) if options["--phone"] else None
         print(json.dumps(local_assets(tag, commit, Path(dist), Path(latest), platforms=options["--platforms"],
-                                      phone=phone, phone_cert=os.environ.get("PINKIE_ANDROID_CERT_SHA256", ""))))
+                                      phone=phone)))
     elif command == "verify-upload":
         tag, plan, remote = args
         verify_uploaded(tag, read(plan), read(remote))

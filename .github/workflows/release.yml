@@ -113,7 +113,6 @@ jobs:
           read -r run_id platforms < <(python3 -c 'import sys; from tools.release.stage_candidate import resolve_annotated_tag_info; from tools.release.verified_candidate import parse_tag_annotation; r, p = resolve_annotated_tag_info(sys.argv[1], sys.argv[2], sys.argv[3]); print(r, p)' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_SHA")
           [[ "$platforms" == all || "$platforms" == windows ]]
           printf 'RELEASE_PLATFORMS=%s\n' "$platforms" >> "$GITHUB_ENV"
-          printf 'CANDIDATE_RUN=%s\n' "$run_id" >> "$GITHUB_ENV"
           if [[ "$platforms" == windows ]]; then
             python3 tools/release/verified_candidate.py extract --archive "$archive" --digest "sha256:$digest" \
               --destination "$unpacked" --file "$winzip" --file "$winexe" --file release-acceptance.json
@@ -129,16 +128,15 @@ jobs:
             --run-id "$run_id" --commit "$GITHUB_SHA" --version "$version" --previous-commit "$old_commit" --previous-version "$previous" \
             --platforms "$platforms"
           (cd dist && sha256sum "$winzip" > "$winzip.sha256" && sha256sum "$winexe" > "$winexe.sha256")
-      # Phone packages of the same candidate, kept out of dist/ so latest.json never lists them.
-      - name: Bring the phone packages of the same candidate
+      # Phone packages built for this commit, kept out of dist/ so latest.json never lists them.
+      - name: Bring the phone packages built for this commit
         env:
           GH_TOKEN: ${{ github.token }}
-          PINKIE_ANDROID_CERT_SHA256: ${{ vars.PINKIE_ANDROID_CERT_SHA256 }}
         shell: bash
         run: |
           set -euo pipefail
-          python3 tools/release/phone_packages.py fetch --repository "$GITHUB_REPOSITORY" --run-id "$CANDIDATE_RUN" \
-            --commit "$GITHUB_SHA" --version "$(tr -d '[:space:]' < VERSION)" --cert "$PINKIE_ANDROID_CERT_SHA256" --dest phone
+          python3 tools/release/phone_packages.py fetch --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" \
+            --version "$(tr -d '[:space:]' < VERSION)" --dest phone
       - name: Describe every release file in latest.json
         run: |
           git archive --format=zip --output="dist/super-pinkie-full-${GITHUB_REF_NAME#v}.zip" HEAD
@@ -161,7 +159,6 @@ jobs:
       - name: Stage every asset before making this version public and latest
         env:
           GH_TOKEN: ${{ github.token }}
-          PINKIE_ANDROID_CERT_SHA256: ${{ vars.PINKIE_ANDROID_CERT_SHA256 }}
         run: bash tools/release/publish-github.sh
       # 国内线路可选：先传所有发布文件，最后才切换目录外的 latest.json。
       - name: Copy the release to the China bucket

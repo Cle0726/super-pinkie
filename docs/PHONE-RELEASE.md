@@ -25,19 +25,22 @@
 
 ## 流水线
 
-1. `release-candidate.yml` 的 `phone-*` 任务从 cle-core（`PINKIE_PHONE_REF`，默认 `main`）打包。它们不是发版必过项：
-   失败时电脑版照常发，只是少了手机包。
-2. `publish_ready.py` 会说明这次带不带安卓、苹果包。
-3. `release.yml` 只取同一次候选包里的手机文件，核对哈希和签名指纹后和电脑包一起上传，不重新打包。
+1. `release-prepare.yml` 起候选包时，另起一条 `release-phone.yml`（只能在 main 上手动派发）：从 cle-core 的 `main`
+   打安卓包和苹果包。它和电脑版候选包互不相干：手机打包失败、Mac 没接活，电脑版照常发。
+   苹果包在 `vars.PINKIE_MAC_RUNS_ON` 指的 Mac 上打。
+2. `publish_ready.py` 会说明这次带不带安卓、苹果包；还在打就现在发布只有电脑版。
+3. `release.yml` 取这个提交最新一次手机打包的文件，核对来源、哈希和签名指纹后和电脑包一起上传，不重新打包。
 
 ## 安卓签名钥匙
 
-仓库密钥 `PINKIE_ANDROID_KEYSTORE_B64`、`PINKIE_ANDROID_KEYSTORE_PASSWORD`、`PINKIE_ANDROID_KEY_ALIAS`、
-`PINKIE_ANDROID_KEY_PASSWORD`，仓库变量 `PINKIE_ANDROID_CERT_SHA256`（公开指纹）。
+只有一把：PKCS12、RSA 4096、别名 `pinkie`，库口令和钥匙口令相同。由协调者保管，并在仓库之外备份。
+仓库密钥只有两个：`PINKIE_ANDROID_KEYSTORE_B64`、`PINKIE_ANDROID_KEYSTORE_PASSWORD`，只有
+`release-phone.yml` 的安卓任务读它们。证书指纹（公开）写在 `tools/release/phone_packages.py`。
 
-- 缺钥匙：跳过安卓包并给出警告，绝不用临时钥匙顶替。
+- 缺钥匙：安卓任务直接失败，这次没有安卓包；绝不用临时钥匙顶替。
 - 指纹对不上：安卓任务失败，发布阶段也会拒绝。
-- 钥匙必须在仓库之外另有备份。**丢了就再也不能覆盖更新已装的手机**，用户只能卸载重装（本机数据清空）。
+- **钥匙丢了就再也不能覆盖更新已装的手机**，用户只能卸载重装（本机数据清空）。
+- 打包时 cle-core 的构建脚本在同一个任务里运行，能读到钥匙；所以只打 `main`，cle-core 的改动要审过再合。
 
 ## 从测试版换到正式版
 
