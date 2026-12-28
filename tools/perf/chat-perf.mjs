@@ -1,0 +1,261 @@
+#!/usr/bin/env node
+// 长对话 / 长时间开着的性能量测：真装好的控制页（含全部注入脚本）+ 假网关。
+//   node tools/perf/chat-perf.mjs --control-ui <dir> [--label before] [--channel msedge] [--soak 180]
+// 只量 CPU / 版面 / 定时器 / 观察器 / 节点数；跑机没有显卡，GPU 占用量不了。
+import fs from 'node:fs';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+import {REPO_ROOT, startRealUiServer} from '../../tests/visual/lib/real-harness.mjs';
+
+const require = createRequire(import.meta.url);
+const {chromium} = require('playwright');
+
+const arg = (name, fallback) => {
+  const at = process.argv.indexOf('--' + name);
+  return at >= 0 && process.argv[at + 1] ? process.argv[at + 1] : fallback;
+};
+const controlUiDir = path.resolve(arg('control-ui', ''));
+const label = arg('label', 'before');
+const channel = arg('channel', '');
+const soakSeconds = Number(arg('soak', '120'));
+const outDir = path.resolve(arg('out', 'perf-out'));
+fs.mkdirSync(outDir, {recursive: true});
+
+const SESSION = 'agent:main:dashboard:perf0001';
+
+function history(turns) {
+  const out = [];
+  const base = Date.now() - turns * 60_000;
+  for (let i = 1; i <= turns; i += 1) {
+    const at = base + i * 60_000;
+    out.push({role: 'user', content: [{type: 'text', text: `第 ${i} 轮：帮我看看这个模块还有什么问题，顺手整理一下。`}], timestamp: at});
+    out.push({role: 'assistant', content: [
+      {type: 'thinking', thinking: `先看第 ${i} 个模块的入口，再跑一遍检查。`},
+      {type: 'text', text: '我先读一下代码。'},
+      {type: 'toolCall', id: `h_read_${i}`, name: 'read', arguments: {path: `src/module-${i}.mjs`}},
+    ], stopReason: 'toolUse', timestamp: at + 1000});
+    out.push({role: 'toolResult', toolCallId: `h_read_${i}`, toolName: 'read', content: [{type: 'text', text: Array.from({length: 40}, (_, n) => `export const value${n} = compute(${n}, "module-${i}");`).join('\n')}], timestamp: at + 2000});
+    out.push({role: 'assistant', content: [{type: 'toolCall', id: `h_exec_${i}`, name: 'exec', arguments: {command: `node --test tests/module-${i}.test.mjs`}}], stopReason: 'toolUse', timestamp: at + 3000});
+    out.push({role: 'toolResult', toolCallId: `h_exec_${i}`, toolName: 'exec', content: [{type: 'text', text: `# pass ${20 + i}\n# fail 0\n`.repeat(10)}], timestamp: at + 4000});
+    out.push({role: 'assistant', content: [{type: 'text', text: `第 ${i} 轮看完了。\n\n## 结论\n\n- 入口没有问题\n- 有两处重复计算\n- 测试全部通过\n\n\`\`\`js\nfunction total(list) {\n  return list.reduce((sum, item) => sum + item.value, 0);\n}\n\`\`\`\n\n| 文件 | 行数 | 状态 |\n| --- | --- | --- |\n| module-${i}.mjs | 120 | 已整理 |\n| module-${i}.test.mjs | 40 | 通过 |\n\n下一步可以把重复计算挪到一个地方。`}], stopReason: 'stop', timestamp: at + 5000});
+  }
+  return out;
+}
+
+// 装在页面脚本之前：按来源脚本记观察器、定时器、rAF 花掉的时间，和还活着的定时器 / 观察器个数。
+function instrument() {
+  const stats = new Map();
+  const live = {intervals: new Map(), mo: new Map(), ro: new Set(), io: new Set()};
+  const who = () => {
+    const lines = String(new Error().stack).split('\n').slice(1);
+    for (const line of lines) {
+      const hit = /\/([A-Za-z0-9._-]+\.(?:js|mjs))(?:\?[^:]*)?:(\d+):\d+/.exec(line);
+      if (hit && !/^(laolao-dom-watch|laolao-quiet|fake|__fake|__windows)/.test(hit[1]) && !/__fake|__windows/.test(line)) return `${hit[1]}:${hit[2]}`;
+    }
+    return 'other';
+  };
+  const add = (src, kind, ms) => {
+    const key = `${kind}|${src}`;
+    const row = stats.get(key) || {n: 0, ms: 0, max: 0};
+    row.n += 1; row.ms += ms; row.max = Math.max(row.max, ms);
+    stats.set(key, row);
+  };
+  const timed = (src, kind, fn) => typeof fn !== 'function' ? fn : function (...args) {
+    const start = performance.now();
+    try { return fn.apply(this, args); } finally { add(src, kind, performance.now() - start); }
+  };
+  const nSetInterval = window.setInterval.bind(window), nClearInterval = window.clearInterval.bind(window);
+  window.setInterval = (fn, ms, ...rest) => {
+    const src = who();
+    const id = nSetInterval(timed(src, 'interval', fn), ms, ...rest);
+    live.intervals.set(id, `${src}@${ms}ms`);
+    return id;
+  };
+  window.clearInterval = (id) => { live.intervals.delete(id); return nClearInterval(id); };
+  const nSetTimeout = window.setTimeout.bind(window);
+  window.setTimeout = (fn, ms, ...rest) => nSetTimeout(timed(who(), 'timeout', fn), ms, ...rest);
+  const nRaf = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = (fn) => nRaf(timed(who(), 'raf', fn));
+  const NativeMO = window.MutationObserver;
+  window.MutationObserver = class extends NativeMO {
+    constructor(callback) {
+      const src = who();
+      super(timed(src, 'mo', callback));
+      this.__src = src;
+    }
+    observe(target, options) { live.mo.set(this, `${this.__src}${options?.subtree ? ' subtree' : ''}${options?.characterData ? ' text' : ''}`); return super.observe(target, options); }
+    disconnect() { live.mo.delete(this); return super.disconnect(); }
+  };
+  for (const [name, set, kind] of [['ResizeObserver', live.ro, 'ro'], ['IntersectionObserver', live.io, 'io']]) {
+    const Native = window[name];
+    if (!Native) continue;
+    window[name] = class extends Native {
+      constructor(callback, options) { const src = who(); super(timed(src, kind, callback), options); this.__src = src; }
+      observe(...a) { set.add(this); return super.observe(...a); }
+      disconnect() { set.delete(this); return super.disconnect(); }
+    };
+  }
+  let longTasks = {n: 0, ms: 0, max: 0};
+  try {
+    new PerformanceObserver((list) => { for (const e of list.getEntries()) { longTasks.n += 1; longTasks.ms += e.duration; longTasks.max = Math.max(longTasks.max, e.duration); } }).observe({type: 'longtask', buffered: true});
+  } catch {}
+  window.__perf = {
+    reset() { stats.clear(); longTasks = {n: 0, ms: 0, max: 0}; },
+    take() {
+      const rows = [...stats].map(([key, v]) => ({key, n: v.n, ms: Math.round(v.ms * 10) / 10, max: Math.round(v.max * 10) / 10}));
+      rows.sort((a, b) => b.ms - a.ms);
+      const count = (values) => { const m = {}; for (const v of values) m[v] = (m[v] || 0) + 1; return m; };
+      return {
+        rows: rows.slice(0, 25),
+        longTasks: {n: longTasks.n, ms: Math.round(longTasks.ms), max: Math.round(longTasks.max)},
+        intervals: count(live.intervals.values()),
+        mutationObservers: count(live.mo.values()),
+        resizeObservers: live.ro.size,
+        intersectionObservers: live.io.size,
+      };
+    },
+  };
+}
+
+const METRICS = ['TaskDuration', 'ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration', 'LayoutCount', 'RecalcStyleCount', 'Nodes', 'JSHeapUsedSize', 'JSEventListeners'];
+async function metrics(cdp) {
+  const {metrics: list} = await cdp.send('Performance.getMetrics');
+  return Object.fromEntries(list.filter((m) => METRICS.includes(m.name)).map((m) => [m.name, m.value]));
+}
+
+function summarizeProfile(profile) {
+  const self = new Map();
+  const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+  const deltas = profile.timeDeltas || [];
+  for (let i = 0; i < (profile.samples || []).length; i += 1) {
+    const node = byId.get(profile.samples[i]);
+    if (!node) continue;
+    const {url, functionName, lineNumber} = node.callFrame;
+    if (functionName === '(idle)' || functionName === '(program)') continue;
+    const file = url ? url.split('?')[0].split('/').pop() : functionName;
+    const key = url ? `${file}:${lineNumber + 1} ${functionName || '(anon)'}` : file;
+    self.set(key, (self.get(key) || 0) + (deltas[i] || 0));
+  }
+  const files = new Map();
+  for (const [key, us] of self) {
+    const file = key.split(/[: ]/)[0];
+    files.set(file, (files.get(file) || 0) + us);
+  }
+  const top = (map, n) => [...map].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, us]) => `${(us / 1000).toFixed(0)}ms ${k}`);
+  return {files: top(files, 14), functions: top(self, 25)};
+}
+
+async function measure(page, cdp, name, seconds, during) {
+  await page.evaluate(() => window.__perf.reset());
+  const before = await metrics(cdp);
+  await cdp.send('Profiler.start');
+  const started = Date.now();
+  if (during) await during();
+  const rest = seconds * 1000 - (Date.now() - started);
+  if (rest > 0) await page.waitForTimeout(rest);
+  const {profile} = await cdp.send('Profiler.stop');
+  const after = await metrics(cdp);
+  const wall = (Date.now() - started) / 1000;
+  const page_ = await page.evaluate(() => ({
+    perf: window.__perf.take(),
+    groups: document.querySelectorAll('.chat-thread .chat-group').length,
+    parked: document.querySelectorAll('.chat-group[data-pinkie-offscreen]').length,
+    elements: document.getElementsByTagName('*').length,
+    animations: (() => { const m = {}; for (const a of document.getAnimations()) { if (a.playState !== 'running') continue; const k = `${a.animationName || a.transitionProperty || 'waapi'}${a.effect?.getTiming?.().iterations === Infinity ? ' (infinite)' : ''}`; m[k] = (m[k] || 0) + 1; } return m; })(),
+  }));
+  const d = (k) => Math.round((after[k] - before[k]) * 1000);
+  const result = {
+    label, name, wallSeconds: Math.round(wall),
+    cpuMs: {task: d('TaskDuration'), script: d('ScriptDuration'), layout: d('LayoutDuration'), style: d('RecalcStyleDuration')},
+    counts: {layouts: after.LayoutCount - before.LayoutCount, styleRecalcs: after.RecalcStyleCount - before.RecalcStyleCount},
+    size: {nodes: after.Nodes, elements: page_.elements, heapMB: Math.round(after.JSHeapUsedSize / 1e5) / 10, listeners: after.JSEventListeners, groups: page_.groups, parked: page_.parked},
+    animations: page_.animations,
+    ...page_.perf,
+    profile: summarizeProfile(profile),
+  };
+  console.log('PERF ' + JSON.stringify(result));
+  fs.appendFileSync(path.join(outDir, `${label}.jsonl`), JSON.stringify(result) + '\n');
+  return result;
+}
+
+async function openChat(browser, origin, turns) {
+  const context = await browser.newContext({viewport: {width: 1280, height: 800}, deviceScaleFactor: 1.25, locale: 'zh-CN', serviceWorkers: 'block'});
+  await context.addInitScript(instrument);
+  await context.addInitScript(({session, seed}) => {
+    localStorage.clear(); sessionStorage.clear();
+    sessionStorage.setItem('laolao:startup-home-seen', '1');
+    localStorage.setItem('laolao:active-mode', 'chat');
+    localStorage.setItem('laolao.workspaceMode.v1', 'chat');
+    localStorage.setItem('laolao:last-session:chat', session);
+    localStorage.setItem('openclaw.i18n.locale', 'zh-CN');
+    const gatewayUrl = location.origin.replace(/^http/, 'ws');
+    const settings = JSON.stringify({gatewayUrl, token: 'perf', sessionKey: session, lastActiveSessionKey: session, themeMode: 'light', chatShowThinking: true, navCollapsed: false, navWidth: 238});
+    localStorage.setItem('openclaw.control.settings.v1', settings);
+    localStorage.setItem(`openclaw.control.settings.v1:${gatewayUrl}`, settings);
+    localStorage.setItem(`openclaw.control.currentGateway.v1:${gatewayUrl}`, gatewayUrl);
+    window.__fakeSeedHistory = seed;
+  }, {session: SESSION, seed: history(turns)});
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(`${origin}/chat?harnessSession=active&session=${encodeURIComponent(SESSION)}`, {waitUntil: 'load', timeout: 90_000});
+  await page.waitForFunction(() => !document.getElementById('laolao-splash'), {timeout: 60_000});
+  await page.waitForFunction(() => document.querySelectorAll('.chat-thread .chat-group').length >= 2, {timeout: 60_000});
+  await page.waitForTimeout(6000);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Performance.enable');
+  await cdp.send('Profiler.enable');
+  await cdp.send('Profiler.setSamplingInterval', {interval: 500});
+  return {context, page, cdp, errors};
+}
+
+// 一段长回复，按网关的节奏（约每 150ms 一段）一点点吐出来。
+function streamReply(page, pieces, everyMs) {
+  return page.evaluate(async ({pieces: count, everyMs: gap}) => {
+    const fake = window.__fake;
+    const runId = 'perf-stream-' + Date.now();
+    const emit = (event, payload) => { for (const socket of fake.state.sockets) socket._event(event, {sessionKey: fake.SK, agentId: 'main', runId, seq: 0, ...payload}); };
+    fake.state.activeRuns.add(runId);
+    emit('agent', {stream: 'lifecycle', ts: Date.now(), data: {phase: 'start'}});
+    let full = '';
+    for (let i = 0; i < count; i += 1) {
+      const delta = i % 12 === 0 ? `\n\n## 第 ${i / 12 + 1} 部分\n\n` : `这是第 ${i} 段说明，里面有 \`code_${i}\` 和一些**重点**内容。`;
+      full += delta;
+      const message = {role: 'assistant', content: [{type: 'text', text: full}], timestamp: Date.now()};
+      emit('chat', {state: 'delta', deltaText: delta, message});
+      emit('agent', {stream: 'assistant', ts: Date.now(), data: {text: full, delta}});
+      await new Promise((resolve) => setTimeout(resolve, gap));
+    }
+    fake.state.activeRuns.delete(runId);
+    emit('agent', {stream: 'lifecycle', ts: Date.now(), data: {phase: 'end'}});
+    emit('chat', {state: 'final', stopReason: 'stop', message: {role: 'assistant', content: [{type: 'text', text: full}], timestamp: Date.now()}});
+  }, {pieces, everyMs});
+}
+
+const server = await startRealUiServer({controlUiDir, repoRoot: REPO_ROOT, ports: [0]});
+const browser = await chromium.launch({headless: true, ...(channel ? {channel} : {}), args: ['--enable-precise-memory-info']});
+try {
+  for (const turns of [2, 40]) {
+    const {context, page, cdp, errors} = await openChat(browser, server.origin, turns);
+    await measure(page, cdp, `idle-${turns}turns`, 20);
+    await measure(page, cdp, `stream-${turns}turns`, 30, () => streamReply(page, 150, 150));
+    await measure(page, cdp, `scroll-${turns}turns`, 12, async () => {
+      await page.mouse.move(700, 400);
+      for (let i = 0; i < 80; i += 1) { await page.mouse.wheel(0, i < 40 ? -300 : 300); await page.waitForTimeout(100); }
+    });
+    if (turns === 40) {
+      // 聊久了：连着跑很多轮带工具的回合，看定时器 / 观察器 / 节点是不是越积越多。
+      await measure(page, cdp, 'after-stream-idle', 20);
+      await measure(page, cdp, 'tool-runs-x15', 5, async () => {
+        for (let i = 0; i < 15; i += 1) await page.evaluate((n) => window.__fake.scenario('multiTool', {gap: 60, tools: 6, userText: `连续任务 ${n}`}), i);
+      });
+      await measure(page, cdp, 'idle-after-15-runs', 20);
+      for (let elapsed = 0, i = 1; elapsed < soakSeconds; elapsed += 60, i += 1) await measure(page, cdp, `soak-minute-${i}`, 60);
+    }
+    if (errors.length) console.log('PAGEERRORS ' + JSON.stringify(errors.slice(0, 5)));
+    await context.close();
+  }
+} finally {
+  await browser.close();
+  await server.close();
+}

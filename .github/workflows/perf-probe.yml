@@ -1,0 +1,75 @@
+name: Perf probe
+
+# 临时量测分支用：拿已发布的 Windows 包里装好的控制页，量长对话 / 久开的开销。只读。
+on:
+  push:
+    branches: [duet/perf-probe]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.20.0"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright
+        shell: bash
+        run: |
+          deps="$RUNNER_TEMP/perf-deps"
+          version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
+          npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
+          echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
+      - name: Take the released control UI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.5.58 -R "$GITHUB_REPOSITORY" -p "*-portable.zip" -D "$RUNNER_TEMP/dl"
+          python - "$RUNNER_TEMP" <<'PY'
+          import glob, os, sys, zipfile
+          root = sys.argv[1]
+          out = os.path.join(root, 'control-ui')
+          with zipfile.ZipFile(glob.glob(os.path.join(root, 'dl', '*.zip'))[0]) as z:
+              for info in z.infolist():
+                  name = info.filename.replace('\\', '/')
+                  marker = 'runtime/node_modules/openclaw/dist/control-ui/'
+                  if marker not in name or name.endswith('/'):
+                      continue
+                  rel = name.split(marker, 1)[1]
+                  target = os.path.join(out, *rel.split('/'))
+                  os.makedirs(os.path.dirname(target), exist_ok=True)
+                  with open(target, 'wb') as f:
+                      f.write(z.read(info))
+          assert os.path.exists(os.path.join(out, 'index.html')), 'control-ui not found in the zip'
+          PY
+      - name: Measure the released UI
+        shell: bash
+        run: node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui" --channel msedge --label before --soak 180 --out perf-out
+      - name: Measure with this branch's injection files
+        shell: bash
+        run: |
+          list=tools/perf/overlay.txt
+          [ -s "$list" ] || exit 0
+          cp -r "$RUNNER_TEMP/control-ui" "$RUNNER_TEMP/control-ui-after"
+          while read -r file; do [ -n "$file" ] && cp "ui/injections/$file" "$RUNNER_TEMP/control-ui-after/$file"; done < "$list"
+          node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui-after" --channel msedge --label after --soak 180 --out perf-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-probe
+          path: perf-out
+          retention-days: 7
