@@ -12,7 +12,7 @@ on:
       night: {description: 夜间模式出图, type: boolean, default: false}
 
 permissions: {contents: read}
-concurrency: {group: "phone-e2e-${{ github.ref }}", cancel-in-progress: true}
+concurrency: {group: "phone-e2e-${{ github.ref }}-${{ inputs.android_ref }}-${{ inputs.night }}", cancel-in-progress: true}
 
 jobs:
   phone:
@@ -93,6 +93,11 @@ jobs:
           profile: pixel_6
           disable-animations: ${{ !inputs.record }}
           script: python3 tools/phone-e2e/drive.py "$WORK" "$WORK/app.apk"
+      - if: failure()
+        run: |
+          free -h; df -h /tmp | tail -1
+          sudo dmesg | grep -iE "out of memory|killed process|qemu|segfault|emulator" | tail -30 || true
+          ls -la /tmp/android-runner 2>/dev/null || true
       - if: always()
         run: rm -f "$WORK"/*.key; tail -60 "$WORK/gateway.log" "$WORK/stack.log" || true
       - if: always()
