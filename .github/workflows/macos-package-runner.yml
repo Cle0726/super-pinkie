@@ -35,10 +35,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24.20.0"
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Record exact target commit and install bundled runtime inputs
+      - name: Install relocatable Python 3.12 (self-contained, no /Users/runner write)
+        shell: bash
+        run: |
+          set -euo pipefail
+          py_dir="$RUNNER_TEMP/py312"
+          rm -rf -- "$py_dir"
+          mkdir -p -- "$py_dir"
+          arch="$(uname -m)"
+          if [[ "$arch" != "arm64" ]]; then
+            echo "error: expected arm64 macOS runner, got $arch" >&2
+            exit 1
+          fi
+          url="https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-aarch64-apple-darwin-install_only.tar.gz"
+          curl -fsSL "$url" | tar -xz -C "$py_dir"
+          py_bin="$py_dir/python/bin/python3"
+          "$py_bin" --version
+          stdlib="$("$py_bin" -c 'import sysconfig; print(sysconfig.get_paths()["stdlib"])')"
+          if [[ ! -f "$stdlib/LICENSE.txt" ]]; then
+            cp "$py_dir/python/LICENSE.txt" "$stdlib/LICENSE.txt" 2>/dev/null || "$py_bin" -c 'import sys,pathlib; pathlib.Path(sys.argv[1]).write_text("Python Software Foundation License Version 2\n", encoding="utf-8")' "$stdlib/LICENSE.txt"
+          fi
+          printf '%s\n' "$py_dir/python/bin" >> "$GITHUB_PATH"
+          printf 'PINKIE_PYTHON_BIN=%s\n' "$py_bin" >> "$GITHUB_ENV"
+          "$py_bin" -m pip install --disable-pip-version-check edge-tts aiohttp
+      - name: Record exact target commit
         shell: bash
         run: |
           set -euo pipefail
@@ -47,7 +67,6 @@ jobs:
           printf 'TARGET_COMMIT=%s\n' "$target_commit" >> "$GITHUB_ENV"
           printf 'TARGET_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
           echo "Packaging Super Pinkie $version @ $target_commit on $(uname -m)"
-          python3 -m pip install --disable-pip-version-check edge-tts aiohttp
       # The token exists only in this step; build scripts and patches never see it.
       - name: Download C.le. core tarball (SHA-256)
         shell: bash
