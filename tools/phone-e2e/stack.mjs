@@ -28,10 +28,16 @@ const freePort = async () => { const probe = net.createServer(), port = await li
 const PASSWORD = 'e2e-password';
 
 // 假模型：交作品时发确认卡；用电脑时一下一下慢慢点，让手机上来得及看到小窗口。
-async function answer({said, called}) {
-  if (said.includes('gesture code')) return {text: '示例如下。\n\n```kotlin\nval deckSample = listOf(1, 2, 3)\nprintln(deckSample)\n```'};
-  if (said.includes('gesture files')) return {text: '图文已收到。'};
+async function answer({said, called, messages}) {
+  // Multimodal input can arrive as separate user messages, with only the
+  // image in the last one. Inspect only this turn, never earlier uploads.
+  const turn = messages.slice(messages.findLastIndex(m => m.role === 'assistant') + 1)
+    .filter(m => m.role === 'user').flatMap(m => [m.content].flat());
+  const hasPhoto = turn.some(part => part?.type === 'image_url' || part?.type === 'image' || part?.type === 'input_image');
+  const text = turn.map(part => typeof part === 'string' ? part : part?.text || '').join('\n');
   if (said.includes('gesture instant')) return {text: '已直接收到。'};
+  if (hasPhoto || /gesture files|notes(?:---[a-f0-9-]+)?\.txt/i.test(text)) return {text: '图文已收到。'};
+  if (said.includes('gesture code')) return {text: '示例如下。\n\n```kotlin\nval deckSample = listOf(1, 2, 3)\nprintln(deckSample)\n```'};
   if (said.includes('gesture short')) return {pieces: ['收到短句。', '继续吧。'], everyMs: 1100};
   if (said.includes('gesture long')) return {text: '长文已收到。'};
   if (said.includes('burst one')) return {pieces: ['第一条收到。', '继续。'], everyMs: 17500};

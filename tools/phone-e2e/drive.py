@@ -451,6 +451,10 @@ def gesture_tour():
         wait('notes.txt', '气泡中有文件')
         wait('^发送$', '附件回复完成')
         single('gesture files')
+        single('图片')
+        single('notes.txt')
+        if any(re.search(r'media://inbound/|EXTERNAL_UNTRUSTED_CONTENT', label(n)) for n in nodes()):
+            raise SystemExit('历史回传将附件标记写进了气泡')
         shot('34-files-sent')
         adb('shell', 'settings', 'put', 'global', 'animator_duration_scale', '0')
         time.sleep(1)
