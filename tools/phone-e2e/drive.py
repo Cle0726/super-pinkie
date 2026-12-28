@@ -262,7 +262,10 @@ if RECORD:
     # 拉一点会弹回，拉到底缩回卡片里，再点开。
     wait('contest@example.com', '卡片内容'); time.sleep(1.2)
     adb('shell', 'input', 'swipe', '540', '1530', '540', '1700', '600'); time.sleep(1.2)
-    adb('shell', 'input', 'swipe', '540', '1530', '540', '2250', '300'); time.sleep(1.5); press('查看')
+    adb('shell', 'input', 'swipe', '540', '1530', '540', '2250', '300'); time.sleep(3)
+    if not has('查看'):
+        print('✗ 确认卡下拉一次没缩回'); adb('shell', 'input', 'swipe', '540', '1530', '540', '2300', '600'); time.sleep(3)
+    press('查看')
 wait('contest@example.com', '卡片内容'); shot('4-card'); press('发送')
 wait('作品已经发出去了', '点头以后碧琪接着做', 60); shot('5-approved'); print('✓ 确认卡：看到内容，点头，接着做完')
 
