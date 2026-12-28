@@ -189,6 +189,28 @@ jobs:
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/k5-mac-migration"
+          echo "Checking isolated test ports 5255-5257 before mac_probe:"
+          me_uid="$(id -u)"
+          for p in 5255 5256 5257; do
+            pids="$(lsof -nP -tiTCP:$p -sTCP:LISTEN 2>/dev/null || true)"
+            for pid in $pids; do
+              cmd="$(ps -p "$pid" -o command= 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' || true)"
+              puid="$(ps -p "$pid" -o uid= 2>/dev/null | tr -d '[:space:]' || true)"
+              files="$(lsof -p "$pid" -F n 2>/dev/null | grep -E "k5-mac-migration|_work/_temp|pinkie-runner" | head -n 5 || true)"
+              formal="$(lsof -nP -a -p "$pid" -tiTCP:18789 -sTCP:LISTEN 2>/dev/null || true)"
+              echo "  port $p held by PID $pid (uid=$puid): $cmd"
+              if [[ -z "$formal" && "$puid" == "$me_uid" ]] && {
+                [[ "$cmd" == *"k5-mac-migration"* || "$cmd" == *"_work/_temp"* || "$cmd" == *"pinkie-runner"* ]] \
+                || [[ -n "$files" ]] \
+                || [[ "$cmd" == openclaw-gateway* ]];
+              }; then
+                echo "  cleaning orphaned isolated runner process PID $pid"
+                kill -TERM "$pid" 2>/dev/null || true
+                sleep 1
+                kill -KILL "$pid" 2>/dev/null || true
+              fi
+            done
+          done
           rm -rf -- "$root"
           mkdir -p -- "$root"
           cache_dir="$HOME/Library/Caches/SuperPinkie/build/rc-baselines"
@@ -203,20 +225,6 @@ jobs:
           fi
           cp "$cached" "$root/$old_zip"
           unset GH_TOKEN
-          echo "Checking isolated test ports 5255-5257 before mac_probe:"
-          for p in 5255 5256 5257; do
-            pids="$(lsof -nP -tiTCP:$p -sTCP:LISTEN 2>/dev/null || true)"
-            for pid in $pids; do
-              cmd="$(ps -p "$pid" -o command= 2>/dev/null || true)"
-              echo "  port $p held by PID $pid: $cmd"
-              if [[ "$cmd" == *"k5-mac-migration"* || "$cmd" == *"_work/_temp"* || "$cmd" == *"pinkie-runner"* ]]; then
-                echo "  cleaning orphaned isolated runner process PID $pid"
-                kill -TERM "$pid" 2>/dev/null || true
-                sleep 1
-                kill -KILL "$pid" 2>/dev/null || true
-              fi
-            done
-          done
           python3 -u tools/k5-candidate-migration/mac_probe.py --root "$root" --source . \
             --old "$root/$old_zip" --candidate "dist/super-pinkie-macos-$TARGET_VERSION.zip"
       - name: Upload verified signed Mac release ZIP
