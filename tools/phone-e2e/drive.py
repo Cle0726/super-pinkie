@@ -285,6 +285,8 @@ def ensure_home():
             return
         time.sleep(1)
     print('录屏：回到首页')
+    # 在桌面上下滑会拉出通知栏，它盖在 App 上面，重开 App 也不会收。
+    adb('shell', 'cmd', 'statusbar', 'collapse', check=False)
     launch()
     for _ in range(30):
         if find('^菜单$') is not None:
