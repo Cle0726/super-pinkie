@@ -137,10 +137,10 @@ html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__glow { 
 html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__dust i { animation: pinkieGateTwinkle 3.5s ease-in-out infinite alternate; }
 html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__dust i:nth-child(even) { animation-delay: -2.8s; }
 html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__dust i:nth-child(3n) { animation-delay: -1.4s; }
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:has(input:focus) .pinkie-gate__haze,
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:has(input:focus) .pinkie-gate__letter,
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:has(input:focus) .pinkie-gate__glow,
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:has(input:focus) .pinkie-gate__dust i { animation-play-state: paused; }
+html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:is(:has(input:focus), [data-paused]) .pinkie-gate__haze,
+html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:is(:has(input:focus), [data-paused]) .pinkie-gate__letter,
+html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:is(:has(input:focus), [data-paused]) .pinkie-gate__glow,
+html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:is(:has(input:focus), [data-paused]) .pinkie-gate__dust i { animation-play-state: paused; }
 @keyframes pinkieGateLight { to { transform: scale(1.16) translate(3%, 2%); opacity: 0.7; } }
 @keyframes pinkieGateFloat { 50% { translate: 0 -7px; rotate: -1.5deg; } }
 @keyframes pinkieGateTwinkle { 0% { opacity: 0.25; transform: translateY(3px) scale(0.7); } 100% { opacity: 1; transform: translateY(-3px) scale(1.04); } }
