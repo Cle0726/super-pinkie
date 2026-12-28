@@ -11,7 +11,7 @@ import {PrAutoFix, PrFlow, engineAdapter, parseFindings, redact, registerPrFlow,
 
 const KEY = 'agent:metre:w';
 const HEAD = 'abc1234def5678';
-const PR = {number: 7, isCrossRepository: false, title: '加一个按钮', url: 'https://example.test/pr/7', state: 'OPEN', isDraft: false,
+const PR = {number: 7, isCrossRepository: false, title: '加一个按钮', url: 'https://example.test/team/repo/pull/7', state: 'OPEN', isDraft: false,
   headRefName: 'feat/button', headRefOid: HEAD, baseRefName: 'main', mergeable: 'MERGEABLE', reviewDecision: '',
   statusCheckRollup: [{name: 'ci', conclusion: 'SUCCESS'}]};
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -25,6 +25,7 @@ function harness({bound = true, repo = true, auth = 0, pr = PR, mergeConflict = 
     if (cmd === 'git') {
       if (a === 'rev-parse --is-inside-work-tree') return repo ? ok('true\n') : {code: 128, stdout: '', stderr: 'not a git repository'};
       if (a === 'rev-parse HEAD') return ok(pr.headRefOid);
+      if (a === 'remote get-url --push --all origin') return ok('git@example.test:team/repo.git\n');
       if (a === 'rev-parse --abbrev-ref HEAD') return ok(branch + '\n');
       if (a.startsWith('fetch ')) return fetchFail ? {code: 128, stdout: '', stderr: 'fatal: unable to access remote, token ghp_abcdefghijklmnopqrstuvwxyz0123'} : ok('');
       if (a.startsWith('merge --no-edit')) return mergeConflict ? {code: 1, stdout: '', stderr: 'CONFLICT'} : ok('');
@@ -349,4 +350,29 @@ test('PR 回到已处理过的提交不重复请求自动修', async t => {
   await auto.set({sessionKey:KEY, number:7, on:true});
   for (const head of ['a','b','a']) { pr.headRefOid = head; await auto.tick(); }
   assert.equal(sent, 2);
+});
+
+test('自动修拒绝主分支、错误或多个推送目标，不消耗次数，也不显示地址', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-target-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const pr = {...PR, headRefName:'main', statusCheckRollup:[{conclusion:'FAILURE'}]};
+  const {flow} = harness({pr});
+  let sent = 0, remote = '';
+  const run = flow.sh.bind(flow);
+  flow.sh = (cmd,args,cwd) => args[0] === 'remote' ? {code:0,stdout:remote} : run(cmd,args,cwd);
+  const auto = new PrAutoFix({flow,file:path.join(dir,'watch.json'),send:async () => { sent++; }});
+  const opts = {sessionKey:KEY,number:7,on:true};
+  await assert.rejects(auto.set(opts), /当前分支/);
+  pr.headRefName = PR.headRefName;
+  await auto.set(opts);
+  const good = 'https://example.test/team/repo.git';
+  for (remote of ['', 'git@example.test:another/repo.git', good + '\ngit@another.test:team/repo.git']) {
+    await auto.tick();
+    assert.equal(sent,0);
+    assert.equal(auto.state(KEY,7).tries,0);
+    assert.doesNotMatch(auto.state(KEY,7).note,/example|another/);
+  }
+  remote = good;
+  await auto.tick();
+  assert.equal(sent,1);
 });

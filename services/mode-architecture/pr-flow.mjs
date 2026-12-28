@@ -272,6 +272,14 @@ const checkFailed = c => BAD_RESULT.has(String(c.conclusion || c.state || '').to
 const checkPending = c => (c.status ? String(c.status).toUpperCase() !== 'COMPLETED' : ['PENDING', 'EXPECTED'].includes(String(c.state || '').toUpperCase()));
 // 不把外部检查名拼进自动发送的指令。
 const passed = c => ['SUCCESS', 'SKIPPED', 'NEUTRAL'].includes(String(c.conclusion || c.state || '').toUpperCase());
+// gh 可默认指向 upstream，origin 还可能单独配置多个推送地址。只认唯一、明确匹配的目标。
+function matchesPushTarget(raw, pr) {
+  if (!raw || /[\r\n]/.test(raw)) return false;
+  const target = /^(?:https:\/\/|ssh:\/\/git@|git@)([\w.-]+)(?:\/|:)([\w.-]+\/[\w.-]+?)\/?$/i.exec(raw);
+  if (!target) return false;
+  const repo = target[2].replace(/\.git$/i, '');
+  return `https://${target[1]}/${repo}/pull/${pr.number}`.toLowerCase() === pr.url.toLowerCase();
+}
 export function autoFixMessage({number}) {
   return `【PR 自动修】PR #${number} 的检查没过。`
     + `先看失败的日志（gh pr checks ${number}，再看对应的运行日志），只修当前 PR，跑过相关测试后提交，普通推送到 origin 的同名分支。`
@@ -321,7 +329,7 @@ export class PrAutoFix {
       const r = await this.flow.ready(params, PANEL); if (!r.ready) throw fail(r.why);
       const pr = await this.flow.json(['pr', 'view', '--json', PR_FIELDS], r.scope.root);
       if (this.enabling.get(id) !== request) return this.state(key, number);
-      if (pr.number !== number || pr.state !== 'OPEN' || pr.isCrossRepository !== false || !pr.url || !pr.headRefName
+      if (pr.number !== number || pr.state !== 'OPEN' || pr.isCrossRepository !== false || !pr.url || !pr.headRefName || MAIN_BRANCH.test(pr.headRefName)
           || this.flow.where(params, PANEL).scope?.root !== r.scope.root)
         throw fail('只能给当前分支在本仓库打开的 PR 开启自动修。');
       const old = this.load()[id];
@@ -375,9 +383,11 @@ export class PrAutoFix {
       return result.code === 0 ? result.stdout.trim() : null;
     };
     const branch = await git(['rev-parse', '--abbrev-ref', 'HEAD']);
-    if (branch !== pr.headRefName || branch !== watch.branch || branch === 'HEAD')
+    if (branch !== pr.headRefName || branch !== watch.branch || branch === 'HEAD' || MAIN_BRANCH.test(branch))
       return update({note: '项目分支已变，切回原分支后再试。'});
-    if (await git(['rev-parse', 'HEAD']) !== pr.headRefOid || await git(['status', '--porcelain']) !== '')
+    if (!matchesPushTarget(await git(['remote','get-url','--push','--all','origin']), pr))
+      return update({note: '无法确认 origin 只推送到当前 PR 所在仓库，已暂停。'});
+    if (await git(['rev-parse', 'HEAD']) !== pr.headRefOid || await git(['status', '--porcelain', '--untracked-files=normal']) !== '')
       return update({note: '本地提交不同或有未提交的改动，已暂停。'});
     const latest = this.load()[`${key}#${number}`];
     if (!latest?.on || latest.generation !== watch.generation || latest.tries !== watch.tries ||
