@@ -314,7 +314,29 @@ const mode = arg('mode', 'full');
 const server = await startRealUiServer({controlUiDir, repoRoot: REPO_ROOT, ports: [0]});
 const browser = await chromium.launch({headless: true, ...(channel ? {channel} : {}), args: ['--enable-precise-memory-info']});
 try {
-  if (mode === 'variants') {
+  if (mode === 'reuse') {
+    // 长会话久开不动：数定时对账每次要了多少条记录、花了多少脚本时间。
+    for (const turns of [40, 120]) {
+      const {context, page, cdp, errors} = await openChat(browser, server.origin, turns, {webgl: false});
+      await page.evaluate(() => {
+        window.__historyAsks = [];
+        for (const socket of window.__fake.state.sockets) {
+          const send = socket.send.bind(socket);
+          socket.send = (raw) => {
+            const frame = JSON.parse(raw);
+            if (frame.method === 'chat.history') window.__historyAsks.push(frame.params?.limit ?? 0);
+            return send(raw);
+          };
+        }
+      });
+      const result = await measure(page, cdp, `reuse-idle-${turns}turns`, 60);
+      const asks = await page.evaluate(() => window.__historyAsks);
+      console.log('ASKS ' + JSON.stringify({label, turns, script: result.cpuMs.script, task: result.cpuMs.task,
+        byLimit: asks.reduce((m, n) => { m[n] = (m[n] || 0) + 1; return m; }, {})}));
+      if (errors.length) console.log('PAGEERRORS ' + JSON.stringify(errors.slice(0, 5)));
+      await context.close();
+    }
+  } else if (mode === 'variants') {
     for (const [name, variant] of Object.entries(VARIANTS)) {
       const {context, page, cdp, errors} = await openChat(browser, server.origin, 40, variant);
       await measure(page, cdp, `${name}-idle`, 10);
