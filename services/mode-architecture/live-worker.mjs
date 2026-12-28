@@ -79,6 +79,8 @@ export function cliDriver({binaryPath, socketPath}, exec = execFile) {
       if (error) return reject(failed('DRIVER', macProblem(String(stderr || error.message).trim().slice(0, 300))));
       let json; try { json = JSON.parse(stdout); } catch { return reject(failed('DRIVER', '桌面执行器返回的内容读不懂')); }
       const content = Array.isArray(json.content) ? json.content : [];
+      // 0.22 出错也正常退出，只回 {code, detail, tool}。
+      if (typeof json.code === 'string' && typeof json.detail === 'string') return reject(failed('DRIVER', macProblem(json.detail.slice(0, 300))));
       if (json.isError) return reject(failed('DRIVER', macProblem(String(content.find(item => item.type === 'text')?.text || '桌面执行器没有完成').slice(0, 300))));
       const data = json.structuredContent || json;
       resolve({data, image: content.find(item => item.type === 'image')?.data || data.screenshot_png_b64 || data.screenshot});
