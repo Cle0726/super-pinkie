@@ -59,7 +59,7 @@ jobs:
           PY
       - name: Measure the released UI
         shell: bash
-        run: node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui" --label before --mode reuse --out perf-out
+        run: node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui" --label before --mode chat --out perf-out
       - name: Measure with this branch's injection files
         shell: bash
         run: |
@@ -75,7 +75,7 @@ jobs:
           page = page.replace(tag, '<script defer src="/laolao-history-reuse.js"></script>\n' + tag, 1)
           open(sys.argv[1], 'w', encoding='utf-8').write(page)
           PY
-          node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui-after" --label after --mode reuse --out perf-out
+          node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui-after" --label after --mode chat --out perf-out
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,3 +1,4 @@
 laolao-resume.js
 laolao-message-actions.js
 laolao-history-reuse.js
+laolao-buddy-rig.js

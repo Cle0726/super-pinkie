@@ -96,6 +96,22 @@ function instrument() {
     };
   }
   let longTasks = {n: 0, ms: 0, max: 0};
+  let frames = [], draws = 0;
+  const tickFrame = (t) => { frames.push(t); nRaf(tickFrame); };
+  nRaf(tickFrame);
+  for (const proto of [window.WebGLRenderingContext?.prototype, window.WebGL2RenderingContext?.prototype]) {
+    if (!proto) continue;
+    const native = proto.drawElements;
+    proto.drawElements = function (...args) { draws += 1; return native.apply(this, args); };
+  }
+  window.__chat = {
+    reset() { frames = []; draws = 0; },
+    take() {
+      const gaps = frames.slice(1).map((t, i) => t - frames[i]).sort((a, b) => a - b);
+      const at = (q) => gaps.length ? Math.round(gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * q))]) : 0;
+      return {frames: frames.length, gapP50: at(.5), gapP95: at(.95), gapMax: at(1), over50ms: gaps.filter((g) => g > 50).length, draws, drawsPerFrame: Math.round(draws / Math.max(1, frames.length) * 10) / 10};
+    },
+  };
   try {
     new PerformanceObserver((list) => { for (const e of list.getEntries()) { longTasks.n += 1; longTasks.ms += e.duration; longTasks.max = Math.max(longTasks.max, e.duration); } }).observe({type: 'longtask', buffered: true});
   } catch {}
@@ -172,7 +188,7 @@ function summarizeProfile(profile) {
 }
 
 async function measure(page, cdp, name, seconds, during) {
-  await page.evaluate(() => window.__perf.reset());
+  await page.evaluate(() => { window.__perf.reset(); window.__chat.reset(); });
   const logAt = await page.evaluate(() => window.__fake.log.length);
   const before = await metrics(cdp);
   await cdp.send('Profiler.start');
@@ -186,6 +202,7 @@ async function measure(page, cdp, name, seconds, during) {
   const page_ = await page.evaluate((from) => ({
     requests: window.__fake.log.slice(from).filter((e) => JSON.stringify(e).includes('method')).reduce((m, e) => { const hit = /"method":"([^"]+)"/.exec(JSON.stringify(e)); if (hit) m[hit[1]] = (m[hit[1]] || 0) + 1; return m; }, {}),
     perf: window.__perf.take(),
+    chat: window.__chat.take(),
     groups: document.querySelectorAll('.chat-thread .chat-group').length,
     parked: document.querySelectorAll('.chat-group[data-pinkie-offscreen]').length,
     elements: document.getElementsByTagName('*').length,
@@ -199,6 +216,7 @@ async function measure(page, cdp, name, seconds, during) {
     size: {nodes: after.Nodes, elements: page_.elements, heapMB: Math.round(after.JSHeapUsedSize / 1e5) / 10, listeners: after.JSEventListeners, groups: page_.groups, parked: page_.parked},
     animations: page_.animations,
     requests: page_.requests,
+    chat: page_.chat,
     ...page_.perf,
     profile: summarizeProfile(profile),
   };
@@ -314,7 +332,34 @@ const mode = arg('mode', 'full');
 const server = await startRealUiServer({controlUiDir, repoRoot: REPO_ROOT, ports: [0]});
 const browser = await chromium.launch({headless: true, ...(channel ? {channel} : {}), args: ['--enable-precise-memory-info']});
 try {
-  if (mode === 'reuse') {
+  if (mode === 'chat') {
+    // 平时聊天：闲着、打字、回复出字两次、回复完、滚动。看掉帧，也看小碧琪的动画循环有没有越叠越多。
+    for (const turns of [2, 40]) {
+      const {context, page, cdp, errors} = await openChat(browser, server.origin, turns);
+      const box = page.locator('.agent-chat__composer-combobox textarea').first();
+      const line = async (name, seconds, during) => {
+        const r = await measure(page, cdp, `${name}-${turns}turns`, seconds, during);
+        const rig = r.rows.filter((row) => row.key.startsWith('raf|laolao-buddy-rig')).reduce((n, row) => n + row.n, 0);
+        console.log('CHAT ' + JSON.stringify({label, name: r.name, wall: r.wallSeconds, task: r.cpuMs.task, script: r.cpuMs.script, style: r.cpuMs.style, layout: r.cpuMs.layout,
+          longTasks: r.longTasks, ...r.chat, rigCallbacks: rig, rigPerFrame: Math.round(rig / Math.max(1, r.chat.frames) * 10) / 10, elements: r.size.elements}));
+        console.log('TOP ' + JSON.stringify({label, name: r.name, functions: r.profile.functions.slice(0, 12), callers: r.profile.callers.slice(0, 6).map((c) => ({ms: c.ms, at: c.at, code: c.code.slice(0, 160)}))}));
+      };
+      await line('idle', 6);
+      await line('typing', 6, async () => { await box.click(); await box.pressSequentially('帮我把这一段再检查一遍，顺手把重复的地方合起来，然后跑一下测试。'.repeat(2), {delay: 60}); });
+      await box.fill('');
+      await page.mouse.move(2, 2);
+      await line('reply-1', 8, () => streamReply(page, 30, 150));
+      await line('after-reply-1', 6);
+      await line('reply-2', 8, () => streamReply(page, 30, 150));
+      await line('after-reply-2', 6);
+      await line('scroll', 6, async () => {
+        await page.mouse.move(700, 400);
+        for (let i = 0; i < 30; i += 1) { await page.mouse.wheel(0, i < 15 ? -600 : 600); await page.waitForTimeout(120); }
+      });
+      if (errors.length) console.log('PAGEERRORS ' + JSON.stringify(errors.slice(0, 5)));
+      await context.close();
+    }
+  } else if (mode === 'reuse') {
     // 长会话久开不动：数定时对账每次要了多少条记录、花了多少脚本时间。
     for (const turns of [40, 120]) {
       const {context, page, cdp, errors} = await openChat(browser, server.origin, turns, {webgl: false});
