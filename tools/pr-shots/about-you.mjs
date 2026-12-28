@@ -11,7 +11,7 @@ import {bootControlUi} from '../../tests/helpers/control-ui-native.mjs';
 import {settingsUserStyles} from '../../tests/helpers/settings-user-style.mjs';
 
 // pr-shots 工作流没有取内核那一步，设置页样式在内核里，这里自己取（版本和 SHA-256 按 core-manifest.json 钉死）。
-await fetchCleCoreTarball();
+await fetchCleCoreTarball({cacheDir: process.env.PINKIE_CORE_CACHE_DIR});
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
@@ -25,7 +25,7 @@ const items = [
   {id: 'd', kind: 'dontask', text: '像「要放到桌面还是下载文件夹？」这样的事', said: true},
   {id: 'e', kind: 'dontask', text: '文件命名这种小事别问我', said: true},
 ];
-const full = {on: true, loggedIn: true, sync: 'synced', canUndo: false, items};
+const full = {on: true, cloud: true, loggedIn: true, sync: 'synced', canUndo: false, items};
 const stub = data => `window.__about = ${JSON.stringify(data)};
 window.__laolaoSidebar = {gwRequest: async (method, params) => {
   const data = window.__about;

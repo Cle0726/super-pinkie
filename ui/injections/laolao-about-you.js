@@ -110,7 +110,7 @@
     const top = el("div", "pinkie-user-settings__row", state.body);
     const copy = el("div", "pinkie-user-settings__row-copy", top);
     el("span", "pinkie-user-settings__row-title", copy, "记住这些");
-    el("span", "pinkie-user-settings__hint", copy, !data.on ? "已关闭：不记新的，对话里也不用。已记下的还在。" : !data.loggedIn ? "现在只存在这台电脑。登录并开通会员后换电脑也记得住。" : WHERE[data.sync] || "现在只存在这台电脑。");
+    el("span", "pinkie-user-settings__hint", copy, !data.on ? "已关闭：不记新的，对话里也不用。已记下的还在。" : !data.loggedIn ? "现在只存在这台电脑。" : WHERE[data.sync] || "现在只存在这台电脑。");
     const toggle = el("button", "pinkie-user-settings__switch", el("div", "pinkie-user-settings__row-control", top));
     toggle.type = "button";
     toggle.setAttribute("role", "switch");
@@ -119,6 +119,16 @@
     el("span", "pinkie-user-settings__switch-knob", toggle);
     toggle.addEventListener("click", () => act("set", {on: !data.on}));
 
+    if (data.loggedIn) {
+      const cloud = el("div", "pinkie-user-settings__row", state.body);
+      const label = "会员跨设备同步与云端整理";
+      el("span", "pinkie-user-settings__row-title", cloud, label);
+      const control = toggle.cloneNode(true);
+      control.setAttribute("aria-label", label);
+      control.setAttribute("aria-checked", String(data.cloud === true));
+      control.addEventListener("click", () => act("cloud", {on: !data.cloud}));
+      el("div", "pinkie-user-settings__row-control", cloud).append(control);
+    }
     if (!data.items.length) {
       el("p", "pinkie-about__empty", state.body, "还没记下什么。跟碧琪说「叫我阿哲」或「这种小事别问我」，就会记在这里。");
     }

@@ -157,7 +157,6 @@
     }, "发验证码");
     const email = loginField(node, "邮箱", "email", "email", draft.email);
     const invite = loginField(node, "邀请码", "text", "off", draft.invite);
-    el("span", "pinkie-user-settings__hint", node, "碧琪会记住你说过的称呼和习惯，开通会员后加密同步到服务器；设置里能看、改、删、关。");
     done();
     links(node, [["已有账号，去登录", () => go("login")]]);
   }

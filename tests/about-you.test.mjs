@@ -103,7 +103,7 @@ function computer(t, cloud, extra = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-about-'));
   const card = createDesktopCard({stateDir: dir, base: 'http://cloud', fetchImpl: cloud.fetchImpl, config: () => ({}), memory: {list: () => ({records: []})}, ...extra});
   t.after(() => { card.stop(); fs.rmSync(dir, {recursive: true, force: true}); });
-  const login = user => fs.writeFileSync(path.join(dir, 'pinkie-official.json'), JSON.stringify({username: user, linkToken: `link-${user}`}));
+  const login = (user, cloud = true) => { fs.writeFileSync(path.join(dir, 'pinkie-official.json'), JSON.stringify({username: user, linkToken: `link-${user}`})); if (cloud) card.methods.cloud({on:true}); };
   const logout = () => fs.rmSync(path.join(dir, 'pinkie-official.json'), {force: true});
   return {dir, card, login, logout, names: () => texts(card.store.data().items)};
 }
@@ -228,6 +228,7 @@ test('整理：一天最多一次，用账号里的轻量模型，没有新记�
   let now = 100 * 86_400_000;
   const config = () => ({models: {providers: {official: {apiKey: 'sk-test', baseUrl: 'http://cloud/v1', models: [{id: 'hy4-flash', name: 'Hy4 Flash'}]}}}});
   const a = computer(t, {fetchImpl}, {config, memory: {list: () => ({records})}, now: () => now});
+  a.login('lin');
   assert.equal(await a.card.tidy.run(), false);
   assert.equal(calls, 0);
   now += 25 * 3600_000;
@@ -253,4 +254,33 @@ test('手机会话：同一张小卡片读得到也记得下，长期记忆仍�
   assert.ok(!saved.isError, JSON.stringify(saved));
   const listed = await tool.execute('2', {action: 'about_list'});
   assert.match(JSON.stringify(listed), /阿哲/);
+});
+
+test('默认不上传，已关闭记忆也能清空同步过的内容，删除记录不含明文和词指纹', async t => {
+  const cloud = server(), a = computer(t, cloud);
+  a.login('lin', false);
+  a.card.methods.save({kind:'tone', text:'口语一点'});
+  await a.card.sync.sync();
+  assert.equal(cloud.world.puts, 0);
+  a.card.methods.cloud({on:true});
+  await a.card.sync.sync();
+  a.card.methods.set({on:false});
+  a.card.methods.clear({confirm:'CLEAR_ABOUT_YOU'});
+  await a.card.sync.sync();
+  assert.deepEqual(cloud.saved.get('lin').doc.items[0].sig, []);
+  assert.ok(!JSON.stringify(a.card.store.data()).includes('口语一点'));
+  assert.throws(() => a.card.methods.set({}));
+});
+test('整理不会外发截断处之后的隐私，也不会把旧账号的结果写到新账号', async t => {
+  let answer, sent = '';
+  const config = () => ({models:{providers:{official:{apiKey:'fixture',baseUrl:'http://cloud/v1',models:[{id:'hy4-flash'}]}}}});
+  const a = computer(t, server(), {config, memory:{list:()=>({records:['先说结论', 'a'.repeat(82)+'密码是私密内容'].map(text=>({kind:'preference',updatedAt:1,text}))})}});
+  a.login('lin');
+  a.card.tidy.ask = (_,input) => new Promise(resolve => {sent = JSON.stringify(input); answer = resolve;});
+  const pending = a.card.tidy.run();
+  assert.ok(sent.includes('先说结论') && !sent.includes('私密内容'));
+  a.login('wang');
+  answer(JSON.stringify({add:[{kind:'tone',text:'林的语气'}]}));
+  assert.equal(await pending,false);
+  assert.deepEqual(a.names(),[]);
 });
