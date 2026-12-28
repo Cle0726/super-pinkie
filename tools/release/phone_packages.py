@@ -1,0 +1,208 @@
+"""The phone packages that travel with a desktop release, and the list phones read to learn of them.
+
+  python3 tools/release/phone_packages.py version-code 2.5.60
+  python3 tools/release/phone_packages.py manifest --version 2.5.60 --commit <cle-core sha> --dir <folder> [--certs <sha256,…>]
+  python3 tools/release/phone_packages.py fetch --repository <owner/name> --run-id <id> --commit <sha> \
+      --version 2.5.60 --cert <sha256> --dest <empty folder>
+
+The list is phone-latest.json, a file of its own: the desktop latest.json is not touched.
+Format and the version code rule: docs/PHONE-RELEASE.md.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[2]
+MANIFEST = "phone-latest.json"
+ARTIFACT = "phone-release"
+# Above every code the phone app was built with before releases carried it (2026070101).
+CODE_BASE = 2_030_000_000
+
+
+def parts(version):
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(version))
+    if not match:
+        raise ValueError(f"expected MAJOR.MINOR.PATCH, got {version!r}")
+    return tuple(map(int, match.groups()))
+
+
+def version_code(version):
+    """Grows with the version and never repeats; Android refuses anything that does not grow."""
+    major, minor, patch = parts(version)
+    if major >= 70 or minor >= 1000 or patch >= 1000:
+        raise ValueError(f"{version} does not fit in an Android version code")
+    return CODE_BASE + major * 1_000_000 + minor * 1_000 + patch
+
+
+def names(version):
+    return {"android": f"super-pinkie-android-{version}.apk", "ios": f"super-pinkie-ios-{version}.ipa"}
+
+
+def digest(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def notes_for(version, root=ROOT):
+    """The phone's own notes when this version has them, otherwise the desktop ones."""
+    sys.path.insert(0, str(root / "app"))
+    import release_notes
+
+    for path in (root / "tools/release/phone-release-notes.md", root / "desktop/windows/release-notes.md"):
+        if not path.is_file():
+            continue
+        found = release_notes.parse(path.read_text(encoding="utf-8-sig"), version)
+        # Without a section for this version the parser hands back the newest one; that is someone else's news.
+        if found["version"] != version:
+            continue
+        lines = [line for line in [found["summary"], *found["details"]] if line]
+        if lines:
+            return [line[:120] for line in lines[:6]]
+    return []
+
+
+def describe(version, commit, folder, notes, certs=()):
+    """Write phone-latest.json and one .sha256 beside each package in [folder]."""
+    folder = Path(folder)
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("expected the cle-core commit the packages were built from")
+    manifest = {"schema": 1, "version": version, "commit": commit, "notes": list(notes)}
+    for kind, name in names(version).items():
+        path = folder / name
+        if not path.is_file():
+            continue
+        entry = {"file": name, "size": path.stat().st_size, "sha256": digest(path)}
+        if kind == "android":
+            certs = [cert.lower() for cert in certs]
+            if not certs or any(not re.fullmatch(r"[0-9a-f]{64}", cert) for cert in certs):
+                raise ValueError("an Android package needs the SHA-256 of its signing certificate")
+            entry = {"versionCode": version_code(version), **entry, "certs": certs}
+        manifest[kind] = entry
+        (folder / f"{name}.sha256").write_text(f"{entry['sha256']}  {name}\n", encoding="ascii", newline="\n")
+    if "android" not in manifest and "ios" not in manifest:
+        raise ValueError("no phone package to describe")
+    (folder / MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    return manifest
+
+
+def verify(folder, version, cert=""):
+    """The folder holds exactly what its own list says. Returns the file names."""
+    folder = Path(folder)
+    manifest = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
+    if manifest.get("schema") != 1 or manifest.get("version") != version:
+        raise ValueError("the phone list is not for this version")
+    expected = [MANIFEST]
+    for kind, name in names(version).items():
+        entry = manifest.get(kind)
+        if entry is None:
+            continue
+        path = folder / name
+        if (entry.get("file") != name or not path.is_file() or path.stat().st_size != entry.get("size")
+                or digest(path) != entry.get("sha256")):
+            raise ValueError(f"phone package differs from its list: {name}")
+        if (folder / f"{name}.sha256").read_text(encoding="ascii").strip() != f"{entry['sha256']}  {name}":
+            raise ValueError(f"bad phone checksum: {name}.sha256")
+        if kind == "android":
+            if entry.get("versionCode") != version_code(version):
+                raise ValueError("unexpected Android version code")
+            # Never a package signed with a throwaway key: only the one pinned for releases.
+            if not cert or entry.get("certs", [None])[0] != cert.lower().replace(":", ""):
+                raise ValueError("the Android package is not signed with the release key")
+        expected += [name, f"{name}.sha256"]
+    if len(expected) == 1 or sorted(path.name for path in folder.iterdir()) != sorted(expected):
+        raise ValueError("the phone folder does not hold exactly the listed files")
+    return expected
+
+
+def pick_artifact(artifacts, run_id, commit):
+    """The candidate run's phone artifact, or None when it built no phone packages."""
+    rows = artifacts.get("artifacts")
+    if not isinstance(rows, list) or artifacts.get("total_count") != len(rows):
+        raise ValueError("incomplete candidate artifacts response")
+    matches = [row for row in rows if row.get("name") == ARTIFACT]
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise ValueError("more than one phone artifact")
+    row = matches[0]
+    origin = row.get("workflow_run") or {}
+    if (type(row.get("id")) is not int or row.get("expired") is not False
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", str(row.get("digest")))
+            or origin.get("id") != run_id or origin.get("head_sha") != commit or origin.get("head_branch") != "main"):
+        raise ValueError("phone artifact does not come from this candidate")
+    return row
+
+
+def unpack(archive, expected_digest, destination, version):
+    if "sha256:" + digest(archive) != expected_digest:
+        raise ValueError("phone artifact digest mismatch")
+    destination = Path(destination)
+    destination.mkdir(parents=True, exist_ok=True)
+    if any(destination.iterdir()):
+        raise ValueError("expected an empty folder for the phone packages")
+    allowed = {MANIFEST} | {name + extra for name in names(version).values() for extra in ("", ".sha256")}
+    with ZipFile(archive) as package:
+        for info in package.infolist():
+            # Exact flat names only, so nothing can be written anywhere else.
+            if info.filename not in allowed or (destination / info.filename).exists():
+                raise ValueError(f"unexpected file in the phone artifact: {info.filename!r}")
+            with package.open(info) as source, (destination / info.filename).open("xb") as target:
+                while block := source.read(1024 * 1024):
+                    target.write(block)
+
+
+def fetch(repository, run_id, commit, version, cert, destination):
+    def api(path):
+        return subprocess.run(["gh", "api", f"repos/{repository}/{path}"], check=True, capture_output=True,
+                              timeout=1200).stdout
+
+    row = pick_artifact(json.loads(api(f"actions/runs/{run_id}/artifacts?per_page=100")), run_id, commit)
+    if row is None:
+        print("::notice::这次的候选包里没有手机安装包，发版不带手机包。")
+        return []
+    with tempfile.TemporaryDirectory() as temporary:
+        archive = Path(temporary) / "phone.zip"
+        archive.write_bytes(api(f"actions/artifacts/{row['id']}/zip"))
+        unpack(archive, row["digest"], destination, version)
+    return verify(destination, version, cert)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("version-code").add_argument("version")
+    made = commands.add_parser("manifest")
+    made.add_argument("--version", required=True)
+    made.add_argument("--commit", required=True)
+    made.add_argument("--dir", type=Path, required=True)
+    made.add_argument("--certs", default="")
+    got = commands.add_parser("fetch")
+    got.add_argument("--repository", required=True)
+    got.add_argument("--run-id", type=int, required=True)
+    got.add_argument("--commit", required=True)
+    got.add_argument("--version", required=True)
+    got.add_argument("--cert", default="")
+    got.add_argument("--dest", type=Path, required=True)
+    args = parser.parse_args(argv)
+    if args.action == "version-code":
+        print(version_code(args.version))
+    elif args.action == "manifest":
+        certs = [cert for cert in args.certs.replace(":", "").split(",") if cert]
+        manifest = describe(args.version, args.commit, args.dir, notes_for(args.version), certs)
+        print("手机包：" + "、".join(kind for kind in ("android", "ios") if kind in manifest))
+    else:
+        files = fetch(args.repository, args.run_id, args.commit, args.version, args.cert, args.dest)
+        print(f"phone packages: {len(files)} files")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, KeyError, subprocess.SubprocessError) as error:
+        raise SystemExit(str(error)) from None
