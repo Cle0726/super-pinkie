@@ -30,7 +30,10 @@ function inboundMediaPath(uri, stateDir) {
   let url, id;
   try { url = new URL(uri); id = decodeURIComponent(url.pathname.replace(/^\/+/, '')); } catch { return ''; }
   if (url.hostname !== 'inbound' || !id || /[\\/\0]/.test(id) || id === '.' || id === '..') return '';
-  return path.join(stateDir, 'media', 'inbound', id);
+  if (url.username || url.password || url.port || /[:\x00-\x1f]/.test(id) || !/^media:\/\/inbound\/[^/\\?#]+$/i.test(uri)) return '';
+  const file = path.join(stateDir, 'media', 'inbound', id);
+  if (fs.lstatSync(file, {throwIfNoEntry:false})?.isSymbolicLink()) return '';
+  return file;
 }
 // 附件落盘时内核在文件名后面加了「---<uuid>」，小框旁边的名字不带它。
 const displayName = file => baseName(file).replace(/---[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\.[^.]+$)/i, '');

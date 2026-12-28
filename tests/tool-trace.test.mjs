@@ -212,7 +212,7 @@ test('聊天附件（media://inbound/）用 image 工具看过也进读图小框
     assert.equal(call.images[0].name, '截图.png', '名字不带内核加的 uuid');
     assert.equal(call.images[0].exists, true);
   }
-  for (const [callId, image] of [['dotdot', 'media://inbound/..%2Foutside.png'], ['bucket', 'media://outbound/outside.png'], ['missing', 'media://inbound/没有.png']]) {
+  for (const [callId, image] of [['normalized', 'media://inbound/dir/../'+id], ['stream', 'media://inbound/test:alt.png'], ['dotdot', 'media://inbound/..%2Foutside.png'], ['bucket', 'media://outbound/outside.png'], ['missing', 'media://inbound/没有.png']]) {
     store.afterTool({toolName: 'image', toolCallId: callId, params: {image}, result: {}}, ctx);
     assert.equal(store.list(KEY).calls[callId], undefined, callId);
   }
