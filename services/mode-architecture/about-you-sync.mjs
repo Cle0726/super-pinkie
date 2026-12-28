@@ -217,7 +217,8 @@ export function createDesktopCard({stateDir, config, memory, health = null, base
       const hint = !seen.signal ? '' : seen.recorded
         ? `【这一轮】用户在让你别再问这类事，已经记下（id ${seen.recorded.id}）：${JSON.stringify(seen.recorded.text)}。写得太宽或没写清是哪类事，就用 about_remember 带这个 id 改准。现在直接自己决定，顺带说一句选了什么。`
         : '【这一轮】用户在让你别再问某类事。用 clekk_memory 的 about_remember（about=dontask）把指的那类事记下，然后直接自己决定，顺带说一句选了什么。';
-      last = {owner:account().owner, digest, hint, canRemember: DONT_ASK_SIGNAL.test(prompt)};
+      const scoped = /[^，。！？\s]{2,}你自己定(?:就[好行]|吧|$)/.test(prompt);
+      last = {owner:account().owner, digest, hint, canRemember: (seen.signal || scoped) && DONT_ASK_SIGNAL.test(prompt)};
       if (turns.size >= 200) turns.delete(turns.keys().next().value);
       turns.set(sessionKey, last);
     }

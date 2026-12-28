@@ -150,6 +150,19 @@ test('换账号、空白新轮和清空都会撤销上一轮的别再问信号',
   a.card.turn({...ctx, prompt});
   a.card.methods.clear({confirm:'CLEAR_ABOUT_YOU'});
   assert.throws(record, /亲口/);
+  a.card.turn({...ctx, prompt:'别问了，直接做'});
+  assert.throws(record, /亲口/);
+});
+
+test('登录不把未登录期间的偏好传给下一位用户，退出后仍能查看本地卡片', async t => {
+  const cloud = server(), a = computer(t, cloud);
+  a.card.methods.save({kind:'tone', text:'访客的语气'});
+  a.login('lin');
+  await a.card.sync.sync();
+  assert.deepEqual(a.names(), []);
+  assert.equal(cloud.world.puts, 0);
+  a.logout();
+  assert.deepEqual(a.names(), ['tone:访客的语气']);
 });
 
 test('切回仅本机后再次登录不丢已下载的偏好，也不会自动重开同步', async t => {

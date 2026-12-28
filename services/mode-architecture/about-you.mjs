@@ -254,20 +254,14 @@ export class AboutYouStore {
   data() {
     const data = this.read(this.file) ?? blank(), owner = String(this.account().owner || '');
     if (data.owner === owner) return data;
-    let next;
-    if (!data.owner) {
-      // 没登录时记下的，归到刚登录的账号。
-      const kept = this.read(this.stash(owner)) ?? blank(owner);
-      next = {...kept, owner, off: kept.off || data.off, items: merge(kept.items, data.items), dirty: kept.dirty || data.items.length > 0};
-    } else {
-      // 离开上一个账号：服务器上有的就删掉本机这份，没传上去的另存着，下次它登录再拿回来。
-      if (data.dirty || (!data.cloud && data.items.length)) this.write(data, this.stash(data.owner));
-      else if (data.off || data.cloud) this.write({...blank(data.owner), off: data.off, cloud: data.cloud}, this.stash(data.owner));
-      else fs.rmSync(this.stash(data.owner), {force: true});
-      next = owner ? this.read(this.stash(owner)) ?? blank(owner) : blank();
-    }
+    // 未登录也是独立的本地卡片，不能让下一位登录者把访客的偏好同步到自己的账号。
+    if (data.dirty || (!data.cloud && data.items.length)) this.write(data, this.stash(data.owner));
+    else if (data.off || data.cloud) this.write({...blank(data.owner), off: data.off, cloud: data.cloud}, this.stash(data.owner));
+    else fs.rmSync(this.stash(data.owner), {force: true});
+    const kept = this.read(this.stash(owner));
+    const next = kept?.owner === owner ? kept : blank(owner);
     this.write(next);
-    if (owner) fs.rmSync(this.stash(owner), {force: true});
+    fs.rmSync(this.stash(owner), {force: true});
     return next;
   }
 
