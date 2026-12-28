@@ -47,10 +47,10 @@ function instrument() {
   const stats = new Map();
   const live = {intervals: new Map(), mo: new Map(), ro: new Set(), io: new Set()};
   const who = () => {
-    const lines = String(new Error().stack).split('\n').slice(1);
+    const lines = String(new Error().stack).split('\n').slice(2);
     for (const line of lines) {
-      const hit = /\/([A-Za-z0-9._-]+\.(?:js|mjs))(?:\?[^:]*)?:(\d+):\d+/.exec(line);
-      if (hit && !/^(laolao-dom-watch|laolao-quiet|fake|__fake|__windows)/.test(hit[1]) && !/__fake|__windows/.test(line)) return `${hit[1]}:${hit[2]}`;
+      const hit = /\/([A-Za-z0-9._-]*)(?:\?[^:]*)?:(\d+):\d+/.exec(line);
+      if (hit && !/^(laolao-dom-watch|laolao-quiet)/.test(hit[1])) return `${hit[1] || 'page'}:${hit[2]}`;
     }
     return 'other';
   };
@@ -136,13 +136,25 @@ function summarizeProfile(profile) {
     const key = url ? `${file}:${lineNumber + 1} ${functionName || '(anon)'}` : file;
     self.set(key, (self.get(key) || 0) + (deltas[i] || 0));
   }
+  const parent = new Map();
+  for (const n of profile.nodes) for (const c of n.children || []) parent.set(c, n.id);
+  const callers = new Map();
+  for (let i = 0; i < (profile.samples || []).length; i += 1) {
+    const node = byId.get(profile.samples[i]);
+    if (!node || !/^(get scrollHeight|getBoundingClientRect|querySelectorAll|querySelector|getPointAtLength|closest|checkVisibility|get offsetParent|get offsetHeight|get clientHeight)$/.test(node.callFrame.functionName)) continue;
+    let up = byId.get(parent.get(node.id));
+    while (up && !up.callFrame.url) up = byId.get(parent.get(up.id));
+    const at = up ? `${up.callFrame.url.split('?')[0].split('/').pop()}:${up.callFrame.lineNumber + 1}:${up.callFrame.columnNumber + 1} ${up.callFrame.functionName || '(anon)'}` : '?';
+    const key = `${node.callFrame.functionName} <- ${at}`;
+    callers.set(key, (callers.get(key) || 0) + (deltas[i] || 0));
+  }
   const files = new Map();
   for (const [key, us] of self) {
     const file = key.split(/[: ]/)[0];
     files.set(file, (files.get(file) || 0) + us);
   }
   const top = (map, n) => [...map].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, us]) => `${(us / 1000).toFixed(0)}ms ${k}`);
-  return {files: top(files, 14), functions: top(self, 25)};
+  return {files: top(files, 14), functions: top(self, 25), callers: top(callers, 14)};
 }
 
 async function measure(page, cdp, name, seconds, during) {
@@ -181,9 +193,30 @@ async function measure(page, cdp, name, seconds, during) {
   return result;
 }
 
-async function openChat(browser, origin, turns) {
+const VARIANTS = {
+  base: {},
+  noambient: {ambient: false},
+  norig: {webgl: false},
+  noblur: {css: '*,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}'},
+  noanim: {css: '*,*::before,*::after{animation:none!important;transition:none!important}'},
+  nofilter: {css: '*,*::before,*::after{filter:none!important;box-shadow:none!important}'},
+  alloff: {ambient: false, webgl: false, css: '*,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation:none!important;transition:none!important;filter:none!important;box-shadow:none!important}'},
+};
+
+async function openChat(browser, origin, turns, variant = {}) {
   const context = await browser.newContext({viewport: {width: 1280, height: 800}, deviceScaleFactor: 1.25, locale: 'zh-CN', serviceWorkers: 'block'});
   await context.addInitScript(instrument);
+  await context.addInitScript((v) => {
+    if (v.ambient === false) window.__perfNoAmbient = true;
+    if (v.webgl === false) {
+      const native = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) ? null : native.call(this, kind, ...rest); };
+    }
+    if (v.css) {
+      const add = () => { const style = document.createElement('style'); style.textContent = v.css; document.documentElement.append(style); };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add, {once: true}); else add();
+    }
+  }, variant);
   await context.addInitScript(({session, seed}) => {
     localStorage.clear(); sessionStorage.clear();
     sessionStorage.setItem('laolao:startup-home-seen', '1');
@@ -196,6 +229,7 @@ async function openChat(browser, origin, turns) {
     localStorage.setItem('openclaw.control.settings.v1', settings);
     localStorage.setItem(`openclaw.control.settings.v1:${gatewayUrl}`, settings);
     localStorage.setItem(`openclaw.control.currentGateway.v1:${gatewayUrl}`, gatewayUrl);
+    if (window.__perfNoAmbient) localStorage.setItem('pinkie-buddy-prefs-v1', JSON.stringify({ambient: false}));
     window.__fakeSeedHistory = seed;
   }, {session: SESSION, seed: history(turns)});
   const page = await context.newPage();
@@ -210,6 +244,33 @@ async function openChat(browser, origin, turns) {
   await cdp.send('Profiler.enable');
   await cdp.send('Profiler.setSamplingInterval', {interval: 500});
   return {context, page, cdp, errors};
+}
+
+// 哪些 CSS 选择器最费样式计算（DevTools 的 Selector stats 同源数据）。
+async function selectorStats(cdp, during) {
+  const events = [];
+  const onData = ({value}) => events.push(...value);
+  cdp.on('Tracing.dataCollected', onData);
+  await cdp.send('Tracing.start', {transferMode: 'ReportEvents', traceConfig: {includedCategories: ['disabled-by-default-blink.debug', 'disabled-by-default-devtools.timeline']}});
+  await during();
+  const done = new Promise((resolve) => cdp.once('Tracing.tracingComplete', resolve));
+  await cdp.send('Tracing.end');
+  await done;
+  cdp.off('Tracing.dataCollected', onData);
+  const rows = new Map();
+  let recalcs = 0, recalcUs = 0, elements = 0, layerPaints = 0, paintUs = 0;
+  for (const event of events) {
+    const timings = event.args?.selector_stats?.selector_timings;
+    if (timings) for (const t of timings) {
+      const row = rows.get(t.selector) || {us: 0, tried: 0, matched: 0};
+      row.us += t['elapsed (us)'] || 0; row.tried += t.match_attempts || 0; row.matched += t.match_count || 0;
+      rows.set(t.selector, row);
+    }
+    if (event.name === 'UpdateLayoutTree' && event.dur) { recalcs += 1; recalcUs += event.dur; elements += event.args?.elementCount || 0; }
+    if (event.name === 'Paint' && event.dur) { layerPaints += 1; paintUs += event.dur; }
+  }
+  const top = [...rows].sort((a, b) => b[1].us - a[1].us).slice(0, 40).map(([selector, r]) => `${(r.us / 1000).toFixed(0)}ms tried=${r.tried} hit=${r.matched} ${selector.slice(0, 160)}`);
+  return {recalcs, recalcMs: Math.round(recalcUs / 1000), elementsStyled: elements, paints: layerPaints, paintMs: Math.round(paintUs / 1000), selectors: top};
 }
 
 // 一段长回复，按网关的节奏（约每 150ms 一段）一点点吐出来。
@@ -235,28 +296,37 @@ function streamReply(page, pieces, everyMs) {
   }, {pieces, everyMs});
 }
 
+const mode = arg('mode', 'full');
 const server = await startRealUiServer({controlUiDir, repoRoot: REPO_ROOT, ports: [0]});
 const browser = await chromium.launch({headless: true, ...(channel ? {channel} : {}), args: ['--enable-precise-memory-info']});
 try {
-  for (const turns of [2, 40]) {
-    const {context, page, cdp, errors} = await openChat(browser, server.origin, turns);
-    await measure(page, cdp, `idle-${turns}turns`, 20);
-    await measure(page, cdp, `stream-${turns}turns`, 30, () => streamReply(page, 150, 150));
-    await measure(page, cdp, `scroll-${turns}turns`, 12, async () => {
-      await page.mouse.move(700, 400);
-      for (let i = 0; i < 80; i += 1) { await page.mouse.wheel(0, i < 40 ? -300 : 300); await page.waitForTimeout(100); }
-    });
-    if (turns === 40) {
-      // 聊久了：连着跑很多轮带工具的回合，看定时器 / 观察器 / 节点是不是越积越多。
-      await measure(page, cdp, 'after-stream-idle', 20);
-      await measure(page, cdp, 'tool-runs-x15', 5, async () => {
-        for (let i = 0; i < 15; i += 1) await page.evaluate((n) => window.__fake.scenario('multiTool', {gap: 60, tools: 6, userText: `连续任务 ${n}`}), i);
-      });
-      await measure(page, cdp, 'idle-after-15-runs', 20);
-      for (let elapsed = 0, i = 1; elapsed < soakSeconds; elapsed += 60, i += 1) await measure(page, cdp, `soak-minute-${i}`, 60);
+  if (mode === 'variants') {
+    for (const [name, variant] of Object.entries(VARIANTS)) {
+      const {context, page, cdp, errors} = await openChat(browser, server.origin, 40, variant);
+      await measure(page, cdp, `${name}-idle`, 10);
+      await measure(page, cdp, `${name}-stream`, 5, () => streamReply(page, 24, 150));
+      if (errors.length) console.log('PAGEERRORS ' + JSON.stringify(errors.slice(0, 5)));
+      await context.close();
     }
-    if (errors.length) console.log('PAGEERRORS ' + JSON.stringify(errors.slice(0, 5)));
+    const {context, page, cdp} = await openChat(browser, server.origin, 40);
+    console.log('SELECTORS ' + JSON.stringify({label, ...(await selectorStats(cdp, () => streamReply(page, 8, 150)))}));
     await context.close();
+  } else {
+    for (const turns of [2, 40]) {
+      const {context, page, cdp, errors} = await openChat(browser, server.origin, turns);
+      await measure(page, cdp, `idle-${turns}turns`, 20);
+      await measure(page, cdp, `stream-${turns}turns`, 8, () => streamReply(page, 40, 150));
+      await measure(page, cdp, `idle-after-stream-${turns}turns`, 20);
+      if (turns === 40) {
+        // 聊久了：连着跑很多轮带工具的回合，看定时器 / 观察器 / 节点是不是越积越多。
+        await measure(page, cdp, 'tool-runs-x8', 5, async () => {
+          for (let i = 0; i < 8; i += 1) await page.evaluate((n) => window.__fake.scenario('multiTool', {gap: 60, tools: 6, userText: `连续任务 ${n}`}), i);
+        });
+        await measure(page, cdp, 'idle-after-runs', 30);
+      }
+      if (errors.length) console.log('PAGEERRORS ' + JSON.stringify(errors.slice(0, 5)));
+      await context.close();
+    }
   }
 } finally {
   await browser.close();

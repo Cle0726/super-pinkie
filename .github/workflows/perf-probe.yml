@@ -59,7 +59,7 @@ jobs:
           PY
       - name: Measure the released UI
         shell: bash
-        run: node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui" --label before --soak 180 --out perf-out
+        run: node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui" --label before --mode variants --out perf-out
       - name: Measure with this branch's injection files
         shell: bash
         run: |
@@ -67,7 +67,7 @@ jobs:
           [ -s "$list" ] || exit 0
           cp -r "$RUNNER_TEMP/control-ui" "$RUNNER_TEMP/control-ui-after"
           while read -r file; do [ -n "$file" ] && cp "ui/injections/$file" "$RUNNER_TEMP/control-ui-after/$file"; done < "$list"
-          node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui-after" --label after --soak 180 --out perf-out
+          node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui-after" --label after --out perf-out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
