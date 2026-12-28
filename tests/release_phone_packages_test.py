@@ -1,10 +1,13 @@
 """Phone packages: version codes that only grow, a list phones can trust, nothing signed with another key, and
 nothing that can hold the computer release back."""
 import contextlib
+import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -310,6 +313,58 @@ class PhonePackagesTest(unittest.TestCase):
         prepare = workflow("release-prepare.yml")
         self.assertLess(prepare.index("release-candidate.yml -R"), prepare.index("release-phone.yml -R"))
         self.assertIn('release-phone.yml -R "$GITHUB_REPOSITORY" --ref main \\', prepare)
+
+
+# The hosted runners carry the Android SDK; a Windows one names the tools differently and is skipped.
+@unittest.skipUnless(os.environ.get("ANDROID_HOME") and shutil.which("keytool") and os.name != "nt",
+                     "needs the Android build tools")
+class RealAndroidToolsTest(unittest.TestCase):
+    """The signing job's own steps on a real (empty) package, with keys made here standing in for both."""
+
+    def test_resign_and_check_with_the_real_tools(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        version = VERSION
+        manifest = root / "AndroidManifest.xml"
+        manifest.write_text(
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cv.cle0726.pinkie" '
+            f'android:versionCode="{phone_packages.version_code(version)}" android:versionName="{version}">'
+            '<uses-sdk android:minSdkVersion="31" android:targetSdkVersion="34"/>'
+            '<application android:hasCode="false"/></manifest>', encoding="utf-8")
+        platforms = Path(os.environ["ANDROID_HOME"]) / "platforms"
+        android_jar = max(platforms.glob("*/android.jar"),
+                          key=lambda path: [int(part) for part in re.findall(r"\d+", path.parent.name)])
+        unaligned, unsigned, built = root / "unaligned.apk", root / "unsigned.apk", root / "built.apk"
+        tool = phone_packages.run_tool
+        tool("aapt2", "link", "-o", str(unaligned), "--manifest", str(manifest), "-I", str(android_jar))
+        tool("zipalign", "-f", "-p", "4", str(unaligned), str(unsigned))
+
+        def key(name):
+            store = root / f"{name}.p12"
+            subprocess.run(["keytool", "-genkeypair", "-keystore", str(store), "-storetype", "PKCS12",
+                            "-storepass", "not-a-secret", "-keypass", "not-a-secret", "-alias", "pinkie",
+                            "-keyalg", "RSA", "-keysize", "2048", "-validity", "2", "-dname", f"CN={name}"],
+                           check=True, capture_output=True, timeout=120)
+            certificate = subprocess.run(["keytool", "-exportcert", "-keystore", str(store), "-storepass",
+                                          "not-a-secret", "-alias", "pinkie"],
+                                         check=True, capture_output=True, timeout=120).stdout
+            return store, hashlib.sha256(certificate).hexdigest()
+
+        throwaway, _ = key("throwaway")
+        release, release_cert = key("stand-in-release")
+        tool("apksigner", "sign", "--ks", str(throwaway), "--ks-pass", "pass:not-a-secret", "--out", str(built),
+             str(unsigned))
+        out = root / "out" / APK
+        with mock.patch.dict(os.environ, {phone_packages.PASSWORD_ENV: "not-a-secret"}):
+            with mock.patch.object(phone_packages, "RELEASE_CERT", release_cert):
+                phone_packages.sign_apk(version, release, built, out)
+                self.assertEqual(phone_packages.inspect_apk(out), info(certs=[release_cert]))
+            out.unlink()
+            # Against the real pinned certificate this stand-in key is refused and nothing is left behind.
+            with self.assertRaisesRegex(ValueError, "release key"):
+                phone_packages.sign_apk(version, release, built, out)
+        self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":
