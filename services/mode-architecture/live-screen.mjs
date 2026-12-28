@@ -8,7 +8,7 @@
 // 接管期间碧琪的桌面操作停在原地等，交还后要先重新看画面，不会照着旧画面接着点。
 import {agentHalo} from './windows-halo.mjs';
 import {OFFICE_TOOLS} from './office-bridge.mjs';
-import {parallelArgs,inputCommand,PARALLEL_NOTICE} from './parallel-control.mjs';
+import {WINDOW_CHECKS,parallelArgs,inputCommand,PARALLEL_NOTICE} from './parallel-control.mjs';
 import {fork} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -16,7 +16,7 @@ import {fileURLToPath} from 'node:url';
 const SLOT = Symbol.for('pinkie.liveScreen');
 export const DESKTOP_TOOLS = new Set(['computer', 'computer_flow']);
 export const LIVE_TOOLS = new Set(['computer', 'computer_flow', 'app_browser']);
-const LOOKING = new Set(['get_desktop_state', 'get_window_state', 'list_windows', 'list_apps', 'list_tools', 'describe_tool', 'get_screen_size', 'get_cursor_position', 'window_status', 'window_find', 'window_probe', 'window_wait', 'control_profile', 'get_guide', 'verify_state', 'zoom']);
+const LOOKING = new Set([...WINDOW_CHECKS,'get_desktop_state', 'get_window_state', 'list_windows', 'list_apps', 'list_tools', 'describe_tool', 'get_screen_size', 'get_cursor_position', 'window_status', 'window_find', 'window_probe', 'window_wait', 'control_profile', 'get_guide', 'verify_state', 'zoom']);
 const BROWSER_LOOKING = new Set(['status', 'snapshot', 'screenshot', 'locate', 'read', 'recipes', 'serve_logs']);
 const HANDED_BACK = '用户刚接管过电脑，现在已经交还。画面可能变了：先重新看一眼屏幕，再决定下一步，不要照着之前的画面继续。';
 const LEFT = '用户接管电脑后离开了，还没有交还。不要继续操作电脑；停下来，告诉用户做到了哪一步。';
@@ -34,7 +34,7 @@ function activityFor(tool, params) {
   if (action==='drag') return 'dragging';
   if (action==='window_wait') return 'waiting';
   if (action==='window_transfer'||action==='window_relay') return 'locating';
-  if (action==='window_probe') return 'verifying';
+  if (WINDOW_CHECKS.includes(action)||action==='window_probe') return 'verifying';
   if (action==='window_find' || action==='list_windows' || action==='window_form' || params.arguments?.window_title) return 'locating';
   if (['verify_state','window_status'].includes(action)) return 'verifying';
   if (['type_text','set_value'].includes(action)) return 'typing';
@@ -75,6 +75,9 @@ function stepSummary(tool, params = {}) {
     if (action === 'launch_app' && args.name) return `打开 ${clean(args.name)}`;
     if (action === 'get_window_state' || action === 'get_desktop_state') return '查看画面';
     if (action === 'window_find') return '查找匹配窗口';
+    if (action === 'window_blanks') return '检查遗漏字段';
+    if (action === 'window_match') return '对照窗口字段';
+    if (action === 'window_checklist') return '核对状态清单';
     if (action === 'window_probe') return '核对按钮和字段';
     if (action === 'drag') return '按住拖动';
     if (action === 'window_hold_drag') return '原地按住、拖动并核对';

@@ -6,7 +6,7 @@ import {officeBridge,OFFICE_TOOLS,SHEET_TOOLS} from './office-bridge.mjs';
 import {prepareComputerSave} from './artifacts.mjs';
 import path from 'node:path';
 import {resolveGatewayCliEntry, runProcess} from './mode-constants.mjs';
-import {withDesktopLease, parallelArgs, PARALLEL_NOTICE, windowDrag, rememberDragFrame, windowForm, windowStatus, windowFind, windowProbe, windowWait, windowTransfer, windowRelay} from './parallel-control.mjs';
+import {withDesktopLease, parallelArgs, PARALLEL_NOTICE, windowDrag, rememberDragFrame, windowForm, WINDOW_CHECKS, windowChecks, windowStatus, windowFind, windowProbe, windowWait, windowTransfer, windowRelay} from './parallel-control.mjs';
 import {startWorker, beginWindowRelay} from './live-screen.mjs';
 import {agentHalo} from './windows-halo.mjs';
 import {appBrowserAvailable} from './app-browser.mjs';
@@ -59,6 +59,7 @@ const WINDOWS_GUIDE = [
   '找窗口 window_find：title_contains 给至少两字的标题片段，只列候选。后续 window_probe 和 window_wait 均需核对过的 pid、window_id、window_title（完整标题）。',
   '核对窗口按钮和字段 window_probe：names 给 1–8 个准确名称，只读不点，不回传输入值。状态 listed 不代表可安全操作。',
   '等待明确状态 window_wait：expect_labels 给 1–4 个完整静态提示，可加 stop_labels 异常提示和 wait_ms（默认 6000，上限 20000）。只读，already_present 表示本来就有；出现文字不证明导出成功，超时或冲突停下，不重放。',
+  '多窗口只读：window_blanks 查漏填，window_match 按顺序对照首窗与其余窗口的文本框（至少两窗），window_checklist 逐项核对静态状态文字和异常。arguments.windows 给 1–4 个 {pid,window_id,window_title,names}，每项 names 为 1–8 个准确名称，微信/QQ/WPS 加 context_label；清单可加 stop_labels。结果按顺序，未见不代表不存在。只用简单非敏感字段。',
   '进度模板 window_status：window_titles 传 1–4 个完整窗口标题，一次只读提取状态文字，找不到或有重名不猜。',
   '微信、QQ 和 WPS 的 window_transfer / window_form 必须在对应窗口参数中带 context_label（用户指定的会话或工作表完整名称），来源也要。先用 window_probe 带 context_label 核对；无唯一活动标题、发生切换或无法确认就停，不改用低层动作，不发送。',
   '跨三个窗口传短文本用 window_relay：arguments 的顶层是终点，另给 source 和 via；三处各有 pid、window_id、window_title，微信/QQ/WPS 另带 context_label。单项三处各指定 field；多项改用 arguments.mapping:[{from,via,to}]，1–8 组字段名，不与 field 混用。preview_only:true 只读预检。一次核对全链路，先中转再到最终草稿，不覆盖、不发送，回读未确认停下。',
@@ -98,6 +99,7 @@ async function runWindows(driver, action, args, timeoutMs, signal, update, show,
     const result=await windowDrag(driver,args,end,signal,(stage,text)=>progress(update,stage,text),relayOwner,action==='window_hold_drag');
     return computerToolResult(result,!result.ok);
   }
+  if (WINDOW_CHECKS.includes(action)) return computerToolResult(await windowChecks(driver,action,args,end,signal));
   if (action==='window_find') return computerToolResult(await windowFind(driver,args,end,signal));
   if (action==='window_probe') return computerToolResult(await windowProbe(driver,args,end,signal));
   if (action==='window_wait') return computerToolResult(await windowWait(driver,args,end,signal,(stage,text)=>progress(update,stage,text)));
@@ -268,12 +270,13 @@ export function createCuaComputerTool(
             ...(windows?{desktop:profile.desktop,
               desktopDrag:enabled?'held_motion_and_opt_in_hold':'unavailable',
               halo:agentHalo.paused?'paused':agentHalo.ready?'ready':'not_ready',
-              templates:enabled?['window_find','window_probe','window_wait','window_status','window_drag','window_hold_drag','window_form','window_transfer','window_relay']:[],
+              templates:enabled?[...WINDOW_CHECKS,'window_find','window_probe','window_wait','window_status','window_drag','window_hold_drag','window_form','window_transfer','window_relay']:[],
               note:'仅检查本机配置，不代表目标可操作。网页用 app_browser；桌面按需检查控件，不支持后台就停下。'}:
               {desktop:'not_verified'})});
         }
         const timeout = Math.min(600_000, Number(params.timeout_ms) || (driver ? 120_000 : 300_000));
         const deadline = Date.now() + timeout;
+        if(WINDOW_CHECKS.includes(action) && params.outputFile!==undefined)throw Error('只读核对不接受另存文件。');
         if((action==='window_transfer'||action==='window_relay'||action==='window_drag'||action==='window_hold_drag') && (params.outputFile!==undefined || !driver))
           throw Error('转填或窗口拖动需要 Windows 后台驱动，不支持另存文件。');
         if(action==='window_form'&&params.arguments?.preview_only&&params.outputFile!==undefined)

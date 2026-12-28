@@ -44,3 +44,9 @@ K01/K02/K04 复验了驱动投递、注册离线拒绝、手机断线与交还�
 
 ### P12 · 写入前权限时点
 Windows 自动工具仍固定先过 parallelArgs 和背景目标检查。M01 原生层按当前及所属窗口判断占用，不按整个进程一刀切。M02 从 live-screen.dispatch 到 live-worker.tool 增加单次二次核验；只在受管 Windows 写入跨进程传递 task ID 与短时允许/拒绝结果。无 SDK 重试，暂停与过期不会释放旧队列。核验无法将应用代码、窗口管理器和 SDK 合并成原子操作。手机明确人工接管和 app_browser 的边界不变。
+
+### P15、Q01–Q02
+
+- 网关启动调用 startupControlProfile，电脑和手机提示共用 controlPlan。未连接时不转外部窗口。运行时的独占、提示层和暂停检查继续生效。
+- 文件动作 sheet_compare、sheet_fill、sheet_move 共用 officeBridge 和已有作品交付，只读预检不参与屏幕任务。仅限明确指定的工作区根目录文件。
+- window_blanks、window_match、window_checklist 共用 windowChecks 和现有桌面租约，受 LOOKING 约束，只调用按句柄绑定的 get_window_state，无截图、不改值、不能据此解除暂停后的写入屏障。
