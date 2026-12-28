@@ -45,9 +45,9 @@ async function answer({said, called}) {
   // 手机上引号外的「我」换成碧琪、引号里的原样：这一句两样都验到
   if (said.includes('are you back')) return {text: '我到啦。「我回来了」'};
   if (said.includes('pick for me')) return called ? {text: '等你选。'} : {tool: 'ask_user', args: {question: '先做哪个？', options: [{label: '海报'}, {label: '视频'}]}};
-  if (said.includes('use the computer') && called < 40) {
-    // A slow recorded run must still have a live task to expand and fold after hand-back.
-    const recording = fs.existsSync(path.join(work, 'checking-window'));
+  // Keep the isolated desktop task alive through hand-back, even on a slow emulator.
+  const recording = fs.existsSync(path.join(work, 'checking-window'));
+  if (said.includes('use the computer') && called < (recording ? 90 : 40)) {
     await new Promise(resolve => setTimeout(resolve, recording && called ? 4800 : 2500));
     if (!fs.existsSync(path.join(work, 'checked-window'))) {
       return {tool: 'computer', args: {action: 'get_desktop_state', arguments: {}}};
