@@ -529,7 +529,7 @@ test('A14: metadata stays dark and a single session can return from browser to d
   const {live,halo,lines,say}=fixture();
   t.after(()=>halo.close());
   const meta=async()=>{
-    for(const action of ['list_tools','describe_tool','get_guide','control_profile','chat_sheet','sheet_drafts'])
+    for(const action of ['list_tools','describe_tool','get_guide','control_profile','chat_sheet','sheet_drafts','sheet_compare','sheet_move','sheet_fill'])
       assert.equal(await live.gate('computer',{action},'s'),undefined);
     for(const op of ['flows','save_flow','delete_flow'])
       assert.equal(await live.gate('computer_flow',{do:op},'s'),undefined);

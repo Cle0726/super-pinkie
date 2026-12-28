@@ -246,6 +246,15 @@ export function controlHint(prompt,platform) {
 export function controlPlan(prompt, platform = process.platform) {
   const text=String(prompt || '').slice(-3000);
   if (declinesControl(text) || /(?:不要|不用|禁止|无需|勿|别)(?:再|帮我|去|实际|真的)?(?:长按|拖动|拖拽|拖到)/.test(text)) return;
+  if(/\.(?:csv|tsv|xlsx)\b|Excel 导出的 Unicode/i.test(text)&&
+     !/https?:\/\/|网页|网站|官网|浏览器|在线表格|网盘|在线文档|发送给|只解释|如何|怎么|能否|禁止操作/.test(text)){
+    const act=/移动整行|重排|移到.{0,40}(?:之前|之后|前面|后面)/.test(text)?'sheet_move':
+      /补空|填空|补齐|补全空白/.test(text)?'sheet_fill':
+      /比对|对账|差异|找不同|核对两|对比两/.test(text)?'sheet_compare':'';
+    if(act)return {kind:'file',dedicated:true,hint:'【工作区表格】用 computer.'+act+
+      '，按用户指定的唯一编号列精确匹配，不猜测，不开软件。先 preview_only:true 只读预检，不传 outputFile。'+
+      (observeOnly.test(text)||/不要|不用|别|勿|禁止|无需|仅|预检/.test(text)?'此次不写入。':'仅在明确要求生成时输出新 .xlsx 数据副本，不改原文件。')};
+  }
   if(/微信|QQ\b/i.test(text) && !/https?:\/\/|网页|网站|如何|怎么|能否|能不能|是否|只读|只看|只查|仅检查|不要整理|不生成|别生成|不要生成/.test(text)){
     const draft=/\.(?:xlsx|csv|tsv)\b|(?:csv|tsv)(?:表|文件)|Unicode 制表符/i.test(text)&&/草稿|拟好|拟一份/.test(text);
     const sheet=/\.txt\b|聊天文本|导出(?:的)?聊天记录/i.test(text)&&/整理|生成|汇总|转成|转为/.test(text)&&/WPS|Excel|表格|xlsx/i.test(text);

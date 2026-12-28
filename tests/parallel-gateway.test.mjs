@@ -133,6 +133,25 @@ test(process.env.DUET_RELAY_TEST==='1'?'authenticated gateway: window_relay and 
     assert.equal(result.details?.sent,0,JSON.stringify(result.details));
     assert.match(readFileSync(file('草稿.txt'),'utf8'),/甲到东厅集合[\s\S]+乙到西厅集合/);
     console.log('control_profile, chat_sheet and sheet_drafts executed');
+    if(process.platform==='win32'){
+      writeFileSync(file('原始.csv'),'编号,场地,姓名\n002,,乙\n001,东厅,甲');
+      writeFileSync(file('分场.tsv'),'学号\t场次\n001\t东厅\n002\t西厅');
+      const args={input_file:'原始.csv',key:'编号',other_file:'分场.tsv',other_key:'学号',mapping:[{from:'场次',to:'场地'}]};
+      const diff=await invoke({action:'sheet_compare',arguments:{...args,preview_only:true}});
+      assert.equal(diff.details?.fillable,1);
+      assert.equal(diff.details?.created,false);
+      const filled=await invoke({action:'sheet_fill',arguments:args,outputFile:'补齐.xlsx'});
+      assert.equal(filled.details?.filled,1,JSON.stringify(filled.details));
+      const move={action:'sheet_move',arguments:{input_file:'补齐.xlsx',key:'编号',move_keys:['001'],before_key:'002'},outputFile:'排班.xlsx'};
+      const moved=await invoke(move);
+      assert.equal(moved.details?.changed,true,JSON.stringify(moved.details));
+      const final=await invoke({action:'sheet_drafts',outputFile:'排班草稿.txt',arguments:{
+        input_file:'排班.xlsx',channel:'wechat',recipient:'姓名',template:'{{姓名}}：{{编号}} {{场地}}'}});
+      assert.equal(final.details?.count,2,JSON.stringify(final.details));
+      assert.match(readFileSync(file('排班草稿.txt'),'utf8'),/甲：001 东厅[\s\S]*乙：002 西厅/);
+      assert.equal((await invoke(move)).details.created,false);
+      console.log('verified compare, fill, reorder and ordered drafts without a desktop session');
+    }
     if(pagePort){
       // Send only local synthetic text to this local disposable WebView2 page.
       const web=async args=>{

@@ -73,3 +73,9 @@
 - 应用方将 `tools/live-driver/PinkieHoldSurface.cs` 集成到自己的 WinForms 程序，主动提供一条命名路线，箭头起终点由该软件在自己的控件内定义，不开放任意系统输入。Offer 绑定到唯一表单的三个专用按钮及状态标签；按下和移动只更新控件内预览，唯一提交点为 Dropped。stillValid 必须核对业务对象未换且尚未完成；不绑定会更改系统焦点、捕获或剪贴板的处理程序。接入例子见 tests/fixtures/duet-hold.ps1。
 - 例如“把这个窗口的卡片原地按住至少 750 毫秒再移入归档区”。computer 先确认窗口，get_window_state 取图。只有应用控件树的 PinkieHold1:archive:…:ready 与用户指定动作一致时，调用 window_hold_drag，arguments 含 pid、window_id、window_title、capture_id、route:"archive"、hold_ms:750、expect_label:"Archived"。hold_ms 是确认后最短停留时间，不是精确调度。移动路径和时长由接入应用决定。回读动作结束与出现新的状态文字，失败不重发。
 - 不提供此能力的原生应用只允许原有的按住移动，不能把它用作静止长按的替代。禁止绕过模板逐个点协议按钮、发送窗口消息或借用系统键鼠。
+
+## 两表对账与排班
+
+- “按报名.csv 的编号和场次.tsv 的学号核对分组和地点，先只报能补几格。” 只回计数。需要明细时明确指定差异.xlsx。
+- “把对照表的地点按学号补到报名表的场地空格，另存补齐.xlsx。” 有已有值冲突就整批停下。编号 001 与 1 分开处理。
+- “把补齐.xlsx 里的 008、003 两行按这个顺序移到 001 前面，存为新排班.xlsx。” 不打开 Excel，不拖真实鼠标。只适合简单数据表，输出为文本单元格，原文件不变。

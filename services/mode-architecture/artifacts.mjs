@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {OFFICE_TOOLS} from './office-bridge.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -50,7 +51,7 @@ function strings(value, seen = new Set(), depth = 0) {
 // Paths a tool call says it produced. Writers name the file in their params;
 // generators hand it back somewhere in the result.
 function computerOutput(event) {
-  if (event.toolName !== 'computer' || !['run_steps', 'click', 'hotkey', 'press_key', 'chat_sheet', 'sheet_drafts'].includes(event.params?.action)) return '';
+  if (event.toolName !== 'computer' || !['run_steps', 'click', 'hotkey', 'press_key', ...OFFICE_TOOLS].includes(event.params?.action)) return '';
   const file = event.params?.outputFile;
   return typeof file === 'string' && file.length <= 1024 && (ARTIFACT_EXTS.has(extOf(file)) || DELIVERY_TEXT.has(extOf(file))) ? file : '';
 }
@@ -467,6 +468,9 @@ function registerPhoneDesk(api, store, allowed) {
   const turns = sharedDeskTurns(store.root);
   const phase = (name, action) => {
     if (name === 'computer') {
+      if (action === 'sheet_compare') return '正在按编号核对两张表';
+      if (action === 'sheet_fill') return '正在检查空白字段和冲突';
+      if (action === 'sheet_move') return '正在核对表格行顺序';
       if (action === 'chat_sheet') return '正在把聊天文本整理成表格';
       if (action === 'sheet_drafts') return '正在逐行核对并生成草稿';
       if (/^get_(window|desktop)_state$/.test(action)) return '查看电脑画面';
@@ -505,9 +509,10 @@ function registerPhoneDesk(api, store, allowed) {
     else row.steps++;
     row.stage = event.toolName !== 'computer' ? '整理结果'
       : event.error || event.result?.isError ? '操作未完成，检查结果'
-      : event.result?.details?.verified === true && ['chat_sheet','sheet_drafts'].includes(event.params?.action)
+      : event.result?.details?.preview === true && OFFICE_TOOLS.includes(event.params?.action) ? '表格预检完成，未生成文件'
+      : event.result?.details?.verified === true && OFFICE_TOOLS.includes(event.params?.action)
         ? !event.result.details.created ? '文件相同，未重复生成'
-          : event.params.action === 'chat_sheet' ? '已生成并核对表格' : '草稿已生成，未发送'
+          : event.params.action === 'sheet_drafts' ? '草稿已生成，未发送' : '已生成并核对表格'
       : row.action === '保存并核对文件' ? (event.result?.details?.saveStamp ? '已检测到文件更新' : '核对文件状态')
       : row.action === '查看电脑画面' ? '已查看画面，分析下一步'
       : row.action === '填写内容' ? '已填写，等待下一步' : '检查操作结果';

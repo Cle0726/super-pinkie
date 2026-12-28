@@ -7,6 +7,7 @@
 //
 // 接管期间碧琪的桌面操作停在原地等，交还后要先重新看画面，不会照着旧画面接着点。
 import {agentHalo} from './windows-halo.mjs';
+import {OFFICE_TOOLS} from './office-bridge.mjs';
 import {parallelArgs,inputCommand,PARALLEL_NOTICE} from './parallel-control.mjs';
 import {fork} from 'node:child_process';
 import path from 'node:path';
@@ -633,7 +634,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   function usesScreen(tool, params) {
     // Capability checks must not create or tear down a desktop session.
     if (tool === 'computer_flow') return !['flows', 'save_flow', 'delete_flow'].includes(params?.do);
-    if (tool === 'computer') return !['list_tools', 'describe_tool', 'get_guide', 'control_profile','chat_sheet','sheet_drafts'].includes(String(params?.action || '').trim());
+    if (tool === 'computer') return !['list_tools', 'describe_tool', 'get_guide', 'control_profile',...OFFICE_TOOLS].includes(String(params?.action || '').trim());
     return tool === 'app_browser';
   }
   const finished = (tool, session, params, success=true, details, callId='') => {
