@@ -1,5 +1,5 @@
 // 并行子任务各用一份项目副本（git worktree），做完自动合回项目。
-// 只在「同一个项目文件夹里已经有另一个子任务在跑」时开副本；不是 git 仓库、开不出来，就照旧共用文件夹。
+// 只在已有另一个子任务时开副本。非 Git 项目仍共用，Git 项目建副本失败则停下。
 // 副本由内核的 worktrees.create 建（「工作树」页里看得到、删得掉）；这里只管带上没提交的改动和合回去。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -79,8 +79,14 @@ async function snapshot(copy, base) {
   } finally { fs.rmSync(dir, {recursive:true, force:true}); }
 }
 
-export async function mergeCopy({top, copy, base, head, protectedPaths = [], inner = ''}) {
+async function checkOrigin(top, head, branch) {
   if (head && await text(top, ['rev-parse','HEAD']) !== head) throw new Error('项目提交已改变');
+  if (branch !== undefined && await text(top, ['rev-parse','--abbrev-ref','HEAD']) !== branch)
+    throw new Error('项目分支已改变');
+}
+
+export async function mergeCopy({top, copy, base, head, branch, protectedPaths = [], inner = ''}) {
+  await checkOrigin(top, head, branch);
   const next = await snapshot(copy, base);
   const changed = names((await runGit(copy, ['diff', '--name-status', '--no-renames', '-z', base, next])).stdout);
   const protectedSet = new Set([...protectedPaths, ...names((await runGit(top, ['diff','--cached','--name-only','--no-renames','-z'])).stdout)]);
@@ -107,6 +113,10 @@ export async function mergeCopy({top, copy, base, head, protectedPaths = [], inn
     }
   }
   if (conflicts.length) return {merged: false, conflicts, files: 0, base};
+  // 列出改动和三方合并可能耗时，此间即使切到了同一提交上的另一分支也不能写入。
+  await checkOrigin(top, head, branch);
+  const staged = new Set(names((await runGit(top, ['diff','--cached','--name-only','--no-renames','-z'])).stdout));
+  if (plan.some(step => staged.has(step.file))) throw new Error('合回期间原件已暂存');
   // Recheck every input after all asynchronous merges, then publish with exclusive links.
   // Keep the old file until the whole batch succeeds. Never truncate an existing inode.
   const applied = [];
@@ -225,6 +235,7 @@ export class TaskCopies {
     // 项目文件夹在仓库里的位置问 git 要；两个绝对路径相减，写法不一样时会算错。
     const inner = (await text(origin, ['rev-parse', '--show-prefix'])).replace(/\/$/, '');
     const head = await text(top, ['rev-parse', '--verify', 'HEAD']);
+    const branch = await text(top, ['rev-parse', '--abbrev-ref', 'HEAD']);
     const dirty = names((await runGit(top, ['diff','--name-only','--no-renames','-z','HEAD'])).stdout);
     // Older gateways run repository-provided setup for worktrees.create. Never opt into that implicitly.
     if (fs.existsSync(path.join(top, '.openclaw', 'worktree-setup.sh')) || fs.existsSync(path.join(top, '.worktreeinclude')))
@@ -237,6 +248,8 @@ export class TaskCopies {
     const worktree = await this.rpc('worktrees.create', {repoRoot: top, name, baseRef: 'HEAD'});
     try {
       const copy = realPath(worktree.path);
+      if (copy === top || await text(copy, ['rev-parse','HEAD']) !== head) throw new Error('副本起点与原项目不一致');
+      await checkOrigin(top, head, branch);
       // stash create 要有作者名；这个提交只是搬改动用的，不进任何分支。
       const stash = await text(top, ['-c', 'user.name=pinkie', '-c', 'user.email=pinkie@localhost', 'stash', 'create']);
       if (stash) await runGit(copy, ['stash', 'apply', stash]);
@@ -251,7 +264,7 @@ export class TaskCopies {
       // 记一个引用，git 清理时不会把开工时的快照回收掉。
       await runGit(copy, ['update-ref', `refs/pinkie/copies/${name}`, base]);
       fs.mkdirSync(path.join(copy, inner), {recursive: true});
-      return {id: worktree.id, name, origin, top, copy, inner, head, protectedPaths, path: path.join(copy, inner), base};
+      return {id: worktree.id, name, origin, top, copy, inner, head, branch, protectedPaths, path: path.join(copy, inner), base};
     } catch (error) {
       await this.rpc('worktrees.remove', {id: worktree.id, force: true}).catch(() => {});
       throw error;

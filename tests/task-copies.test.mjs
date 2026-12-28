@@ -203,6 +203,18 @@ test('不会自动调用仓库的工作树初始化脚本', async t => {
   assert.ok(!calls.includes('worktrees.create'));
 });
 
+test('副本开始后用户切到同一提交的其他分支，不向新分支合回', async t => {
+  const {project, copies, start} = setup(t);
+  await start(FIRST);
+  const {path:copy} = await start(SECOND);
+  write(copy, 'new-file.txt', 'work');
+  git(project, 'switch', '-q', '-c', 'unrelated');
+  await copies.finish(SECOND, true);
+  assert.equal(fs.existsSync(path.join(project, 'new-file.txt')), false);
+  assert.equal(read(copy, 'new-file.txt'), 'work');
+  assert.match(await copies.parentNote(PARENT, () => ''), /分支已改变/);
+});
+
 test('创建副本失败不会让并行任务写回 Git 工作区', async t => {
   const {project, start} = setup(t);
   await start(FIRST);
