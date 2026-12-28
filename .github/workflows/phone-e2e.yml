@@ -10,11 +10,12 @@ on:
       core_run: {description: 用这次 cle-core 运行打的内核包，不填就用发布版（填了就要求回复边写边显示）, default: ''}
       record: {description: 录制隔离测试账号的聊天与接管（不录登录）, type: boolean, default: false}
       compact: {description: 360dp 宽及 1.3 倍字号的信笺走查, type: boolean, default: false}
+      cards_only: {description: 只走查确认卡展开、回弹、收回与提问, type: boolean, default: false}
       files_only: {description: 登录后只验证文件选择和退信, type: boolean, default: false}
       night: {description: 夜间模式出图, type: boolean, default: false}
 
 permissions: {contents: read}
-concurrency: {group: "phone-e2e-${{ github.ref }}-${{ inputs.android_ref }}-${{ inputs.night }}-${{ inputs.compact }}-${{ inputs.files_only }}", cancel-in-progress: true}
+concurrency: {group: "phone-e2e-${{ github.ref }}-${{ inputs.android_ref }}-${{ inputs.night }}-${{ inputs.compact }}-${{ inputs.files_only }}-${{ inputs.cards_only }}", cancel-in-progress: true}
 
 jobs:
   phone:
@@ -23,6 +24,7 @@ jobs:
     env:
       WORK: /tmp/phone-e2e
       COMPACT: ${{ inputs.compact || false }}
+      CARDS_ONLY: ${{ inputs.cards_only || false }}
       FILES_ONLY: ${{ inputs.files_only || false }}
       RECORD_WINDOW: ${{ inputs.record || false }}
       NIGHT: ${{ inputs.night || false }}

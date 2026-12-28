@@ -22,6 +22,7 @@ def adb(*args, check=True, binary=False):
 # Only an explicit, manual run in the disposable emulator records the fixture session.
 COMPACT = os.environ.get('COMPACT') == 'true'
 RECORD = os.environ.get('RECORD_WINDOW') == 'true'
+CARDS_ONLY = os.environ.get('CARDS_ONLY') == 'true'
 
 
 def start_clip(name):
@@ -220,7 +221,7 @@ def sign_up_tour():
     press('返回登录'); empty(ACCOUNT); empty('密码'); print('✓ 注册和找回密码的每一步')
 
 
-if not COMPACT and has('注册'):
+if not COMPACT and not CARDS_ONLY and has('注册'):
     sign_up_tour()
 else:
     launch()  # 没有注册入口的版本，重开一次清掉刚才填错的
@@ -374,13 +375,14 @@ if os.environ.get('FILES_ONLY') == 'true':
     attachment_tour()
     sys.exit(0)
 
-if COMPACT and os.environ.get('NIGHT') == 'true':
+if not CARDS_ONLY and COMPACT and os.environ.get('NIGHT') == 'true':
     small_night_tour()
     sys.exit(0)
 
-letter_tour()
-press('加图片或文件'); time.sleep(1); shot('37-attachments')
-key('KEYCODE_BACK'); time.sleep(1)
+if not CARDS_ONLY:
+    letter_tour()
+    press('加图片或文件'); time.sleep(1); shot('37-attachments')
+    key('KEYCODE_BACK'); time.sleep(1)
 
 
 def todo_tour():
@@ -433,15 +435,17 @@ def todo_tour():
     print('✓ 待办：空、记、做完撤销、改删撤销、缩回')
 
 
-todo_tour()
+if not CARDS_ONLY:
+    todo_tour()
 chat_clip = start_clip('01-chat')
 say('submit my work')
 wait('^等你确认$', '确认卡', 60); shot('3-card-strip')
-if COMPACT:
+if COMPACT and not CARDS_ONLY:
     if has('展开工具栏'):
         press('展开工具栏')
     press('工作台')
     wait('返回处理 1 项确认', '工作台的待确认任务')
+    wait('^把作品发给组委会$', '待确认标题取自卡片')
     time.sleep(1); shot('30a-work-waiting')
     press('返回处理 1 项确认')
     wait('^查看$', '回到原来的确认卡')
@@ -470,6 +474,8 @@ else:
 wait('那就先做视频', '选完以后接着做', 60); print('✓ 提问卡：选一个，接着做')
 
 finish_clip(chat_clip)
+if CARDS_ONLY:
+    sys.exit(0)
 if COMPACT:
     say('tell me slowly')
     wait('开头一句', '流式回复'); shot('7a-writing')
