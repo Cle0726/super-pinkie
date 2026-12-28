@@ -73,7 +73,7 @@ try {
       const {startPick,describePick,prefillComposer}=await import('/pages/chat/artifact-pick.ts');
       document.body.innerHTML='<main class="chat-main"><div class="pinkie-art-view__body" style="width:430px;height:190px"><iframe style="border:0;width:100%;height:100%" sandbox></iframe></div><div class="agent-chat__composer-combobox"><textarea style="font:14px system-ui;color:inherit;background:inherit;width:430px;height:130px"></textarea></div></main>';
       const frame=document.querySelector('iframe');
-      frame.srcdoc='<style>body{font:16px system-ui;padding:20px;color:#542a41;background:#fff6f8}a{color:#99375a}</style><h3>月度销售报告</h3><a class="cta" href="/?token=fixture">查看本月明细<span hidden>hidden-value</span></a>';
+      frame.srcdoc='<style>body{font:16px system-ui;padding:20px;color:#542a41;background:#fff6f8}a{color:#99375a}</style><h3>月度销售报告</h3><a class="cta" href="/?token=fixture">查看本月明细<span hidden>hidden-value</span></a><script>document.body.dataset.ran="1"</script>';
       const stop=startPick(frame,{onPick:item=>{
         stop();
         prefillComposer(document,describePick(item,'月度销售报告','report.html'));
@@ -81,6 +81,7 @@ try {
     });
     const anchor=page.frameLocator('iframe').locator('a');
     await page.locator('.pinkie-art-pick-layer').waitFor();
+    assert.equal(await page.frameLocator('iframe').locator('body').getAttribute('data-ran'),null);
     const rect=await anchor.boundingBox();
     await page.mouse.move(rect.x+10,rect.y+6);
     await capture('网页作品 · 点选位置',page.locator('.pinkie-art-view__body'));
@@ -89,6 +90,42 @@ try {
     assert.match(draft,/查看本月明细/);
     assert.doesNotMatch(draft,/fixture|hidden-value/);
     await capture('点选后 · 保留草稿',page.locator('textarea'));
+    await page.addStyleTag({content:read('styles/chat/rich.css')});
+    await page.evaluate(async () => {
+      const {createOutputPreview}=await import('/lib/output-preview/output-preview.ts');
+      const file=document.createElement('div');
+      file.className='pinkie-file-card pinkie-link-file';
+      document.body.replaceChildren(file);
+      let reads=0;
+      createOutputPreview().mountCard(file,{id:'a',path:'notes.md',title:'notes.md'},
+        {v:1,size:20},()=>{},async()=>{reads++;return {ok:true};});
+      if (reads || file.querySelector('.pinkie-cover')) throw Error('文件链接意外读取封面');
+
+      const {createPlanController}=await import('/pages/chat/plan-controller.ts');
+      const {createPlanCardDom}=await import('/pages/chat/plan-card-dom.ts');
+      const dom=createPlanCardDom();
+      document.body.innerHTML='<div class="chat-group assistant" style="width:360px"><div class="chat-group-messages"></div></div>';
+      let done=1;
+      const controller=createPlanController({
+        getSessionKey:()=> 'fixture', isConnected:()=>true,
+        request:async () => ({plan:{updatedAt:Date.now(),items:
+          ['核对本月订单','整理退款记录','生成销售趋势图','复查并导出报表'].map((text,i)=>({
+            id:String(i),text,status:i<done?'completed':i===done?'in_progress':'pending',
+          }))}}),
+        onChange:plan=>dom.paint(document.body,plan),
+      });
+      await controller.refresh();
+      document.addEventListener('step-finished',()=>{
+        done++;
+        controller.handleGatewayEvent({event:'agent',stream:'tool',data:{name:'plan_update',phase:'result'}});
+      });
+    });
+    const plan=page.locator('.pk-plan');
+    assert.equal(await plan.locator('.pk-plan__count').innerText(),'1 / 4');
+    await capture('收到工具事件前',plan);
+    await page.evaluate(()=>document.dispatchEvent(new Event('step-finished')));
+    await plan.getByText('2 / 4',{exact:true}).waitFor();
+    await capture('同一轮 · 计划实时刷新',plan);
     assert.deepEqual(errors,[]);
     await page.close();
   }
