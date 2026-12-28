@@ -754,7 +754,41 @@ def gesture_tour():
         time.sleep(2)
     finally:
         finish_clip(clip)
-    print('✓ 半途停住、回弹、快划、反向、侧栏、代码块、长短句、连发、断线、两路重试、图文附件、关闭动画', flush=True)
+
+    # 发送气泡特写：电脑对话和手机直连各发两次，原速一次、4 倍慢放一次。
+    def closeup(route, field):
+        for speed, tag in (('1', 'normal'), ('4', 'slow')):
+            adb('shell', 'settings', 'put', 'global', 'animator_duration_scale', speed)
+            time.sleep(1)
+            mark(f'closeup {route} {tag}')
+            send(f'closeup {route} {tag}', field, keyboard=True)
+            wait('晚上留半小时核对一遍', f'{route} {tag} 回复说完', 60)
+            time.sleep(2)
+
+    name = '36-send-closeup'
+    started = time.monotonic()
+    clip = start_clip(name)
+    try:
+        press('电脑在线')
+        press('电脑主对话 · 电脑记忆')
+        time.sleep(2)
+        closeup('main', '让 Pinkie 做点什么')
+        # 直连只在电脑不在时出现。
+        link('link-down')
+        wait('^正在连接电脑$', '电脑连接中断')
+        press('手机直连 ›')
+        wait('^手机直连$', '转到直连')
+        time.sleep(2)
+        closeup('direct', '和 Pinkie 聊聊…')
+        link('link-up')
+        wait('^电脑在线$', '电脑恢复', 65)
+        press('电脑在线')
+        press('手机主对话 · 手机记忆')
+        time.sleep(2)
+    finally:
+        adb('shell', 'settings', 'put', 'global', 'animator_duration_scale', '4')
+        finish_clip(clip)
+    print('✓ 半途停住、回弹、快划、反向、侧栏、代码块、长短句、连发、断线、两路重试、图文附件、关闭动画、发送特写', flush=True)
 
 
 if RECORD and not (CARDS_ONLY or COMPACT):
