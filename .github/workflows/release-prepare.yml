@@ -1,0 +1,42 @@
+name: Release prepare
+
+# User rule (2026-12-27): once a release is approved and its VERSION bump lands
+# on main, the packages and every release check start by themselves. Publishing
+# later only promotes those exact bytes. This workflow never tags or publishes.
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: release-prepare
+  cancel-in-progress: false
+
+jobs:
+  start-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the release notes before spending a build on them
+        run: python3 tools/release/release_notes.py check "v$(tr -d '[:space:]' < VERSION)"
+      # workflow_dispatch keeps the candidate's reviewed provenance check intact.
+      - name: Start the release candidate for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORMS: ${{ vars.PINKIE_RELEASE_PLATFORMS || 'all' }}
+        run: |
+          set -euo pipefail
+          runs="$(gh run list -R "$GITHUB_REPOSITORY" -w release-candidate.yml -c "$GITHUB_SHA" -L 5 \
+            --json status,conclusion --jq '[.[] | select(.status != "completed" or .conclusion == "success")] | length')"
+          if [[ "$runs" != 0 ]]; then
+            echo "A candidate for $GITHUB_SHA is already running or ready."
+            exit 0
+          fi
+          gh workflow run release-candidate.yml -R "$GITHUB_REPOSITORY" --ref main -f platforms="$PLATFORMS"

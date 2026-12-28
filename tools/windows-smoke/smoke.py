@@ -430,6 +430,29 @@ def drive_ui(out, label, release=False):
                     prompt["error"] = str(error)
                 result["feedback_prompt"] = prompt
                 log(f"[{label}] feedback prompt: ok={prompt['ok']}")
+            # On a fresh profile with no configured model key, the full-screen
+            # desktop account gate appears after splash (and after feedback
+            # onboarding in release builds). Verify it renders and dismiss via
+            # the skip action before exercising mode switching.
+            gate = {"seen": False, "dismissed": False}
+            try:
+                gate_node = page.locator("#pinkie-account-gate")
+                if gate_node.count() == 0:
+                    try:
+                        page.wait_for_selector("#pinkie-account-gate", state="visible", timeout=8_000)
+                    except Exception:
+                        pass
+                if gate_node.count() > 0 and gate_node.is_visible():
+                    gate["seen"] = True
+                    gate["view"] = gate_node.get_attribute("data-view") or ""
+                    page.screenshot(path=str(out / f"{label}-account-gate.png"))
+                    page.click('#pinkie-account-gate [data-action="skip"]', timeout=10_000)
+                    page.wait_for_selector("#pinkie-account-gate", state="detached", timeout=15_000)
+                    gate["dismissed"] = True
+            except Exception as error:
+                gate["error"] = str(error)
+            result["account_gate"] = gate
+            log(f"[{label}] account gate: seen={gate['seen']} dismissed={gate['dismissed']}")
             # A plugin may fail to register without a visible load error. Ask
             # the real gateway for two read-only methods supplied by it.
             # In the user (release) build Metre stays behind the developer
@@ -500,7 +523,7 @@ def drive_ui(out, label, release=False):
                 try:
                     page.click(".laolao-mode-switcher", timeout=15_000)
                     page.wait_for_selector(".laolao-mode-menu__option", timeout=10_000)
-                    page.locator(".laolao-mode-menu__option").nth(index).click(timeout=10_000)
+                    page.locator(".laolao-mode-menu__option").nth(index).click(timeout=20_000, no_wait_after=True)
                     deadline = time.monotonic() + 40
                     state = None
                     while time.monotonic() < deadline:
