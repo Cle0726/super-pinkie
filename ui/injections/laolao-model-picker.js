@@ -1072,8 +1072,7 @@
     autoSaveTimers.delete(details);
     const patch = pendingPatches.get(details);
     const key = pendingSessionKeys.get(details) || currentSessionKey(details);
-    pendingPatches.delete(details);
-    pendingSessionKeys.delete(details);
+    pendingPatches.delete(details); pendingSessionKeys.delete(details);
     if (!patch) return activeSaves.get(details) || Promise.resolve(true);
     // A queued click belongs to the session that was visible when it happened.
     // Changing panes before the debounce fires must never save it to the new one.
@@ -1086,7 +1085,9 @@
       if (!current()) return false;
       const rpc = window.__laolaoSidebar?.gwRequest;
       if (typeof rpc !== "function") throw new Error("连接尚未就绪");
-      await rpc("sessions.patch", {key, ...(agentId ? {agentId} : {}), ...patch}, 15_000);
+      const saved = await rpc("sessions.patch", {key, ...(agentId ? {agentId} : {}), ...patch}, 15_000);
+      const starts = "thinkingLevel" in patch && (saved?.resolved?.liveThinking || (owner?.session?.hasActiveRun && "next-turn")); // 回答中改档：老内核如实说下一条
+      if (starts) window.__laolaoToast?.(starts === "next-step" ? "思考档位已改：下一步起用，正在跑的这一步不变" : "思考档位已改：这一轮不变，下一条消息起用");
       // Saves are serialized, but the user may already be on a later step.
       // An older response must not replace that newer optimistic selection.
       if (!current()) return true;
@@ -1117,8 +1118,7 @@
       const state = pickerStates.get(details);
       if (state?.key === key) { state.initialTier = selectedEnhancement(key); state.initialChoice = tierChoice(key); }
       details.querySelector?.(".pinkie-picker-save-error")?.remove?.();
-      window.PinkieSessionList?.invalidate?.();
-      window.dispatchEvent?.(new Event("laolao:sessions-changed"));
+      window.PinkieSessionList?.invalidate?.(); window.dispatchEvent?.(new Event("laolao:sessions-changed"));
       return true;
     }).catch((error) => {
       if (!current()) return false;
@@ -1272,10 +1272,10 @@
       slider.className = "chat-controls__reasoning-slider pinkie-fallback-slider";
       panel.append(slider);
     }
-    if (!slider || !values.length || state.session?.hasActiveRun) {
+    if (!slider || !values.length) {
       slider?.querySelector?.('.chat-controls__reasoning-range[data-pinkie-fallback]')?.remove?.();
       details.removeAttribute?.("data-pinkie-fallback-range");
-      if (details.dataset) details.dataset.pinkieNoReasoning = !values.length && !state.session?.hasActiveRun ? "1" : "0";
+      if (details.dataset) details.dataset.pinkieNoReasoning = !values.length ? "1" : "0";
       return null;
     }
     details.dataset.pinkieNoReasoning = "0";
