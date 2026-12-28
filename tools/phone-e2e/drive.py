@@ -230,7 +230,9 @@ def letter_tour():
     wait('^任务$', '任务邮票'); time.sleep(3); shot('30-work')
     press('作品'); time.sleep(1); shot('31-files')
     press('摘录'); time.sleep(1); shot('32-clippings')
+    if has('展开工具栏'): press('展开工具栏')
     press('记忆'); time.sleep(2); shot('33-memory')
+    if has('展开工具栏'): press('展开工具栏')
     press('聊天'); time.sleep(1)
     menu(); shot('9-menu')
     press('(?:升级|会员 ›)'); wait('^兑换码$', '档位页'); time.sleep(1); shot('12-plans')
@@ -251,20 +253,22 @@ def letter_tour():
     menu(); press('资料 ›'); wait('^(?:我的资料|资料|个人资料)$', '资料页')
     time.sleep(2); shot('35-profile')
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
-    menu(); press('电脑'); wait('^(?:已连接|连接|我的电脑|电脑)$', '电脑页')
+    menu(); press('电脑', scroll=True); wait('^(?:已连接|连接|我的电脑|电脑)$', '电脑页')
     time.sleep(2); shot('10-computers'); press('返回'); time.sleep(1)
     menu(); press('检查更新', scroll=True)
     wait('^更新$', '更新页'); time.sleep(3); shot('36-update'); press('返回'); time.sleep(1)
-    if has('退出登录') or has('首页背景'):
+    if has('退出登录') or has('首页背景') or has('检查更新'):
         adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
     finish_clip(clip)
 
 
 letter_tour()
+press('加图片或文件'); time.sleep(1); shot('37-attachments')
+key('KEYCODE_BACK'); time.sleep(1)
 
 
 def todo_tour():
-    press('菜单'); wait('^(?:本周用量(?:已用完)?|会员 ›|手机记忆)$', '菜单打开'); time.sleep(.8)  # 等面板滑完再看有没有待办
+    press('菜单'); wait('^(?:本周用量(?:已用完)?|会员 ›|记忆)$', '菜单打开'); time.sleep(.8)  # 等面板滑完再看有没有待办
     if not has('待办'):  # 还没有待办页的版本
         adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); return
     clip = start_clip('20-todos')
@@ -316,7 +320,8 @@ if RECORD:
     adb('shell', 'input', 'swipe', '540', '1530', '540', '2250', '300'); time.sleep(3)
     if not has('查看'):
         print('✗ 确认卡下拉一次没缩回'); adb('shell', 'input', 'swipe', '540', '1530', '540', '2300', '600'); time.sleep(3)
-    press('查看')
+    if has('查看'):
+        press('查看')
 wait('contest@example.com', '卡片内容'); time.sleep(1); shot('4-card'); press('发送')
 wait('作品已经发出去了', '点头以后碧琪接着做', 60); shot('5-approved'); print('✓ 确认卡：看到内容，点头，接着做完')
 
@@ -325,7 +330,7 @@ wait('^(碧琪|Pinkie ?)想问你$', '提问卡', 60); time.sleep(1); shot('5a-q
 if any(label(n) == '查看' for n in nodes()):  # 旧版先打开整页再选
     press('查看'); press('视频'); time.sleep(.5); shot('5b-question'); press('发送')
 else:
-    press('视频')
+    press('视频'); shot('5b-question')
 wait('那就先做视频', '选完以后接着做', 60); print('✓ 提问卡：选一个，接着做')
 
 finish_clip(chat_clip)
@@ -452,7 +457,7 @@ return_clip = start_clip('03-return')
 say('tell me slowly')
 first = label(wait('开头一句', '慢慢说的回复', 60)); shot('7a-writing')
 live = '最后一句' not in first
-wait('最后一句', '慢慢说的回复说完', 60); shot('7b-written')
+wait('最后一句', '慢慢说的回复说完', 60); time.sleep(2); shot('7b-written')
 finish_clip(return_clip)
 print('✓ 回复边写边显示' if live else '· 回复是写完才一次出来的（内核还没带边写边显示）')
 if not live and os.environ.get('LIVE_REPLY') == 'true':
