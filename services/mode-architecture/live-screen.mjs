@@ -147,8 +147,8 @@ export function parseInput(params = {}) {
 
 // 懒启动，闲下来就退出；意外退出时把等着的请求都报错，下次再起。
 let driverSeq = 0;
-export function startWorker({root, pointer = false, halo = agentHalo, holdBetweenCalls = true, idleMs = 60_000, timeoutMs = 20_000, forkImpl = fork}) {
-  let child = null, idle = null, next = 1, driverKey = '';
+export function startWorker({root, pointer = false, halo = agentHalo, holdBetweenCalls = true, idleMs = 60_000, timeoutMs = 20_000, haloGraceMs = 1500, forkImpl = fork}) {
+  let child = null, idle = null, next = 1, driverKey = '', letGo = null;
   const waiting = new Map();
   let pointerWindow='', epoch=0, interrupted=new AbortController();
   function invalidateWorker() {
@@ -165,6 +165,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
     return ok;
   };
   const releaseDriver = ({immediate = false} = {}) => {
+    clearTimeout(letGo);
     const key = driverKey;
     driverKey = '';
     if (immediate) pointerWindow='';
@@ -215,6 +216,8 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
       }
       waiting.delete(id); clearTimeout(job.timer);
       if (!holdBetweenCalls && !waiting.size) releaseDriver();
+      // 驱动进程为了省启动时间会留很久，提示条不能跟着留：没有动作在做就放手。连着的几步之间由对话那一份撑住，不会闪。
+      if (holdBetweenCalls && driverKey && !waiting.size) { clearTimeout(letGo); letGo = setTimeout(() => { if (!waiting.size) releaseDriver(); }, haloGraceMs); letGo.unref?.(); }
       if (error) job.reject(Object.assign(plain(error.message), {code: error.code})); else job.resolve(result);
     });
     const gone = () => { if (child === proc) { invalidateWorker(); child = null; drop('画面组件意外退出，请重试。'); releaseDriver({immediate: false}); } };
@@ -226,6 +229,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
     if (needsHalo && !holdBetweenCalls) job={...job,args:parallelArgs(job.tool,job.args||{})};
     if (needsHalo && halo.paused) throw plain('碧琪已暂停操控，请在电脑上点继续。');
     if (!child) open();
+    clearTimeout(letGo);
     clearTimeout(idle); idle = setTimeout(() => stop('画面已停止', {immediate: false}), idleMs + limit); idle.unref?.();
     const useHalo = needsHalo && holdDriver();
     if (needsHalo && !holdBetweenCalls) {

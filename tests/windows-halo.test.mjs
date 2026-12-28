@@ -8,7 +8,7 @@ import {createHalo, pointerReceipts} from '../services/mode-architecture/windows
 import {createWorker} from '../services/mode-architecture/live-worker.mjs';
 import {startWorker} from '../services/mode-architecture/live-screen.mjs';
 
-test('Only numeric cues reach the renderer, driver holds halo until fully closed, and takeover shuts effects off',async ()=>{
+test('Only numeric cues reach the renderer, the halo outlasts a single action, and takeover shuts effects off',async ()=>{
   let output='';
   const proc=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()});
   proc.stdin.on('data',bytes=>{output+=bytes;});
@@ -24,7 +24,7 @@ test('Only numeric cues reach the renderer, driver holds halo until fully closed
   };
   const service=startWorker({root:'fake',pointer:true,halo,forkImpl:()=>child});
   await service.run({op:'tool',tool:'click'});
-  // Background driver is still alive after the tool completes: halo must stay continuously held!
+  // Still held right after an action, so quick steps do not flicker; live-screen.test.mjs covers letting go.
   assert.equal(halo.held,true);
   assert.equal(output,'hold\nclick -53 91\n');
   service.stop();
@@ -34,7 +34,7 @@ test('Only numeric cues reach the renderer, driver holds halo until fully closed
   assert.equal(output,'hold\nclick -53 91\nstop\n');
 });
 
-test('Background driver releases halo cleanly only when the worker exits or hits idle shutdown',async ()=>{
+test('A driver that exits lets go of the halo at once',async ()=>{
   let output='';
   const proc=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()});
   proc.stdin.on('data',bytes=>{output+=bytes;});
@@ -50,7 +50,7 @@ test('Background driver releases halo cleanly only when the worker exits or hits
   await service.run({op:'tool',tool:'get_window_state'});
   assert.equal(halo.held,true);
   assert.equal(output,'hold\n');
-  // Driver process exits: halo finally releases cleanly.
+  // Driver process exits: halo releases cleanly.
   child.emit('exit',0);
   assert.equal(halo.held,false);
   assert.equal(output,'hold\nrelease\n');

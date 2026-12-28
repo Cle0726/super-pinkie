@@ -1236,8 +1236,8 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
         return toolResult(saved({...result, ...(known ? {known} : {}), ok: true, message:hint || message}));
       } catch (error) {
         const message=error instanceof Error ? error.message : 'App 浏览器调用失败，请检查后重试。';
-        return toolResult(failure(servers.backgroundOnly && /改用 browser 工具/.test(message)
-          ? '内置浏览器连接不可用，停止网页操作，不转系统浏览器或桌面。' : message));
+        return toolResult(failure(!inApp(servers.environment) && servers.backgroundOnly && /改用 browser 工具/.test(message)
+          ? '内置浏览器连接不可用，停止网页操作，不转系统浏览器或桌面。' : ownBrowserOnly(message, servers.environment)));
       }
     },
   };
@@ -1246,6 +1246,17 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
 // Keep lifecycle wiring beside its resources, with one new tool registration
 // in index.mjs. agent_end is a turn boundary, so never stop a preview there.
 export const ONE_BROWSER = '用 app_browser：用户的网站登录都存在碧琪自己的浏览器里，browser 会另开一个没有登录的窗口。open 打开网址，snapshot / read 看页面，click / type / fill 操作；要登录时请用户在那个窗口登一次，以后就一直在。';
+// 在 App 里（桌面版）只有这一个浏览器。它一时没连上也不能换成旧的 browser：那会另开一个没有登录的窗口。
+const BROWSER_AWAY = '碧琪自己的浏览器暂时没连上。先用 app_browser 的 status 再试一次；还是不行就告诉用户重启碧琪，不要改用 browser、系统浏览器或桌面操作代替。';
+const inApp = environment => environment?.PINKIE_BROWSER_DESK === '1';
+export function ownBrowserOnly(message, environment = process.env) {
+  return inApp(environment) && /browser 工具/.test(message) ? message.replace(/[，,；;。]?\s*(?:或|请|直接)*改用 browser 工具.*$/, '') + '。' + BROWSER_AWAY : message;
+}
+export function blockOldBrowser(toolName, environment = process.env) {
+  if (String(toolName || '').toLowerCase() !== 'browser') return undefined;
+  if (appBrowserAvailable(environment)) return {block: true, blockReason: ONE_BROWSER};
+  return inApp(environment) ? {block: true, blockReason: BROWSER_AWAY} : undefined;
+}
 export function registerAppBrowserLifecycle(api, options = {}) {
   const servers = new AppBrowserServers(options);
   // Only the authenticated agent route is background-only. Legacy host
@@ -1258,7 +1269,8 @@ export function registerAppBrowserLifecycle(api, options = {}) {
     });
   }
   // 登录只在 App 自己的浏览器里存一份。内核的 browser 会另开一个窗口、另一套登录，用户就得重登一遍。
-  api.on?.('before_tool_call', event => (String(event?.toolName || '').toLowerCase() === 'browser' && (servers.backgroundOnly || appBrowserAvailable(servers.environment)) ? {block: true, blockReason: ONE_BROWSER} : undefined));
+  api.on?.('before_tool_call', event => blockOldBrowser(event?.toolName, servers.environment) ??
+    (options.systemBrowser === true && String(event?.toolName || '').toLowerCase() === 'browser' ? {block: true, blockReason: ONE_BROWSER} : undefined));
   api.on?.('session_end', (event, ctx) => { servers.memory.flushSession(sessionOwner(ctx) || sessionOwner(event), true); return servers.cleanupSession(event, ctx); });
   // Turn end is when an unsaved, successful trail is kept for next time.
   api.on?.('agent_end', (event, ctx) => { try { servers.memory.flushSession(sessionOwner(ctx) || sessionOwner(event)); } catch {} });

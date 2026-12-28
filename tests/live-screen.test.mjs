@@ -452,3 +452,33 @@ test('manual handback invalidates outstanding input and reset denies queued requ
   assert.match(await old,/离开/);
   assert.equal(sent,1);
 });
+
+test('the “using the computer” strip is for whole-computer control, not for her own browser', async () => {
+  const held = new Set(), halo = {acquire: key => held.add(key), release: key => held.delete(key), cue: () => held.clear()};
+  const live = createLiveScreen({worker: {run: async () => ({}), stop() {}}, halo});
+  await live.gate('app_browser', {action: 'open'}, 's');
+  assert.equal(held.size, 0);
+  await live.gate('computer', {action: 'click'}, 's');
+  assert.equal(held.size, 1);
+  await live.gate('app_browser', {action: 'click'}, 's');
+  assert.equal(held.size, 0, 'same turn, back in the browser');
+  await live.gate('computer', {action: 'click'}, 's');
+  assert.equal(held.size, 1);
+});
+
+test('the strip goes away soon after the last computer action though the driver stays warm', async () => {
+  const held = new Set(), halo = {acquire: key => { held.add(key); return true; }, release: key => held.delete(key), cue() {}};
+  let child;
+  const worker = startWorker({root: 'x', pointer: true, halo, haloGraceMs: 30, forkImpl: () => {
+    const on = {};
+    return child = {on: (name, fn) => { on[name] = fn; }, send(job, done) { done(null); setImmediate(() => on.message({id: job.id, result: {}})); }, kill() { child.killed = true; }};
+  }});
+  await worker.run({op: 'tool', tool: 'click', args: {}});
+  assert.equal(held.size, 1);
+  await worker.run({op: 'tool', tool: 'click', args: {}});
+  assert.equal(held.size, 1, 'no flicker between two quick steps');
+  await new Promise(resolve => setTimeout(resolve, 90));
+  assert.equal(held.size, 0);
+  assert.equal(child.killed, undefined);
+  worker.stop();
+});
