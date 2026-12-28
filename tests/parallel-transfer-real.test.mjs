@@ -50,9 +50,12 @@ $f.add_Activated({[IO.File]::WriteAllText("$Dir\dest-took-focus","yes")})
 $panel=New-Object Windows.Controls.StackPanel
 $a=New-Object Windows.Controls.TextBox
 $b=New-Object Windows.Controls.TextBox
+$c=New-Object Windows.Controls.TextBox
+[Windows.Automation.AutomationProperties]::SetName($c,'Meeting room')
+$c.add_TextChanged({[IO.File]::AppendAllText("$Dir\adapted.txt",$c.Text+'|')})
 [Windows.Automation.AutomationProperties]::SetName($a,'Subject')
 [Windows.Automation.AutomationProperties]::SetName($b,'Venue')
-[void]$panel.Children.Add($a);[void]$panel.Children.Add($b);$f.Content=$panel
+[void]$panel.Children.Add($a);[void]$panel.Children.Add($b);[void]$panel.Children.Add($c);$f.Content=$panel
 $script:edits=0
 function Save-TestState {
   $script:edits++
@@ -117,7 +120,7 @@ test('WinForms catalog to separate WPF draft: actual SDK transfer, field readbac
         assert.equal(args.steps.length,1);
         assert.equal(args.steps[0].tool,'set_value');
         assert.equal(args.steps[0].args.delivery_mode,'background');
-        assert.ok(++writes<=2);
+        assert.ok(++writes<=3);
       }
       const reply=await worker.run({...job,args:{...args,session}},opts);
       assert.ok(!reply.images?.length);
@@ -125,6 +128,22 @@ test('WinForms catalog to separate WPF draft: actual SDK transfer, field readbac
       return reply;
     }};
     const computer=createCuaComputerTool({},undefined,{},driver);
+    const adapt=(aliases,preview_only)=>computer.execute('adapt',{action:'window_form',
+      arguments:{...pin(dst),preview_only,fields:[{name:'Room',aliases,value:'Lime 2'}]}});
+    const missing=await adapt([],false);
+    assert.equal(missing.details.reason,'missing');
+    assert.equal((await adapt(['Meeting room','Subject'],false)).details.reason,'ambiguous');
+    assert.equal(writes,0);
+    const planned=await adapt(['Meeting room'],true);
+    assert.equal(planned.isError,false,planned.details?.error);
+    assert.deepEqual(planned.details.plan,[{fieldIndex:1,state:'empty',choiceIndex:2}]);
+    assert.equal(writes,0);
+    const applied=await adapt(['Meeting room'],false);
+    assert.equal(applied.details.filled,1);
+    assert.equal((await adapt(['Meeting room'],false)).details.filled,0);
+    assert.equal(readFileSync(file('adapted.txt'),'utf8'),'Lime 2|');
+    assert.doesNotMatch(JSON.stringify([planned,applied]),/Lime|Meeting room/);
+    t.diagnostic('unlisted WPF window: missing and ambiguous 0 edits; alternate label preview -> 1 confirmed; repeat 0');
     const params={action:'window_transfer',arguments:{...pin(dst),source:pin(src),
       mapping:[{from:'Project',to:'Subject'},{from:'Location',to:'Venue'}]}};
     const first=await computer.execute('fixture',params);
@@ -135,7 +154,7 @@ test('WinForms catalog to separate WPF draft: actual SDK transfer, field readbac
     const again=await computer.execute('fixture',params);
     assert.equal(again.isError,false,again.details.error);
     assert.equal(again.details.filled,0);
-    assert.equal(writes,2);
+    assert.equal(writes,3);
     assert.equal(readFileSync(file('result.txt'),'utf8'),'Spring meeting|West Lake|2');
     check();
   });

@@ -55,6 +55,7 @@ const WINDOWS_GUIDE = [
   '填表模板 window_form：传入已核对的 pid、window_id、window_title 和 fields:[{name:"标题",value:"草稿"}]。精确定位空白 Edit，批量填写并回读；不覆盖已有内容，不提交，不能用于密码。',
   '4. 只操作已核对窗口内的控件或窗口截图坐标，禁止 target:desktop、前台回退、run_script、切换焦点、系统剪贴板。不主动启动软件，未打开时请用户先打开。',
   '5. 如果 background_unavailable，停下向用户说明。只读刷新可以核对是否已经生效，不重放已经执行的步骤。',
+  '陌生或改版表单：window_form 使用 preview_only:true 核对每个目标，字段可附 aliases（最多 3 个已核准同义名称，不要推测），plan.fieldIndex 是字段序号，choiceIndex 从原名 1 算起。只有唯一的 empty 可写，同值跳过，冲突或 unconfirmedIndex 只读核对，禁止重放。预览不代表写入授权。',
   '参数不确定时用 describe_tool（动作名放 arguments.name），全部动作用 list_tools，详细用法用 get_guide。',
   '哪些步骤要先问用户，按系统提示里的【授权】来；密码和验证码让用户自己输。',
 ].join('\n');
@@ -247,6 +248,8 @@ export function createCuaComputerTool(
         const deadline = Date.now() + timeout;
         if((action==='window_transfer'||action==='window_relay') && (params.outputFile!==undefined || !driver))
           throw Error('转填需要可用的 Windows 后台驱动，不支持另存文件。');
+        if(action==='window_form'&&params.arguments?.preview_only&&params.outputFile!==undefined)
+          throw Error('只读表单核对不接受另存文件。');
         const probe = prepareComputerSave(params, context?.workspaceDir);
         if(action==='chat_sheet'||action==='sheet_drafts'){
           if(!probe)throw Error('需要工作区内有效的输出文件名。');

@@ -66,7 +66,7 @@ function stepSummary(tool, params = {}) {
     if (action === 'window_status') return '核对窗口进度';
     if (action === 'window_relay') return args.preview_only?'预检三个窗口':'跨软件接力并核对草稿';
     if (action === 'window_transfer') return args.preview_only?'预检跨窗口字段':'后台转填并核对草稿';
-    if (action === 'window_form') return '填写并核对空白字段';
+    if (action === 'window_form') return args.preview_only?'只读核对字段对应关系':'填写并核对空白字段';
     if (action === 'verify_state') return '核验结果';
     if (action === 'click' || action === 'double_click') return '点击控件';
     if (action === 'type_text') return '输入文字';

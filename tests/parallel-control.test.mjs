@@ -631,3 +631,36 @@ test('an interrupted relay shows only a waiting frame after local pause or phone
     assert.equal(frame.source,'window');
   }
 });
+
+test('adaptive forms plan from actual controls without content, guessing or changing bindings mid-write',async()=>{
+  const first={name:'旧标题',aliases:['Subject'],value:'local'};
+  const city={name:'Town',aliases:['City'],value:'here'};
+  const fields=[first,city];
+  const params={...form,fields};
+  const town='- [2] Edit "City" [actions=[set_value]]';
+  const {jobs,execute}=scenario(row+'\n'+town,(_,calls,data)=>calls.length===3?
+    {data:{...data,tree_markdown:same+'\n'+town.replace('City','Town')}}:undefined);
+  const result=await execute('window_form',params);
+  assert.equal(result.isError,true);
+  assert.deepEqual([result.details.reason,result.details.fieldIndex,result.details.unconfirmedIndex],['changed',2,1]);
+  assert.deepEqual(jobs.map(j=>j.tool),['get_window_state','run_steps','get_window_state']);
+  const f=scenario(same+'\n'+town);
+  const plan=await f.execute('window_form',{...params,preview_only:true});
+  assert.deepEqual(plan.details.plan.map(r=>r.state),['same','empty']);
+  assert.doesNotMatch(JSON.stringify([plan,result]),/Subject|local|Town|City|here/);
+  assert.equal(f.jobs.length,1);
+  for(const patch of [{preview_only:'true'},{fields:[first,{...city,aliases:['Subject']}]},
+      {fields:[{...first,aliases:['密码']}]},{fields:[{...first,aliases:['a','b','c','d']}]},
+      {fields:[{...first,aliases:'B'}]},{fields:[{...first,submit:true}]}]){
+    const invalid=scenario(row);
+    assert.equal((await invalid.execute('window_form',{...params,...patch})).isError,true);
+    assert.equal(invalid.jobs.length,0);
+  }
+  const protectedLabel=scenario(row.replace('Subject','银行卡号').replace('actions=','id=Subject actions='));
+  assert.equal((await protectedLabel.execute('window_form',form)).details.reason,'unsupported');
+  for(const planner of [deskHintBlock,phonePlaybookBlock]){
+    const hint=planner('帮我在新版桌面软件里填表',{platform:'win32',isPhone:true,store:{list:()=>{throw Error('no old recipes');}}});
+    assert.match(hint,/preview_only:true/);
+    assert.doesNotMatch(hint,/run_flow/);
+  }
+});

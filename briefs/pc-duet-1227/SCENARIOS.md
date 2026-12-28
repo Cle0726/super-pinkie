@@ -55,3 +55,7 @@
 
 ## 网页草稿第三步没有收到回执
 在内置 app_browser 的 fast/template=draft 中，首读字段未到最多再定位一次。若第三格写入超时，recheck.fieldIndex 为 3；state=matched 表示只读复查时值相符，empty 表示当时为空，unavailable 表示无法确认。三种情况均停止，不自动重发或提交。written 统计得到成功回执且回读通过的实际操作，verified 是观察到与目标相符的字段数量。暂停、换目标或用户接管不补发请求。
+
+## 软件更新后字段换名
+用户确认 Room 和 Meeting room 是同一栏，已核对窗口身份后，window_form 的 fields 可传 [{name:'Room',aliases:['Meeting room'],value:'Lime 2'}]。第一次加 preview_only:true。plan 中 choiceIndex=2 表示唯一命中了第一个备选，empty 表示为空。已有值、重名、控件不支持或发生变化则报告位置，不填写。正式操作也重新读取，不能靠模糊匹配碰运气。若步骤部分完成，核对 unconfirmedIndex，不重发。
+- 已存流程遇到结构变化或操作结果未确认即转“待复核”。不删除记录，手机和电脑都不再推荐。用只读 ui 重新检查当前界面，重新验证正确步骤后才能保存替换；不要为保存流程重复产生业务副作用。

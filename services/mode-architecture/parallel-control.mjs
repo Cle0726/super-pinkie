@@ -270,6 +270,8 @@ export function controlPlan(prompt, platform = process.platform) {
   if (platform !== 'win32' || !(native || /窗口|微信|钉钉|飞书|剪映|达芬奇|Photoshop|Blender|\bqq\b|wps|excel|word|powerpoint|软件|控制电脑|操作电脑/i.test(text))) return;
   if(inspection)return {kind:'desktop',inspection:true,hint:'【Windows 只读核对】用 computer，'+inspection+
     ' probe 和 wait 需已核对的 pid、window_id 和完整 window_title；缺少能力或目标不清就停下，不执行已存流程。'+PARALLEL_NOTICE};
+  if(platform==='win32'&&/陌生|新版|改版|换了|改名|新软件|新程序|新界面/.test(instruction)&&/表单|填表|填写|填入/.test(instruction))
+    return {kind:'desktop',dedicated:true,hint:'【界面重新核对】先用 window_probe 确认当前窗口，传 window_form preview_only:true 制定只读计划，仅可传用户已确认的 aliases。重名、失效、已有内容或切换对象就停止；不要重放旧流程或已完成的步骤。'+PARALLEL_NOTICE};
   const task = /表单|填写|填入|填表|填好/.test(text) ? '按唯一标题与字段名用 window_form 一次填入并回读，不提交。' :
     /进度|完成了没|状态|报错|检查|盯着/.test(text) ? '查多个窗口用 window_status；单窗口可用 get_window_state，后续 since:"latest"，不点确认或关闭弹窗。' :
     /未读|消息|回复/.test(text) ? '先核对窗口、账号与对象，只读未读；仅在确认当前会话后用 window_form 填草稿，不按回车。' :
@@ -780,16 +782,26 @@ export async function windowRelay(driver,args,end,signal,stage,show=()=>{},owner
 // One model call: inspect, preflight ALL empty fields, write once, read back.
 // No submit button and no retries. Text from the edit controls stays local.
 export async function windowForm(driver,args,end,signal,stage) {
-  checkMode(args);
-  const {pid,window_id,window_title,fields}=args;
+  readArgs(args,['pid','window_id','window_title','fields','context_label','preview_only']);
+  const {pid,window_id,window_title,fields,preview_only:preview=false}=args;
   const target={pid,window_id};
   pinned(args);
-  if (typeof window_title!=='string' || !window_title.trim() || !Array.isArray(fields) ||
-      fields.length<1 || fields.length>12 || fields.some(f=>!record(f) ||
-        typeof f.name!=='string' || !f.name.trim() || f.name.length>100 ||
-        typeof f.value!=='string' || !f.value || f.value.length>2000 ||
-        transferRisk.test(f.name)))
-    refused('请给出已确认的完整窗口标题和 1–12 个非敏感字段。');
+  if(typeof preview!=='boolean'||!plainLabel(window_title,512)||!Array.isArray(fields)||!fields.length||fields.length>12)
+    refused('需要已确认的窗口标题、1–12 个字段，preview_only 必须是布尔值。');
+  const known=new Set();
+  const choices=fields.map(field=>{
+    if(!record(field)||Object.keys(field).some(k=>!['name','value','aliases'].includes(k))||
+        typeof field.value!=='string'||!field.value||field.value.length>2000||
+        field.aliases!==undefined&&(!Array.isArray(field.aliases)||field.aliases.length>3))
+      refused('需要名称、填写值和至多三个已确认的备选名称。');
+    const names=[field.name,...(field.aliases||[])];
+    for(const name of names){
+      if(!plainLabel(name,100)||name!==name.trim()||transferRisk.test(name)||known.has(name))
+        refused('字段和备选名称必须非敏感、不重复，不能猜测对应关系。');
+      known.add(name);
+    }
+    return names;
+  });
   const run=sessionDriver(driver,end,signal);
   const verify=contextCheck(args);
   const read=async()=>{
@@ -799,43 +811,60 @@ export async function windowForm(driver,args,end,signal,stage) {
     return items;
   };
   stage('locating','正在核对窗口和所有输入框…');
-  function inspect(items,locked){
-    const seen=new Set();
-    return fields.map((field,i)=>{
-      const e=exactControl(items,{op:'ui_set',type:'Edit',name:field.name});
-      if(!e.simpleEdit||transferRisk.test(e.id)||items.some(other=>other!==e&&other.token===e.token)||
-          seen.has(e.token)||(e.value!==field.value&&(e.value!==''||locked.has(i))))
-        refused('字段重复、受保护、内容已变化或不能完整读取，不覆盖。');
-      seen.add(e.token);
-      return e;
+  // Plan from the actual tree, not from an application's brand. Aliases
+  // are supplied by the caller, not inferred by fuzzy matching. Never undo
+  // a choice mid-batch, even if another allowed label takes its place.
+  const locked=new Set(),bindings=[];
+  const inspect=items=>{
+    const used=new Set(),cells=[];
+    const plan=choices.map((names,i)=>{
+      const row={fieldIndex:i+1};
+      const hits=items.filter(e=>e.type==='Edit'&&(names.includes(e.name)||names.includes(e.id)));
+      if(!hits.length)return {...row,state:'missing'};
+      const e=hits[0];
+      if(hits.length>1||used.has(e.token)||items.some(other=>other!==e&&other.token===e.token))
+        return {...row,state:'ambiguous'};
+      used.add(e.token);
+      if(!e.enabled||!e.simpleEdit||!e.actions.includes('set_value')||transferRisk.test(e.id)||transferRisk.test(e.name))
+        return {...row,state:'unsupported'};
+      if(bindings[i]&&(bindings[i].name!==e.name||bindings[i].id!==e.id))
+        return {...row,state:'changed'};
+      bindings[i]={name:e.name,id:e.id};
+      const state=e.value===fields[i].value?'same':locked.has(i)?'changed':e.value===''?'empty':'occupied';
+      cells[i]=e;
+      return {...row,state,choiceIndex:names.findIndex(n=>e.name===n||e.id===n)+1};
     });
-  }
-  const locked=new Set();
-  let cells=inspect(await read(),locked),filled=0,pending=-1;
+    return {plan,cells,blocked:plan.find(r=>r.state!=='same'&&r.state!=='empty')};
+  };
+  let filled=0,pending=-1,verified=0;
+  const fail=blocked=>({ok:false,action:'window_form',preview,submitted:false,
+    mayHaveExecuted:pending>=0||filled>0,filled,verified,
+    ...(pending>=0?{unconfirmedIndex:pending+1}:{}),
+    ...(blocked?{fieldIndex:blocked.fieldIndex,reason:blocked.state}:{}),
+    error:(blocked?'第 '+blocked.fieldIndex+' 项'+({missing:'未找到',ambiguous:'不唯一',unsupported:'不支持安全填写',
+      changed:'已变化',occupied:'已有其他内容'})[blocked.state]+'。':'')+
+      (pending>=0?'填写未完全确认，可能已有部分生效。':'')+'已停止，先只读检查，不重复填写或提交。'});
+  let view=inspect(await read());
   try{
     for(;;){
-      // Check every sibling before the next dispatch, including fields that
-      // initially matched. Accept application autofill only on exact equality.
+      const {plan,cells,blocked}=view;
+      if(blocked)return {...fail(blocked),plan};
       cells.forEach((e,i)=>{if(e.value===fields[i].value)locked.add(i);});
+      verified=locked.size;
+      if(pending>=0){filled++;pending=-1;}
       const i=cells.findIndex(e=>e.value==='');
-      if(i<0)break;
+      if(preview||i<0)return {ok:true,action:'window_form',verified,filled,submitted:false,
+        ...(preview?{preview,plan,remaining:fields.length-verified}:{})};
       pending=i;
       stage('typing','正在后台填写第 '+(i+1)+' 个字段…');
       const receipt=await run('run_steps',{...target,steps:[{tool:'set_value',
         args:{element_token:cells[i].token,value:fields[i].value}}]});
       if(receipt?.steps?.length!==1||receipt.steps[0].ok!==true)throw Error('receipt');
       locked.add(i);
-      filled++;
       stage('verifying','正在回读核对字段…');
-      cells=inspect(await read(),locked);
-      pending=-1;
+      view=inspect(await read());
     }
-  }catch{
-    return {ok:false,action:'window_form',submitted:false,mayHaveExecuted:pending>=0||filled>0,
-      ...(pending>=0?{fieldIndex:pending+1}:{}),
-      error:'填写未完全确认，可能已有部分生效。已停止，先只读检查，不重复填写或提交。'};
-  }
-  return {ok:true,action:'window_form',verified:fields.length,filled,submitted:false};
+  }catch{return fail();}
 }
 
 // Older PowerShell UIA providers can activate a WPF window even from
