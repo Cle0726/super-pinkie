@@ -10,6 +10,7 @@ import urllib.error
 SAMPLE = 128 * 1024
 SLOW_WINDOW = 30
 SLOW_RATE = 100 * 1024
+REQUEUE = 4 * 1024 * 1024
 MAX_PACKAGE = 2 * 1024 ** 3
 # Bound outstanding work even if the OS resolver ignores the socket timeout.
 _slots = threading.BoundedSemaphore(24)
@@ -267,6 +268,10 @@ def download(updater, metadata, destination, expected, progress, log, preferred=
         except (OSError, ValueError, EOFError, http.client.HTTPException) as exc:
             if isinstance(exc, urllib.error.HTTPError):
                 exc.close()
+            # Proxies often cut long transfers. One that moved the file forward may resume later;
+            # every requeue costs at least REQUEUE bytes of progress, so this still ends.
+            if partial.is_file() and partial.stat().st_size - offset >= REQUEUE:
+                sources.append(url)
             # Preserve an integrity error even if a later fallback is unreachable.
             if not isinstance(last, ValueError):
                 last = exc
