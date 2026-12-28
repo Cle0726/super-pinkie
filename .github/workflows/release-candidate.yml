@@ -359,7 +359,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:OLD_TAG -ne 'v2.5.56' -or (Get-Content VERSION -Raw).Trim() -ne '2.5.58') { throw 'Migration baseline requires an explicitly reviewed update for another release' }
+          if ($env:OLD_TAG -ne 'v2.5.56' -or (Get-Content VERSION -Raw).Trim() -ne '2.5.59') { throw 'Migration baseline requires an explicitly reviewed update for another release' }
           $root = Join-Path $env:RUNNER_TEMP 'pinkie-k5-migration'
           New-Item -ItemType Directory -Path $root | Out-Null
           gh release download $env:OLD_TAG -R "${{ github.repository }}" -p 'super-pinkie-windows-2.5.56-portable.zip' -D $root
@@ -449,7 +449,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:OLD_TAG -ne 'v2.5.56' -or (Get-Content VERSION -Raw).Trim() -ne '2.5.58') { throw 'One-file baseline requires review for another release' }
+          if ($env:OLD_TAG -ne 'v2.5.56' -or (Get-Content VERSION -Raw).Trim() -ne '2.5.59') { throw 'One-file baseline requires review for another release' }
           if ((git rev-parse --verify 'refs/tags/v2.5.56^{commit}') -ne 'b0b2c7b2a6a3c395a25d1618dafa2327392ba156') { throw 'Unexpected one-file baseline commit' }
           $dir = Join-Path $env:RUNNER_TEMP 'k5-onefile-inputs'
           New-Item -ItemType Directory -Path $dir | Out-Null
@@ -517,7 +517,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"
-          [[ "$OLD_TAG" == v2.5.56 && "$version" == 2.5.58 ]] || { echo 'Migration baseline requires review for another release' >&2; exit 1; }
+          [[ "$OLD_TAG" == v2.5.56 && "$version" == 2.5.59 ]] || { echo 'Migration baseline requires review for another release' >&2; exit 1; }
           root="$RUNNER_TEMP/k5-mac-migration"
           mkdir -- "$root"
           gh release download "$OLD_TAG" -R "$GITHUB_REPOSITORY" -p 'super-pinkie-macos-2.5.56.zip' -D "$root"
@@ -627,7 +627,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"
-          [[ "$OLD_TAG" == v2.5.56 && "$version" == 2.5.58 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$OLD_TAG" == v2.5.56 && "$version" == 2.5.59 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
           [[ "$PLATFORMS" == all || "$PLATFORMS" == windows ]]
           previous="$(git rev-parse --verify "refs/tags/$OLD_TAG^{commit}")"
           root="$RUNNER_TEMP/acceptance"
