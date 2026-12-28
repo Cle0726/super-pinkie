@@ -304,6 +304,11 @@ time.sleep(3); shot('7-control')
 press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ 交还')
 
 # 回复边写边显示：最后一句还没出来时，前面的已经在屏幕上。发布的内核带上这个改动以前只报告，不算失败。
+# 电脑画面收起时曾经闪退（弹簧冲成负的边距）。开着动效，展开、收起，再等它自己撤掉，App 得还在。
+if has('展开电脑'):
+    press('展开电脑'); time.sleep(1.5); press('收起电脑'); time.sleep(1.5)
+until(lambda: not has('展开电脑') and not has('收起电脑'), '电脑画面自己撤掉', 150)
+time.sleep(2); wait('让(?:碧琪| Pinkie )做点什么', '电脑画面撤掉以后 App 还在'); print('✓ 电脑画面收起，没有闪退')
 finish_clip(desk_clip)
 # 录屏时再走一遍首页上每天要做的动作，一步一停，事后能按帧切开。
 def find(pattern):
