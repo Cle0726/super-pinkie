@@ -29,11 +29,14 @@ test('macOS bundle gate runs after verified Core fetch and Chromium dependency s
   assert.match(installStep, /NODE_PATH=\$deps\/node_modules/);
 });
 
-test('macOS CI and WebKit jobs honor PINKIE_MAC_RUNS_ON with hosted macos-15 fallback', () => {
+test('macos-check honors PINKIE_MAC_RUNS_ON with hosted macos-15 fallback', () => {
   const ci = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
   const ciJob = ci.split('\n  macos-check:\n')[1].split(/\n  [\w-]+:\n/)[0];
   assert.match(ciJob, /^\s+runs-on:\s*\$\{\{\s*vars\.PINKIE_MAC_RUNS_ON\s*\|\|\s*'macos-15'\s*\}\}\s*$/m);
 
+  // macos-webkit.yml intentionally stays on hosted macos-15: on headless macOS 26
+  // self-hosted runners, WebKit native screenshots return 0 bytes and screencast
+  // frames do not arrive, and the 16-file WebKit suite is >3x slower than macos-15.
   const webkit = fs.readFileSync(path.join(root, '.github/workflows/macos-webkit.yml'), 'utf8');
-  assert.match(webkit, /^\s+runs-on:\s*\$\{\{\s*vars\.PINKIE_MAC_RUNS_ON\s*\|\|\s*'macos-15'\s*\}\}\s*$/m);
+  assert.match(webkit, /^\s+runs-on:\s*macos-15\s*$/m);
 });
