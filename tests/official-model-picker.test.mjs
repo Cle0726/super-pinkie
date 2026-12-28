@@ -229,3 +229,66 @@ test('desktop picker keeps official and own models apart and calls the one that 
   assert.equal(await pick('official', 'official/glm-5.2'), 'official/glm-5.2');
   assert.deepEqual(pageErrors, []);
 });
+
+test('desktop picker sorts models into categories by what they make', {timeout: 300_000}, async t => {
+  const installed = installRealControlUi();
+  let server, browser;
+  t.after(async () => {
+    try { await browser?.close(); } finally {
+      try { await server?.close(); } finally { installed.cleanup(); }
+    }
+  });
+  server = await startRealUiServer({controlUiDir: installed.controlUiDir, runDir: installed.runDir});
+  browser = await launchRealBrowser();
+  const {page, pageErrors} = await openRealScenePage(browser, server.origin, 'model-picker', 'day', {
+    initScript: () => {
+      const rows = [
+        {id: 'glm-5.2', provider: 'official', name: 'GLM 5.2'},
+        {id: 'gpt-5.2', provider: 'custom', name: 'GPT 5.2'},
+        {id: 'gpt-image-2', provider: 'official', name: 'GPT Image 2'},
+        {id: 'veo-3.1', provider: 'official', name: 'Veo 3.1'},
+        {id: 'tts-1', provider: 'custom', name: 'TTS 1'},
+      ];
+      Object.defineProperty(window, '__realHarnessModels', {get: () => rows, set() {}});
+    },
+  });
+  const menu = page.locator('details[open]').filter({has: page.locator('.pinkie-model-kinds')}).first();
+  const kind = name => menu.locator(`[data-pinkie-model-kind="${name}"]`);
+  const visible = () => menu.locator('.pinkie-fallback-catalog [data-chat-model-option]:visible')
+    .evaluateAll(rows => rows.map(row => row.dataset.chatModelOption).sort());
+  const note = menu.locator('.pinkie-model-kind-note');
+  await kind('chat').waitFor();
+  assert.deepEqual(await menu.locator('[data-pinkie-model-kind]').allTextContents(), ['对话', '图片生成', '视频生成', '语音']);
+  await menu.locator('[data-pinkie-model-filter="all"]').click();
+  assert.deepEqual(await visible(), ['custom/gpt-5.2', 'official/glm-5.2']);
+  assert.equal(await note.count(), 0);
+  await kind('image').click();
+  assert.deepEqual(await visible(), ['official/gpt-image-2']);
+  assert.equal(await note.isVisible(), true);
+  // The category row sits above the brand tabs and every label fits without scrolling.
+  const layout = await menu.locator('.pinkie-model-kinds').evaluate(bar => {
+    const box = bar.getBoundingClientRect(), tabs = [...bar.children].map(tab => tab.getBoundingClientRect());
+    const filters = bar.parentElement.querySelector('.pinkie-model-filters:not(.pinkie-model-kinds)').getBoundingClientRect();
+    const list = bar.parentElement.querySelector('.pinkie-fallback-catalog [data-chat-model-option]:not([hidden])').getBoundingClientRect();
+    const hint = bar.parentElement.querySelector('.pinkie-model-kind-note').getBoundingClientRect();
+    return {
+      bar: [box.width, box.height].map(Math.round), tabs: tabs.map(tab => [tab.left - box.left, tab.width, tab.height].map(Math.round)),
+      overflow: bar.scrollWidth - bar.clientWidth, noteHeight: Math.round(hint.height),
+      order: box.bottom <= hint.top + 1 && hint.bottom <= filters.top + 1 && filters.bottom <= list.top + 1,
+    };
+  });
+  t.diagnostic(`category layout ${JSON.stringify(layout)}`);
+  assert.equal(layout.order, true, JSON.stringify(layout));
+  assert.ok(layout.overflow <= 1, JSON.stringify(layout));
+  await kind('video').click();
+  assert.deepEqual(await visible(), ['official/veo-3.1']);
+  await kind('voice').click();
+  assert.deepEqual(await visible(), ['custom/tts-1']);
+  await menu.locator('.chat-controls__model-search:visible').fill('gpt');
+  assert.deepEqual(await visible(), ['custom/gpt-5.2', 'official/gpt-image-2']);
+  await menu.locator('.chat-controls__model-search:visible').fill('');
+  await kind('chat').click();
+  await menu.locator('[data-pinkie-model-filter="official"]').click();
+  assert.deepEqual(await visible(), ['official/glm-5.2']);
+  assert.deepEqual(pageErrors, []);
+});

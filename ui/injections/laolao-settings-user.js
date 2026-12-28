@@ -1232,12 +1232,12 @@
       || "由碧琪自动选择";
   }
   function buildModelChoices(catalogApi) {
-    const split = state.models.some((model) => model.provider === "official") && state.models.some((model) => model.provider !== "official"), groupOf = (model) => split && model.provider === "official" ? "官方模型" : catalogApi.group(model);
-    const groups = [...new Set(state.models.map(groupOf))].sort((a, b) => (b === "官方模型") - (a === "官方模型")); // 官方模型单独一组，排最前
+    const kinds = window.Pinkie?.modelKinds, media = (model) => { const kind = kinds?.of(`${model.provider}/${model.id}`, model.name); return kind && kind !== "chat" ? kinds.label(kind) : ""; }, split = state.models.some((model) => model.provider === "official") && state.models.some((model) => model.provider !== "official"), groupOf = (model) => media(model) || (split && model.provider === "official" ? "官方模型" : catalogApi.group(model)), rank = new Map(state.models.map((model) => [groupOf(model), media(model) ? 2 : 1])).set("官方模型", 0);
+    const groups = [...new Set(state.models.map(groupOf))].sort((a, b) => rank.get(a) - rank.get(b)); // 官方模型单独一组排最前，生图、视频、语音等各自成组排最后
     state.brandButtons.length = 0; state.modelChoices.length = 0; for (const box of [state.modelMenu?.firstElementChild, state.modelList]) while (box?.lastChild) box.removeChild(box.lastChild);
     for (const group of groups) {
       const sample = state.models.find((model) => groupOf(model) === group);
-      const brand = group === "官方模型" ? "official" : catalogApi.brand(sample?.provider, sample?.id) || "crossmodel";
+      const brand = group === "官方模型" ? "official" : rank.get(group) === 2 ? "kind" : catalogApi.brand(sample?.provider, sample?.id) || "crossmodel";
       const tab = button(group, "pinkie-user-settings__brand", state.modelMenu.firstElementChild, () => activateModelGroup(group));
       tab.dataset.brand = brand;
       tab.setAttribute("aria-pressed", "false");

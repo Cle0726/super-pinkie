@@ -1,0 +1,12 @@
+/* 选模型页分类栏下的一句说明（laolao-model-kinds.js）。分类栏本身沿用 .pinkie-model-filters 的样式。 */
+.chat-controls__model .pinkie-model-kind-note,
+.chat-controls__model-picker .pinkie-model-kind-note {
+  flex: 0 0 auto;
+  margin: 0 6px 6px;
+  color: var(--model-muted);
+  font: 400 12px/1.5 var(--cle-sans, system-ui, sans-serif);
+}
+.chat-controls__model[data-pinkie-picker-view="effort"] .pinkie-model-kind-note,
+.chat-controls__model-picker[data-pinkie-picker-view="effort"] .pinkie-model-kind-note {
+  display: none;
+}

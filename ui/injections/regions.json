@@ -73,7 +73,7 @@
       "allowedCrossRegionCss": [],
       "files": [
         "laolao-model-picker.css",
-        "laolao-model-picker.js"
+        "laolao-model-picker.js", "laolao-model-kinds.css", "laolao-model-kinds.js"
       ]
     },
     {

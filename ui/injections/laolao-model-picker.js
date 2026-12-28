@@ -741,7 +741,7 @@
     releasePopupLayout(details);
     if (details?.dataset) details.dataset.pinkiePickerView = "model";
     const surface = surfaceStates.get(details);
-    if (surface) { surface.brand = "common"; const search = surface.menu.querySelector?.(".chat-controls__model-search"); if (search) search.value = ""; }
+    if (surface) { surface.brand = "common"; surface.kind = ""; const search = surface.menu.querySelector?.(".chat-controls__model-search"); if (search) search.value = ""; }
     effortTriggers.get(details)?.setAttribute("aria-expanded", "false");
     const timer = autoSaveTimers.get(details);
     if (timer !== undefined) window.clearTimeout?.(timer);
@@ -895,7 +895,7 @@
     }
     if (view === "model") {
       const surface = surfaceStates.get(details);
-      if (surface) { surface.brand = "common"; const search = surface.menu.querySelector?.(".chat-controls__model-search"); if (search) search.value = ""; }
+      if (surface) { surface.brand = "common"; surface.kind = ""; const search = surface.menu.querySelector?.(".chat-controls__model-search"); if (search) search.value = ""; }
     }
     details.dataset.pinkiePickerView = view;
     details.dataset.pinkieModelsOpen = view === "model" ? "1" : "0";
@@ -1499,11 +1499,12 @@
       const context = meta.match(/(?:^|\s|·)(\d+(?:\.\d+)?\s*[kmb])(?:\b|$)/i)?.[1]?.replace(/\s/g, "") || formatModelContext(row.dataset.pinkieCatalogContext);
       if (row.dataset.pinkieContext !== context) row.dataset.pinkieContext = context;
     }
-    const named = rows.filter(row => row.getAttribute("aria-selected") === "true" || !unnamedModel(row.getAttribute("data-chat-model-option") || "")).length;
-    const official = (row) => String(row.getAttribute("data-chat-model-option")).startsWith("official/"), officialCount = rows.filter(official).length; // 官方单独一个标签，两边都有时品牌标签只放自己的
+    const query = search.value.trim().toLocaleLowerCase();
+    const scope = rows.filter(window.Pinkie?.modelKinds?.render({menu, before: state.bar || browser, rows, state, query, redraw: () => syncCatalogSurface(details, menu, browser)}) || Boolean); // 先按用途分类（laolao-model-kinds.js），下面的标签只算当前分类
+    const named = scope.filter(row => row.getAttribute("aria-selected") === "true" || !unnamedModel(row.getAttribute("data-chat-model-option") || "")).length;
+    const official = (row) => String(row.getAttribute("data-chat-model-option")).startsWith("official/"), officialCount = scope.filter(official).length; // 官方单独一个标签，两边都有时品牌标签只放自己的
     const split = officialCount > 0 && named > officialCount, fixed = officialCount ? ["common", "official", "all"] : ["common", "all"];
-    const inBrand = (row, brand) => row.dataset.pinkieBrand === brand && !(split && official(row));
-    const brands = SURFACE_BRANDS.filter((brand) => rows.some((row) => inBrand(row, brand)));
+    const inBrand = (row, brand) => row.dataset.pinkieBrand === brand && !(split && official(row)), brands = SURFACE_BRANDS.filter((brand) => scope.some((row) => inBrand(row, brand)));
     if (!fixed.includes(state.brand) && !brands.includes(state.brand)) state.brand = "common";
     if (!state.bar?.isConnected) {
       state.bar = document.createElement("div");
@@ -1530,7 +1531,6 @@
       }
       state.bar.replaceChildren(fragment);
     }
-    const query = search.value.trim().toLocaleLowerCase();
     const selected = rows.find(row => row.getAttribute("aria-selected") === "true");
     const selectedValue = selected?.getAttribute("data-chat-model-option");
     const normalize = value => rows.find(row => row.getAttribute("data-chat-model-option") === value
@@ -1559,7 +1559,7 @@
       const included = state.brand === "all" || (state.brand === "common"
         ? Boolean(query) || common.has(row.getAttribute("data-chat-model-option")) : state.brand === "official" ? official(row) : inBrand(row, state.brand));
       const unnamed = row !== selected && unnamedModel(value);
-      const hidden = unnamed || !included || Boolean(query && !haystack.includes(query));
+      const hidden = unnamed || !included || !scope.includes(row) || Boolean(query && !haystack.includes(query));
       if (row.hidden !== hidden) row.hidden = hidden;
       if (row.hasAttribute("data-pinkie-filter-hidden") !== hidden) row.toggleAttribute("data-pinkie-filter-hidden", hidden);
       if (!hidden) visible += 1;
