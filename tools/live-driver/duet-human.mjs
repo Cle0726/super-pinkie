@@ -1,5 +1,6 @@
-// Opt-in Windows lab. A is operated by a human, B is the sole SDK target.
-// Do not automate A: the smoke mode never opens it or simulates user input.
+// 本机仅真人或离屏检查。只有托管 runner 上的 --cloud 可启动独立输入进程。
+const cloud=process.argv[2]==='--cloud';
+if(cloud&&(process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'))throw Error('Hosted Actions only');
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
@@ -9,13 +10,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {duetResult} from './duet-result.mjs';
+import {cloudResult} from './duet-cloud-result.mjs';
 import {createHalo} from '../../services/mode-architecture/windows-halo.mjs';
 import {startWorker,createLiveScreen} from '../../services/mode-architecture/live-screen.mjs';
 import {createCuaComputerTool} from '../../services/mode-architecture/computer-tool.mjs';
 
 const sustained=process.argv[2]==='--track-check-long';
 const checkTrack=sustained||process.argv[2]==='--track-check';
-const track=checkTrack||process.argv[2]==='--track';
+const track=cloud||checkTrack||process.argv[2]==='--track';
 const smoke=process.argv[2]==='--smoke'||checkTrack, mouseOnly=process.argv[2]==='--mouse';
 const root=process.env.PINKIE_PARALLEL_TEST_ROOT;
 if(process.platform!=='win32' ||
@@ -23,6 +25,8 @@ if(process.platform!=='win32' ||
   throw Error('Windows + PINKIE_PARALLEL_TEST_ROOT (isolated driver package.json) + --smoke, --mouse, --human, --track-check, --track-check-long or --track required');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'duet-'));
 let renderer,child,state,closed=false,paused=false;
+let sender,drag;
+const proof=(name,object)=>fs.writeFileSync(path.join('proof',name),JSON.stringify(object,null,2));
 // Isolated preflight borrows the test-only renderer, whose drawing guard
 // aborts if any layer intersects the actual desktop.
 const halo=checkTrack ? (await import('../../tests/fixtures/duet-halo.mjs')).haloLab({after(){}}).halo :
@@ -32,6 +36,7 @@ const live=createLiveScreen({halo,worker:{stop(){}},interrupt:()=>{paused=true;d
 const computer=createCuaComputerTool({},undefined,{},driver);
 const signal=name=>fs.writeFileSync(path.join(dir,name),'');
 function check(){
+  if(sender && sender.exitCode!==null && sender.exitCode!==0)throw Error('input process failed');
   if (closed || paused || state?.state==='interrupted' || state?.activated || state?.badField || state?.rendererForeground)
     throw Error('Test stopped: closed, paused, target activation or invalid background result');
 }
@@ -52,7 +57,7 @@ try {
   if(track)fs.writeFileSync(path.join(dir,'duet-track.ps1'),'\ufeff'+fs.readFileSync(new URL('./duet-track.ps1',import.meta.url),'utf8'));
   const title='Duet-'+randomUUID();
   child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','Bypass',
-    '-File',file,dir,title,String(renderer),smoke?'1':'0',mouseOnly?'1':'0',track?'1':'0'],{windowsHide:true,stdio:['ignore','pipe','inherit']});
+    '-File',file,dir,title,String(renderer),smoke?'1':'0',mouseOnly?'1':'0',track?'1':'0',cloud?'1':'0'],{windowsHide:true,stdio:['ignore','pipe','inherit']});
   child.once('exit',()=>{closed=true;});
   createInterface({input:child.stdout}).on('line',line=>{
     try{
@@ -84,6 +89,11 @@ try {
   };
   await controls();await sleep(250);signal('armed');
   await until(()=>state.state==='running');
+  if(cloud){
+    sender=spawn('powershell.exe',['-NoProfile','-NonInteractive','-STA','-File',
+      fileURLToPath(new URL('./cloud-input.ps1',import.meta.url)),dir],{windowsHide:true,stdio:'inherit'});
+    await until(()=>fs.existsSync(path.join(dir,'received.txt')),15000);
+  }
   const rounds=sustained?20:checkTrack?4:smoke?3:20;
   let scrolls=0;
   const scroll=async i=>{
@@ -100,7 +110,9 @@ try {
   };
   let visualReceipts=0,priorPoint;
   for(let i=1;i<=rounds;i++){
-    await sleep(smoke?250:mouseOnly?600:980);check();
+    if(cloud)signal('round-'+i);
+    if(cloud&&i===10)drag=await (await import('./cloud-drag.mjs')).backgroundDrag(computer,until);
+    await sleep(cloud?230:smoke?250:mouseOnly?600:980);check();
     const token=await controls();
     check();
     if(state.round!==i-1)throw Error('Unexpected prior clicks');
@@ -124,28 +136,40 @@ try {
       }
     }
     if(track)await scroll(i);
+    if(cloud)await until(()=>fs.existsSync(path.join(dir,'sent-'+i)));
     if(i%5===0)console.log('confirmed background rounds:',i);
   }
   // Include a real inter-call wait longer than the former idle fade threshold.
   await sleep(smoke?2000:3000);
+  if(cloud){
+    signal('finish');
+    await until(()=>sender.exitCode!==null);
+    check();
+    await sleep(200);
+    fs.copyFileSync(path.join(dir,'received.txt'),'proof/received.txt');
+  }
   if(!smoke && !mouseOnly && !track)await until(()=>state.correct,30000);
   check();signal('done');await until(()=>state.state==='done');
   const {hwnd,...stats}=state;
   if(mouseOnly)delete stats.fieldBlur;
   const counts={mode:process.argv[2].slice(2),...stats,roundsWithPoint:visualReceipts};
-  const report=duetResult(counts);
+  const report=cloud?cloudResult(counts,fs.readFileSync('proof/sent.txt','utf8'),
+    fs.readFileSync('proof/received.txt','utf8'),drag):duetResult(counts);
+  if(cloud)proof('input.json',{...counts,...report});
   console.log(JSON.stringify({...counts,...report}));
   if(!report.passed)process.exitCode=1;
   live.turnEnded('duet-test');await until(()=>closed,5000);
 } catch(e) {
+  if(cloud)proof('input.json',{simulated:true,passed:false,error:e.message,state,drag});
   console.error(e.message);
   if(state){const {hwnd,...stats}=state;console.log(JSON.stringify({mode:process.argv[2].slice(2),...stats,incomplete:true}));}
   process.exitCode=1;
-  if(!smoke && !closed && state && state.state!=='ready'){
+  if(!cloud && !smoke && !closed && state && state.state!=='ready'){
     live.turnEnded('duet-test');driver.stop();halo.close();signal('stopped');
     for(let i=0;i<150 && !closed;i++)await sleep(200);
   }
 } finally {
+  if(sender?.exitCode===null)sender.kill();
   if(!closed && child){signal('cancel');await sleep(300);if(!closed)child.kill();}
   live.turnEnded('duet-test');driver.stop();halo.close();
   fs.rmSync(dir,{recursive:true,force:true,maxRetries:5});

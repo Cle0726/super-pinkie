@@ -9,6 +9,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 public static class DuetTrack {
+    [DllImport("user32.dll")] static extern IntPtr GetMessageExtraInfo();
+    public static string CloudPath;
     [DllImport("user32.dll")] static extern uint GetMessagePos();
     [StructLayout(LayoutKind.Sequential)] struct XY {public int x,y;}
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref XY pt);
@@ -19,6 +21,14 @@ public static class DuetTrack {
     static int X(IntPtr p){return (short)(p.ToInt64()&65535);}
     static int Y(IntPtr p){return (short)((p.ToInt64()>>16)&65535);}
     static IntPtr ObserveA(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled) {
+        if(CloudPath!=null && msg==0x200){
+            long id=GetMessageExtraInfo().ToInt64()-0x51A00000;
+            if(id>0 && id<100000){
+                var p=new XY{x=X(l),y=Y(l)};
+                if(!ClientToScreen(h,ref p))Invalid++;
+                else System.IO.File.AppendAllText(CloudPath,"move "+id+" "+p.x+" "+p.y+"\n");
+            }
+        }
         if(Dragging && msg==0x200 && (w.ToInt64()&1)!=0){
             var at=new XY{x=X(l),y=Y(l)};
             uint pos=GetMessagePos();

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {writeFileSync} from 'node:fs';
 import {createWorker} from '../services/mode-architecture/live-worker.mjs';
 
 const root=process.env.PINKIE_PARALLEL_TEST_ROOT;
@@ -8,6 +9,7 @@ test('phone JPEG: keep a single visible hotspot at all four corners, including c
  {skip:!root,timeout:30000},async t=>{
   const photon=createRequire(root)('@silvia-odwyer/photon-node');
   let count=0;
+  const evidence=[];
   // Never capture a monitor: both inputs are in-memory solids.
   for(const bg of [0,64,128,192,255]){
     const rgba=new Uint8Array(640*360*4).fill(bg);
@@ -46,6 +48,12 @@ test('phone JPEG: keep a single visible hotspot at all four corners, including c
             visible++;near=Math.min(near,dist);far=Math.max(far,dist);
           }
           const label=JSON.stringify({bg,focus,maxEdge,right,bottom,visible,near,far});
+          if(process.env.DUET_FRAME_PROOF==='1'&&process.env.GITHUB_ACTIONS==='true'){
+            const file='projection-'+count+'.jpg';
+            writeFileSync('proof/'+file,Buffer.from(got.data,'base64'));
+            evidence.push({file,bg,focus,maxEdge,right,bottom,visible,near,far});
+            writeFileSync('proof/projections.json',JSON.stringify(evidence,null,2));
+          }
           assert.ok(visible>=20&&near<=3&&far<=23,label);
           count++;
         }

@@ -1,4 +1,5 @@
-param([string]$Dir,[string]$Title,[int]$Renderer,[int]$Smoke,[int]$MouseOnly,[int]$Track=0)
+param([string]$Dir,[string]$Title,[int]$Renderer,[int]$Smoke,[int]$MouseOnly,[int]$Track=0,[int]$Cloud=0)
+if($Cloud -and ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted')){throw 'Hosted Actions only'}
 # Input text is confined to the fixture. In opt-in switching mode count
 # movement and window changes only, without saving coordinates or identities.
 $ErrorActionPreference='Stop'
@@ -135,6 +136,15 @@ foreach($c in @($desc,$field,$save)){[void]$stack.Children.Add($c)}
 $b.Content=$stack
 if($Track){
     . "$PSScriptRoot\duet-track.ps1"
+    $selection=$edit
+    if($Cloud){
+        [DuetTrack]::CloudPath="$Dir\received.txt"
+        $edit.Text=''
+        $selection=New-Object Windows.Controls.TextBox
+        $selection.Text='保持选中';$selection.IsReadOnly=$true;$selection.Focusable=$false
+        $selection.IsInactiveSelectionHighlightEnabled=$true
+        [void]$edit.Parent.Children.Add($selection)
+    }
     $script:selectionErrors=0;$script:wheelRounds=0;$script:dragRounds=0
     $script:lastWheel=0;$script:lastDrag=0
 }
@@ -203,7 +213,7 @@ $start.Add_Click({
  $start.Content='测试准备中';$status.Text='正在核验后台窗口与常驻指针…'
  if(!$MouseOnly){[void]$edit.Focus()}
  if(!$b.IsVisible){$b.Show()}
- if($Track){$edit.SelectAll()}
+ if($Track){$selection.SelectAll()}
 })
 function Report {
  # No contents, raw coordinates or individual keystrokes are returned.
@@ -241,8 +251,14 @@ $t.Add_Tick({
  if($script:state -eq 'arming' -and [IO.File]::Exists("$Dir\armed")){
     $script:clip=[DuetWindows]::GetClipboardSequenceNumber()
     $script:state='running';$clock.Start()
-    if(!$Smoke){$edit.IsReadOnly=[bool]($MouseOnly -or $Track);$start.Content='正在测试，结束时会自动提示'}
+    if(!$Smoke){$edit.IsReadOnly=[bool]($MouseOnly -or ($Track -and !$Cloud));$start.Content='正在测试，结束时会自动提示'}
     if($Track){$pad.IsEnabled=$true;$script:offset=0}
+    if($Cloud){
+        $a.UpdateLayout()
+        $p=$pad.PointToScreen([Windows.Point]::new(36,55))
+        $q=$pad.PointToScreen([Windows.Point]::new(($pad.ActualWidth-36),55))
+        [IO.File]::WriteAllText("$Dir\area",(@($user.Handle.ToInt64(),[int]$p.X,[int]$q.X,[int]$p.Y) -join ' '))
+    }
  }
  if($script:state -eq 'running'){
    if(!$Smoke) {
@@ -259,8 +275,8 @@ $t.Add_Tick({
    if($script:clip -ne [DuetWindows]::GetClipboardSequenceNumber()){$script:copied=$true}
    $script:samples++
    if($Renderer -gt 0 -and ![DuetWindows]::Layers($Renderer,($script:round -eq 20 -and ($clock.ElapsedMilliseconds-$script:lastClick) -gt 700))){$script:gaps++}
-   if($Track -and !$Smoke -and $edit.SelectedText -cne '保持选中'){$script:selectionErrors++}
-   $script:valid=if($MouseOnly -or $Track){$null}else{($edit.Text -ceq '12345123451234512345')}
+   if($Track -and !$Smoke -and $selection.SelectedText -cne '保持选中'){$script:selectionErrors++}
+   $script:valid=if($MouseOnly -or ($Track -and !$Cloud)){$null}else{($edit.Text -ceq '12345123451234512345')}
    if($script:rendererSeen -or $script:activated -or $script:badField){$script:state='interrupted'}
    elseif($Track){
       Show-TrackStep
@@ -293,5 +309,9 @@ $a.Add_Closed({if(!$app.Dispatcher.HasShutdownStarted){$app.Shutdown()}});$b.Add
 [DuetWindows]::PassiveFixture($win.EnsureHandle())
 if($Track){[DuetTrack]::Setup($user.EnsureHandle(),$win.Handle,$pad,$trackPanel.FindName('knob'),$trackPanel.FindName('totals'))}
 if(!$Smoke){$a.Show()}else{$b.Show();$script:state='arming'}
+if($Cloud){
+    if(!$a.Activate()){throw 'No interactive desktop'}
+    $start.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+}
 $t.Start()
 [void]$app.Run()
