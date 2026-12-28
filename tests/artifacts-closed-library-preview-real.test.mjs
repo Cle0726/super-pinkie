@@ -77,6 +77,8 @@ test('关闭作品库使尚未返回的卡片预览失效', {timeout: 120_000}, 
             await library.locator('[data-artifact-id="synthetic"]').click();
           } else if (keyboard) {
             await entry.focus(); await page.keyboard.press('Enter');
+            // 作品库打开后下一拍会把焦点放进搜索框；不等它，焦点会从卡片上被抢走，回车就落空。
+            await page.waitForFunction(() => document.activeElement?.matches('[role="dialog"] input'));
             await library.locator('[data-artifact-id="synthetic"]').focus();
             await page.keyboard.press('Enter');
           } else {
