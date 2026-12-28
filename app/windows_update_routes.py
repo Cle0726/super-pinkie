@@ -8,6 +8,8 @@ import time
 import urllib.error
 
 SAMPLE = 128 * 1024
+SLOW_WINDOW = 30
+SLOW_RATE = 100 * 1024
 MAX_PACKAGE = 2 * 1024 ** 3
 # Bound outstanding work even if the OS resolver ignores the socket timeout.
 _slots = threading.BoundedSemaphore(24)
@@ -22,6 +24,8 @@ def race(items, probe, budget, grace, usable):
         try:
             value = probe(item)
         except Exception as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
             value = exc
         finally:
             _slots.release()
@@ -40,6 +44,23 @@ def race(items, probe, budget, grace, usable):
         yield item, value, elapsed
         if not isinstance(value, Exception) and usable(value):
             deadline = min(deadline, time.monotonic() + grace)
+
+
+def signed_offer(updater, force, route, parse, version_key, verify):
+    """All release channels use the same verified offer. Never fall back to unsigned API data."""
+    if force or updater.latest is None or time.monotonic() - updater.last_checked >= 7200:
+        selected, _ = check(updater, parse, version_key, verify)
+        if not selected:
+            return {"available": False, "supported": True, "currentVersion": updater.current_version,
+                    "temporaryError": True, "allRoutes": True, "message": "暂时拿不到有效的更新清单，稍后再试。"}
+        previous = updater.latest
+        if (previous and previous.get("available") and
+                version_key(previous["version"]) > version_key(selected.get("version", updater.current_version)) and
+                version_key(previous["version"]) > version_key(updater.current_version)):
+            selected = previous  # A lagging cache cannot roll a confirmed offer back.
+        updater.last_checked = time.monotonic()
+        updater.latest = selected
+    return {**updater.latest, "route": route or "official", "allRoutes": True}
 
 
 def check(updater, parse, version_key, verify):
@@ -64,7 +85,7 @@ def select_manifest(updater, parse, version_key, verify):
     def found(_):
         return best is not None and best[0] > current
 
-    for route, manifest, _ in race(updater.mirrors, read, 20, .85, found):
+    for route, manifest, _ in race(updater.mirrors, read, 20, 3 if verify else .85, found):
         if isinstance(manifest, Exception):
             missing |= isinstance(manifest, urllib.error.HTTPError) and manifest.code == 404
             continue
@@ -105,17 +126,25 @@ def validate_response(status, headers, declared, match, maximum):
         if declared is not None and declared != int(match[2]) - int(match[1]) + 1:
             raise ValueError("range length mismatch")
     total = int(match[3]) if status == 206 else declared
-    if maximum < MAX_PACKAGE and total is not None and total != maximum:
+    if total is not None and total != maximum:
         raise ValueError("response size differs from signed manifest")
 
 
-def rank_sources(updater, metadata, size):
+def rank_sources(updater, metadata, size, preferred=None):
     """Time identical fixed-size ranges; never write sampled bytes to the update."""
     urls = [metadata["executableUrl"]]
-    urls.extend(route["asset"](metadata["version"], metadata["name"]) for route in updater.mirrors)
+    official = set()
+    for route in updater.mirrors:
+        url = route["asset"](metadata["version"], metadata["name"])
+        urls.append(url)
+        if route.get("official"):
+            official.add(url)
     urls = list(dict.fromkeys(urls))[:10]
     if len(urls) < 2:
         return urls
+
+    def chosen(url):
+        return preferred in ("official", "mirror") and (url in official) == (preferred == "official")
 
     def sample(url):
         req = updater._request(url)
@@ -123,6 +152,8 @@ def rank_sources(updater, metadata, size):
         with updater.opener(req, timeout=10) as response:
             status = getattr(response, "status", None)
             headers = getattr(response, "headers", {}) or {}
+            if "text/html" in headers.get("Content-Type", "").lower():
+                return False
             if status == 206:
                 match = re.fullmatch(rf"bytes 0-{SAMPLE - 1}/(\d+)", headers.get("Content-Range", ""))
                 if not match or (size and int(match[1]) != size):
@@ -130,17 +161,54 @@ def rank_sources(updater, metadata, size):
             elif status != 200 or (size and headers.get("Content-Length") != str(size)):
                 return False
             data = response.read(SAMPLE)
-            return len(data) == SAMPLE and data.startswith(b"PK" if metadata["portable"] else b"MZ")
+            return url if len(data) == SAMPLE and data.startswith(b"PK" if metadata["portable"] else b"MZ") else None
 
     speeds = {}
-    for url, ok, elapsed in race(urls, sample, 11, .45, bool):
-        if ok is True:
+    def sufficient(url):
+        return bool(url) and (not preferred or chosen(url))
+
+    for url, ok, elapsed in race(urls, sample, 11, .45, sufficient):
+        if ok == url:
             speeds[url] = elapsed
-    # Keep non-Range servers as last resorts. A probe never authorizes installation.
-    return sorted(urls, key=lambda url: speeds.get(url, float("inf")))
+    # Keep failed probes as last resorts. A probe never authorizes installation.
+    def priority(url):
+        return url not in speeds, not chosen(url), speeds.get(url, float("inf"))
+    return sorted(urls, key=priority)
 
 
-def download(updater, metadata, destination, expected, progress, log):
+def faster_resume(updater, alternatives, offset, size, rate):
+    """Measure fresh throughput at the resume point. No Range support, no proactive switch."""
+    end = min(size, offset + 4 * SAMPLE) - 1
+    if end - offset < SAMPLE:
+        return None
+
+    def sample(url):
+        req = updater._request(url)
+        req.add_header("Range", f"bytes={offset}-{end}")
+        started = time.monotonic()
+        with updater.opener(req, timeout=5) as response:
+            if (response.status != 206 or response.headers.get("Content-Range") != f"bytes {offset}-{end}/{size}"
+                    or "text/html" in response.headers.get("Content-Type", "").lower()):
+                return False
+            length = end - offset + 1
+            data = response.read(length)
+            elapsed = max(.001, time.monotonic() - started)
+            return len(data) == length and length / elapsed >= max(2 * rate, 1.5 * SLOW_RATE)
+
+    for url, ok, _ in race(alternatives, sample, 6, 0, bool):
+        if ok is True:
+            return url
+
+
+class SlowSource(Exception):
+    pass
+
+
+class ResumeUnsupported(ValueError):
+    pass
+
+
+def download(updater, metadata, destination, expected, progress, log, preferred=None):
     size = metadata.get("signedManifest", {}).get("assets", {}).get(metadata["name"], {}).get("size")
     if type(size) is not int or not 0 < size <= MAX_PACKAGE:
         raise ValueError("invalid signed package size")
@@ -150,27 +218,57 @@ def download(updater, metadata, destination, expected, progress, log):
             partial.replace(destination)
             return
         partial.unlink()
-    sources = rank_sources(updater, metadata, size)
+    sources = rank_sources(updater, metadata, size, preferred)
     # One bounded pass; allow a clean retry if a corrupt prefix was resumed.
     last = None
     retried = False
-    for url in sources:
-        resumed = partial.is_file() and partial.stat().st_size > 0
+    restart = None
+    while sources or restart:
+        if sources:
+            url = sources.pop(0)
+        else:
+            url, restart = restart, None
+        offset = partial.stat().st_size if partial.is_file() else 0
+        began, baseline = time.monotonic(), 0
+
+        def monitor(received, start):
+            nonlocal began, baseline
+            elapsed = time.monotonic() - began
+            if elapsed < SLOW_WINDOW or not sources:
+                return
+            rate = (received - start - baseline) / elapsed
+            if rate < SLOW_RATE:
+                better = faster_resume(updater, sources, received, size, rate)
+                if better:
+                    sources.remove(better)
+                    sources.insert(0, better)
+                    raise SlowSource
+            began, baseline = time.monotonic(), received - start
+
         try:
-            updater._fetch(url, partial, size, progress=progress, mirror=True)
+            updater._fetch(url, partial, size, progress=progress, mirror=True, monitor=monitor,
+                           require_range=bool(offset and (sources or restart)))
             if partial.stat().st_size < size:
                 raise ValueError("incomplete signed package")
             if updater._file_hash(partial) != expected:
                 partial.unlink(missing_ok=True)
-                if resumed and not retried:
-                    sources.append(url)
+                if offset and not retried:
+                    sources.insert(0, url)
                     retried = True
                 raise ValueError("downloaded update checksum mismatch")
             partial.replace(destination)
             return
+        except SlowSource:
+            # A source leaves the queue once tried. No ping-pong on bursty links.
+            log("updater", "slow download, resuming on a faster route")
+        except ResumeUnsupported:
+            # Try a clean download only after all resume-capable hosts failed.
+            restart = restart or url
         except (OSError, ValueError, EOFError, http.client.HTTPException) as exc:
-            last = exc
-            if isinstance(exc, urllib.error.HTTPError) and exc.code == 416:
-                partial.unlink(missing_ok=True)
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
+            # Preserve an integrity error even if a later fallback is unreachable.
+            if not isinstance(last, ValueError):
+                last = exc
             log("updater", f"mirror failed ({type(exc).__name__}), switching download route")
     raise last
