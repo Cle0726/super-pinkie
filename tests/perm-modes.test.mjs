@@ -50,6 +50,7 @@ test('ask mode puts a card in front of edits and commands, not in front of readi
   assert.equal(edit.title, `${ASK_TITLE}：要改文件`);
   assert.equal(edit.description, 'src/a.ts');
   assert.equal(edit.timeoutBehavior, 'deny');
+  assert.ok(edit.timeoutMs > 0 && edit.timeoutMs <= 2 * 60_000, '审批超时必须短于内核会话锁与卡死中止阈值');
   assert.equal(tool('apply_patch', {input: '*** Begin Patch\n*** Update File: x.js\n*** Add File: y.js\n*** End Patch'}).requireApproval.description, 'x.js、y.js');
   assert.equal(tool('exec', {command: 'npm install'}).requireApproval.description, 'npm install');
   assert.equal(tool('exec', {command: 'git status --short'}), undefined);

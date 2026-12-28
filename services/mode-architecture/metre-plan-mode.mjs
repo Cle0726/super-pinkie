@@ -179,7 +179,8 @@ export function registerPermModes(api, {root, isLocked = () => false, parentOf =
     if (!ask || state.always.includes(ask.kind)) return undefined;
     const text = ask.description.trim() || name;
     return {requireApproval: {title: ask.title, description: text.length > 500 ? text.slice(0, 499) + '…' : text, severity: 'info',
-      timeoutMs: 10 * 60_000, timeoutBehavior: 'deny', allowedDecisions: ['allow-once', 'allow-always', 'deny'],
+      // 必须短于内核会话写锁上限（300 秒）与卡住会话强行中止（约 380 秒），否则超时前会被当成卡死打断并触发看门狗重试。
+      timeoutMs: 2 * 60_000, timeoutBehavior: 'deny', allowedDecisions: ['allow-once', 'allow-always', 'deny'],
       onResolution: decision => { if (decision === 'allow-always' && store.entry(state.owner)?.always === state.always) store.allowAlways(state.owner, ask.kind); }}};
   }, {priority: -10861});
   return store;
