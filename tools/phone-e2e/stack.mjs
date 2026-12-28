@@ -61,7 +61,7 @@ const relayServer = http.createServer(async (req, res) => {
   // 注册和找回密码是假的，一封信都不发：验证码固定 a1B2c3，taken@example.com 当成注册过。
   const answerAs = (status, data) => { res.writeHead(status, {'Content-Type': 'application/json'}); res.end(JSON.stringify(data)); };
   const refuse = (status, code, message) => answerAs(status, {error: {code, message}});
-  if (at === 'GET /pinkie/v1/signup') return answerAs(200, {open: true});
+  if (at === 'GET /pinkie/v1/signup') return answerAs(200, {open: process.env.FILES_ONLY !== 'true'});
   if (at === 'POST /pinkie/v1/signup/code') return String(body.invite).toUpperCase().includes('PINKIE') ? answerAs(200, {ok: true, wait: 60}) : refuse(400, 'BAD_INVITE', '邀请码不对。');
   if (at === 'POST /pinkie/v1/signup') {
     if (body.code !== 'a1B2c3') return refuse(400, 'BAD_CODE', '验证码不对，请再看一下邮件。');

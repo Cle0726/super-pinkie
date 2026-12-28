@@ -170,12 +170,16 @@ launch()
 ACCOUNT = '账号(?:或邮箱)?'
 first = wait(f'^(?:跳过|{ACCOUNT})$', '引导页或登录页')
 if label(first) == '跳过':
+    guide = start_clip('00-guide-motion')
     time.sleep(1); shot('00-guide')
     press('下一步'); wait('练习收窗', '引导收窗练习'); time.sleep(1); shot('00b-guide-practice')
     press('下一步'); wait('练习接管', '引导接管练习'); time.sleep(1); shot('00c-guide-finish')
+    finish_clip(guide)
     press('跳过')
     wait(f'^{ACCOUNT}$', '登录页')
 time.sleep(1); shot('00d-login')
+if os.environ.get('FILES_ONLY') == 'true' and has('注册'):
+    raise SystemExit('注册关闭时仍出现了注册入口')
 fill(ACCOUNT, 'studio'); fill('密码', 'wrong-password'); press('登录')
 wait('账号或密码不对', '密码错误的提示'); shot('0-signin'); print('✓ 密码错误有提示')
 
@@ -325,7 +329,7 @@ def attachment_tour():
     for filename, data in [('Sky.png', image.read_bytes()),
                            ('Club_report_with_a_long_title.txt', b'club report'),
                            ('Empty.txt', b''),
-                         ('Large.txt', bytes(10 * 1024 * 1024 + 1))]:
+                           ('Large.txt', bytes(10 * 1024 * 1024 + 1))]:
         # The system picker grants access to non-media files. A shell-created MediaStore
         # URI can list the right name yet deny access to its bytes on Android 14.
         local = work / filename
@@ -432,7 +436,16 @@ def todo_tour():
 todo_tour()
 chat_clip = start_clip('01-chat')
 say('submit my work')
-wait('^等你确认$', '确认卡', 60); shot('3-card-strip'); press('查看')
+wait('^等你确认$', '确认卡', 60); shot('3-card-strip')
+if COMPACT:
+    if has('展开工具栏'):
+        press('展开工具栏')
+    press('工作台')
+    wait('返回处理 1 项确认', '工作台的待确认任务')
+    time.sleep(1); shot('30a-work-waiting')
+    press('返回处理 1 项确认')
+    wait('^查看$', '回到原来的确认卡')
+press('查看')
 if RECORD:
     # 拉一点会弹回，拉到底缩回卡片里，再点开。
     handle = wait('^等你确认$', '确认信笺标题'); time.sleep(1.2)
