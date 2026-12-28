@@ -338,7 +338,14 @@ def swipe(x1, y1, x2, y2, ms, after=1.4):
 if RECORD:
     clip = start_clip('10-home-menu')
     if touch('^菜单$'):
-        swipe(540, 900, 540, 2200, 450)
+        # 侧栏：推一点会弹回，推到底收走。旧版是底部弹层，横着划不动它，再往下拉。
+        swipe(700, 1300, 590, 1300, 600); swipe(760, 1300, 60, 1300, 300)
+        if find('^使用引导$') is not None:
+            swipe(540, 900, 540, 2200, 450)
+    if touch('^菜单$'):
+        adb('shell', 'input', 'tap', '1040', '1300'); time.sleep(1.6)
+        if find('^使用引导$') is not None:
+            back()
     touch('^菜单$'); back()
     if touch('^电脑在线$'):
         back()
