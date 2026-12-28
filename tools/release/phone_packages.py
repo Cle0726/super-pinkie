@@ -2,8 +2,8 @@
 
   python3 tools/release/phone_packages.py version-code 2.5.60
   python3 tools/release/phone_packages.py manifest --version 2.5.60 --commit <cle-core sha> --dir <folder> [--certs <sha256,…>]
-  python3 tools/release/phone_packages.py fetch --repository <owner/name> --run-id <id> --commit <sha> \
-      --version 2.5.60 --cert <sha256> --dest <empty folder>
+  python3 tools/release/phone_packages.py fetch --repository <owner/name> --commit <sha> --version 2.5.60 --dest <folder>
+  python3 tools/release/phone_packages.py release-cert
 
 The list is phone-latest.json, a file of its own: the desktop latest.json is not touched.
 Format and the version code rule: docs/PHONE-RELEASE.md.
@@ -21,6 +21,9 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "phone-latest.json"
 ARTIFACT = "phone-release"
+WORKFLOW = "release-phone.yml"
+# The certificate of the one Android release key (public). A package signed with anything else never goes out.
+RELEASE_CERT = "BA:2D:43:82:17:90:1B:8E:FD:5D:FF:DD:8F:5E:F4:8D:AC:BB:61:DE:E3:C5:B8:5C:38:6C:F9:D9:64:E5:CD:0B".replace(":", "").lower()
 # Above every code the phone app was built with before releases carried it (2026070101).
 CODE_BASE = 2_030_000_000
 
@@ -91,7 +94,7 @@ def describe(version, commit, folder, notes, certs=()):
     return manifest
 
 
-def verify(folder, version, cert=""):
+def verify(folder, version):
     """The folder holds exactly what its own list says. Returns the file names."""
     folder = Path(folder)
     manifest = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
@@ -111,8 +114,8 @@ def verify(folder, version, cert=""):
         if kind == "android":
             if entry.get("versionCode") != version_code(version):
                 raise ValueError("unexpected Android version code")
-            # Never a package signed with a throwaway key: only the one pinned for releases.
-            if not cert or entry.get("certs", [None])[0] != cert.lower().replace(":", ""):
+            # Never a package signed with a throwaway key.
+            if entry.get("certs", [None])[0] != RELEASE_CERT:
                 raise ValueError("the Android package is not signed with the release key")
         expected += [name, f"{name}.sha256"]
     if len(expected) == 1 or sorted(path.name for path in folder.iterdir()) != sorted(expected):
@@ -120,8 +123,15 @@ def verify(folder, version, cert=""):
     return expected
 
 
+def latest_run(runs, commit):
+    """The newest phone run started on main for this commit, finished or not."""
+    matching = [run for run in runs if run.get("head_sha") == commit and run.get("head_branch") == "main"
+                and run.get("event") == "workflow_dispatch"]
+    return max(matching, key=lambda run: run["id"], default=None)
+
+
 def pick_artifact(artifacts, run_id, commit):
-    """The candidate run's phone artifact, or None when it built no phone packages."""
+    """That run's phone artifact, or None when it built no phone packages."""
     rows = artifacts.get("artifacts")
     if not isinstance(rows, list) or artifacts.get("total_count") != len(rows):
         raise ValueError("incomplete candidate artifacts response")
@@ -135,7 +145,7 @@ def pick_artifact(artifacts, run_id, commit):
     if (type(row.get("id")) is not int or row.get("expired") is not False
             or not re.fullmatch(r"sha256:[0-9a-f]{64}", str(row.get("digest")))
             or origin.get("id") != run_id or origin.get("head_sha") != commit or origin.get("head_branch") != "main"):
-        raise ValueError("phone artifact does not come from this candidate")
+        raise ValueError("phone artifact does not come from this run of this commit")
     return row
 
 
@@ -157,26 +167,31 @@ def unpack(archive, expected_digest, destination, version):
                     target.write(block)
 
 
-def fetch(repository, run_id, commit, version, cert, destination):
+def fetch(repository, commit, version, destination):
     def api(path):
         return subprocess.run(["gh", "api", f"repos/{repository}/{path}"], check=True, capture_output=True,
                               timeout=1200).stdout
 
-    row = pick_artifact(json.loads(api(f"actions/runs/{run_id}/artifacts?per_page=100")), run_id, commit)
+    runs = json.loads(api(f"actions/workflows/{WORKFLOW}/runs?head_sha={commit}&per_page=30"))["workflow_runs"]
+    run = latest_run(runs, commit)
+    row = None
+    if run and run.get("status") == "completed":
+        row = pick_artifact(json.loads(api(f"actions/runs/{run['id']}/artifacts?per_page=100")), run["id"], commit)
     if row is None:
-        print("::notice::这次的候选包里没有手机安装包，发版不带手机包。")
+        print("::warning::这个提交还没有打好的手机包，发版只带电脑版。")
         return []
     with tempfile.TemporaryDirectory() as temporary:
         archive = Path(temporary) / "phone.zip"
         archive.write_bytes(api(f"actions/artifacts/{row['id']}/zip"))
         unpack(archive, row["digest"], destination, version)
-    return verify(destination, version, cert)
+    return verify(destination, version)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("version-code").add_argument("version")
+    commands.add_parser("release-cert")
     made = commands.add_parser("manifest")
     made.add_argument("--version", required=True)
     made.add_argument("--commit", required=True)
@@ -184,20 +199,20 @@ def main(argv=None):
     made.add_argument("--certs", default="")
     got = commands.add_parser("fetch")
     got.add_argument("--repository", required=True)
-    got.add_argument("--run-id", type=int, required=True)
     got.add_argument("--commit", required=True)
     got.add_argument("--version", required=True)
-    got.add_argument("--cert", default="")
     got.add_argument("--dest", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.action == "version-code":
         print(version_code(args.version))
+    elif args.action == "release-cert":
+        print(RELEASE_CERT)
     elif args.action == "manifest":
         certs = [cert for cert in args.certs.replace(":", "").split(",") if cert]
         manifest = describe(args.version, args.commit, args.dir, notes_for(args.version), certs)
         print("手机包：" + "、".join(kind for kind in ("android", "ios") if kind in manifest))
     else:
-        files = fetch(args.repository, args.run_id, args.commit, args.version, args.cert, args.dest)
+        files = fetch(args.repository, args.commit, args.version, args.dest)
         print(f"phone packages: {len(files)} files")
 
 

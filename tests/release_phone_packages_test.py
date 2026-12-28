@@ -9,7 +9,7 @@ from tools.release import phone_packages, publish_ready
 from tools.release.release_assets import local_assets
 
 ROOT = Path(__file__).resolve().parents[1]
-CERT = "ab" * 32
+CERT = phone_packages.RELEASE_CERT
 COMMIT = "c" * 40
 VERSION = "2.5.60"
 
@@ -42,7 +42,7 @@ class PhonePackagesTest(unittest.TestCase):
         self.assertEqual(manifest["android"]["versionCode"], phone_packages.version_code(VERSION))
         self.assertEqual(manifest["android"]["certs"], [CERT])
         self.assertEqual(manifest["commit"], COMMIT)
-        files = phone_packages.verify(self.phone, VERSION, CERT)
+        files = phone_packages.verify(self.phone, VERSION)
         self.assertEqual(sorted(files), sorted(path.name for path in self.phone.iterdir()))
         self.assertEqual(len(files), 5)
 
@@ -54,19 +54,28 @@ class PhonePackagesTest(unittest.TestCase):
         self.assertEqual(len(phone_packages.verify(self.phone, VERSION)), 3)
 
     def test_another_key_a_changed_file_or_an_extra_file_is_refused(self):
+        self.assertRegex(CERT, "^[0-9a-f]{64}$")
+        self.describe(certs=("cd" * 32,))
+        with self.assertRaisesRegex(ValueError, "release key"):
+            phone_packages.verify(self.phone, VERSION)
         self.describe()
-        for cert in ("cd" * 32, ""):
-            with self.subTest(cert=cert), self.assertRaisesRegex(ValueError, "release key"):
-                phone_packages.verify(self.phone, VERSION, cert)
         (self.phone / "extra.apk").write_bytes(b"x")
         with self.assertRaisesRegex(ValueError, "exactly the listed files"):
-            phone_packages.verify(self.phone, VERSION, CERT)
+            phone_packages.verify(self.phone, VERSION)
         (self.phone / "extra.apk").unlink()
         (self.phone / f"super-pinkie-ios-{VERSION}.ipa").write_bytes(b"something else")
         with self.assertRaisesRegex(ValueError, "differs from its list"):
-            phone_packages.verify(self.phone, VERSION, CERT)
+            phone_packages.verify(self.phone, VERSION)
 
-    def test_the_artifact_must_come_from_the_same_candidate(self):
+    def test_only_the_newest_main_run_of_this_commit_counts(self):
+        def run(number, **changes):
+            return {"id": number, "head_sha": COMMIT, "head_branch": "main", "event": "workflow_dispatch", **changes}
+
+        runs = [run(1), run(3, head_sha="d" * 40), run(4, head_branch="feat/x"), run(5, event="pull_request"), run(2)]
+        self.assertEqual(phone_packages.latest_run(runs, COMMIT)["id"], 2)
+        self.assertIsNone(phone_packages.latest_run(runs[1:4], COMMIT))
+
+    def test_the_artifact_must_come_from_that_run(self):
         row = {"id": 5, "name": "phone-release", "expired": False, "digest": "sha256:" + "0" * 64,
                "workflow_run": {"id": 9, "head_sha": COMMIT, "head_branch": "main"}}
         listed = lambda *rows: {"total_count": len(rows), "artifacts": list(rows)}
@@ -110,28 +119,41 @@ class PhonePackagesTest(unittest.TestCase):
             return local_assets(f"v{VERSION}", COMMIT, dist, latest, platforms="windows", **phone)
 
         desktop = plan()
-        both = plan(phone=self.phone, phone_cert=CERT)
+        both = plan(phone=self.phone)
         self.assertEqual(set(both) - set(desktop), {path.name for path in self.phone.iterdir()})
         self.assertIn("phone-latest.json", both)
         self.assertEqual(latest.read_bytes(), before)
+        self.describe(certs=("cd" * 32,))
         with self.assertRaisesRegex(ValueError, "release key"):
-            plan(phone=self.phone, phone_cert="cd" * 32)
+            plan(phone=self.phone)
 
     def test_readiness_says_which_phone_packages_go_out(self):
         status = publish_ready.phone_status
-        self.assertIn("安卓和苹果", status({"phone-release", "phone-android", "phone-ios"}))
-        self.assertIn("签名钥匙没配", status({"phone-release", "phone-ios"}))
-        self.assertIn("这次没有", status({"windows-release"}))
+        done = {"id": 7, "status": "completed"}
+        self.assertEqual(status(done, {"phone-release", "phone-android", "phone-ios"}), "手机包：安卓和苹果。")
+        self.assertIn("安卓没打出来", status(done, {"phone-release", "phone-ios"}))
+        self.assertIn("没有打出来", status(done, set()))
+        self.assertIn("还在打", status({"id": 7, "status": "queued"}, set()))
+        self.assertIn("还没有开始打", status(None, set()))
 
-    def test_the_candidate_builds_phones_beside_the_required_jobs_and_never_with_a_made_up_key(self):
-        workflow = (ROOT / ".github/workflows/release-candidate.yml").read_text(encoding="utf-8")
-        body = workflow.split("\n  phone-source:\n", 1)[1].split("\n  macos-release-package:\n", 1)[0]
-        self.assertNotIn("keytool", body)
-        self.assertIn("present=false", body)
-        self.assertIn("PINKIE_ANDROID_CERT_SHA256", body)
-        from tools.release.verified_candidate import REQUIRED_JOBS
-        self.assertFalse({name for name in REQUIRED_JOBS if name.startswith("phone")})
+    def test_the_key_is_only_in_a_main_only_workflow_of_its_own(self):
+        def workflow(name):
+            return (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
 
+        phone = workflow("release-phone.yml")
+        self.assertIn("on:\n  workflow_dispatch:\n\npermissions:", phone)
+        for trigger in ("pull_request:", "push:", "schedule:"):
+            self.assertNotIn(f"\n  {trigger}", phone)
+        self.assertNotIn("keytool", phone)
+        self.assertIn("if: github.ref == 'refs/heads/main'", phone)
+        android = phone.split("\n  android:\n", 1)[1].split("\n  ios:\n", 1)[0]
+        self.assertEqual(phone.count("secrets."), android.count("secrets."))
+        self.assertNotIn("setup-gradle", android)
+        for path in (ROOT / ".github/workflows").glob("*.yml"):
+            if path.name != "release-phone.yml":
+                self.assertNotIn("PINKIE_ANDROID_KEYSTORE", path.read_text(encoding="utf-8"), path.name)
+        prepare = workflow("release-prepare.yml")
+        self.assertLess(prepare.index("release-candidate.yml -R"), prepare.index("release-phone.yml -R"))
 
 if __name__ == "__main__":
     unittest.main()

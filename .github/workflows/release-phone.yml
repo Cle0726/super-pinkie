@@ -1,0 +1,180 @@
+name: Release phone packages
+
+# The phone packages for the version on main, built beside the release candidate and never holding it
+# back. Started on main only (release-prepare.yml, or by hand), so the Android signing key is never given
+# to a pull request run. Nothing is published here: release.yml takes the finished files.
+# docs/PHONE-RELEASE.md
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-phone-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  source:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.ref.outputs.commit }}
+    steps:
+      - name: One cle-core commit for both phones
+        id: ref
+        run: |
+          set -euo pipefail
+          commit="$(git ls-remote https://github.com/Cle0726/cle-core refs/heads/main | cut -f1)"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::读不到 cle-core 的 main"; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      cert: ${{ steps.build.outputs.cert }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Never a stand-in key: without the release key this job fails and there is no Android package.
+      - name: The release key, or fail here
+        env:
+          KEYSTORE: ${{ secrets.PINKIE_ANDROID_KEYSTORE_B64 }}
+          PASSWORD: ${{ secrets.PINKIE_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -z "$KEYSTORE" || -z "$PASSWORD" ]]; then
+            echo "::error title=没有安卓包::缺少仓库密钥 PINKIE_ANDROID_KEYSTORE_B64 或 PINKIE_ANDROID_KEYSTORE_PASSWORD，安卓包没有打。"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          repository: Cle0726/cle-core
+          ref: ${{ needs.source.outputs.commit }}
+          path: cle-core
+          persist-credentials: false
+          sparse-checkout: |
+            apps/android
+            apps/shared
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      # No Gradle cache action here: nothing from a run that holds the key is saved for other runs.
+      - name: Build the APK signed with the release key
+        id: build
+        env:
+          KEYSTORE: ${{ secrets.PINKIE_ANDROID_KEYSTORE_B64 }}
+          ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_STORE_PASSWORD: ${{ secrets.PINKIE_ANDROID_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_PASSWORD: ${{ secrets.PINKIE_ANDROID_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_ALIAS: pinkie
+        run: |
+          set -euo pipefail
+          umask 077
+          keystore="$RUNNER_TEMP/release.p12"
+          trap 'rm -f -- "$keystore"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$keystore"
+          export ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_STORE_FILE="$keystore"
+          version="$(tr -d '[:space:]' < VERSION)"
+          code="$(python3 tools/release/phone_packages.py version-code "$version")"
+          (cd cle-core/apps/android && chmod +x gradlew && ./gradlew --no-daemon --no-build-cache \
+            --no-configuration-cache :app:assembleThirdPartyRelease \
+            -PpinkieVersionName="$version" -PpinkieVersionCode="$code")
+          mkdir -p phone
+          apk="phone/super-pinkie-android-$version.apk"
+          cp "cle-core/apps/android/app/build/outputs/apk/thirdParty/release/openclaw-$version-thirdParty-release.apk" "$apk"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          cert="$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)"
+          [[ "$cert" == "$(python3 tools/release/phone_packages.py release-cert)" ]] \
+            || { echo "::error::安装包的签名指纹不是固定发版证书，这个安卓包不能发"; exit 1; }
+          echo "cert=$cert" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-android
+          path: phone/*.apk
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  # Unsigned: each user signs and installs it themselves, as before.
+  ios:
+    needs: source
+    # The user's own Mac when it is set up.
+    runs-on: ${{ vars.PINKIE_MAC_RUNS_ON || 'macos-15-intel' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Cle0726/cle-core
+          ref: ${{ needs.source.outputs.commit }}
+          path: cle-core
+          persist-credentials: false
+          sparse-checkout: |
+            apps/ios
+            apps/shared
+      - name: Build the unsigned IPA
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          code="$(python3 tools/release/phone_packages.py version-code "$version")"
+          export DEVELOPER_DIR="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)/Contents/Developer"
+          command -v xcodegen || brew install --quiet xcodegen
+          out="$PWD/phone"
+          rm -rf "$out" && mkdir -p "$out"
+          cd cle-core/apps/ios/Pinkie
+          xcodegen generate
+          xcodebuild -project Pinkie.xcodeproj -scheme Pinkie -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build-ipa -skipPackagePluginValidation \
+            MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$code" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            build > ipa-build.log 2>&1 || { grep -E "error:|failed" ipa-build.log | tail -60; exit 1; }
+          app="build-ipa/Build/Products/Release-iphoneos/Pinkie.app"
+          test -f "$app/Pinkie"
+          rm -rf dist && mkdir -p dist/Payload
+          cp -R "$app" dist/Payload/Pinkie.app
+          (cd dist && zip -qr "$out/super-pinkie-ios-$version.ipa" Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-ios
+          path: phone/*.ipa
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  # Whatever built goes out with its list; a platform that failed stays red above and is left out.
+  bundle:
+    name: phone-release
+    needs: [source, android, ios]
+    if: ${{ !cancelled() && needs.source.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: phone-{android,ios}
+          path: phone
+          merge-multiple: true
+      - name: Describe the phone packages
+        env:
+          COMMIT: ${{ needs.source.outputs.commit }}
+          CERT: ${{ needs.android.outputs.cert }}
+        run: |
+          set -euo pipefail
+          python3 tools/release/phone_packages.py manifest --version "$(tr -d '[:space:]' < VERSION)" \
+            --commit "$COMMIT" --dir phone --certs "$CERT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-release
+          path: phone/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
