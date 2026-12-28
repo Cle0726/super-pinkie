@@ -6,7 +6,7 @@ import {installRealControlUi, launchRealBrowser, openRealScenePage, REPO_ROOT, s
 import {ArtifactStore} from '../services/mode-architecture/artifacts.mjs';
 import {pdf,word,pptx,xlsx} from './helpers/delivery-docs.mjs';
 
-test('每个模式：实际聊天回复中的文件缩略图可打开，作品按当前模式收录', {timeout:300000}, async t => {
+test('每个模式：实际聊天回复中的文件链接可打开，作品按当前模式收录', {timeout:300000}, async t => {
   const installed = installRealControlUi();
   let browser, server;
   try {
@@ -42,13 +42,13 @@ test('每个模式：实际聊天回复中的文件缩略图可打开，作品�
         const checks = {pdf:'1 / 2',docx:'正文测试',pptx:'项目回顾',xlsx:'门店',md:'本周汇总'};
         for (const [ext,text] of Object.entries(checks)) {
           const title = mode+'-报告.'+ext;
-          const cover = page.getByRole('button',{name:'预览文件：'+title});
-          await cover.scrollIntoViewIfNeeded();
-          if (ext === 'pdf') await cover.locator('canvas').waitFor();
-          else await cover.getByText(text,{exact:true}).waitFor();
-          assert.ok((await cover.boundingBox()).width > 240);
-          assert.equal(await page.locator('.pinkie-cover').count(),files.length);
-          await cover.click();
+          // 图片以外的交付文件是一行链接，不在聊天里铺封面；点名字打开正文。
+          const link = page.locator('.pinkie-file-card.pinkie-link-file').getByRole('button',{name:title,exact:true});
+          await link.scrollIntoViewIfNeeded();
+          assert.equal(await page.locator('.pinkie-file-card.pinkie-link-file').count(),files.length);
+          assert.equal(await page.locator('.pinkie-file-card .pinkie-cover').count(),0);
+          assert.ok((await link.boundingBox()).height < 40);
+          await link.click();
           await page.locator('.pinkie-doc-preview').getByText(text,{exact:true}).first().waitFor();
           await page.keyboard.press('Escape');
         }

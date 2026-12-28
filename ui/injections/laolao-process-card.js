@@ -590,6 +590,12 @@
     if (!key || !store[key]) return;
     const details = card.querySelector("details.pinkie-process");
     if (!details) return;
+    // A finished run the core folded itself (it marks the row count) drops its slots until it is
+    // opened again. That is one line on purpose, not an older summary-only shell.
+    if (details.dataset.pinkieRows && !details.open) {
+      details.querySelector(".pinkie-thinking-fallback")?.remove();
+      return;
+    }
     if ([...card.querySelectorAll("[data-pinkie-thinking]")].some(node => !node.classList.contains("pinkie-thinking-fallback"))) {
       details.querySelector(".pinkie-thinking-fallback")?.remove();
       return;
