@@ -281,6 +281,10 @@ if any(label(n) == '升级' for n in nodes()):
     press('升级'); wait('^四种档位$', '档位页'); time.sleep(1); shot('12-plans')
     adb('shell', 'input', 'swipe', '500', '1700', '500', '500', '300'); time.sleep(1); shot('12b-plans-end')
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); press('菜单'); print('✓ 能看四档')
+# 有单独页面的版本：设置、外观各截一张。
+if has('设置'):
+    press('设置'); wait('^完全访问$', '设置页'); time.sleep(1); shot('9a-settings'); press('返回'); time.sleep(1); press('菜单')
+    press('外观'); wait('^首页背景$', '外观页'); time.sleep(1); shot('9b-look'); press('返回'); time.sleep(1); press('菜单')
 press('我的电脑', scroll=True); wait('^(已连接|连接)$', '我的电脑页'); time.sleep(1); shot('10-computers'); press('返回')
 press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
 press('菜单'); press('退出登录', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); print('✓ 退出登录')
