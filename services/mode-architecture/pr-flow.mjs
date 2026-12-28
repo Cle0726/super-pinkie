@@ -400,6 +400,8 @@ export class PrAutoFix {
   }
 }
 
+const AUTOFIX_TIMERS = Symbol.for('pinkie.prAutofix.timers');
+
 export function registerPrFlow(api, options = {}) {
   const engine = options.ask || options.fix ? {} : engineAdapter(options.engine);
   const flow = options.flow || new PrFlow({ask: engine.ask, fix: engine.fix, ...options});
@@ -416,9 +418,19 @@ export function registerPrFlow(api, options = {}) {
   if (options.autofix) {
     const autofix = flow.autofix = new PrAutoFix({flow, log: message => api.logger?.warn?.(`pr-autofix: ${message}`), ...options.autofix});
     method('pinkie.pr.autofix', 'operator.admin', (p) => autofix.set(p));
-    const timer = setInterval(() => { void autofix.tick(); }, AUTOFIX_EVERY_MS);
-    timer.unref?.();
-    api.on?.('gateway_stop', () => clearInterval(timer));
+    // 网关与代理预热会在同一进程内两次加载插件，同一个自动修记录文件只保留首个定时器，避免双轮询和实例竞争。
+    const timers = globalThis[AUTOFIX_TIMERS] || (globalThis[AUTOFIX_TIMERS] = new Map());
+    const timerKey = path.resolve(String(options.autofix.file || 'default'));
+    if (!timers.has(timerKey)) {
+      const everyMs = Number(options.autofix.everyMs) > 0 ? Number(options.autofix.everyMs) : AUTOFIX_EVERY_MS;
+      const timer = setInterval(() => { void autofix.tick(); }, everyMs);
+      timer.unref?.();
+      timers.set(timerKey, timer);
+      api.on?.('gateway_stop', () => {
+        clearInterval(timer);
+        if (timers.get(timerKey) === timer) timers.delete(timerKey);
+      });
+    }
   }
   return flow;
 }

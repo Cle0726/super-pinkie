@@ -376,3 +376,37 @@ test('自动修拒绝主分支、错误或多个推送目标，不消耗次数�
   await auto.tick();
   assert.equal(sent,1);
 });
+
+test('同一进程重复注册 registerPrFlow 时只保留首个自动修定时器，停止后可重新注册', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-timer-dedup-'));
+  const file = path.join(dir, 'watch.json');
+  const stops = [];
+  const makeApi = () => ({
+    registerGatewayMethod() {},
+    on(event, fn) { if (event === 'gateway_stop') stops.push(fn); },
+    logger: {warn() {}},
+  });
+  t.after(() => {
+    for (const stop of stops) stop();
+    fs.rmSync(dir, {recursive: true, force: true});
+  });
+  let ticks1 = 0, ticks2 = 0;
+  const {flow: flow1} = harness();
+  const {flow: flow2} = harness();
+  const r1 = registerPrFlow(makeApi(), {flow: flow1, autofix: {file, everyMs: 30}});
+  const r2 = registerPrFlow(makeApi(), {flow: flow2, autofix: {file, everyMs: 30}});
+  r1.autofix.tick = async () => { ticks1++; };
+  r2.autofix.tick = async () => { ticks2++; };
+  await new Promise(r => setTimeout(r, 110));
+  assert.ok(ticks1 >= 2, `first timer should tick, got ${ticks1}`);
+  assert.equal(ticks2, 0, 'second duplicate registration must not start a parallel timer');
+  for (const stop of stops.splice(0)) stop();
+  const afterStop = ticks1;
+  await new Promise(r => setTimeout(r, 80));
+  assert.equal(ticks1, afterStop, 'gateway_stop must clear the timer');
+  let ticks3 = 0;
+  const r3 = registerPrFlow(makeApi(), {flow: harness().flow, autofix: {file, everyMs: 30}});
+  r3.autofix.tick = async () => { ticks3++; };
+  await new Promise(r => setTimeout(r, 90));
+  assert.ok(ticks3 >= 1, 'stopping clears slot so a new gateway can register its timer');
+});
