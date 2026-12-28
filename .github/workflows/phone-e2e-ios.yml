@@ -92,6 +92,22 @@ jobs:
             xcrun xcresulttool export attachments --path "$WORK/$look.xcresult" --output-path "$WORK/shots-$look" || true
             [ $ok = 1 ]
           done
+          # 子聊天单独走一遍并录屏；还没带子聊天的 App 没有这个测试。
+          if [ -f cle-core/apps/ios/Pinkie/UITests/RoomFlowTests.swift ]; then
+            for look in light dark; do
+              xcrun simctl ui "$PHONE" appearance $look
+              xcrun simctl uninstall "$PHONE" cv.cle0726.pinkie || true
+              xcrun simctl keychain "$PHONE" reset || true
+              xcrun simctl io "$PHONE" recordVideo --codec=h264 --force "$WORK/rooms-$look.mp4" > "$WORK/record-rooms.log" 2>&1 & recorder=$!
+              ok=0
+              (cd cle-core/apps/ios/Pinkie && xcodebuild test-without-building -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -derivedDataPath "$WORK/build" \
+                PINKIE_BASE_URL='https:/$()/127.0.0.1:8443' -only-testing:PinkieUITests/RoomFlowTests -resultBundlePath "$WORK/rooms-$look.xcresult" > "$WORK/test-rooms-$look.log" 2>&1) && ok=1
+              kill -INT $recorder; wait $recorder || true
+              xcrun xcresulttool export attachments --path "$WORK/rooms-$look.xcresult" --output-path "$WORK/shots-rooms-$look" || true
+              grep -E "error:|Test Case|没等到" "$WORK/test-rooms-$look.log" | tail -20
+              [ $ok = 1 ]
+            done
+          fi
       - if: always()
         run: rm -f "$WORK"/*.key; if [ -n "$PHONE" ]; then xcrun simctl delete "$PHONE"; fi; pkill -f "tools/phone-e2e/stack.mjs" || true; tail -60 "$WORK/gateway.log" "$WORK/stack.log" || true
       - if: always()
@@ -102,5 +118,6 @@ jobs:
             /tmp/phone-e2e/shots-*
             /tmp/phone-e2e/*.log
             /tmp/phone-e2e/feel.mp4
+            /tmp/phone-e2e/rooms-*.mp4
             /tmp/phone-e2e/record-start.txt
           if-no-files-found: ignore
