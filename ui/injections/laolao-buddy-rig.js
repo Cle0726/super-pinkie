@@ -413,7 +413,7 @@ void main() {
         if (this.glance && !this.glance.length) this.glance = null;
         if (this.attention && this.attention.until < now) this.attention = null;
         const g = this.glance?.[0] || this.attention;
-        if (g) this.aim(g.x, g.y, this.glance ? .9 : .7, false); else this.target.theta = this.target.hx = this.target.hy = 0;
+        this.raf = -1; if (g) this.aim(g.x, g.y, this.glance ? .9 : .7, false); else this.target.theta = this.target.hx = this.target.hy = 0; this.raf = 0;   // aim 会 kick()：占住 raf，别在帧里再排一条循环
       }
       if (now >= this.nextFidget) {
         this.nextFidget = now + 12000 + Math.random() * 18000;
@@ -452,7 +452,7 @@ void main() {
         if (mix >= 1) { this.front = this.back; this.back = null; mix = 0; }
       }
       if (lively || mix || now - (this.lastDraw || 0) > 32) { this.draw(mix, m); this.lastDraw = now; }
-      this.raf = requestAnimationFrame((t) => this.frame(t));
+      cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame((t) => this.frame(t));
     }
     draw(mix, m) {
       const gl = this.gl, L = this.loc, s = this.s, f = this.front, b = this.back || this.front;
