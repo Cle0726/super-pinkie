@@ -547,7 +547,9 @@ until(lambda: pc_state().get('clicks', 0) >= 1, '手机上点一下，电脑上�
 on_screen(state['box'])
 if has('键盘'):
     press('键盘')
-fill('在电脑上打字', 'hello-from-phone'); press('打到电脑上')
+fill('在电脑上打字', 'hello-from-phone')
+wait('^hello-from-phone$', '手机输入框完整显示要送到电脑的文字')
+press('打到电脑上')
 until(lambda: pc_state().get('text') == 'hello-from-phone', '手机打的字出现在电脑上'); print('✓ 手机打字到了电脑')
 time.sleep(3); shot('7-control')
 press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ 交还')

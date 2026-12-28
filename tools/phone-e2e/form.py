@@ -8,7 +8,9 @@ text = tk.StringVar()
 
 
 def save(*_):
-    root.update_idletasks()
+    # A Configure callback can run before mapping. Never publish placeholder coordinates.
+    if not all(w.winfo_viewable() and w.winfo_width() > 1 for w in (button, box)):
+        return
     middle = lambda w: [w.winfo_rootx() + w.winfo_width() // 2, w.winfo_rooty() + w.winfo_height() // 2]
     data = {'w': root.winfo_screenwidth(), 'h': root.winfo_screenheight(), 'button': middle(button), 'box': middle(box), 'clicks': clicks[0], 'text': text.get()}
     with open(out + '.tmp', 'w') as f:

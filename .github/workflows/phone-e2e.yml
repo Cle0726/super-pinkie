@@ -65,7 +65,7 @@ jobs:
       - name: Build the app and install the core side by side
         run: |
           (cd cle-core/apps/android && chmod +x gradlew && ./gradlew --no-daemon --console=plain :app:assembleThirdPartyDebug -PpinkieBaseUrl=https://10.0.2.2:8443) & build=$!
-          (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox python3-tk >/dev/null) & apt=$!
+          (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox x11-utils python3-tk >/dev/null) & apt=$!
           if [[ "$CORE_RUN" =~ ^[0-9]+$ ]]; then
             gh run download "$CORE_RUN" -R Cle0726/cle-core -p 'cle-core-pack*' -D "$WORK/pack"
             node --input-type=module -e "import {installLockedTarball} from './tools/core/locked-install.mjs'; import {spawnSync} from 'node:child_process'; const [tarball, prefixDir, coreVersion] = process.argv.slice(1); installLockedTarball({tarball, prefixDir, coreVersion, registry: process.env.PINKIE_NPM_REGISTRY, runNpm: args => { if (spawnSync('npm', args, {stdio: 'inherit'}).status) throw new Error('npm'); }});" \
@@ -84,7 +84,15 @@ jobs:
           Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
           sleep 2; export DISPLAY=:99
           openbox >/dev/null 2>&1 &
+          # Wait for the window manager before mapping the test window on Xvfb.
+          for i in $(seq 1 50); do
+            xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id # 0x' && break
+            sleep .2
+          done
+          xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id # 0x'
           python3 tools/phone-e2e/form.py "$WORK/form.json" > "$WORK/form.log" 2>&1 &
+          for i in $(seq 1 50); do [ -s "$WORK/form.json" ] && break; sleep .2; done
+          test -s "$WORK/form.json"
           mkfifo "$WORK/in"; (sleep infinity > "$WORK/in") &
           NODE_PATH="$WORK/deps/node_modules" node tools/phone-e2e/stack.mjs --core "$WORK/core/node_modules/openclaw" --work "$WORK" --cert "$WORK/tls.pem" --key "$WORK/tls.key" < "$WORK/in" > "$WORK/stack.log" 2>&1 &
           for i in $(seq 1 90); do [ -f "$WORK/ready.json" ] && break; sleep 2; done
