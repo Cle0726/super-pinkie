@@ -98,6 +98,8 @@ def fill(field, value):
     tap(wait(f'^{field}$', field, scroll=True))
     # 设备上的 shell 会按空格拆参数，input 用 %s 表示空格。
     adb('shell', 'input', 'text', value.replace(' ', '%s'))
+    if RECORD:
+        time.sleep(1.5)
     adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
     time.sleep(.5)
 
@@ -252,29 +254,6 @@ press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ �
 
 # 回复边写边显示：最后一句还没出来时，前面的已经在屏幕上。发布的内核带上这个改动以前只报告，不算失败。
 finish_clip(desk_clip)
-return_clip = start_clip('03-return')
-say('tell me slowly')
-first = label(wait('开头一句', '慢慢说的回复', 60)); shot('7a-writing')
-live = '最后一句' not in first
-wait('最后一句', '慢慢说的回复说完', 60); shot('7b-written')
-finish_clip(return_clip)
-print('✓ 回复边写边显示' if live else '· 回复是写完才一次出来的（内核还没带边写边显示）')
-if not live and os.environ.get('LIVE_REPLY') == 'true':
-    raise SystemExit('回复没有边写边显示')
-
-# 服务器维护：断 40 秒，再有 10 秒只回 502。手机不碰，自己连回来，之前的对话还在，接着能用。
-(work / 'reply.json').unlink(missing_ok=True)
-with open(work / 'in', 'w') as pipe:
-    pipe.write('outage 40\n')
-wait('^正在连接电脑$', '断开以后看得出来在连', 40); shot('7c-outage')
-until(lambda: (work / 'reply.json').exists(), '服务器恢复', 90); back = time.time()
-wait('^电脑在线$', '服务器恢复后 40 秒内手机自己连回电脑', 40); print(f'✓ 服务器恢复后 {time.time() - back:.0f} 秒手机自己连回')
-wait('最后一句', '断线前的对话还在', 30); shot('7d-back')
-say('are you back'); wait('我回来了', '连回以后接着能用', 60); print('✓ 连回以后接着能用')
-wait('碧琪到啦', '手机上看到的自称换成了碧琪', 10); print('✓ 手机上看到的自称是碧琪')
-
-launch()
-wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 直接就能用')
 # 录屏时再走一遍首页上每天要做的动作，一步一停，事后能按帧切开。
 def find(pattern):
     for node in nodes():
@@ -327,6 +306,29 @@ if RECORD:
         back()
     finish_clip(clip)
 
+return_clip = start_clip('03-return')
+say('tell me slowly')
+first = label(wait('开头一句', '慢慢说的回复', 60)); shot('7a-writing')
+live = '最后一句' not in first
+wait('最后一句', '慢慢说的回复说完', 60); shot('7b-written')
+finish_clip(return_clip)
+print('✓ 回复边写边显示' if live else '· 回复是写完才一次出来的（内核还没带边写边显示）')
+if not live and os.environ.get('LIVE_REPLY') == 'true':
+    raise SystemExit('回复没有边写边显示')
+
+# 服务器维护：断 40 秒，再有 10 秒只回 502。手机不碰，自己连回来，之前的对话还在，接着能用。
+(work / 'reply.json').unlink(missing_ok=True)
+with open(work / 'in', 'w') as pipe:
+    pipe.write('outage 40\n')
+wait('^正在连接电脑$', '断开以后看得出来在连', 40); shot('7c-outage')
+until(lambda: (work / 'reply.json').exists(), '服务器恢复', 90); back = time.time()
+wait('^电脑在线$', '服务器恢复后 40 秒内手机自己连回电脑', 40); print(f'✓ 服务器恢复后 {time.time() - back:.0f} 秒手机自己连回')
+wait('最后一句', '断线前的对话还在', 30); shot('7d-back')
+say('are you back'); wait('我回来了', '连回以后接着能用', 60); print('✓ 连回以后接着能用')
+wait('碧琪到啦', '手机上看到的自称换成了碧琪', 10); print('✓ 手机上看到的自称是碧琪')
+
+launch()
+wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 直接就能用')
 # 会员版菜单显示本周用量，老版本显示积分。
 press('菜单'); wait('^本周已用 |^本周用量已用完$|积分$', '菜单里的用量'); shot('9-menu')
 if any(label(n) == '升级' for n in nodes()):
