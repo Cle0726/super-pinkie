@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {createConsole} from '../services/control-center/server.mjs';
+import {createModelSynchronizer} from '../services/mode-architecture/model-sync.mjs';
 import {
   createModelRouter,
   defaultFallbacksForModel,
@@ -866,5 +867,103 @@ test('model-router: role-only SSE failover, thinking preservation, primary recon
   } finally {
     await app.close();
     await new Promise(r => mockUpstream.close(r));
+  }
+});
+
+test('model-router: GET /v1/models enriches Gemini Web and all major models with true max context windows and auto-upgrades desktop model-sync', async () => {
+  const rawModels = [
+    {id: 'gemini-web-neon', object: 'model', owned_by: 'google'},
+    {id: 'gemini-web-helium', object: 'model', owned_by: 'google'},
+    {id: 'gemini-web-hydrogen', object: 'model', owned_by: 'google'},
+    {id: 'gemini-web-argon', object: 'model', owned_by: 'google'},
+    {id: 'gemini-4-neon', object: 'model', owned_by: 'google'},
+    {id: 'claude-opus-5-5', object: 'model', owned_by: 'anthropic'},
+    {id: 'gpt-6.3-astra', object: 'model', owned_by: 'openai'},
+    {id: 'dot-gpt-6.3-astra', object: 'model', owned_by: 'openai'},
+    {id: 'qwen4-max', object: 'model', owned_by: 'qwen'},
+    {id: 'deepseek-v4-pro', object: 'model', owned_by: 'deepseek'},
+    {id: 'hy4-flash', object: 'model', owned_by: 'tencent'},
+    {id: 'minimax-m3', object: 'model', owned_by: 'minimax'},
+    {id: 'codex-auto-review', object: 'model', owned_by: 'openai'},
+    {id: 'doubao-xiaodou', object: 'model', owned_by: 'bytedance'},
+    {id: 'gpt-image-2', object: 'model', owned_by: 'openai'},
+  ];
+
+  const mockNewApi = http.createServer((req, res) => {
+    if (req.url === '/v1/models' && req.method === 'GET') {
+      if (req.headers.authorization !== 'Bearer sk-valid') {
+        res.writeHead(401, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({error: {message: 'Invalid token', type: 'new_api_error'}}));
+        return;
+      }
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({object: 'list', data: rawModels}));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise(r => mockNewApi.listen(0, '127.0.0.1', r));
+  const upPort = mockNewApi.address().port;
+
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  const router = createModelRouter({db, relayBase: `http://127.0.0.1:${upPort}`});
+  const fakeRelay = {members: async () => [], usage: async () => [], byDay: () => [{requests: 0, tokens: 0, cost: 0}], byModel: () => []};
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter: router});
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const port = app.server.address().port;
+
+  try {
+    // 1. 无效令牌原样透传 401
+    const unauth = await fetch(`http://127.0.0.1:${port}/v1/models`, {headers: {Authorization: 'Bearer sk-bad'}});
+    assert.equal(unauth.status, 401);
+
+    // 2. 合法令牌返回已补齐真实最大上下文与输出上限的模型列表
+    const resp = await fetch(`http://127.0.0.1:${port}/v1/models`, {headers: {Authorization: 'Bearer sk-valid'}});
+    assert.equal(resp.status, 200);
+    assert.equal(resp.headers.get('x-pinkie-models-enriched'), '1');
+    const json = await resp.json();
+    const byId = Object.fromEntries(json.data.map(m => [m.id, m]));
+    for (const id of ['gemini-web-neon', 'gemini-web-helium', 'gemini-web-hydrogen', 'gemini-web-argon', 'gemini-4-neon', 'claude-opus-5-5', 'gpt-6.3-astra', 'dot-gpt-6.3-astra', 'qwen4-max', 'deepseek-v4-pro', 'hy4-flash']) {
+      assert.equal(byId[id].context_window, 1_000_000, `${id} context_window`);
+      assert.equal(byId[id].context_length, 1_000_000, `${id} context_length`);
+      assert.ok(byId[id].max_output_tokens >= 64_000, `${id} max_output_tokens`);
+      assert.deepEqual(byId[id].input_modalities, ['text', 'image']);
+    }
+    assert.equal(byId['minimax-m3'].context_window, 512_000);
+    assert.equal(byId['codex-auto-review'].context_window, 400_000);
+    assert.equal(byId['doubao-xiaodou'].context_window, 256_000);
+    assert.equal(byId['gpt-image-2'].context_window, undefined, 'media model is not given a fake chat context window');
+
+    // 3. 端到端验证：已安装桌面客户端（此前卡在 128000）走 model-sync 轮询 /v1/models 后自动升级为 1M
+    const cfg = {
+      models: {
+        providers: {
+          official: {
+            baseUrl: `http://127.0.0.1:${port}/v1`,
+            apiKey: 'sk-valid',
+            models: [
+              {id: 'gemini-web-neon', name: 'Gemini Web Neon', reasoning: true, input: ['text', 'image'], contextWindow: 128000, contextTokens: 128000},
+              {id: 'gemini-web-helium', name: 'Gemini Web Helium', reasoning: true, input: ['text', 'image'], contextWindow: 128000, contextTokens: 128000},
+              {id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', reasoning: true, input: ['text', 'image'], contextWindow: 128000, contextTokens: 128000},
+              {id: 'claude-opus-5-5', name: 'Claude Opus 5.5', reasoning: true, input: ['text', 'image'], contextWindow: 128000, contextTokens: 128000},
+            ],
+          },
+        },
+      },
+    };
+    const sync = createModelSynchronizer({
+      runtime: {config: {current: () => cfg, async mutateConfigFile({mutate}) { mutate(cfg); }}},
+    });
+    const result = await sync.sync({force: true});
+    assert.equal(result.contextUpdated, 4);
+    for (const id of ['gemini-web-neon', 'gemini-web-helium', 'gpt-6.3-astra', 'claude-opus-5-5']) {
+      const m = cfg.models.providers.official.models.find(x => x.id === id);
+      assert.equal(m.contextWindow, 1_000_000, `model-sync should upgrade ${id} to 1M`);
+      assert.equal(m.contextTokens, 1_000_000);
+    }
+  } finally {
+    await app.close();
+    await new Promise(r => mockNewApi.close(r));
   }
 });

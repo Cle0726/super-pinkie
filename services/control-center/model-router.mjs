@@ -6,8 +6,10 @@
 // - 支持 SQLite 持久化自定义每模型超时时间、兜底模型链与冷却时长，并在冷却结束后自动半开探测恢复主模型。
 import crypto from 'node:crypto';
 import {HttpError, bad} from './relay.mjs';
+import {enrichModelsListPayload} from './model-catalog-meta.mjs';
 
 export const ROUTED_V1_PATHS = new Set([
+  '/v1/models',
   '/v1/chat/completions',
   '/v1/responses',
   '/v1/messages',
@@ -766,6 +768,34 @@ export function createModelRouter({
   }
 
   async function handle(req, res, pathname) {
+    if (pathname === '/v1/models' && req.method === 'GET') {
+      const hdrs = forwardHeaders(req.headers);
+      delete hdrs['content-type'];
+      const up = await fetchImpl(`${upstreamBase}/v1/models`, {method: 'GET', headers: hdrs, signal: AbortSignal.timeout(20_000)});
+      const rawBuf = Buffer.from(await up.arrayBuffer());
+      const ct = String(up.headers.get('content-type') || 'application/json; charset=utf-8');
+      if (up.ok && /json/i.test(ct)) {
+        try {
+          const parsed = JSON.parse(rawBuf.toString('utf8'));
+          if (Array.isArray(parsed?.data)) {
+            const enriched = enrichModelsListPayload(parsed);
+            res.writeHead(up.status, {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'no-store',
+              'Access-Control-Allow-Origin': '*',
+              'X-Pinkie-Models-Enriched': '1',
+            });
+            res.end(JSON.stringify(enriched));
+            return;
+          }
+        } catch {}
+      }
+      const outHdrs = {};
+      for (const [k, v] of up.headers) if (!/^(connection|transfer-encoding|keep-alive|content-length|content-encoding)$/i.test(k)) outHdrs[k] = v;
+      res.writeHead(up.status, outHdrs);
+      res.end(rawBuf);
+      return;
+    }
     if (req.method !== 'POST') {
       const hdrs = forwardHeaders(req.headers);
       if (req.headers.origin) hdrs.origin = String(req.headers.origin);
@@ -773,7 +803,7 @@ export function createModelRouter({
       if (req.headers['access-control-request-headers']) hdrs['access-control-request-headers'] = String(req.headers['access-control-request-headers']);
       const up = await fetchImpl(`${upstreamBase}${pathname}`, {method: req.method, headers: hdrs, signal: AbortSignal.timeout(15_000)});
       const outHdrs = {};
-      for (const [k, v] of up.headers) if (!/^(connection|transfer-encoding|keep-alive)$/i.test(k)) outHdrs[k] = v;
+      for (const [k, v] of up.headers) if (!/^(connection|transfer-encoding|keep-alive|content-length|content-encoding)$/i.test(k)) outHdrs[k] = v;
       res.writeHead(up.status, outHdrs);
       res.end(Buffer.from(await up.arrayBuffer()));
       return;

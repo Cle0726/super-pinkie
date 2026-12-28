@@ -57,20 +57,80 @@ export function pickLightweightDefaultChain(ids) {
 }
 // 中转站记账单位：500000 = 1 美元 = 100 积分。
 const QUOTA_PER_POINT = 5000;
-// 中转站的模型列表不带能力，这里补上；没列到的按 128K、默认支持视觉（看图）处理。
+// 中转站的 /v1/models 优先读服务端声明的 context_window / max_output_tokens / supported_reasoning_efforts，
+// 缺失时用本地家族规则兜底；完全不认识的 ID 按 128K、默认支持视觉（看图）处理。
 const HIGH_ONLY = {supportsReasoningEffort: true, supportedReasoningEfforts: ['high']};
+const CLAUDE_EFFORTS = {supportsReasoningEffort: true, supportedReasoningEfforts: ['low', 'medium', 'high']};
+const GEMINI_EFFORTS = {supportsReasoningEffort: true, supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh']};
 const GPT_EFFORTS = {supportsReasoningEffort: true, supportedReasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max']};
+const GPT_THINK_EFFORTS = {supportsReasoningEffort: true, supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max']};
 const MODEL_META = Object.freeze({
-  'hy4-flash': {name: 'Hy4 Flash', compat: HIGH_ONLY, contextWindow: 960_000, vision: true},
-  'deepseek-v4.1-flash': {name: 'DeepSeek V4.1 Flash', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 262_144, vision: true},
-  'glm-5.2': {name: 'GLM 5.2', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 262_144, vision: true},
-  'glm-5.3': {name: 'GLM 5.3', compat: HIGH_ONLY, contextWindow: 1_000_000, vision: true},
-  'kimi-k2.6': {name: 'Kimi K2.6', compat: HIGH_ONLY, contextWindow: 256_000, vision: true},
-  'kimi-k3': {name: 'Kimi K3', compat: HIGH_ONLY, contextWindow: 1_000_000, vision: true},
-  'gpt-5.6-luna': {name: 'GPT-5.6 Luna', compat: GPT_EFFORTS, vision: true},
-  'gpt-5.6-terra': {name: 'GPT-5.6 Terra', compat: GPT_EFFORTS, vision: true},
-  'gpt-6-luna': {name: 'GPT-6 Luna', compat: GPT_EFFORTS, vision: true},
+  'hy4-flash': {name: 'Hy4 Flash', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 64_000, vision: true},
+  'hy4': {name: 'Hy4', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 64_000, vision: true},
+  'deepseek-v4.1-flash': {name: 'DeepSeek V4.1 Flash', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 128_000, vision: true},
+  'deepseek-v4-pro': {name: 'DeepSeek V4 Pro', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 64_000, vision: true},
+  'deepseek-v4-flash': {name: 'DeepSeek V4 Flash', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 64_000, vision: true},
+  'glm-5.2': {name: 'GLM 5.2', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 48_000, vision: true},
+  'glm-5.3': {name: 'GLM 5.3', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 48_000, vision: true},
+  'glm-5.4': {name: 'GLM 5.4', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 64_000, vision: true},
+  'kimi-k2.6': {name: 'Kimi K2.6', compat: HIGH_ONLY, contextWindow: 256_000, maxTokens: 32_000, vision: true},
+  'kimi-k3': {name: 'Kimi K3', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 32_000, vision: true},
+  'gpt-5.6-luna': {name: 'GPT-5.6 Luna', compat: GPT_EFFORTS, contextWindow: 1_000_000, maxTokens: 128_000, vision: true},
+  'gpt-5.6-terra': {name: 'GPT-5.6 Terra', compat: GPT_EFFORTS, contextWindow: 1_000_000, maxTokens: 128_000, vision: true},
+  'gpt-6-luna': {name: 'GPT-6 Luna', compat: GPT_EFFORTS, contextWindow: 1_000_000, maxTokens: 128_000, vision: true},
+  'gemini-web-neon': {name: 'Gemini Web Neon', compat: GEMINI_EFFORTS, contextWindow: 1_000_000, maxTokens: 64_000, vision: true},
+  'gemini-web-helium': {name: 'Gemini Web Helium', compat: GEMINI_EFFORTS, contextWindow: 1_000_000, maxTokens: 64_000, vision: true},
+  'gemini-web-hydrogen': {name: 'Gemini Web Hydrogen', compat: GEMINI_EFFORTS, contextWindow: 1_000_000, maxTokens: 64_000, vision: true},
+  'gemini-web-argon': {name: 'Gemini Web Argon', compat: GEMINI_EFFORTS, contextWindow: 1_000_000, maxTokens: 64_000, vision: true},
 });
+
+function positiveWindow(value) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 100_000_000 ? value : 0;
+}
+
+function fallbackMetaForId(id) {
+  if (MODEL_META[id]) return MODEL_META[id];
+  const lower = String(id || '').toLowerCase();
+  if (/(?:^|[-_/.])(?:image|imagine|video|veo|dall-e|flux|audio|tts|embed|rerank)(?:[-_/.]|$)/i.test(lower)) return {};
+  const leaf = lower.includes('/') ? lower.split('/').at(-1) : lower;
+  if (/^gemini(?:[-_.]|$)/.test(leaf)) return {compat: GEMINI_EFFORTS, contextWindow: 1_000_000, maxTokens: 64_000, vision: true};
+  if (/^claude-(?:opus|sonnet|haiku)-5(?:[-_.]|$)/.test(leaf)) return {compat: CLAUDE_EFFORTS, contextWindow: 1_000_000, maxTokens: leaf.includes('opus') ? 128_000 : 64_000, vision: true};
+  if (/^(?:dot-)?gpt-(?:6(?:\.\d+)?|5\.[56])(?:[-_.]|$)|^dot-agent$/.test(leaf)) {
+    return {compat: /astra|6\.1-sol/.test(leaf) ? GPT_THINK_EFFORTS : GPT_EFFORTS, contextWindow: 1_000_000, maxTokens: 128_000, vision: true};
+  }
+  if (/^(?:deepseek-(?:v4|flash)|glm-5\.[2-9]|hy4(?:[-_.]|$)|qwen(?:4|3\.[789])|kimi-(?:k3|k2\.[89])|minimax-m4|^pro$|^flash$)/.test(leaf)) {
+    return {compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 64_000, vision: true};
+  }
+  if (/^minimax-m3(?:[-_.]|$)/.test(leaf)) return {compat: HIGH_ONLY, contextWindow: 512_000, maxTokens: 128_000, vision: true};
+  if (/^codex/.test(leaf)) return {contextWindow: 400_000, maxTokens: 128_000, vision: true};
+  if (/^gpt-5\.[34](?:[-_.]|$)/.test(leaf)) return {contextWindow: 272_000, maxTokens: 72_000, vision: true};
+  if (/^(?:qwen3(?:\.[0-6])?|kimi-k2\.[567]|doubao|step-5|ling-3\.1|mimo-v2\.6|gemma-4|nemotron-3\.5|auto(?:[-_.]|$))/.test(leaf)) {
+    return {contextWindow: 256_000, maxTokens: 32_000, vision: true};
+  }
+  if (/^(?:claude-|grok-|glm-4\.7|aws-|cue-|hark-|muse-|minimax-m2)/.test(leaf)) return {contextWindow: 200_000, maxTokens: 64_000, vision: true};
+  return {};
+}
+
+function buildOfficialModelEntry(row) {
+  const id = typeof row === 'string' ? row : row.id;
+  const {name, vision, ...fallback} = fallbackMetaForId(id);
+  const meta = {...fallback};
+  if (row && typeof row === 'object') {
+    const upstreamWin = Math.max(
+      positiveWindow(row.context_window),
+      positiveWindow(row.context_length),
+      positiveWindow(row.contextWindow),
+      positiveWindow(row.contextLength),
+    );
+    if (upstreamWin > 0) meta.contextWindow = upstreamWin;
+    const upstreamMax = Math.max(positiveWindow(row.max_output_tokens), positiveWindow(row.max_tokens));
+    if (upstreamMax > 0) meta.maxTokens = upstreamMax;
+    if (Array.isArray(row.supported_reasoning_efforts) && row.supported_reasoning_efforts.length) {
+      meta.compat = {...meta.compat, supportsReasoningEffort: true, supportedReasoningEfforts: row.supported_reasoning_efforts};
+    }
+  }
+  return {id, name: name || id, vision: vision !== false, meta};
+}
 
 const fail = message => Object.assign(new Error(message), {plain: true});
 export const toPoints = quota => Math.max(0, Math.floor((Number(quota) || 0) / QUOTA_PER_POINT));
@@ -145,17 +205,18 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
 
   async function listModels(key) {
     const listed = await request('/v1/models', {token: key});
-    return (Array.isArray(listed.json?.data) ? listed.json.data : []).map(row => row?.id).filter(id => typeof id === 'string' && id);
+    return (Array.isArray(listed.json?.data) ? listed.json.data : []).filter(row => typeof row?.id === 'string' && row.id);
   }
 
-  async function saveModels(key, ids) {
+  async function saveModels(key, rows) {
+    const ids = rows.map(row => (typeof row === 'string' ? row : row.id));
     // 用户已经有能用的默认模型就不动它；新登录或原官方默认失效时，只从轻量级日常链挑选默认与保底链。
     const before = setup.list();
     const takeDefault = before.needsSetup || !before.defaultModel || before.defaultModel.startsWith(`${OFFICIAL_ID}/`) && !ids.includes(before.defaultModel.slice(OFFICIAL_ID.length + 1));
     const light = takeDefault ? pickLightweightDefaultChain(ids) : null;
     await setup.save({
       preset: OFFICIAL_ID, ...(provider() ? {providerId: OFFICIAL_ID} : {}), apiKey: key, baseUrl: `${base}/v1`,
-      models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision !== false, meta}; }),
+      models: rows.map(buildOfficialModelEntry),
       ...(light?.primary ? {defaultModel: light.primary, defaultFallbacks: light.fallbacks} : {}),
     });
   }

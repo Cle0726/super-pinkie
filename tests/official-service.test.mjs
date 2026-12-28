@@ -77,7 +77,7 @@ test('a new sign-in starts on hy4-flash when the account has it', async () => {
   await h.service.login({username: 'studio01', password: PASSWORD});
   assert.equal(h.cfg.agents.defaults.model.primary, 'official/hy4-flash');
   const model = h.cfg.models.providers.official.models.find(m => m.id === 'hy4-flash');
-  assert.equal(model.contextWindow, 960_000); assert.deepEqual(model.input, ['text', 'image']);
+  assert.equal(model.contextWindow, 1_000_000); assert.deepEqual(model.input, ['text', 'image']);
 });
 
 test('a working default model of the user is kept, and the login card owns the provider row', async () => {
@@ -256,4 +256,31 @@ test('official login configures a strictly lightweight-only default and fallback
   assert.equal(noHy4.primary, 'deepseek-v4-flash');
   assert.deepEqual(noHy4.fallbacks, ['qwen3.7-flash']);
   assert.equal(LIGHTWEIGHT_DEFAULT_MODELS[0], 'hy4-flash');
+});
+
+test('official login preserves upstream /v1/models context windows and applies 1M maximums to Gemini Web and major families', async () => {
+  const rows = [
+    {id: 'gemini-web-neon'},
+    {id: 'gemini-web-helium'},
+    {id: 'gemini-web-hydrogen'},
+    {id: 'gemini-web-argon'},
+    {id: 'gemini-4-neon'},
+    {id: 'claude-opus-5-5'},
+    {id: 'gpt-6.3-astra'},
+    {id: 'qwen4-max'},
+    {id: 'minimax-m3'},
+    {id: 'custom-2m-model', context_window: 2_000_000, max_output_tokens: 64_000, supported_reasoning_efforts: ['low', 'high']},
+  ];
+  const h = harness(relay({'GET /v1/models': () => ({body: {data: rows}})}));
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  const byId = Object.fromEntries(h.cfg.models.providers.official.models.map(m => [m.id, m]));
+  for (const id of ['gemini-web-neon', 'gemini-web-helium', 'gemini-web-hydrogen', 'gemini-web-argon', 'gemini-4-neon', 'claude-opus-5-5', 'gpt-6.3-astra', 'qwen4-max']) {
+    assert.equal(byId[id].contextWindow, 1_000_000, `${id} should default to 1M`);
+    assert.equal(byId[id].contextTokens, 1_000_000, `${id} contextTokens should match 1M`);
+    assert.deepEqual(byId[id].input, ['text', 'image']);
+  }
+  assert.equal(byId['minimax-m3'].contextWindow, 512_000);
+  assert.equal(byId['custom-2m-model'].contextWindow, 2_000_000);
+  assert.equal(byId['custom-2m-model'].maxTokens, 64_000);
+  assert.deepEqual(byId['custom-2m-model'].compat.supportedReasoningEfforts, ['low', 'high']);
 });
