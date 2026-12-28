@@ -17,7 +17,9 @@
     const state = pane.state;
     const sessionId = state.currentSessionId;
     const last = scans.get(state);
-    const tail = tailOf(await request("chat.history", {...params(sessionKey, 0), limit: TAIL}, 20000, client));
+    let tail = "";
+    try { tail = tailOf(await request("chat.history", {...params(sessionKey, 0), limit: TAIL}, 20000, client)); }
+    catch { /* A failed optimization must not prevent the normal scan. */ }
     // 等尾巴的这会儿会话被换掉或重置了：这次对账作废。
     if (!live() || pane.state !== state || state.currentSessionId !== sessionId) return null;
     if (tail && last && last.sessionKey === sessionKey && last.client === client
@@ -58,7 +60,10 @@
     if (!Array.isArray(history)) return history;
     const byKey = groupsOf(history);
     const id = String(messageId || "");
-    return byKey.get(id) || byKey.get(id.slice(0, id.lastIndexOf(":") + 1)) || [];
+    const exact = byKey.get(id);
+    const stamped = byKey.get(id.slice(0, id.lastIndexOf(":") + 1));
+    // Rare collision: let historyItem resolve all candidates in the original order.
+    return exact && stamped && exact !== stamped ? history : exact || stamped || [];
   };
 
   window.Pinkie = window.Pinkie || {};

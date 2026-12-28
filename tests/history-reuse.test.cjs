@@ -24,6 +24,7 @@ function load() {
       assert.equal(params.limit, 8);
       assert.equal(params.offset, 0);
       calls.probe += 1;
+      if (server.fail) throw new Error('probe failed');
       return {sessionId: 's', totalMessages: server.total, messages: [{role: 'assistant', content: server.text}]};
     },
     params: (sessionKey, offset) => ({sessionKey, offset, limit: 128}),
@@ -119,4 +120,18 @@ test('a session replaced while the tail is in flight gets nothing, and a window 
   during = () => { pane.state.currentSessionId = 'two'; };
   assert.equal(await run(), null);
   assert.equal(scans, 2);
+});
+
+test('a failed probe still runs the regular scan', async () => {
+  const {run, calls, server} = load();
+  server.fail = true;
+  await run();
+  assert.equal(calls.scan, 1);
+});
+
+test('a direct id colliding with a timestamp keeps both candidates in order', () => {
+  const window = {};
+  vm.runInNewContext(read('laolao-history-reuse.js'), {window, queueMicrotask});
+  const items = [{role:'user', timestamp:42}, {id:'user:42:0'}];
+  assert.deepEqual([...window.Pinkie.historyReuse.narrow(items, 'msg:user:42:0')], items);
 });
