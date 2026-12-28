@@ -321,3 +321,39 @@ test('checkAutoOpen waits for feedback onboarding modal before displaying the ac
   env.flushTimers();
   assert.equal(env.gate.isOpen(), true, 'should open once feedback modal is dismissed');
 });
+
+test('account gate does not sneak open before a slow release feedback prompt and pauses animations when unfocused', async () => {
+  let asked = false;
+  const env = loadGate({
+    feedback: false,
+    rpc: async (m) => {
+      if (m === 'pinkie.official.status') return {loggedIn: false};
+      if (m === 'pinkie.modelSetup.list') return {needsSetup: true};
+      if (m === 'pinkie.feedback.status') return {ok: true, isRelease: true, asked};
+      return {open: false};
+    },
+  });
+  assert.equal(await env.gate.checkAutoOpen(), true);
+  for (let i = 0; i < 6; i += 1) {
+    env.flushTimers();
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(env.gate.isOpen(), false, 'must stay closed while release feedback has not been asked yet');
+
+  asked = true;
+  for (let i = 0; i < 6; i += 1) {
+    env.flushTimers();
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(env.gate.isOpen(), true, 'opens once feedback status transitions to asked=true');
+
+  const root = env.document.getElementById('pinkie-account-gate');
+  assert.equal(root.hasAttribute('data-paused'), false);
+  env.document.hidden = true;
+  env.win.dispatchEvent({type: 'blur'});
+  assert.equal(root.hasAttribute('data-paused'), true, 'background window pauses ambient gate animations');
+  env.document.hidden = false;
+  env.win.dispatchEvent({type: 'focus'});
+  assert.equal(root.hasAttribute('data-paused'), false, 'focused visible window resumes animations');
+  assert.match(GATE_CSS, /\[data-paused\]/);
+});

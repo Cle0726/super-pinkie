@@ -523,7 +523,7 @@ def drive_ui(out, label, release=False):
                 try:
                     page.click(".laolao-mode-switcher", timeout=15_000)
                     page.wait_for_selector(".laolao-mode-menu__option", timeout=10_000)
-                    page.locator(".laolao-mode-menu__option").nth(index).click(timeout=10_000)
+                    page.locator(".laolao-mode-menu__option").nth(index).click(timeout=20_000, no_wait_after=True)
                     deadline = time.monotonic() + 40
                     state = None
                     while time.monotonic() < deadline:

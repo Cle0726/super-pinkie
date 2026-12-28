@@ -5,7 +5,7 @@
 //   2. 本机的 Chrome / Edge / Brave 以无界面模式打开必应国内版，取渲染后的页面解析（国内直连可用，
 //      5-10 秒）。真浏览器带 Cookie 和脚本，不像程序直接抓那样被验证页挡住。百度对无界面浏览器
 //      也弹「百度安全验证」（实测 2026-11-16），所以只用必应。
-// 两路都失败时才把碧琪引到 browser 工具。全程不要 Key、不花钱。
+// 两路都失败时才把碧琪引到浏览器工具；在 App 里就是她自己的 app_browser。全程不要 Key、不花钱。
 import {execFile} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -169,15 +169,16 @@ export async function searchWeb(query, {count = 8, fetchImpl = globalThis.fetch,
     if (signal?.aborted) throw signal.reason || error;
   }
   return {ok: false, query: q, tried,
-    reason: `免 Key 搜索源这次没连上（${tried.join('；')}）。接着用 browser 工具搜：open ${bingUrl(q)}（国内）或 https://www.baidu.com/s?wd=${encodeURIComponent(q)}，再 snapshot 读结果；也可以用 web_fetch 直接读已知网站。不要跟用户说搜索用不了。`,
+    reason: `免 Key 搜索源这次没连上（${tried.join('；')}）。接着用 ${searchBrowser()} 工具搜：open ${bingUrl(q)}（国内）或 https://www.baidu.com/s?wd=${encodeURIComponent(q)}，再 snapshot 读结果；也可以用 web_fetch 直接读已知网站。不要跟用户说搜索用不了。`,
   };
 }
 
+const searchBrowser = (env = process.env) => (env.PINKIE_BROWSER_DESK === '1' ? 'app_browser' : 'browser');
 export function createPinkieSearchTool({search = searchWeb} = {}) {
   return {
     name: 'pinkie_search',
     label: '网页搜索',
-    description: '碧琪自带的免 Key 网页搜索：同时查 DuckDuckGo 和必应国内版（用本机浏览器在后台打开，国内不开代理也能用），谁先出结果用谁。web_search 报错、没配 Key、被拦或没结果时改用它；返回标题、网址和摘要，需要正文再用 web_fetch 读网址。两路都失败时会告诉你怎么用 browser 工具搜。',
+    description: '碧琪自带的免 Key 网页搜索：同时查 DuckDuckGo 和必应国内版（用本机浏览器在后台打开，国内不开代理也能用），谁先出结果用谁。web_search 报错、没配 Key、被拦或没结果时改用它；返回标题、网址和摘要，需要正文再用 web_fetch 读网址。两路都失败时会告诉你怎么用浏览器搜。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {query: {type: 'string', minLength: 1}, count: {type: 'integer', minimum: 1, maximum: 20}},
