@@ -43,9 +43,11 @@ export function createStayAwake({file, wanted, platform = process.platform, spaw
 
 // 内核和插件自己弹的授权（不经碧琪写卡片）也排进手机的卡片里，点了就直接回给内核。
 const APPROVAL = 'approval:';
+// 内核只让发起的那个连接或管理员看见、处理一张授权；不带 admin 时列表永远是空的。手机那边的权限由下面两个接口的 scope 把关。
+const ADMIN = {admin: true};
 export function withApprovals(cards, rpc) {
   const waiting = async () => {
-    const rows = await rpc('plugin.approval.list', {}).catch(() => []);
+    const rows = await rpc('plugin.approval.list', {}, ADMIN).catch(() => []);
     return (Array.isArray(rows) ? rows : []).filter(row => row?.id && row.request?.title).map(row => ({id: APPROVAL + row.id, kind: 'confirm', title: String(row.request.title).slice(0, 60),
       body: String(row.request.description || row.request.title).slice(0, 20_000), details: [], editable: false, action: '允许', session: String(row.request.sessionKey || ''), at: row.createdAtMs || 0, state: 'waiting'}));
   };
@@ -55,7 +57,7 @@ export function withApprovals(cards, rpc) {
       const id = String(params?.id || '');
       if (!id.startsWith(APPROVAL)) return cards.decide(params);
       if (!['approve', 'reject'].includes(params.decision)) throw Object.assign(new Error('decision 不对'), {plain: true});
-      await rpc('plugin.approval.resolve', {id: id.slice(APPROVAL.length), decision: params.decision === 'approve' ? 'allow-once' : 'deny'});
+      await rpc('plugin.approval.resolve', {id: id.slice(APPROVAL.length), decision: params.decision === 'approve' ? 'allow-once' : 'deny'}, ADMIN);
       return {card: {id, state: params.decision}};
     },
   };

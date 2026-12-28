@@ -27,8 +27,8 @@ const chosenAsk = request => String(request?.title || '').startsWith(ASK_TITLE +
 
 export function registerTrust(api, {file, rpc, managed = key => Boolean(key), lessDefault = true}) {
   const trust = createTrust({file, lessDefault});
-  // 授权的来源只有两种，内核各有一套名字。
-  const allow = (source, id) => rpc(source === 'exec_approval' ? 'exec.approval.resolve' : 'plugin.approval.resolve', {id, decision: 'allow-once'}).catch(error => api.logger?.warn?.(`[trust] 自动允许没有成功：${String(error?.message || error).slice(0, 200)}`));
+  // 授权的来源只有两种，内核各有一套名字。内核只让发起的那个连接或管理员看见、处理，所以都带 admin。
+  const allow = (source, id) => rpc(source === 'exec_approval' ? 'exec.approval.resolve' : 'plugin.approval.resolve', {id, decision: 'allow-once'}, {admin: true}).catch(error => api.logger?.warn?.(`[trust] 自动允许没有成功：${String(error?.message || error).slice(0, 200)}`));
   // 返回 true 表示已经替用户点了，不用再提醒他。
   trust.settle = record => {
     if (!trust.full || record?.state !== 'pending' || !['exec_approval', 'session_action_approval'].includes(record.source) || chosenAsk(record.payload)) return false;
@@ -39,7 +39,7 @@ export function registerTrust(api, {file, rpc, managed = key => Boolean(key), le
   async function set(params) {
     const next = trust.set(params);
     if (next.full) for (const [source, method] of [['exec_approval', 'exec.approval.list'], ['session_action_approval', 'plugin.approval.list']]) {
-      const rows = await rpc(method, {}).catch(() => []);
+      const rows = await rpc(method, {}, {admin: true}).catch(() => []);
       await Promise.all((Array.isArray(rows) ? rows : []).filter(row => row?.id && !chosenAsk(row.request)).map(row => allow(source, String(row.id))));
     }
     return next;
