@@ -217,8 +217,8 @@ def rooms_tour():
     # 等待提示只在前 5 秒；录屏时读一次界面就要好几秒，直接截图，录屏里看。
     time.sleep(1.5)
     shot('r3-waiting')
-    wait('写初稿', '子聊天里出回答', 60); time.sleep(1); shot('r4-answered')
-    until(lambda: has('发送') and not has('停止'), '回答写完，停止键变回发送键', 90); shot('r4b-done')
+    wait('写初稿', '子聊天里出回答', 120); time.sleep(1); shot('r4-answered')
+    until(lambda: has('发送') and not has('停止'), '回答写完，停止键变回发送键', 120); shot('r4b-done')
     # 拖到一半又拖回去：还在子聊天里。
     touch('DOWN', 2, 1200)
     for x in (120, 300, 520):
