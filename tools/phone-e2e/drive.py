@@ -354,7 +354,8 @@ tap(row('港赛')); wait('^‹ 主对话', '断线也能点进旧对话'); time.
 to = wait('手机直连', '离线入口', 60); tap(to); wait('手机上直接聊', '直连首页'); time.sleep(2); shot('s6-direct')
 drawer(); time.sleep(1); shot('s7-direct-panel'); print('✓ 手机直连')
 adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
-wait('^电脑在线$', '服务器恢复后自己连回', 200); time.sleep(2)
+# 回来时还停在刚才那个子聊天，先退回主对话。
+wait('^‹ 主对话(?: · .*)?$', '服务器恢复后自己连回', 200); time.sleep(2); to_main()
 # 三键导航下从账号栏退出，必须回到登录页；进程和崩溃记录一并留下。
 before = adb('shell', 'pidof', HOME.split('/')[0], check=False).strip()
 drawer(); press('studio'); press('退出登录', scroll=True); time.sleep(1); shot('r18-signout-ask')
