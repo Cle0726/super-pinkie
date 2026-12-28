@@ -387,6 +387,16 @@ def menu():
     # 电脑端支持子聊天时，菜单在列表底部。
     if has('子聊天'):
         press('子聊天')
+        end = time.time() + 15
+        while time.time() < end and not has('主对话'):
+            time.sleep(1)
+        if not has('主对话'):
+            # 分清是这一下被启动过渡吃掉了，还是真的打不开。
+            shot('drawer-not-open')
+            print('· 列表没打开，页面上有：', [label(n) for n in nodes() if label(n)])
+            press('子聊天')
+            wait('^主对话$', '再点一次打开列表', 20)
+            print('· 第二次点开了')
     press('菜单')
 
 
@@ -397,7 +407,7 @@ elif not RECORD:
     rooms_tour()
 
 launch()
-wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 直接就能用')
+wait('^电脑在线$', '重开 App 自动连回', 90); time.sleep(2); shot('8-reopened'); print('✓ 重开 App 直接就能用')
 # 会员版菜单显示本周用量，老版本显示积分。
 menu(); wait('^本周已用 |^本周用量已用完$|积分$', '菜单里的用量'); shot('9-menu')
 if any(label(n) == '升级' for n in nodes()):

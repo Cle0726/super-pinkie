@@ -33,6 +33,9 @@ async function answer({said, called, messages}) {
   console.log('[model]', called, JSON.stringify(said.slice(-160)));
   // 子聊天：真的调 phone_room，把它返回的链接写进回答。
   const linkOf = () => { try { const got = JSON.parse(flat(messages.at(-1).content)); return (got.room || got.rooms?.[0])?.link; } catch { return ''; } };
+  // 电脑端的交付核对会追一轮重写：原样交回草稿，免得子聊天的最近一句变成“知道了”。
+  const draft = said.match(/上一版最终回复草稿：<<<([\s\S]*?)>>>/);
+  if (draft) return {text: draft[1]};
   const newRoom = said.includes('new room') ? '港赛' : said.includes('homework room') ? '作业' : '';
   if (newRoom) return called ? {text: `开好了：\n\n${linkOf()}\n\n这件事在里面单独聊。`} : {tool: 'phone_room', args: {action: 'open', title: newRoom, about: `${newRoom}的事`}};
   if (said.includes('room progress')) {
