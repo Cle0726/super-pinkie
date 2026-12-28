@@ -15,6 +15,7 @@ import {checkRoleToolCall, formatRoleCardPrompt, isRolePluginToolAllowed, isRole
 import {registerSessionSearch} from './session-search.mjs';
 import {registerSessionBranches} from './session-branch.mjs';
 import {registerTurnCheckpoints} from './turn-checkpoints.mjs';
+import {registerTaskCopies} from './task-copies.mjs';
 import {registerSessionPrefs} from './session-prefs.mjs';
 import {registerWhiteboard} from './whiteboard-store.mjs';
 import {registerWhiteboardTool} from './whiteboard-tools.mjs';
@@ -670,6 +671,7 @@ export default {
     sessionLineageRef = sessionLineage;
     architecture.roleCardForSession = key => sessionLineage.roleCardForSession(key);
     registerMetreModelsTool(toolApi, sessionLineage);
+    registerTaskCopies(api, {lineage: sessionLineage, file: path.join(pinkieStateRoot(), 'sessions', 'task-copies.json')});
     registerMetreRolesTool(toolApi, sessionLineage, {lock: metreLock});
     registerSessionBranches(toolApi, {
       titles: sessionTitles, root: path.join(pinkieStateRoot(), 'sessions'), lineage: sessionLineage,
