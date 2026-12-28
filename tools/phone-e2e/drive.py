@@ -155,136 +155,6 @@ def say(words):
     press('发送')
 
 
-adb('install', '-r', '-g', apk)
-adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
-adb('logcat', '-c', check=False)
-# 自动填充服务弹的“保存密码”会挡住后面的步骤。
-adb('shell', 'settings', 'put', 'secure', 'autofill_service', 'null', check=False)
-if os.environ.get('NIGHT') == 'true':
-    adb('shell', 'cmd', 'uimode', 'night', 'yes')
-# 模拟器刚开机时系统桌面可能卡住，别让它的提示挡住 App。
-adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1', check=False)
-adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOGS', check=False)
-
-launch()
-ACCOUNT = '账号(?:或邮箱)?'
-first = wait(f'^(?:跳过|{ACCOUNT})$', '引导页或登录页')
-if label(first) == '跳过':
-    tap(first)
-    wait(f'^{ACCOUNT}$', '登录页')
-fill(ACCOUNT, 'studio'); fill('密码', 'wrong-password'); press('登录')
-wait('账号或密码不对', '密码错误的提示'); shot('0-signin'); print('✓ 密码错误有提示')
-
-
-def key(name, times=1):
-    for _ in range(times):
-        adb('shell', 'input', 'keyevent', name)
-
-
-def empty(field):
-    tap(wait(f'^{field}$', field))
-    key('KEYCODE_MOVE_END')
-    key('KEYCODE_DEL', 24)
-
-
-def to_code_step(email):
-    press('注册'); type_in('邮箱', email); type_in('邀请码', 'PINKIE-TEST'); shot('12-signup-email')
-    press('发验证码'); wait('^验证码$', '填验证码那一步')
-
-
-def sign_up_tour():
-    to_code_step('taken@example.com'); type_in('验证码', 'zzzzzz'); type_in('密码', 'e2e-password'); press('注册并登录')
-    wait('验证码不对', '验证码错的提示'); shot('13-signup-wrong-code')
-    # 键盘弹出来时按钮不能被挡住。
-    adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1', check=False)
-    tap(wait('^名字$', '名字')); time.sleep(2); shot('14-signup-keyboard'); key('KEYCODE_BACK'); time.sleep(1)
-    adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
-    # 切去看邮件时进程被系统收掉，回来还停在这一步，填过的都在。
-    package = HOME.split('/')[0]
-    before = adb('shell', 'pidof', package, check=False)
-    key('KEYCODE_HOME'); time.sleep(2); adb('shell', 'am', 'kill', package); time.sleep(2); adb('shell', 'am', 'start', '-W', '-n', HOME)
-    wait('^验证码$', '回来还在填验证码那一步', 60); wait('^zzzzzz$', '填过的验证码还在')
-    print('✓ 进程被收掉也不丢' if adb('shell', 'pidof', package, check=False) != before else '✓ 切走再回来没丢（进程这次没被收掉）')
-    empty('验证码'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')
-    wait('注册过了', '邮箱已注册的提示'); shot('15-signup-taken')
-    press('忘记密码'); shot('16-forgot'); press('发邮件'); wait('去邮箱里点链接', '发完邮件'); shot('17-forgot-sent')
-    press('返回登录'); empty(ACCOUNT); empty('密码'); print('✓ 注册和找回密码的每一步')
-
-
-if has('注册'):
-    sign_up_tour()
-else:
-    launch()  # 没有注册入口的版本，重开一次清掉刚才填错的
-fill(ACCOUNT, 'studio'); fill('密码', 'e2e-password'); press('登录')
-wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); shot('2-home'); print('✓ 登录就连上了电脑，没有配对这一步')
-
-chat_clip = start_clip('01-chat')
-say('submit my work')
-wait('^等你确认$', '确认卡', 60); shot('3-card-strip'); press('查看')
-wait('contest@example.com', '卡片内容'); shot('4-card'); press('发送')
-wait('作品已经发出去了', '点头以后碧琪接着做', 60); shot('5-approved'); print('✓ 确认卡：看到内容，点头，接着做完')
-
-say('pick for me')
-wait('^(碧琪|Pinkie ?)想问你$', '提问卡', 60); time.sleep(1); shot('5a-question-strip')
-if any(label(n) == '查看' for n in nodes()):  # 旧版先打开整页再选
-    press('查看'); press('视频'); time.sleep(.5); shot('5b-question'); press('发送')
-else:
-    press('视频')
-wait('那就先做视频', '选完以后接着做', 60); print('✓ 提问卡：选一个，接着做')
-
-finish_clip(chat_clip)
-desk_clip = start_clip('02-window')
-say('use the computer')
-small = wait('^电脑小窗口$', '小窗口自己出来', 60); time.sleep(1.5); shot('6-mini'); print('✓ 碧琪一动电脑，小窗口就出来')
-tap(small); wait('^接管$', '大画面'); time.sleep(4)
-state = pc_state()
-print('电脑屏幕：', state)
-press('接管'); wait('^交还$', '接管成功'); print('✓ 接管')
-
-
-def on_screen(point):
-    # 画面在框里等比居中，两边或上下会留黑。
-    x0, y0, x1, y1 = box(wait('^电脑画面$', '画面'))
-    scale = min((x1 - x0) / state['w'], (y1 - y0) / state['h'])
-    x, y = (x0 + x1) / 2 + (point[0] - state['w'] / 2) * scale, (y0 + y1) / 2 + (point[1] - state['h'] / 2) * scale
-    adb('shell', 'input', 'tap', str(int(x)), str(int(y)))
-    time.sleep(.8)
-
-
-on_screen(state['button'])
-until(lambda: pc_state().get('clicks', 0) >= 1, '手机上点一下，电脑上的按钮被按到'); print('✓ 手机点按到了电脑')
-on_screen(state['box'])
-if has('键盘'):
-    press('键盘')
-fill('在电脑上打字', 'hello-from-phone', whole=True); press('打到电脑上')
-until(lambda: pc_state().get('text') == 'hello-from-phone', '手机打的字出现在电脑上'); print('✓ 手机打字到了电脑')
-time.sleep(3); shot('7-control')
-press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ 交还')
-
-# 回复边写边显示：最后一句还没出来时，前面的已经在屏幕上。发布的内核带上这个改动以前只报告，不算失败。
-finish_clip(desk_clip)
-return_clip = start_clip('03-return')
-say('tell me slowly')
-first = label(wait('开头一句', '慢慢说的回复', 60)); shot('7a-writing')
-live = '最后一句' not in first
-wait('最后一句', '慢慢说的回复说完', 60); shot('7b-written')
-finish_clip(return_clip)
-print('✓ 回复边写边显示' if live else '· 回复是写完才一次出来的（内核还没带边写边显示）')
-if not live and os.environ.get('LIVE_REPLY') == 'true':
-    raise SystemExit('回复没有边写边显示')
-
-# 服务器维护：断 40 秒，再有 10 秒只回 502。手机不碰，自己连回来，之前的对话还在，接着能用。
-(work / 'reply.json').unlink(missing_ok=True)
-with open(work / 'in', 'w') as pipe:
-    pipe.write('outage 40\n')
-wait('^正在连接电脑$', '断开以后看得出来在连', 40); shot('7c-outage')
-until(lambda: (work / 'reply.json').exists(), '服务器恢复', 90); back = time.time()
-wait('^电脑在线$', '服务器恢复后 40 秒内手机自己连回电脑', 40); print(f'✓ 服务器恢复后 {time.time() - back:.0f} 秒手机自己连回')
-wait('最后一句', '断线前的对话还在', 30); shot('7d-back')
-say('are you back'); wait('我回来了', '连回以后接着能用', 60); print('✓ 连回以后接着能用')
-wait('碧琪到啦', '手机上看到的自称换成了碧琪', 10); print('✓ 手机上看到的自称是碧琪')
-
-
 def say_in_room(words):
     # 子聊天里不能按 ESC：键盘没弹出时它等于返回，会退回主对话。
     tap(wait('^(?:让碧琪做点什么|让 Pinkie 做点什么)$', '输入框'))
@@ -372,6 +242,139 @@ def rooms_tour():
     time.sleep(3)
 
 
+adb('install', '-r', '-g', apk)
+adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
+adb('logcat', '-c', check=False)
+# 自动填充服务弹的“保存密码”会挡住后面的步骤。
+adb('shell', 'settings', 'put', 'secure', 'autofill_service', 'null', check=False)
+if os.environ.get('NIGHT') == 'true':
+    adb('shell', 'cmd', 'uimode', 'night', 'yes')
+# 模拟器刚开机时系统桌面可能卡住，别让它的提示挡住 App。
+adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1', check=False)
+adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOGS', check=False)
+
+launch()
+ACCOUNT = '账号(?:或邮箱)?'
+first = wait(f'^(?:跳过|{ACCOUNT})$', '引导页或登录页')
+if label(first) == '跳过':
+    tap(first)
+    wait(f'^{ACCOUNT}$', '登录页')
+fill(ACCOUNT, 'studio'); fill('密码', 'wrong-password'); press('登录')
+wait('账号或密码不对', '密码错误的提示'); shot('0-signin'); print('✓ 密码错误有提示')
+
+
+def key(name, times=1):
+    for _ in range(times):
+        adb('shell', 'input', 'keyevent', name)
+
+
+def empty(field):
+    tap(wait(f'^{field}$', field))
+    key('KEYCODE_MOVE_END')
+    key('KEYCODE_DEL', 24)
+
+
+def to_code_step(email):
+    press('注册'); type_in('邮箱', email); type_in('邀请码', 'PINKIE-TEST'); shot('12-signup-email')
+    press('发验证码'); wait('^验证码$', '填验证码那一步')
+
+
+def sign_up_tour():
+    to_code_step('taken@example.com'); type_in('验证码', 'zzzzzz'); type_in('密码', 'e2e-password'); press('注册并登录')
+    wait('验证码不对', '验证码错的提示'); shot('13-signup-wrong-code')
+    # 键盘弹出来时按钮不能被挡住。
+    adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1', check=False)
+    tap(wait('^名字$', '名字')); time.sleep(2); shot('14-signup-keyboard'); key('KEYCODE_BACK'); time.sleep(1)
+    adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
+    # 切去看邮件时进程被系统收掉，回来还停在这一步，填过的都在。
+    package = HOME.split('/')[0]
+    before = adb('shell', 'pidof', package, check=False)
+    key('KEYCODE_HOME'); time.sleep(2); adb('shell', 'am', 'kill', package); time.sleep(2); adb('shell', 'am', 'start', '-W', '-n', HOME)
+    wait('^验证码$', '回来还在填验证码那一步', 60); wait('^zzzzzz$', '填过的验证码还在')
+    print('✓ 进程被收掉也不丢' if adb('shell', 'pidof', package, check=False) != before else '✓ 切走再回来没丢（进程这次没被收掉）')
+    empty('验证码'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')
+    wait('注册过了', '邮箱已注册的提示'); shot('15-signup-taken')
+    press('忘记密码'); shot('16-forgot'); press('发邮件'); wait('去邮箱里点链接', '发完邮件'); shot('17-forgot-sent')
+    press('返回登录'); empty(ACCOUNT); empty('密码'); print('✓ 注册和找回密码的每一步')
+
+
+if has('注册'):
+    sign_up_tour()
+else:
+    launch()  # 没有注册入口的版本，重开一次清掉刚才填错的
+fill(ACCOUNT, 'studio'); fill('密码', 'e2e-password'); press('登录')
+wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); shot('2-home'); print('✓ 登录就连上了电脑，没有配对这一步')
+
+chat_clip = start_clip('01-chat')
+say('submit my work')
+wait('^等你确认$', '确认卡', 60); shot('3-card-strip'); press('查看')
+wait('contest@example.com', '卡片内容'); shot('4-card'); press('发送')
+wait('作品已经发出去了', '点头以后碧琪接着做', 60); shot('5-approved'); print('✓ 确认卡：看到内容，点头，接着做完')
+
+say('pick for me')
+wait('^(碧琪|Pinkie ?)想问你$', '提问卡', 60); time.sleep(1); shot('5a-question-strip')
+if any(label(n) == '查看' for n in nodes()):  # 旧版先打开整页再选
+    press('查看'); press('视频'); time.sleep(.5); shot('5b-question'); press('发送')
+else:
+    press('视频')
+wait('那就先做视频', '选完以后接着做', 60); print('✓ 提问卡：选一个，接着做')
+
+finish_clip(chat_clip)
+# 录屏时下面接管电脑打字那步偶尔丢尾巴（和子聊天无关），子聊天先走，录屏和图才一定拿得到。
+if RECORD and has('子聊天'):
+    rooms_tour()
+desk_clip = start_clip('02-window')
+say('use the computer')
+small = wait('^电脑小窗口$', '小窗口自己出来', 60); time.sleep(1.5); shot('6-mini'); print('✓ 碧琪一动电脑，小窗口就出来')
+tap(small); wait('^接管$', '大画面'); time.sleep(4)
+state = pc_state()
+print('电脑屏幕：', state)
+press('接管'); wait('^交还$', '接管成功'); print('✓ 接管')
+
+
+def on_screen(point):
+    # 画面在框里等比居中，两边或上下会留黑。
+    x0, y0, x1, y1 = box(wait('^电脑画面$', '画面'))
+    scale = min((x1 - x0) / state['w'], (y1 - y0) / state['h'])
+    x, y = (x0 + x1) / 2 + (point[0] - state['w'] / 2) * scale, (y0 + y1) / 2 + (point[1] - state['h'] / 2) * scale
+    adb('shell', 'input', 'tap', str(int(x)), str(int(y)))
+    time.sleep(.8)
+
+
+on_screen(state['button'])
+until(lambda: pc_state().get('clicks', 0) >= 1, '手机上点一下，电脑上的按钮被按到'); print('✓ 手机点按到了电脑')
+on_screen(state['box'])
+if has('键盘'):
+    press('键盘')
+fill('在电脑上打字', 'hello-from-phone', whole=True); press('打到电脑上')
+until(lambda: pc_state().get('text') == 'hello-from-phone', '手机打的字出现在电脑上'); print('✓ 手机打字到了电脑')
+time.sleep(3); shot('7-control')
+press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ 交还')
+
+# 回复边写边显示：最后一句还没出来时，前面的已经在屏幕上。发布的内核带上这个改动以前只报告，不算失败。
+finish_clip(desk_clip)
+return_clip = start_clip('03-return')
+say('tell me slowly')
+first = label(wait('开头一句', '慢慢说的回复', 60)); shot('7a-writing')
+live = '最后一句' not in first
+wait('最后一句', '慢慢说的回复说完', 60); shot('7b-written')
+finish_clip(return_clip)
+print('✓ 回复边写边显示' if live else '· 回复是写完才一次出来的（内核还没带边写边显示）')
+if not live and os.environ.get('LIVE_REPLY') == 'true':
+    raise SystemExit('回复没有边写边显示')
+
+# 服务器维护：断 40 秒，再有 10 秒只回 502。手机不碰，自己连回来，之前的对话还在，接着能用。
+(work / 'reply.json').unlink(missing_ok=True)
+with open(work / 'in', 'w') as pipe:
+    pipe.write('outage 40\n')
+wait('^正在连接电脑$', '断开以后看得出来在连', 40); shot('7c-outage')
+until(lambda: (work / 'reply.json').exists(), '服务器恢复', 90); back = time.time()
+wait('^电脑在线$', '服务器恢复后 40 秒内手机自己连回电脑', 40); print(f'✓ 服务器恢复后 {time.time() - back:.0f} 秒手机自己连回')
+wait('最后一句', '断线前的对话还在', 30); shot('7d-back')
+say('are you back'); wait('我回来了', '连回以后接着能用', 60); print('✓ 连回以后接着能用')
+wait('碧琪到啦', '手机上看到的自称换成了碧琪', 10); print('✓ 手机上看到的自称是碧琪')
+
+
 def menu():
     # 电脑端支持子聊天时，菜单在列表底部。
     if has('子聊天'):
@@ -380,10 +383,10 @@ def menu():
 
 
 # 还没带子聊天的安卓端没有这个键，跳过这一段。
-if has('子聊天'):
-    rooms_tour()
-else:
+if not has('子聊天'):
     print('· 这个版本的安卓端没有子聊天')
+elif not RECORD:
+    rooms_tour()
 
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 直接就能用')
