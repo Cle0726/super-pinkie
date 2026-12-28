@@ -372,6 +372,15 @@ def attachment_tour():
         else:
             wait('^移除 ' + re.escape(filename) + '$', '完整文件名进入草稿', 20)
         shot('38-' + stem)
+    document = '移除 Club_report_with_a_long_title.txt'
+    press(re.escape(document))
+    time.sleep(1)
+    remaining = [label(n) for n in nodes() if label(n).startswith('移除 ')]
+    if len(remaining) != 1 or document in remaining:
+        shot('38-remove-failed')
+        raise SystemExit('移除文档后应只留下图片')
+    shot('38a-photo-left')
+    print('✓ 移除长名文档后仍保留图片')
 
 
 def works_tour():
