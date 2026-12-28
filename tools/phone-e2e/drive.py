@@ -45,7 +45,9 @@ def finish_clip(clip):
         pid = adb('shell', 'cat', '/data/local/tmp/phone-clip.pid').strip()
         if pid.isdecimal() and adb('shell', 'cat', f'/proc/{pid}/comm', check=False).strip() == 'screenrecord':
             adb('shell', 'kill', '-2', pid, check=False)
-    proc.wait(timeout=20)
+    # Keep the fixture screen visible while a busy emulator finalizes the MP4.
+    # A missed interrupt still stops at screenrecord's own 175-second limit.
+    proc.wait(timeout=195)
     adb('pull', path, str(shots / f'{name}.mp4'))
 
 
@@ -171,7 +173,7 @@ launch()
 ACCOUNT = '账号(?:或邮箱)?'
 first = wait(f'^(?:跳过|{ACCOUNT})$', '引导页或登录页')
 if label(first) == '跳过':
-    guide = start_clip('00-guide-motion')
+    guide = None if CARDS_ONLY else start_clip('00-guide-motion')
     time.sleep(1); shot('00-guide')
     press('下一步'); wait('练习收窗', '引导收窗练习'); time.sleep(1); shot('00b-guide-practice')
     press('下一步'); wait('练习接管', '引导接管练习'); time.sleep(1); shot('00c-guide-finish')
@@ -221,7 +223,8 @@ def sign_up_tour():
     press('返回登录'); empty(ACCOUNT); empty('密码'); print('✓ 注册和找回密码的每一步')
 
 
-if not COMPACT and not CARDS_ONLY and has('注册'):
+WORKS = os.environ.get('WORKS') == 'true'
+if not COMPACT and not CARDS_ONLY and not WORKS and has('注册'):
     sign_up_tour()
 else:
     launch()  # 没有注册入口的版本，重开一次清掉刚才填错的
@@ -371,6 +374,29 @@ def attachment_tour():
         shot('38-' + stem)
 
 
+def works_tour():
+    if has('展开工具栏'):
+        press('展开工具栏')
+    press('工作台'); wait('^任务$', '任务邮票')
+    press('作品')
+    wait(r'^招新海报-第二版\.png$', '作品列表中的图片')
+    wait('物理实验报告', '多行文件名')
+    wait('版本 2', '更新后的作品版本')
+    time.sleep(2); shot('31a-works')
+    press(r'招新海报-第二版\.png')
+    wait('^作品预览$', '图片通过电脑分块传输后能预览')
+    time.sleep(1); shot('31b-preview')
+    press('返回')
+    tap(wait('物理实验报告', '返回后还有文档'))
+    wait('第 3 组', '文档预览显示最新内容')
+    time.sleep(1); shot('31c-report')
+    print('✓ 作品：多行吊牌、实际图片下载和第二版文档预览')
+
+
+if WORKS and not CARDS_ONLY:
+    works_tour()
+    sys.exit(0)
+
 if os.environ.get('FILES_ONLY') == 'true':
     attachment_tour()
     sys.exit(0)
@@ -475,6 +501,8 @@ wait('那就先做视频', '选完以后接着做', 60); print('✓ 提问卡：
 
 finish_clip(chat_clip)
 if CARDS_ONLY:
+    if WORKS:
+        works_tour()
     sys.exit(0)
 if COMPACT:
     say('tell me slowly')

@@ -131,6 +131,21 @@ if (process.platform === 'darwin') {
   fs.writeFileSync(driver, `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(JSON.stringify({content: [{type: 'image', data: fakeDesktop(1280, 800)}], structuredContent: {screen_width: 1280, screen_height: 800}}))});\n`, {mode: 0o755});
   env.OPENCLAW_CUA_DRIVER_ENDPOINT = JSON.stringify({binaryPath: driver, socketPath: path.join(work, 'fake-driver.sock')});
 }
+// Seed only the disposable test desktop, before the gateway opens its store.
+if (process.env.WORKS === 'true') {
+  const {ArtifactStore} = await import('../../services/mode-architecture/artifacts.mjs');
+  const store = new ArtifactStore(path.join(work, 'pinkie', 'artifacts'));
+  const save = (title, data) => {
+    const file = path.join(work, title);
+    fs.writeFileSync(file, data);
+    store.recordDelivery({files: [file], sessionKey: 'agent:main:pinkie-phone', runId: 'letter-tour'});
+  };
+  const report = '物理实验报告（含原始数据、误差分析和附录）终稿.md';
+  save('港赛评分表.csv', '项目,分数\n创意,30\n完成度,40\n');
+  save(report, '初稿');
+  save(report, '第 3 组\n相对误差 1.84%');
+  save('招新海报-第二版.png', fs.readFileSync(path.join(repo, 'cle-core/apps/android/app/src/main/res/drawable-nodpi/charm_haze.png')));
+}
 const installed = spawnSync('python3', [path.join(repo, 'services/mode-architecture/setup.py')], {env, encoding: 'utf8'});
 if (installed.status !== 0) throw new Error(`插件没装上：${installed.stderr}`);
 const gateway = spawn(process.execPath, [entry, 'gateway', 'run', '--port', String(port), '--bind', 'loopback', '--auth', 'none', '--allow-unconfigured'], {env, stdio: ['ignore', fs.openSync(path.join(work, 'gateway.log'), 'w'), 'inherit']});
