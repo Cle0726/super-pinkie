@@ -388,7 +388,7 @@ void main() {
       const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
       if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; this.kick(); }
     }
-    kick() { if (!this.raf && !this.dead && !this.paused && !document.hidden && !window.__pinkieRest?.rest && !document.documentElement?.hasAttribute("data-pinkie-minimized")) { this.last = 0; this.raf = requestAnimationFrame((t) => this.frame(t)); } }
+    kick() { if (!this.raf && !this.dead && !this.paused && !document.hidden && !document.documentElement?.hasAttribute("data-pinkie-minimized") && !window.__pinkieRest?.rest) { this.last = 0; this.raf = requestAnimationFrame((t) => this.frame(t)); } }
     /* 转场盖住页面时先停，省下 GPU 给转场 */
     pause(on) { this.paused = Boolean(on); if (this.paused) { cancelAnimationFrame(this.raf); this.raf = 0; } else this.kick(); }
     frame(now) {
