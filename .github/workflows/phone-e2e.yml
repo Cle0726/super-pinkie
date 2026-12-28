@@ -107,4 +107,5 @@ jobs:
           path: |
             /tmp/phone-e2e/shots
             /tmp/phone-e2e/*.log
+            /tmp/phone-e2e/home/.openclaw/agents/*/sessions/*.jsonl
           if-no-files-found: ignore
