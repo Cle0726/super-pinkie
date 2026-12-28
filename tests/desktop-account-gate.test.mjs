@@ -215,6 +215,15 @@ test('head fragment, regions.json, webp art, official service and smoke wiring a
   assert.match(GATE_CSS, /#pinkie-plans/);
   assert.match(SMOKE_PY, /#pinkie-account-gate/);
   assert.match(SMOKE_PY, /\[data-action="skip"\]/);
+  assert.ok(HEAD_HTML.includes('<!-- Study desk:'), 'head fragment must preserve <!-- Study desk: marker for harness');
+});
+
+test('thinking animation deduplication keeps Three.js C.le. stage and suppresses legacy pinkie-status and reading dots', () => {
+  const procCss = fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-process-card.css'), 'utf8');
+  const procJs = fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-process-card.js'), 'utf8');
+  assert.match(procCss, /\.pinkie-status\s*\{\s*display:\s*none;/, 'legacy .pinkie-status pill must stay hidden so it never duplicates C.le.');
+  assert.match(procCss, /\.pinkie-process:is\(\[data-live="1"\],\s*\[data-cle-run\]\)[\s\S]*\.chat-reading-indicator\)\s*\{\s*display:\s*none !important;/);
+  assert.match(procJs, /if \(!rect\.width && !rect\.height\) return;/, 'confetti burst must skip hidden status pills');
 });
 
 test('upgradeTarget only celebrates confirmed Free -> paid upgrades for the same active user', () => {
