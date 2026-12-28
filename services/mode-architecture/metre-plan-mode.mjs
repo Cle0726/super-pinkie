@@ -105,7 +105,10 @@ export function askAbout(name, params = {}) {
   // process 只在往进程里送东西或结束它时问，查看输出不问。
   if (name === 'process' && ['list', 'poll', 'log'].includes(String(params.action || ''))) return null;
   const command = params.command || params.cmd || '';
-  if ((name === 'exec' || name === 'bash') && isReadOnlyCommand(command)) return null;
+  // 只有普通的单条命令能免确认。环境、执行主机和提权参数都可能改变同一命令的实际行为。
+  const plain = Object.keys(params).every(key => ['command', 'cmd', 'workdir', 'cwd', 'timeout', 'yieldMs'].includes(key))
+    && !(Object.hasOwn(params, 'command') && Object.hasOwn(params, 'cmd'));
+  if (plain && (name === 'exec' || name === 'bash') && typeof command === 'string' && isReadOnlyCommand(command)) return null;
   return {kind: 'run', title: `${ASK_TITLE}：要运行命令`, description: String(command || params.action || name)};
 }
 

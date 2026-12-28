@@ -98,6 +98,9 @@ test('only plain read commands skip the card', () => {
   for (const no of ['ls; rm x', 'cat a > b', 'git push', 'git diff --output=x', 'rg --pre ./x foo', 'ls $(rm x)', 'ls\nrm x', 'find . -delete', 'git branch -D main', 'lsx'])
     assert.equal(isReadOnlyCommand(no), false, no);
   assert.equal(askAbout('web_search', {}), null);
+  assert.equal(askAbout('exec', {command:'git status', workdir:'src', timeout:10}), null);
+  for (const extra of [{env:{LANG:'C'}}, {host:'node'}, {elevated:true}, {cmd:'another command'}, {command:['ls']}])
+    assert.equal(askAbout('exec', {command:'ls', ...extra}).kind, 'run');
 });
 
 test('full trust does not click through the card of a session set to ask', async t => {
