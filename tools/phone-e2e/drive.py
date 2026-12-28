@@ -213,7 +213,7 @@ fill(ACCOUNT, 'studio'); fill('密码', 'e2e-password'); press('登录')
 wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); shot('2-home'); print('✓ 登录就连上了电脑，没有配对这一步')
 
 def todo_tour():
-    press('菜单')
+    press('菜单'); wait('^手机记忆$', '菜单打开'); time.sleep(.8)  # 等面板滑完再看有没有待办
     if not has('待办'):  # 还没有待办页的版本
         adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); return
     clip = start_clip('20-todos')
