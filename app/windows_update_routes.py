@@ -237,7 +237,8 @@ def download(updater, metadata, destination, expected, progress, log, preferred=
             elapsed = time.monotonic() - began
             if elapsed < SLOW_WINDOW or not sources:
                 return
-            rate = (received - start - baseline) / elapsed
+            # Windows' monotonic clock can stand still for 16 ms.
+            rate = (received - start - baseline) / max(elapsed, 0.001)
             if rate < SLOW_RATE:
                 better = faster_resume(updater, sources, received, size, rate)
                 if better:
