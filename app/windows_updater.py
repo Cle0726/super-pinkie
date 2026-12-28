@@ -54,8 +54,6 @@ if "_PINKIE_DESKTOP_PART" not in globals():
         "objects.githubusercontent.com",
         "release-assets.githubusercontent.com",
     }
-    UPDATE_RELEASES_URL = "https://github.com/Cle0726/super-pinkie/releases"
-    UPDATE_MANIFEST_NAME = "latest.json"
     GUARD_UPDATE_REFUSED = "更新包的签名不对，没有安装，旧版没有改动。"
 
     def _desktop():
@@ -107,6 +105,7 @@ class WindowsUpdater:
         self.last_checked = 0.0
         self.latest = None
         self.prepared = None
+        self.release_build = guard_release_build(self.resource_root)
         self.mirrors = update_mirrors(resource_root)
         self.trusted_hosts = set(TRUSTED_UPDATE_HOSTS) | {
             urllib.parse.urlparse(route["manifest"]).hostname for route in self.mirrors}
@@ -155,6 +154,9 @@ class WindowsUpdater:
     def check(self, force=False, route=None):
         if not self.enabled:
             return {"available": False, "supported": False, "currentVersion": self.current_version}
+        if guard_release_build(self.resource_root):
+            with self.lock:
+                return update_routes.signed_offer(self, force, route, manifest_update, version_tuple, verify_signed_latest)
         if route == "mirror":
             return self._check_mirror(force)
         with self.lock:
@@ -185,8 +187,7 @@ class WindowsUpdater:
             if not force and self.mirror_latest is not None and time.monotonic() - self.mirror_checked < 7200:
                 return dict(self.mirror_latest)
             self.mirror_checked = time.monotonic()
-            selected, missing_manifest = update_routes.check(self, manifest_update, version_tuple,
-                verify_signed_latest if guard_release_build(self.resource_root) else None)
+            selected, missing_manifest = update_routes.check(self, manifest_update, version_tuple, None)
             if selected:
                 self.mirror_latest = selected
                 return dict(selected)
@@ -213,13 +214,6 @@ class WindowsUpdater:
         if not guard_release_build(self.resource_root):
             return
         latest = metadata.get("signedManifest")
-        if not isinstance(latest, dict):
-            try:
-                url = f"{UPDATE_RELEASES_URL}/download/v{metadata['version']}/{UPDATE_MANIFEST_NAME}"
-                latest = json.loads(self._read(url, 256 * 1024).decode("utf-8-sig"))
-            except Exception as error:
-                append_log("updater", f"signed release manifest unavailable: {error}")
-                latest = None
         if (not isinstance(latest, dict) or str(latest.get("version", "")).removeprefix("v") != metadata["version"]
                 or not verify_signed_latest(self.resource_root, latest, metadata["name"], expected)):
             append_log("updater", f"update {metadata['version']} refused: release signature does not cover {metadata['name']}")
@@ -256,19 +250,7 @@ class WindowsUpdater:
         return digest.hexdigest()
 
     def _download(self, url, destination, maximum=2 * 1024 * 1024 * 1024, attempts=4, progress=None):
-        """下载更新包，核对 Content-Length，被掐断时用 Range 续传重试。
-
-        urllib 的 read() 在连接提前关闭时只返回空串、并不抛错，所以旧实现会把「下了一半
-        的文件」当成成功，最后在 prepare() 里报成 `downloaded update checksum mismatch`
-        ——看起来像校验和写错了，其实是几百 MB 的包经代理中途断了。这里显式核对服务端声明
-        的长度，并保留半成品做 Range 续传，避免每次重试都从零开始重下。
-
-        半成品在**最终失败时也要留下**：它就是下一次 prepare() 的续传起点。原先的
-        `temporary.unlink()` 只在一次调用内的 4 次重试之间保留了续传，一旦这 4 次都用完就
-        把已收到的字节删掉，于是「下到 380MB 断了」在下次启动时退化成「从零再来」——而经
-        代理的下行恰恰很少能一口气跑完 404MB，更新因此永远到不了终点。日志里带上已保留的
-        字节数，下次失败时能一眼看出进度到底有没有在累积。
-        """
+        """开发版按原线路重试，保留半成品供下一次 prepare 续传。"""
         temporary = destination.with_suffix(destination.suffix + ".download")
         for attempt in range(1, attempts + 1):
             try:
@@ -290,7 +272,7 @@ class WindowsUpdater:
                 time.sleep(min(2 ** attempt, 10))
         os.replace(temporary, destination)
 
-    def _fetch(self, url, temporary, maximum, progress=None, mirror=False):
+    def _fetch(self, url, temporary, maximum, progress=None, mirror=False, monitor=None, require_range=False):
         offset = temporary.stat().st_size if temporary.is_file() else 0
         request = self._request(url)
         if offset:
@@ -307,6 +289,8 @@ class WindowsUpdater:
                 raise ValueError("mirror sent a different byte range")
             if mirror:
                 update_routes.validate_response(status, headers, declared, match, maximum)
+                if require_range and status != 206:
+                    raise update_routes.ResumeUnsupported("mirror ignored resume request")
             if status == 206 and offset and not (match and int(match.group(1)) != offset):
                 start = offset
             elif status == 416 or (status == 206 and offset):
@@ -326,6 +310,8 @@ class WindowsUpdater:
                 range_end, range_total = int(match.group(2)), int(match.group(3))
                 if range_end >= start and range_total > range_end and (declared is None or range_end - start + 1 == declared):
                     total = range_total
+            if mirror:
+                total = maximum
             began = time.monotonic()
             last_sent = 0.0
             def publish(final=False):
@@ -346,8 +332,10 @@ class WindowsUpdater:
             publish(final=True)
             with temporary.open("r+b" if start else "wb") as handle:
                 handle.seek(start)
+                read = getattr(response, "read1", response.read) if mirror else response.read
                 while True:
-                    chunk = response.read(128 * 1024 if mirror else 1024 * 1024)
+                    # Do not wait for a full buffer on a trickling connection.
+                    chunk = read(128 * 1024 if mirror else 1024 * 1024)
                     if not chunk:
                         break
                     received += len(chunk)
@@ -355,6 +343,8 @@ class WindowsUpdater:
                         raise ValueError("update package is too large")
                     handle.write(chunk)
                     publish()
+                    if monitor and received < maximum:
+                        monitor(received, start)
             publish(final=True)
         expected = start + declared if declared is not None else total  # 206 无 Content-Length 时按 Content-Range 总长核对
         if expected is not None and received != expected:
@@ -370,17 +360,22 @@ class WindowsUpdater:
             current = version_tuple(self.current_version)
             if not any(current) or version_tuple(metadata["version"]) <= current:
                 return {"available": False, "ready": False, "currentVersion": self.current_version}
+            signed = guard_release_build(self.resource_root)
+            if signed and progress:
+                try:
+                    progress({"stage": "metadata", "version": metadata["version"], "notes": metadata.get("notes", "")})
+                except Exception:
+                    pass
             directory = state_root() / "updates" / metadata["version"]
             directory.mkdir(parents=True, exist_ok=True)
             payload = directory / metadata["name"]
-            mirror = metadata.get("route") == "mirror" and "signedManifest" in metadata
-            signed = mirror and guard_release_build(self.resource_root)
             expected = metadata["sha256"] if signed else self._expected_checksum(metadata)
             self._require_signed(metadata, expected)
-            if not payload.is_file() or self._file_hash(payload) != expected:
+            size = metadata["signedManifest"]["assets"][payload.name]["size"] if signed else None
+            if not payload.is_file() or (signed and payload.stat().st_size != size) or self._file_hash(payload) != expected:
                 payload.unlink(missing_ok=True)
                 if signed:
-                    update_routes.download(self, metadata, payload, expected, progress, append_log)
+                    update_routes.download(self, metadata, payload, expected, progress, append_log, route)
                 else:
                     self._download(metadata["executableUrl"], payload, progress=progress)
             if progress:
@@ -401,7 +396,8 @@ class WindowsUpdater:
                 "sha256": expected,
             }
             append_log("updater", f"update {metadata['version']} verified and ready")
-            return {"available": True, "ready": True, "version": metadata["version"]}
+            notes = {k: metadata[k] for k in ("notes", "summary", "details") if signed and k in metadata}
+            return {"available": True, "ready": True, "version": metadata["version"], **notes}
 
     @staticmethod
     def _helper_source():

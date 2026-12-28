@@ -15,6 +15,14 @@ before(async () => {
   const {openNativePhrases}=await import('./helpers/native-phrases.mjs');
   browser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   page=await openNativePhrases({newPage:opts=>browser.newPage({...opts,locale:'zh-CN'})});
+  // 中文包是异步加载的，到位前按英文处理，配色键不会改；产品里语言包一到会自己补改。
+  await page.waitForFunction(()=>{
+    const probe=document.createElement('button');
+    probe.className='theme-mode-toggle';probe.setAttribute('aria-label','颜色模式：深色');
+    document.body.append(probe);
+    try{window.Pinkie.phrases.localizeAddedSubtree(probe);return probe.getAttribute('aria-label')==='配色：深色';}
+    finally{probe.remove();}
+  },null,{timeout:15000});
 });
 after(async()=>{await page?.close(); await browser?.close();});
 
