@@ -324,6 +324,8 @@ def small_night_tour():
         pipe.write('outage 210\n')
     wait('手机直连', '离线入口', 60)
     shot('39-offline')
+    if has('展开工具栏'):
+        press('展开工具栏')
     press('工作台'); wait('重新连接', '工作台断线')
     wait('上次读取', '断线重开工作台仍有读取时间')
     wait('已结束', '断线仍能看到刚刚完成的任务'); time.sleep(1); shot('39a-work-offline')
