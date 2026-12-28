@@ -107,6 +107,7 @@
         "vendor/openui/lang-core.js",
         "laolao-message-actions.js",
         "laolao-resume.js",
+        "laolao-history-reuse.js",
         "laolao-run-status.css",
         "laolao-run-status.js",
         "laolao-side-by-side.js"

@@ -96,7 +96,7 @@ test('retained canvas and tuning consumers still honor the rest contract', async
   assert.match(rig,/!window\.__pinkieRest\?\.rest\) \{ this\.last = 0;/);
   assert.match(rig,/removeEventListener\("pinkie:rest-change", this\.onVis\)/);
   const companion=read('ui/injections/laolao-companion.js');
-  assert.match(companion,/window\.__pinkieRest\?\.away && canvas && canvas\.parentElement === card/);
+  assert.match(companion,/window\.__pinkieRest\?\.away \|\| document\.documentElement\.hasAttribute\("data-pinkie-minimized"\)\) && canvas && canvas\.parentElement === card/);
   assert.match(companion,/addEventListener\("pinkie:rest-change", sync\)/);
   const {nativePowerSnapshot}=await import('./helpers/native-power-settings.mjs');
   const power=await nativePowerSnapshot(await (await tuningFixture()).getBrowser());

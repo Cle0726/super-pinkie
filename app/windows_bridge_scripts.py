@@ -256,6 +256,11 @@ BRIDGE_SCRIPT = r"""
     // undefined as false made each one reset the other's indicator.
     window.__pinkieNativeWindowState = state => {
       const has = key => state && Object.prototype.hasOwnProperty.call(state, key);
+      // 最小化时记在根节点上，小碧琪和背景氛围停画（看不见，白费）。
+      if (has('minimized')) {
+        document.documentElement.toggleAttribute('data-pinkie-minimized', Boolean(state.minimized));
+        window.dispatchEvent(new CustomEvent('pinkie:window-state'));
+      }
       if (has('maximized')) {
         const maximized = Boolean(state.maximized);
         document.documentElement.toggleAttribute('data-pinkie-maximized', maximized);
@@ -276,6 +281,10 @@ BRIDGE_SCRIPT = r"""
         fullButton?.setAttribute('aria-pressed', String(full));
       }
     };
+    // 能聚焦、能点到就一定没最小化：万一漏了恢复事件，她也不会一直停着。
+    for (const type of ['focus', 'pointerdown']) window.addEventListener(type, () => {
+      if (document.documentElement.hasAttribute('data-pinkie-minimized')) window.__pinkieNativeWindowState({minimized: false});
+    });
     controls.onclick = async event => {
       const action = event.target.closest('button')?.dataset.act;
       if (action === 'update') await inspectUpdate(true);
