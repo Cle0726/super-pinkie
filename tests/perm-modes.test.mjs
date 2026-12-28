@@ -111,3 +111,18 @@ test('full trust does not click through the card of a session set to ask', async
   assert.equal(trust.settle({id: '2', state: 'pending', source: 'session_action_approval', payload: {title: '别的确认'}}), true);
   assert.deepEqual(resolved, ['2']);
 });
+
+test('别名、子会话、转派、未知工具和过期批准都不能静默放行', async t => {
+  const child = 'agent:main:subagent:child';
+  const {tool,set} = setup(t, {parentOf:key => key === child ? KEY : ''});
+  await set('ask');
+  const old = tool('multiedit', {}).requireApproval;
+  for (const command of ['git diff -Ofile','git log --output out','rg --pre=x','cat a\t>out','ls (echo x)'])
+    assert.ok(tool('exec',{command}).requireApproval,command);
+  await set('plan');
+  for (const name of ['multiEdit','nodes','computer','sessions_send','pinkie_session_message','subagents','unknown_tool'])
+    assert.equal(tool(name, {}, child).block, true, name);
+  await set('ask');
+  old.onResolution('allow-always');
+  assert.ok(tool('write', {}).requireApproval);
+});
