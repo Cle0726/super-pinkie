@@ -181,9 +181,18 @@ for await (const line of readline.createInterface({input: process.stdin})) {
   try {
     if (line === 'status') reply = await call('pinkie.live.status');
     else if (line === 'link-hold') {
-      // Hold requests on the wire. The phone remains connected until link-down.
+      // Drop the pending write at the test relay, then let the driver cut the connection.
+      // Observe only length, never log or persist payloads. Ignore small heartbeat frames.
       linkPaused = true;
-      for (const socket of links) socket.pause();
+      const marker = path.join(work, 'in-flight');
+      fs.rmSync(marker, {force: true});
+      for (const socket of links) {
+        socket.unpipe();
+        socket.on('data', chunk => {
+          if (chunk.length >= 160) fs.writeFileSync(marker, '');
+        });
+        socket.resume();
+      }
       reply = {ok: links.size > 0};
     }
     else if (line === 'link-down' || line === 'link-up') {

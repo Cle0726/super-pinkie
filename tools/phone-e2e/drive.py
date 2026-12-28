@@ -295,6 +295,20 @@ def gesture_tour():
             adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
             time.sleep(.5)
         button = wait('^发送$', '发送键')
+        if keyboard:
+            # 系统键盘第一次弹出时会换高度，旧坐标会按到回车。等两次实测位置一致。
+            previous = None
+            def stable_button():
+                nonlocal previous, button
+                fresh = next((n for n in nodes() if label(n) == '发送'), None)
+                if fresh is None or box(fresh)[3] > height * .82:
+                    previous = None
+                    return False
+                button = fresh
+                same = box(fresh) == previous
+                previous = box(fresh)
+                return same
+            until(stable_button, '键盘上方的发送键稳定', 35)
         if interrupt:
             link('link-hold')
         mark('send ' + words[:18])
@@ -365,7 +379,12 @@ def gesture_tour():
         title('电脑在线')
         wait('deckSample', '代码块上横滑仍是聊天')
         shot('31-code')
+        finish_clip(clip)
+        clip = None
         adb('shell', 'settings', 'put', 'global', 'animator_duration_scale', '1')
+        name = '33-gesture-burst'
+        started = time.monotonic()
+        clip = start_clip(name)
         mark('normal speed')
         send('burst one')
         send('burst two')
@@ -387,7 +406,9 @@ def gesture_tour():
     clip = start_clip(name)
     try:
         send('retry desktop', interrupt=True)
-        wait('^停止$', '消息在发送中', 15)
+        # 界面树要等动画安静才返回，读到按钮时网络请求可能已经超时。
+        # 由转发层确认已经有数据在路上，随后断开真实连接。
+        until((work / 'in-flight').exists, '转发层收到待发送数据', 12)
         mark('link down')
         link('link-down')
         wait('^正在连接电脑$', '电脑连接中断')
