@@ -171,8 +171,8 @@ ACCOUNT = '账号(?:或邮箱)?'
 first = wait(f'^(?:跳过|{ACCOUNT})$', '引导页或登录页')
 if label(first) == '跳过':
     time.sleep(1); shot('00-guide')
-    press('下一步'); time.sleep(1); shot('00b-guide-practice')
-    press('下一步'); time.sleep(1); shot('00c-guide-finish')
+    press('下一步'); wait('练习收窗', '引导收窗练习'); time.sleep(1); shot('00b-guide-practice')
+    press('下一步'); wait('练习接管', '引导接管练习'); time.sleep(1); shot('00c-guide-finish')
     press('跳过')
     wait(f'^{ACCOUNT}$', '登录页')
 time.sleep(1); shot('00d-login')
@@ -201,6 +201,7 @@ def sign_up_tour():
     wait('验证码不对', '验证码错的提示'); shot('13-signup-wrong-code')
     # 键盘弹出来时按钮不能被挡住。
     adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1', check=False)
+    shot('13b-signup-seal')
     tap(wait('^名字$', '名字')); time.sleep(2); shot('14-signup-keyboard'); key('KEYCODE_BACK'); time.sleep(1)
     adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
     # 切去看邮件时进程被系统收掉，回来还停在这一步，填过的都在。
@@ -318,7 +319,10 @@ def todo_tour():
     press('删除'); tap(wait('^撤销$', '删掉能撤销')); wait('^Pay dorm fee$', '删掉的回来了')
     press('记一件'); wait('^什么事$', '空白的编辑'); time.sleep(1); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.2)
     shot('24-todos-before-pull')
-    adb('shell', 'input', 'swipe', '700', '230', '700', '1700', '500'); time.sleep(3)
+    title = wait('^待办$', '待办页的下拉把手')
+    x0, y0, x1, y1 = box(title)
+    x, y = str((x0 + x1) // 2), str((y0 + y1) // 2)
+    adb('shell', 'input', 'swipe', x, y, x, '2050', '700'); time.sleep(3)
     if has('记一件') or has('下一件'):
         print('✗ 下拉一次没缩回待办页'); shot('25-todos-pull-failed')
         adb('shell', 'input', 'swipe', '700', '230', '700', '2200', '900'); time.sleep(3)
@@ -334,11 +338,14 @@ say('submit my work')
 wait('^等你确认$', '确认卡', 60); shot('3-card-strip'); press('查看')
 if RECORD:
     # 拉一点会弹回，拉到底缩回卡片里，再点开。
-    wait('contest@example.com', '卡片内容'); time.sleep(1.2)
-    adb('shell', 'input', 'swipe', '540', '1530', '540', '1700', '600'); time.sleep(1.2)
-    adb('shell', 'input', 'swipe', '540', '1530', '540', '2250', '300'); time.sleep(3)
+    handle = wait('^等你确认$', '确认信笺标题'); time.sleep(1.2)
+    x0, y0, x1, y1 = box(handle)
+    x, y = str((x0 + x1) // 2), (y0 + y1) // 2
+    adb('shell', 'input', 'swipe', x, str(y), x, str(y + 110), '600'); time.sleep(1.2)
+    wait('contest@example.com', '轻拉后回弹'); shot('4a-card-spring')
+    adb('shell', 'input', 'swipe', x, str(y), x, '2210', '480'); time.sleep(3)
     if not has('查看'):
-        print('✗ 确认卡下拉一次没缩回'); adb('shell', 'input', 'swipe', '540', '1530', '540', '2300', '600'); time.sleep(3)
+        shot('4b-pull-failed'); raise SystemExit('确认卡下拉一次没缩回')
     if has('查看'):
         press('查看')
 wait('contest@example.com', '卡片内容'); time.sleep(1); shot('4-card'); press('发送')
@@ -366,7 +373,7 @@ if COMPACT:
     for filename, kind, data in [('Sky.png', 'image/png', image.read_bytes()),
                                  ('Club_report_with_a_long_title.txt', 'text/plain', b'club report'),
                                  ('Empty.txt', 'text/plain', b'')]:
-        media = 'images/media' if kind.startswith('image/') else 'file'
+        media = 'images/media' if kind.startswith('image/') else 'downloads'
         result = adb('shell', 'content', 'insert', '--uri', 'content://media/external/' + media,
                      '--bind', '_display_name:s:' + filename, '--bind', 'mime_type:s:' + kind)
         match = re.search(r'content://[^\s]+/\d+', result)
@@ -382,9 +389,15 @@ if COMPACT:
         if data:
             subprocess.run(['adb', 'exec-in', 'content', 'write', '--uri', uri], input=data, check=True, timeout=20)
         adb('shell', 'am', 'start', '-W', '-n', HOME, '-a', 'android.intent.action.SEND', '-t', kind,
-            '--grant-read-uri-permission', '--eu', 'android.intent.extra.STREAM', uri)
-        time.sleep(2)
+            '--grant-read-uri-permission', '-d', uri, '--eu', 'android.intent.extra.STREAM', uri)
+        time.sleep(4)
         shot('38-' + filename.split('.')[0])
+        if not data:
+            wait('文件是空的', '空附件被退回', 15)
+        elif kind.startswith('image/'):
+            wait('移除 .*', '图片进入草稿', 15)
+        else:
+            wait('Club_report', '普通文件进入草稿', 15)
     print('小屏大字走查通过')
     sys.exit(0)
 desk_clip = start_clip('02-window')
@@ -520,7 +533,7 @@ if not live and os.environ.get('LIVE_REPLY') == 'true':
 (work / 'reply.json').unlink(missing_ok=True)
 with open(work / 'in', 'w') as pipe:
     pipe.write('outage 40\n')
-wait('^正在连接电脑$', '断开以后看得出来在连', 40); shot('7c-outage')
+wait('^正在连接电脑$', '断开以后看得出来在连', 40); time.sleep(2); shot('7c-outage')
 until(lambda: (work / 'reply.json').exists(), '服务器恢复', 90); back = time.time()
 wait('^电脑在线$', '服务器恢复后 40 秒内手机自己连回电脑', 40); print(f'✓ 服务器恢复后 {time.time() - back:.0f} 秒手机自己连回')
 wait('最后一句', '断线前的对话还在', 30); shot('7d-back')
