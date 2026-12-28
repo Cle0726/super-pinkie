@@ -46,6 +46,15 @@ def readiness(run, version):
     return "ready", f"v{version} 可以发布：{link}已全部通过。"
 
 
+def phone_status(names):
+    """Phone packages never hold a release back, so say plainly what will and will not go out."""
+    if "phone-release" not in names:
+        return "手机包：这次没有（原因看候选包里 phone- 开头的任务）。"
+    built = [label for name, label in (("phone-android", "安卓"), ("phone-ios", "苹果")) if name in names]
+    missing = "" if "phone-android" in names else "；安卓没打出来，签名钥匙没配或打包失败"
+    return f"手机包：{'和'.join(built)}{missing}。"
+
+
 def tag_message(version, run_id, platforms):
     return f"Super Pinkie v{version}\n\nCandidate-Run: {run_id}\nCandidate-Platforms: {platforms}\n"
 
@@ -79,6 +88,7 @@ def main():
     verified_candidate.validate_metadata(run, jobs, artifacts, repository=REPOSITORY, commit=run["head_sha"],
                                          run_id=run["id"], platforms=platforms)
     print("平台：" + ("Windows 和 Mac" if mac else "只有 Windows"))
+    print(phone_status({item["name"] for item in artifacts["artifacts"]}))
     if not args.publish:
         return 0
     tag = json.loads(gh(f"{base}/git/tags", "--input", "-", payload=json.dumps({
