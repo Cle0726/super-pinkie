@@ -337,9 +337,15 @@ export function createWorker({call, photon, desktopCapture}) {
     if (pointer && custom === useHalo) return pointer;
     custom = useHalo;
     pointer = (async () => {
-      await call.raw('set_agent_cursor_enabled', {session:ME,enabled:!custom});
+      const ack=await call.raw('set_agent_cursor_enabled', {session:ME,enabled:!custom});
+      // Only an explicit disable receipt for this driver session can release the gate.
+      if (useHalo && (ack?.isError || ack?.data?.enabled !== false || ack.data.session !== ME))
+        throw new Error('Missing or mismatched cursor receipt');
       if (!custom) await call.raw('set_agent_cursor_motion', {session: ME, glide_duration_ms: 220, idle_hide_ms: 6000, effects: {ripple: 'on', glow: 'on'}});
-    })().catch(()=>{pointer=null;});
+    })().catch(()=>{
+      pointer=null;
+      if(useHalo)throw failed('POINTER_UNCONFIRMED','不能确认驱动指针已关闭，未操作目标窗口。');
+    });
     return pointer;
   };
 

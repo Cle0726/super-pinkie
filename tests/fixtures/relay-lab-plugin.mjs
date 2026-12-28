@@ -62,6 +62,11 @@ export default {id:'duet-relay-lab',name:'Duet fixture only',register(api){
       return result;
     }};
     const worker={stop(){sdk.stop();},async run(job){
+      if(job.op==='input'&&process.env.DUET_LAB_OWNERS==='1'&&job.kind==='text'&&job.text==='fixture'){
+        // Count an accepted test message; never forward it to a native worker.
+        writeFileSync(path('manual-record'),'recorded');
+        return {ok:true};
+      }
       if(job.op==='encode')return encode(job);
       if(job.op!=='frame'||!job.strict||!key(job.window))throw Error('no desktop source');
       const k=key(job.window);
@@ -71,7 +76,8 @@ export default {id:'duet-relay-lab',name:'Duet fixture only',register(api){
     globalThis[slot]={driver,worker,servers:new AppBrowserServers({memoryFile:''})};
   }
   const {driver,worker,servers}=globalThis[slot];
-  registerLiveScreen(api,{worker,halo:null,allowed:()=>true,browserShot:createBrowserShot()});
+  registerLiveScreen(api,{worker,halo:null,allowed:()=>true,browserShot:createBrowserShot(),
+    silentMs:process.env.DUET_LAB_OWNERS==='1'?1800:undefined});
   api.registerTool(ctx=>{
     const tool=createCuaComputerTool(ctx,undefined,{},driver);
     return {...tool,execute:(id,p,...rest)=>{

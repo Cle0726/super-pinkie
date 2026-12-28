@@ -15,6 +15,13 @@ test('Win32: dock, hold for five simulated minutes, pause, resume, release; no a
   skip:process.platform!=='win32',timeout:30000
 },()=>{
   const probe=String.raw`
+    // Render only outside the current desktop, even when run interactively.
+    sealed class LabDisplay {
+        internal Rectangle Bounds=new Rectangle(0,-16000,1920,1080);
+        internal static readonly LabDisplay PrimaryScreen=new LabDisplay();
+        internal static LabDisplay FromPoint(Point p){return PrimaryScreen;}
+    }
+    static float ScaleAt(Point pt){return 1.25f;}
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int index);
     static void Check(bool ok,string detail){if(!ok)throw new Exception(detail);}
@@ -77,7 +84,7 @@ test('Win32: dock, hold for five simulated minutes, pause, resume, release; no a
                     Check(hud.caption==phases["calling"],"tool stage");
                     hud.Handle("stage locating",270);
                     hud.Handle("stage typing",295);
-                    hud.Handle("click 200 200",300);
+                    hud.Handle("click 200 -15800",300);
                     hud.Step(320);hud.Step(990);
                     Check(hud.stage=="typing" && hud.dots.Count==3,"missing active stage");
                     Check(Beat(0,0,true)>Beat(550,0,true) && Beat(0,0,false)==Beat(550,0,false),"motion preference");
@@ -94,7 +101,7 @@ test('Win32: dock, hold for five simulated minutes, pause, resume, release; no a
                     hud.Handle("stage blocked",300020);hud.Step(300025);
                     Check(hud.caption==phases["blocked"] && !hud.writing,"error must stop spinner");
                     hud.button.TestClick();hud.Step(300100);
-                    hud.Handle("stop",300110);hud.Handle("click 450 450",300200);hud.Step(360100);
+                    hud.Handle("stop",300110);hud.Handle("click 450 -15550",300200);hud.Step(360100);
                     Check(hud.paused && hud.tip.position==spot,"paused pointer moved");
                     Check(!IsWindowVisible(pulse) && hud.caption==hud.Label(400000),"paused activity still animating");
                     hud.button.TestClick();hud.Handle("hold",360120);hud.Step(360130);
@@ -103,6 +110,11 @@ test('Win32: dock, hold for five simulated minutes, pause, resume, release; no a
                     Check(!hud.active && hud.tip==null && hud.border.Count==0,"release leaked a layer");
                     hud.Handle("hold",361000);hud.Step(361010);hud.Handle("stop",361020);
                     Check(!hud.active && hud.tip==null,"takeover did not remove cursor");
+                    hud.Handle("hold",362000);hud.Step(362300);
+                    hud.Handle("release",362350);hud.Step(362850);
+                    hud.Step(362850+15*60*1000);
+                    Check(!hud.active && hud.border.Count==0 && hud.tip==null && hud.dots.Count==0,
+                        "idle process retained or recreated a released layer");
                 } finally {hud.CloseLayers();hud.timer.Dispose();}
             }
         }
@@ -111,6 +123,9 @@ test('Win32: dock, hold for five simulated minutes, pause, resume, release; no a
     "$ErrorActionPreference='Stop'",
     "$folder=(Resolve-Path 'services/mode-architecture').Path",
     "$src=[IO.File]::ReadAllText((Join-Path $folder 'PinkieHalo.cs')).Replace('watch.ElapsedMilliseconds','testTime').Replace('readonly bool animate','bool animate').Replace('readonly Stopwatch watch=Stopwatch.StartNew();','')",
+    "$src=$src.Replace('Screen.FromPoint','LabDisplay.FromPoint').Replace('Screen.PrimaryScreen','LabDisplay.PrimaryScreen').Replace('static float ScaleAt(','static float SystemScaleAt(')",
+    "$src=$src.Replace('var blend=new Blend','if(new Rectangle(position,size).IntersectsWith(SystemInformation.VirtualScreen))throw new InvalidOperationException(); var blend=new Blend')",
+    "if(!$src.Contains('IntersectsWith(SystemInformation.VirtualScreen)') -or !$src.Contains('LabDisplay.PrimaryScreen') -or $src.Contains('Screen.FromPoint')){throw 'unsupported drawing path'}",
     "$src=$src.Replace('readonly Action tap;', 'readonly Action tap; public void TestClick(){var m=Message.Create(Handle,0x202,IntPtr.Zero,IntPtr.Zero);WndProc(ref m);}')",
     "$check=@'\n"+probe+"\n'@",
     "Add-Type -TypeDefinition ($src.Substring(0,$src.LastIndexOf('}'))+$check+'}') -ReferencedAssemblies System.Drawing,System.Windows.Forms,System.Core,System.Xml",

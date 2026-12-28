@@ -59,8 +59,20 @@ export async function lab(t,{loseReceiptAt=0}={}){
     rmSync(ack,{force:true});
     writeFileSync(file(k+'.new'),action);
     renameSync(file(k+'.new'),file(k+'.in'));
-    for(let i=0;i<100&&!existsSync(ack);i++)await sleep(40);
-    assert.equal(readFileSync(ack,'utf8'),action);
+    // Only wait for the test client's acknowledgement; never resend an event.
+    // A busy WPF dispatcher may still be rendering the fixture's own PNG.
+    const deadline=Date.now()+8000;
+    let receipt='';
+    for(;;){
+      try{receipt=readFileSync(ack,'utf8');}
+      catch(err){if(!['ENOENT','EBUSY','EACCES'].includes(err.code))throw err;}
+      if(receipt)break;
+      for(const [child] of children)assert.equal(child.exitCode,null,'lab client exited: '+k+'/'+action);
+      assert.ok(Date.now()<deadline,'lab client timeout: '+k+'/'+action+
+        (existsSync(file(k+'.in'))?' not picked up':' missing response'));
+      await sleep(40);
+    }
+    assert.equal(receipt,action);
     check();
   };
   let afterRead,allowed,writes=0,reads=0;

@@ -27,3 +27,17 @@
 - computer action=window_transfer 固定两边窗口，用户明确指定字段。来源 source，目标放 arguments 顶层，mapping 仅传 from、to；preview_only 可做预检。每次只写一项，回查双侧，整个过程使用同一桌面任务租约。
 - 手机继续调用 pinkie.live.frame。已有安卓/iOS 观看器默认请求 desktop，服务端识别网页工作状态后优先返回 browser（接管除外）。桌面任务恢复原有整屏/聚焦偏好。浏览器使用桌面工具相同的会话派生规则及标签号；多页取首个成功结果，忙碌时截图让位，旧请求和切换后的缓存不可混用。
 - Android 测试入口为 tests/windows_browser_desk_live_test.py Live.test_android_follow，调试桥只接受随机测试编号及状态、观看两种方法；测试入口仅在专用 Duet 模拟器上使用。
+
+### P10 · 注册入口核对（Windows，A15）
+
+核查范围是本仓库 services/mode-architecture 在当前工作树注册的工具与服务、现有原生浏览器和随附测试。检查方式：从 index.mjs 的 toolApi.registerTool、各模块 registerTool / registerGatewayMethod 和官方服务绑定出发，复查 startWorker、call.raw、op:input、delivery_mode、系统启动器及键鼠、剪贴板调用。此处只列能产生桌面副作用或影响操控策略的路径。
+
+| 入口群 | 执行和边界 |
+|---|---|
+| computer、computer_flow | Windows 生产 windowsDriver 固定 pointer:true、holdBetweenCalls:false，自动动作在 parallelArgs、桌面占用锁、startWorker 验证。HUD 关闭 SDK 指针无确认即不投递。UIA 名称、同义备选及保存流程均要重新读当前控件。desk-win 的 PowerShell 只读路径在执行层也拒绝 ui_click、ui_set、keys、focus 等。桌面写入不能切到独立 CLI 或注册其他键鼠。 |
+| app_browser、内核 browser | Windows 注册工具 backgroundOnly 禁止系统打开器兜底；内核 browser 由注册钩子阻止。原生 WebView2 指针/按键使用标签内部 CDP，页面自身也可能弹窗，不能把“后台发出”当成所有网页零干扰的保证。app/inapp_browser_host.py 中 external 分支是用户自己选择外部浏览器，不是自动任务后备方式。未绑定代理策略的旧预览 API 仍有显式打开器。 |
+| pinkie.live.* 和手机工具 | frame 为已授权观看，input 为本人明确接管的独立输入通道，不交给自动桌面工具。手机接管中止在途网页批次，不关闭用户标签。Windows watch 走独立 probe 读取指定窗口，不授予写入。卡片、简报、课表、文件投递和工作区处理不是桌面驱动。 |
+| 独立命令、外部工具、其他平台 | 核心 exec、run_tests、nodes、本机预览命令只做显式输入调用防护，不等于拦截任意脚本。pinkie.shell.run 为独立 operator.admin 路径，遵循自身配置和确认，不受桌面工具占用锁约束。其他插件、系统服务、代理外自行启动的程序、原生应用自发激活、Mac JXA 不属于 Windows 严格并行保证。没有改动用户的权限或拦截全局输入。 |
+| 学习、记忆、会话、文件、模型、搜索、白板、协作 | 对本版本注册点和 Windows 驱动调用点交叉查找，未见另一条直接以自动输入身份调用该 Windows SDK 的生产路径。未审计独立私有内核和第三方二进制内部行为。 |
+
+K01/K02/K04 复验了驱动投递、注册离线拒绝、手机断线与交还；人工测试通道只对测试记录器生效。上文早期“未放行条件”是阶段记录，最终剩余项以 ACCEPTANCE 和 REPORT 末尾为准。

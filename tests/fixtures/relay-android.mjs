@@ -63,6 +63,12 @@ export async function connectAndroid({t,rpc,relay,matches,batch}){
   bridge.listen(0,'127.0.0.1');await once(bridge,'listening');
   await run('reverse','--no-rebind','tcp:35836','tcp:'+bridge.address().port);
   reversed=true;
+  // A cold gateway can take longer than this test AVD's idle timeout.
+  // Wake only the already verified emulator, never dismiss a lock screen.
+  const power=async()=>/mWakefulness=(\w+)/.exec(String(await run('shell','dumpsys','power')))?.[1]||'unknown';
+  const before=await power();
+  if(before==='Asleep'||before==='Dozing')await run('shell','input','keyevent','KEYCODE_WAKEUP');
+  console.log('Android display before viewer: '+before);
   const launch=String(await run('shell','am','start','-W','-n',pkg+'/ai.openclaw.app.DeskTestActivity',
     '--es','run',id,'--ez','watch','true'));
   started=true;
@@ -99,7 +105,7 @@ export async function connectAndroid({t,rpc,relay,matches,batch}){
           return;
         }
       }
-      throw Error('Android viewer mismatch: '+name+'; frame requests '+frames);
+      throw Error('Android viewer mismatch: '+name+'; frame requests '+frames+'; display='+await power());
     }
   };
 }

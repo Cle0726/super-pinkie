@@ -672,9 +672,9 @@ const identity = client => {
   return {who: String(device || client?.connId || 'local'), name: String(info.displayName || info.id || '手机').slice(0, 60)};
 };
 
-export function registerLiveScreen(api, {root, pointer, browserShot, allowed, slot = globalThis, interrupt, interruptBrowser, worker, halo = agentHalo, prewarmHalo = false} = {}) {
+export function registerLiveScreen(api, {root, pointer, browserShot, allowed, slot = globalThis, interrupt, interruptBrowser, worker, halo = agentHalo, silentMs, prewarmHalo = false} = {}) {
   // 插件会在同一进程里注册多次，接管状态只能有一份。
-  const live = slot[SLOT] ||= createLiveScreen({worker: worker || startWorker({root}), pointer, browserShot, allowed, interrupt, interruptBrowser, halo});
+  const live = slot[SLOT] ||= createLiveScreen({worker: worker || startWorker({root}), pointer, browserShot, allowed, interrupt, interruptBrowser, halo, silentMs});
   for (const [name, scope, run] of [['status', 'operator.read', live.status], ['frame', 'operator.write', live.frame], ['control', 'operator.write', live.control], ['input', 'operator.write', live.input]]) {
     api.registerGatewayMethod(`pinkie.live.${name}`, async ({params, client, respond}) => {
       try { respond(true, await run(params || {}, identity(client))); }

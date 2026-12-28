@@ -48,9 +48,10 @@ export async function verifyRelay({t,env,config,state,entry,token,origin,pagePor
       return name==='waiting'?count>rgb.length/24:count>Math.min(12000,rgb.length/32);
     }finally{image.free();}
   }
+  if(process.env.DUET_OWNERS_TEST==='1'&&!process.env.PINKIE_DUET_ADB)env.DUET_LAB_OWNERS='1';
   await start();
   console.log('relay gateway ready');
-  const {callGatewayFromCli}=await import(pathToFileURL(join(dirname(entry),'dist/plugin-sdk/gateway-runtime.js')));
+  const {callGatewayFromCli,GatewayClient}=await import(pathToFileURL(join(dirname(entry),'dist/plugin-sdk/gateway-runtime.js')));
   const rpc=(method,params)=>callGatewayFromCli(method,
     {json:true,url:origin.replace('http:','ws:'),token,timeout:'34000'},params,
     {clientName:'gateway-client',mode:'backend',deviceIdentity:null,scopes:['operator.read','operator.write']});
@@ -146,6 +147,37 @@ export async function verifyRelay({t,env,config,state,entry,token,origin,pagePor
     assert.equal(read(k).edits,batch?2:1);
   }
   check();
+  if(env.DUET_LAB_OWNERS==='1'){
+    const connect=async()=>{
+      const ready=Promise.withResolvers();
+      const client=new GatewayClient({url:origin.replace('http:','ws:'),token,deviceIdentity:null,
+        clientName:'gateway-client',mode:'backend',role:'operator',scopes:['operator.read','operator.write'],
+        onHelloOk:ready.resolve,onConnectError:ready.reject,requestTimeoutMs:8000});
+      t.after(()=>client.stop());
+      client.start();
+      await ready.promise;
+      return client;
+    };
+    const [a,b]=await Promise.all([connect(),connect()]);
+    const take=c=>c.request('pinkie.live.control',{action:'take'});
+    const release=c=>c.request('pinkie.live.control',{action:'release'});
+    const record=c=>c.request('pinkie.live.input',{kind:'text',text:'fixture'});
+    assert.equal((await take(a)).control.mine,true);
+    assert.equal((await take(a)).control.mine,true);
+    await assert.rejects(take(b),/正在接管/);
+    await assert.rejects(record(b),/请先接管/);
+    assert.ok(!existsSync(file('manual-record')));
+    assert.ok((await record(a)).ok&&existsSync(file('manual-record')));
+    await assert.rejects(release(b),/不在你手上/);
+    a.stop();
+    await sleep(2100);
+    assert.equal((await b.request('pinkie.live.status',{})).control,null);
+    await assert.rejects(record(b),/请先接管/);
+    assert.equal((await take(b)).control.mine,true);
+    assert.equal((await release(b)).control,null);
+    await assert.rejects(record(b),/请先接管/);
+    console.log('owners: duplicate take, other peer denied, disconnect expiry, new owner and explicit release verified, stub input only');
+  }
   console.log(batch?'verified: resumed 2, total 4, replay 0, changed chat blocked, activation 0, sends 0':
     'verified: rebuild once, writes 2, replay 0, changed chat blocked, activation 0, sends 0');
 }

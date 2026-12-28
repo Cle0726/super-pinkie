@@ -87,6 +87,7 @@ test('Use actual driver screen positions and scroll direction, and hold halo imm
   const call=async()=>{};
   call.raw=async(name,args)=>{
     calls.push({name,args});
+    if(name==='set_agent_cursor_enabled')return {data:{session:args.session,enabled:false}};
     if(name==='get_agent_cursor_state')return {data:{enabled:false,position:{x:88,y:90}}};
     if(name==='run_steps')return {data:{steps:[
       {index:0,ok:true,tool:'click',message:'Performed UIA Invoke on [0] (screen (-50,424)).'},
@@ -194,4 +195,29 @@ test('The Windows ribbon draws within strokes, settles once and stays still', {s
   ].join('\n');
   execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Sta','-Command',script],
     {cwd:new URL('../',import.meta.url),windowsHide:true,timeout:20000});
+});
+
+test('a failed cursor-disable receipt cannot leave two pointers or dispatch the pending desktop action',async()=>{
+  for(const mode of ['throw','refused','still-enabled','missing','other','no-session']){
+    const calls=[];
+    const call=async()=>{};
+    call.raw=async(name,args)=>{
+      calls.push(name);
+      if(calls.length===1){
+        if(mode==='throw')throw Error('lost');
+        if(mode==='refused')return {isError:true,data:{session:args.session,enabled:false}};
+        if(mode==='missing')return {};
+        if(mode==='other')return {data:{session:'another',enabled:false}};
+        if(mode==='no-session')return {data:{enabled:false}};
+        return {data:{session:args.session,enabled:true}};
+      }
+      return {data:{session:args.session,enabled:false}};
+    };
+    const worker=createWorker({call,photon:{}});
+    const read=()=>worker({op:'tool',tool:'get_window_state',args:{},cue:()=>{}});
+    await assert.rejects(read(),/驱动指针/);
+    assert.deepEqual(calls,['set_agent_cursor_enabled']);
+    await read();
+    assert.deepEqual(calls,['set_agent_cursor_enabled','set_agent_cursor_enabled','get_window_state']);
+  }
 });
