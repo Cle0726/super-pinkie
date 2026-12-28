@@ -29,6 +29,13 @@ const PASSWORD = 'e2e-password';
 
 // 假模型：交作品时发确认卡；用电脑时一下一下慢慢点，让手机上来得及看到小窗口。
 async function answer({said, called}) {
+  if (said.includes('gesture code')) return {text: '示例如下。\n\n```kotlin\nval deckSample = listOf(1, 2, 3)\nprintln(deckSample)\n```'};
+  if (said.includes('gesture short')) return {pieces: ['收到短句。', '继续吧。'], everyMs: 1100};
+  if (said.includes('gesture long')) return {text: '长文已收到。'};
+  if (said.includes('burst one')) return {pieces: ['第一条收到。', '继续。'], everyMs: 5500};
+  if (said.includes('burst two')) return {text: '第二条收到。'};
+  if (said.includes('retry desktop')) return {text: '电脑重试成功。'};
+  if (said.includes('retry direct')) return {pieces: ['手机重试成功。', '继续吧。'], everyMs: 1200};
   if (said.includes('submit my work')) return called ? {text: '已经发到你手机上了，等你点头。'} : {tool: 'phone_card', args: {title: '把作品发给组委会', body: '您好，附件是参赛作品，请查收。', details: [{label: '收件人', value: 'contest@example.com'}, {label: '附件', value: '作品.pdf'}], editable: true, action: '发送'}};
   if (said.includes('我的选择：视频')) return {text: '那就先做视频。'};
   if (said.includes('【确认卡】')) return {text: '作品已经发出去了。'};
@@ -53,6 +60,7 @@ function fakeDesktop(width, height) {
 
 // 账号服务：只实现登录要用到的几个接口。
 const accounts = {tokens: [], next: 1};
+let rejectNextDirect = true;
 const relayServer = http.createServer(async (req, res) => {
   const chunks = []; for await (const chunk of req) chunks.push(chunk);
   const body = chunks.length ? JSON.parse(Buffer.concat(chunks) || '{}') : {}, at = `${req.method} ${req.url.split('?')[0]}`;
@@ -70,6 +78,10 @@ const relayServer = http.createServer(async (req, res) => {
   if (at === 'POST /api/user/login') return ['studio', 'new@example.com'].includes(body.username) && body.password === PASSWORD ? reply({access_token: 'e2e-account-token-0123456789', user: {id: 1, username: 'studio'}}) : reply(null, 200, {success: false});
   if (at === 'POST /api/user/auth/logout') return reply(null);
   if (at === 'GET /v1/models') return reply([{id: 'deepseek-v4.1-flash'}]);
+  if (at === 'POST /v1/chat/completions' && rejectNextDirect && body.messages?.at(-1)?.content === 'retry direct') {
+    rejectNextDirect = false;
+    return refuse(503, 'UNAVAILABLE', '请重试。');
+  }
   if (at === 'POST /v1/chat/completions') return await replyAsModel(body, res, answer);
   if (at === 'GET /api/usage/token/') return reply({user_quota: {total_available: 5_000_000}});
   // 会员用的订阅接口（管理员身份）：这个账号是 Plus，本周用了 86%，手机上能看到快用完的提示。
@@ -96,7 +108,8 @@ const linkPort = await listen(link.server);
 const toAccount = req => /^\/pinkie\/v1\/(signup|password)(\/|\?|$)/.test(req.url);
 const toLink = req => !toAccount(req) && req.url.startsWith('/pinkie/') || req.headers.upgrade && req.headers['x-pinkie-link'];
 // 维护时的样子：down 是机器关着，starting 是 nginx 起来了、后面的服务还没起来。
-let service = 'up';
+let service = 'up', linkPaused = false;
+const links = new Set();
 const open = new Set();
 const front = make => {
   const server = make((req, res) => {
@@ -106,7 +119,8 @@ const front = make => {
   });
   server.on('connection', socket => { if (service === 'down') return socket.destroy(); open.add(socket); socket.on('close', () => open.delete(socket)); });
   server.on('upgrade', (req, socket, head) => {
-    if (service !== 'up') return socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    if (service !== 'up' || linkPaused) return socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    links.add(socket); socket.on('close', () => links.delete(socket));
     const up = net.connect(linkPort, '127.0.0.1', () => {
       const lines = []; for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
       up.write(`${req.method} ${req.url} HTTP/1.1\r\n${lines.join('\r\n')}\r\n\r\n`); up.write(head); up.pipe(socket); socket.pipe(up);
@@ -159,6 +173,11 @@ for await (const line of readline.createInterface({input: process.stdin})) {
   let reply;
   try {
     if (line === 'status') reply = await call('pinkie.live.status');
+    else if (line === 'link-down' || line === 'link-up') {
+      linkPaused = line === 'link-down';
+      if (linkPaused) for (const socket of links) socket.destroy();
+      reply = {ok: true};
+    }
     else if (/^outage \d+$/.test(line)) {
       const pause = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000));
       service = 'down'; for (const socket of open) socket.destroy();

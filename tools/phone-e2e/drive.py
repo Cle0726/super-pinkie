@@ -254,6 +254,168 @@ def todo_tour():
     print('✓ 待办：空、记、做完撤销、改删撤销、缩回')
 
 
+def gesture_tour():
+    # 真 App、真连接服务、真内核，模型回答由 stack.mjs 的隔离假模型提供。
+    print('手势走查（假模型）', flush=True)
+    width, height = map(int, re.findall(r'(\d+)x(\d+)', adb('shell', 'wm', 'size'))[-1])
+    y = int(height * .44)
+
+    def x(p):
+        return round(width * p)
+
+    def mark(action):
+        with (shots / 'gesture-times.txt').open('a') as out:
+            print(name, round(time.monotonic() - started, 3), action, file=out)
+
+    def flick(start, end, ms=160):
+        return f'input swipe {x(start)} {y} {x(end)} {y} {ms}'
+
+    def title(text):
+        until(lambda: any(label(n) == text and box(n)[1] < height * .18 for n in nodes()), '页题 ' + text, 25)
+
+    def link(command):
+        result = work / 'reply.json'
+        result.unlink(missing_ok=True)
+        with open(work / 'in', 'w') as pipe:
+            pipe.write(command + '\n')
+        until(result.exists, command)
+        if not json.loads(result.read_text()).get('ok'):
+            raise SystemExit('连接控制失败 ' + command)
+
+    def send(words, field='让 Pinkie 做点什么', keyboard=False):
+        # 一次最多灌入三个词，长文同样断言输入框里的全文。
+        tap(wait('^' + field + '$', '输入栏'))
+        parts = words.split()
+        for i in range(0, len(parts), 3):
+            chunk = (' ' if i else '') + ' '.join(parts[i:i + 3])
+            adb('shell', 'input', 'text', chunk.replace(' ', '%s'))
+            time.sleep(.32)
+        wait('^' + re.escape(words) + '$', '输入完整', 18)
+        if not keyboard:
+            adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
+            time.sleep(.5)
+        button = wait('^发送$', '发送键')
+        mark('send ' + words[:18])
+        tap(button)
+
+    def single(words):
+        seen = [n for n in nodes() if label(n) == words]
+        if len(seen) != 1:
+            shot('gesture-duplicate')
+            raise SystemExit(f'期望一份 {words}，实际 {len(seen)}')
+
+    name = '30-gesture-deck'
+    started = time.monotonic()
+    clip = start_clip(name)
+    try:
+        mark('drag hold release')
+        # 一条连续的触摸序列，在 UP 之前留出稳定的停顿，停住时直接截真机帧。
+        path = [f'input motionevent DOWN {x(.82)} {y}']
+        path.extend(f'input motionevent MOVE {x(.82 - .46 * i / 16)} {y}; sleep .035' for i in range(1, 17))
+        path.extend(['sleep .8', 'screencap -p /sdcard/held.png', 'sleep .35', f'input motionevent UP {x(.36)} {y}'])
+        adb('shell', '; '.join(path))
+        adb('pull', '/sdcard/held.png', str(shots / '30-held.png'))
+        time.sleep(1)
+        title('电脑在线')
+        mark('fast left')
+        adb('shell', flick(.84, .20))
+        title('工作台')
+        shot('30-work')
+        mark('interrupt')
+        adb('shell', flick(.82, .46, 110) + '; sleep .045; ' + flick(.17, .91, 155))
+        time.sleep(1.2)
+        # 接手一刻的页位置取决于云端绘制速度，最终应回到工作台或聊天，不能留在记忆。
+        if any(label(n) == '手机记忆' and box(n)[1] < height * .18 for n in nodes()):
+            raise SystemExit('反向手势没有接住')
+        if not has('电脑在线'):
+            adb('shell', flick(.17, .90))
+        title('电脑在线')
+        mark('drawer')
+        adb('shell', flick(.12, .84, 580))
+        wait('^完全访问$', '右拉展开侧栏', 20)
+        shot('30-drawer')
+        adb('shell', flick(.72, .07, 300))
+        time.sleep(1.4)
+        until(lambda: not has('完全访问'), '推回侧栏')
+    finally:
+        finish_clip(clip)
+
+    name = '31-gesture-send'
+    started = time.monotonic()
+    clip = start_clip(name)
+    try:
+        adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
+        send('gesture short', keyboard=True)
+        wait('收到短句', '短句回答')
+        shot('31-ime')
+        adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
+        adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
+        time.sleep(1)
+        send('gesture long please organize all my notes into a weekly reading plan with breaks and three short reviews before dinner')
+        wait('长文已收到', '多行回答')
+        send('gesture code')
+        code = wait('deckSample', '真实代码块')
+        left, top, right, bottom = box(code)
+        cy = (top + bottom) // 2
+        mark('code')
+        adb('shell', 'input', 'swipe', str(min(right - 5, x(.78))), str(cy), str(max(left + 5, x(.15))), str(cy), '185')
+        time.sleep(1)
+        title('电脑在线')
+        wait('deckSample', '代码块上横滑仍是聊天')
+        shot('31-code')
+        send('burst one')
+        send('burst two')
+        wait('第二条收到', '连发第二条回复', 75)
+        single('burst one')
+        single('burst two')
+        shot('31-burst')
+    finally:
+        adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
+        finish_clip(clip)
+
+    # 电脑主对话没有手机记忆路由前置条件。只断连接服务，直连假模型仍可到达。
+    press('电脑在线')
+    press('电脑主对话 · 电脑记忆')
+    time.sleep(2)
+    name = '32-gesture-retry'
+    started = time.monotonic()
+    clip = start_clip(name)
+    try:
+        link('link-down')
+        wait('^正在连接电脑$', '电脑连接中断')
+        send('retry desktop')
+        wait('^重发$', '断线后气泡可重试', 30)
+        single('retry desktop')
+        shot('32-desktop-failed')
+        press('电脑未在线 · 点此先用手机直连聊天')
+        wait('^手机直连$', '转到直连')
+        send('retry direct', '和碧琪聊聊…')
+        wait('^重发$', '直连失败气泡')
+        shot('32-direct-failed')
+        mark('retry direct')
+        press('重发')
+        wait('手机重试成功', '直连重试')
+        single('retry direct')
+        shot('32-direct-ok')
+        link('link-up')
+        wait('^电脑在线$', '电脑恢复', 65)
+        wait('^重发$', '失败气泡在恢复后仍在')
+        mark('retry desktop')
+        press('重发')
+        wait('电脑重试成功', '电脑重试')
+        single('retry desktop')
+        shot('32-desktop-ok')
+        press('电脑在线')
+        press('手机主对话 · 手机记忆')
+        time.sleep(2)
+    finally:
+        finish_clip(clip)
+    print('✓ 半途停住、回弹、快划、反向、侧栏、代码块、长短句、连发、断线及两路重试', flush=True)
+
+
+if RECORD:
+    gesture_tour()
+
 todo_tour()
 chat_clip = start_clip('01-chat')
 say('submit my work')
