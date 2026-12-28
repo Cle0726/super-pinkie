@@ -207,9 +207,20 @@ export function createWorker({call, photon, desktopCapture}) {
 
   // 组件自己的截图里没有碧琪的鼠标，手机上要看得见就在这里补画。
   function drawPointer(picture, {x, y}, width, height) {
-    const {arrow,offset} = thumbnail(Math.min(24, Math.max(18, Math.round(width / 50))));
-    const at = (value,max) => BigInt(Math.max(0,Math.min(max - 1,Math.round(value - offset))));
-    photon.watermark(picture, arrow, at(x,width),at(y,height));
+    const stamp = thumbnail(Math.min(24, Math.max(18, Math.round(width / 50))));
+    const {arrow, size, offset} = stamp;
+    // Mirror around the tip, not the centre. Reuse the resized stamp and only
+    // flip it when crossing an edge, without modifying the original artwork.
+    const at = (value,max,axis,flip) => {
+      const inset = Math.round(offset);
+      const reverse = value - inset + size > max && typeof flip === 'function';
+      if (Boolean(stamp[axis]) !== reverse) {
+        flip(arrow);
+        stamp[axis] = reverse;
+      }
+      return BigInt(Math.max(0,Math.min(max-1,value-(reverse ? size-1-inset : inset))));
+    };
+    photon.watermark(picture,arrow,at(x,width,'right',photon.fliph),at(y,height,'bottom',photon.flipv));
   }
 
   // A small animated privacy curtain for the existing phone stream. No
@@ -245,8 +256,11 @@ export function createWorker({call, photon, desktopCapture}) {
         width = tw; height = th;
       }
       if (recordShot) shot = driverShot = {width, height, screenWidth: origW, screenHeight: origH};
-      const spot = pointer && pointer.x >= 0 && pointer.y >= 0 && pointer.x < origW && pointer.y < origH ? {x: Math.round(pointer.x * width / origW), y: Math.round(pointer.y * height / origH)} : null;
-      const hash = crypto.createHash('sha1').update(source).update(png).update(spot ? `${spot.x},${spot.y}` : '').digest('base64url');
+      const spot = pointer && Number.isFinite(pointer.x) && Number.isFinite(pointer.y) &&
+        pointer.x >= 0 && pointer.y >= 0 && pointer.x < origW && pointer.y < origH
+        ? {x:Math.min(width-1,Math.round(pointer.x*width/origW)),y:Math.min(height-1,Math.round(pointer.y*height/origH))}
+        : null;
+      const hash = crypto.createHash('sha1').update([source,width,height,origW,origH,quality].join(':')).update(png).update(spot ? `${spot.x},${spot.y}` : '').digest('base64url');
       if (hash === seen) return {same: true, hash};
       if (spot) drawPointer(picture, spot, width, height);
       return {hash, width, height, screenWidth: origW, screenHeight: origH, source,
@@ -270,8 +284,12 @@ export function createWorker({call, photon, desktopCapture}) {
             contextCheck(window)?.(state.tree_markdown);
           }
           const bounds = got.data?.window_bounds || got.data?.window?.bounds || got.data?.bounds;
-          const rel = pointer && bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y) ? {x: pointer.x - bounds.x, y: pointer.y - bounds.y} : null;
-          return encode({pngBase64: img, maxEdge, quality, seen, pointer: rel, screenWidth: bounds?.width, screenHeight: bounds?.height, source: 'window', recordShot: false});
+          // Screenshot pixels alone can't establish a desktop-to-window mapping.
+          const sized = Number.isFinite(bounds?.width) && bounds.width>0 && Number.isFinite(bounds.height) && bounds.height>0;
+          const rel = sized && Number.isFinite(bounds.x) && Number.isFinite(bounds.y) &&
+            Number.isFinite(pointer?.x) && Number.isFinite(pointer.y)
+            ? {x:pointer.x-bounds.x, y:pointer.y-bounds.y} : null;
+          return encode({pngBase64: img, maxEdge, quality, seen, pointer: rel, screenWidth: sized?bounds.width:null, screenHeight: sized?bounds.height:null, source: 'window', recordShot: false});
         }
       } catch { /* 窗口关了或最小化，退回主屏幕 */ }
     }
