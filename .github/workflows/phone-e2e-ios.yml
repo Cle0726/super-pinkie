@@ -15,7 +15,8 @@ concurrency: {group: "phone-e2e-ios-${{ github.ref }}", cancel-in-progress: true
 jobs:
   iphone:
     # 用户自己的 Mac 接上以后（标签 pinkie-mac）用它，否则用 GitHub 的。
-    runs-on: ${{ vars.PINKIE_MAC_RUNS_ON || 'macos-15-intel' }}
+    # test branch only: GitHub's Mac (free for a public repository) records smoother and leaves the user's Mac alone
+    runs-on: macos-15
     timeout-minutes: 75
     env:
       WORK: /tmp/phone-e2e
