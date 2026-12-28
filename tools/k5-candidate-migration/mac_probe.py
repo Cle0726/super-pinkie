@@ -177,7 +177,7 @@ class Probe:
         port = PHASE_PORT[label]
         info=json_read(self.app/"Contents/Resources/SuperPinkie/build-info.json")
         assert info["commit"]==expected and info["guard"] is True and info["channel"]=="release",info
-        assert info["version"] == ("2.5.58" if label == "new" else "2.5.56"), info
+        assert info["version"] == ("2.5.59" if label == "new" else "2.5.56"), info
         expected_core = ("cle", NEW_CORE_VERSION, NEW_CORE) if label == "new" else ("cle", OLD_CORE_VERSION, CORE)
         assert (info["core"],info["coreVersion"],info["coreSha256"])==expected_core,info
         checkout=self.command()

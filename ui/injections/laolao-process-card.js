@@ -681,7 +681,7 @@
       const fit = () => { const d = confettiRatio(); canvas.width = innerWidth * d; canvas.height = innerHeight * d; };
       fit(); addEventListener("resize", fit);
     }
-    const rect = anchor.getBoundingClientRect();
+    const rect = anchor.getBoundingClientRect(); if (!rect.width && !rect.height) return;
     const colors = ["#e94f91", "#69bdea", "#ffd84d", "#ff9cc6"];
     for (let index = 0, count = Math.max(1, Math.round(22 * tuned("effects.particles", 1))); index < count; index += 1) {
       const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.1, speed = 2 + Math.random() * 2.8;
