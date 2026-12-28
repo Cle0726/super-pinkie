@@ -215,6 +215,37 @@ test('副本开始后用户切到同一提交的其他分支，不向新分支�
   assert.match(await copies.parentNote(PARENT, () => ''), /分支已改变/);
 });
 
+test('内核在主工作树创建副本时仍以绑定工作树的提交为起点', async t => {
+  const {dir, project, copies} = setup(t);
+  const linked = path.join(dir, 'linked');
+  git(project, 'worktree', 'add', '-q', '-b', 'topic', linked);
+  write(linked, 'topic.txt', 'only on topic');
+  git(linked, 'add', 'topic.txt');
+  git(linked, 'commit', '-qm', 'topic');
+  const rpc = copies.rpc;
+  copies.rpc = (method, params) => rpc(method, {...params, repoRoot:project});
+  const made = await copies.create(linked);
+  assert.equal(read(made.path, 'topic.txt'), 'only on topic');
+  assert.equal(git(made.path, 'rev-parse', 'HEAD'), git(linked, 'rev-parse', 'HEAD'));
+});
+
+test('原件只有暂存区变了，整批暂停并保留用户的两个版本', async t => {
+  const {project, copies, start} = setup(t);
+  await start(FIRST);
+  const {path:copy} = await start(SECOND);
+  const original = read(project, 'a.txt');
+  write(project, 'a.txt', 'staged only');
+  git(project, 'add', 'a.txt');
+  write(project, 'a.txt', original);
+  write(copy, 'a.txt', 'from task');
+  write(copy, 'new.txt', 'other file');
+  await copies.finish(SECOND, true);
+  assert.equal(git(project, 'show', ':a.txt'), 'staged only');
+  assert.equal(read(project, 'a.txt'), original);
+  assert.equal(fs.existsSync(path.join(project,'new.txt')), false);
+  assert.match(await copies.parentNote(PARENT, () => ''), /a\.txt/);
+});
+
 test('创建副本失败不会让并行任务写回 Git 工作区', async t => {
   const {project, start} = setup(t);
   await start(FIRST);
@@ -229,6 +260,7 @@ test('过期副本里有新提交或新文件就不清理', async t => {
   await copies.finish(SECOND, true);
   running.clear();
   copies.now = () => Date.now() + 10 * 86400000;
+  git(copy, 'config', 'status.showUntrackedFiles', 'no');
   write(copy, 'draft', 'mine');
   await copies.prune(lineage);
   git(copy, 'add', 'draft');

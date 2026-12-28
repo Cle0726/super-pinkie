@@ -245,7 +245,8 @@ export class TaskCopies {
     const bytes = untracked.reduce((sum, file) => sum + fs.statSync(path.join(top, file)).size, 0);
     if (untracked.length > MAX_UNTRACKED_FILES || bytes > MAX_UNTRACKED_BYTES) throw new Error('没进 git 的文件太多，不复制');
     const name = `pinkie-${crypto.randomBytes(4).toString('hex')}`;
-    const worktree = await this.rpc('worktrees.create', {repoRoot: top, name, baseRef: 'HEAD'});
+    // 内核从主工作树执行 git worktree add。绑定的是另一棵工作树时，两边的 HEAD 可以不同。
+    const worktree = await this.rpc('worktrees.create', {repoRoot: top, name, baseRef: head});
     try {
       const copy = realPath(worktree.path);
       if (copy === top || await text(copy, ['rev-parse','HEAD']) !== head) throw new Error('副本起点与原项目不一致');
@@ -277,7 +278,7 @@ export class TaskCopies {
       if (!record.mergedAt || record.pending || this.now() - record.mergedAt < KEEP_MERGED_MS || lineage.busy(key)) continue;
       try {
         if (!record.head || await text(record.copy, ['rev-parse', 'HEAD']) !== record.head) continue;
-        if (await text(record.copy, ['status', '--porcelain', '--ignored'])) continue;
+        if (await text(record.copy, ['status', '--porcelain', '--ignored', '--untracked-files=all'])) continue;
         await this.rpc('worktrees.remove', {id: record.id});
         this.save(key, null);
         await runGit(record.top, ['update-ref', '-d', `refs/pinkie/copies/${record.name}`, record.base]);
