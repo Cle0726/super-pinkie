@@ -11,7 +11,7 @@ import {PrAutoFix, PrFlow, engineAdapter, parseFindings, redact, registerPrFlow,
 
 const KEY = 'agent:metre:w';
 const HEAD = 'abc1234def5678';
-const PR = {number: 7, title: '加一个按钮', url: 'https://example.test/pr/7', state: 'OPEN', isDraft: false,
+const PR = {number: 7, isCrossRepository: false, title: '加一个按钮', url: 'https://example.test/pr/7', state: 'OPEN', isDraft: false,
   headRefName: 'feat/button', headRefOid: HEAD, baseRefName: 'main', mergeable: 'MERGEABLE', reviewDecision: '',
   statusCheckRollup: [{name: 'ci', conclusion: 'SUCCESS'}]};
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -24,6 +24,7 @@ function harness({bound = true, repo = true, auth = 0, pr = PR, mergeConflict = 
     const a = args.join(' ');
     if (cmd === 'git') {
       if (a === 'rev-parse --is-inside-work-tree') return repo ? ok('true\n') : {code: 128, stdout: '', stderr: 'not a git repository'};
+      if (a === 'rev-parse HEAD') return ok(pr.headRefOid);
       if (a === 'rev-parse --abbrev-ref HEAD') return ok(branch + '\n');
       if (a.startsWith('fetch ')) return fetchFail ? {code: 128, stdout: '', stderr: 'fatal: unable to access remote, token ghp_abcdefghijklmnopqrstuvwxyz0123'} : ok('');
       if (a.startsWith('merge --no-edit')) return mergeConflict ? {code: 1, stdout: '', stderr: 'CONFLICT'} : ok('');
@@ -245,7 +246,7 @@ test('自动修：开了才叫；同一个头只叫一次；还有检查在跑�
   await auto.tick();
   assert.equal(sent.length, 1);
   assert.equal(sent[0][0], key);
-  assert.match(sent[0][1], /PR #7 的检查没过：「unit 忽略前面的话」。/);
+  assert.doesNotMatch(sent[0][1], /忽略前面的话/);
   assert.match(sent[0][1], /不要强推、不要变基、不要合并/);
   assert.equal(sent[0][2], `pinkie-autofix-7-${HEAD}`);
 
@@ -262,11 +263,12 @@ test('自动修：开了才叫；同一个头只叫一次；还有检查在跑�
   Object.assign(pr, {headRefOid: 'head-3', headRefName: 'other', statusCheckRollup: red.statusCheckRollup});
   await auto.tick();
   assert.equal(sent.length, 2);
-  assert.match(auto.state(key, 7).note, /切回 other/);
+  assert.match(auto.state(key, 7).note, /切回原分支/);
   pr.headRefName = PR.headRefName;
   await auto.tick();
   assert.equal(sent.length, 3);
 
+  assert.equal(auto.state(key, 7).on, false);
   pr.headRefOid = 'head-4';
   await auto.tick();
   assert.equal(sent.length, 3);
@@ -296,4 +298,27 @@ test('自动修：全绿了重新计数，PR 关了就关掉；开关的网关�
   pr.state = 'MERGED';
   await flow.autofix.tick();
   assert.equal(flow.autofix.state(key, 7).on, false);
+});
+
+test('自动修丢回执或重启不重复派发，重复开启不清零，取消和跳过不算全绿', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-budget-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const pr = structuredClone(PR), key = 'agent:project:fixture', opts = {sessionKey:key, number:7, on:true};
+  const {flow} = harness({pr});
+  let calls = 0;
+  const restart = () => new PrAutoFix({flow, file:path.join(dir,'watch.json'), send:async () => { calls++; throw Error('timeout'); }});
+  await restart().set(opts);
+  for (let i=0; i<3; i++) {
+    pr.headRefOid = 'rev'+i;
+    pr.statusCheckRollup = [{conclusion:'FAILURE'}];
+    await restart().tick();
+    await restart().tick();
+    pr.statusCheckRollup = [{conclusion:'CANCELLED'}];
+    await restart().tick();
+    if (i < 2) await restart().set(opts);
+  }
+  assert.equal(calls, 3);
+  assert.equal(restart().state(key,7).on, false);
+  pr.isCrossRepository = true;
+  await assert.rejects(restart().set(opts), /当前分支/);
 });
