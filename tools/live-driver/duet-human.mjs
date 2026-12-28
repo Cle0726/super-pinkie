@@ -13,13 +13,14 @@ import {createHalo} from '../../services/mode-architecture/windows-halo.mjs';
 import {startWorker,createLiveScreen} from '../../services/mode-architecture/live-screen.mjs';
 import {createCuaComputerTool} from '../../services/mode-architecture/computer-tool.mjs';
 
-const checkTrack=process.argv[2]==='--track-check';
+const sustained=process.argv[2]==='--track-check-long';
+const checkTrack=sustained||process.argv[2]==='--track-check';
 const track=checkTrack||process.argv[2]==='--track';
 const smoke=process.argv[2]==='--smoke'||checkTrack, mouseOnly=process.argv[2]==='--mouse';
 const root=process.env.PINKIE_PARALLEL_TEST_ROOT;
 if(process.platform!=='win32' ||
    (!smoke && !track && !mouseOnly && process.argv[2]!=='--human') || !root || !fs.existsSync(root))
-  throw Error('Windows + PINKIE_PARALLEL_TEST_ROOT (isolated driver package.json) + --smoke, --mouse, --human, --track-check or --track required');
+  throw Error('Windows + PINKIE_PARALLEL_TEST_ROOT (isolated driver package.json) + --smoke, --mouse, --human, --track-check, --track-check-long or --track required');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'duet-'));
 let renderer,child,state,closed=false,paused=false;
 // Isolated preflight borrows the test-only renderer, whose drawing guard
@@ -83,7 +84,7 @@ try {
   };
   await controls();await sleep(250);signal('armed');
   await until(()=>state.state==='running');
-  const rounds=checkTrack?4:smoke?3:20;
+  const rounds=sustained?20:checkTrack?4:smoke?3:20;
   let scrolls=0;
   const scroll=async i=>{
     const id='track-'+i;

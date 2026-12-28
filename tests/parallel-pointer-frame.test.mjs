@@ -9,7 +9,7 @@ test('phone JPEG: keep a single visible hotspot at all four corners, including c
   const photon=createRequire(root)('@silvia-odwyer/photon-node');
   let count=0;
   // Never capture a monitor: both inputs are in-memory solids.
-  for(const bg of [0,255]){
+  for(const bg of [0,64,128,192,255]){
     const rgba=new Uint8Array(640*360*4).fill(bg);
     for(let i=3;i<rgba.length;i+=4)rgba[i]=255;
     const src=new photon.PhotonImage(rgba,640,360);
@@ -23,7 +23,7 @@ test('phone JPEG: keep a single visible hotspot at all four corners, including c
     for(const focus of [false,true]){
       const x=focus?-420:0,y=focus?-120:0;
       bounds={x,y,width:1280,height:720};
-      for(const maxEdge of [320,640]){
+      for(const maxEdge of [320,480,640]){
         const frame=(pointer,opts={})=>run({op:'frame',maxEdge,quality:55,pointer,...(focus?{window:win,strict:true}:{}),...opts});
         const plain=await frame();
         assert.equal(plain.source,focus?'window':'desktop');
@@ -62,5 +62,5 @@ test('phone JPEG: keep a single visible hotspot at all four corners, including c
       }
     }
   }
-  t.diagnostic('verified '+count+' decoded JPEG frames: dark/light, focus/full, two sizes, four corners');
+  t.diagnostic('verified '+count+' decoded JPEG frames: five backgrounds, focus/full, three sizes, four corners');
 });

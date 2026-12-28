@@ -105,3 +105,23 @@ for(const mode of ['invalidate','pause'])test('cooperative board: '+mode+' clear
   assert.deepEqual([trace.down,trace.moves,trace.up,trace.bad,trace.active,trace.applied],[1,0,1,0,0,0]);
   assert.equal(b.count(),1);
 });
+
+test('cooperative board: pause after first movement prevents commit and releases the local preview once',
+ {skip:!available,timeout:32000},async t=>{
+  const b=await board(t,'mid-pause');
+  const run=b.execute();
+  await b.until(()=>b.last().moves>0);
+  await b.tap();
+  const frozen=await b.sample();
+  const result=await run;
+  assert.equal(result.isError,true);
+  assert.equal(result.details.verification,'unconfirmed');
+  await b.until(()=>b.last().cancelled===1);
+  const end=await b.sample();
+  assert.deepEqual([end.paused,end.x,end.y],[1,frozen.x,frozen.y]);
+  const {hwnd,...trace}=b.last();
+  assert.equal(b.count(),2);
+  assert.ok(trace.first>=750 && trace.moves>0);
+  assert.deepEqual([trace.down,trace.up,trace.bad,trace.active,trace.applied],[1,1,0,0,0]);
+  t.diagnostic('paused while moving, no drop '+JSON.stringify(trace));
+});

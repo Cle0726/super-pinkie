@@ -94,6 +94,10 @@ test('native ribbon follows real desktop hooks: timed wait, stop, refresh, backg
   assert.equal(state('wps').first,'示例');
   assert.equal(state('wps').edits,1);
   await expect('thinking');
+  const inspection=await run('blanks',{action:'window_blanks',arguments:{windows:[{...pin.wps,names:['通知 B2']}]}});
+  assert.deepEqual(inspection.results[0].states,['filled']);
+  assert.equal(writes,1);
+  await expect('thinking');
   await before({toolName:'app_browser',params:{action:'snapshot'},toolCallId:'web'});
   await delay(700);
   assert.equal((await sample()).active,0);

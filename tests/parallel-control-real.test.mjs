@@ -3,17 +3,16 @@
 // the user's desktop. Only the synthetic window's UIA tree is inspected.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spawn,execFile} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import {setTimeout as wait} from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {randomUUID} from 'node:crypto';
-import {promisify} from 'node:util';
 import {createLiveScreen,startWorker} from '../services/mode-architecture/live-screen.mjs';
 import {createCuaComputerTool} from '../services/mode-architecture/computer-tool.mjs';
 import {runSteps} from '../services/mode-architecture/desk.mjs';
-import {createHalo} from '../services/mode-architecture/windows-halo.mjs';
+import {haloLab} from './fixtures/duet-halo.mjs';
 
 const root=process.env.PINKIE_PARALLEL_TEST_ROOT;
 const form=String.raw`param($Out,$Title)
@@ -76,35 +75,6 @@ $f.Add_Loaded({Save})
 $app=New-Object Windows.Application
 [void]$app.Run($f)`;
 
-// Click only the non-activating control surface belonging to this test's
-// own renderer. No global injection and no pointer relocation.
-const toggle=pid=>promisify(execFile)('powershell.exe',['-NoProfile','-NoLogo','-NonInteractive','-Command',String.raw`
-$ErrorActionPreference='Stop'
-Add-Type @'
-using System;
-using System.Runtime.InteropServices;
-public static class Tap {
-  delegate bool Visit(IntPtr h,IntPtr arg);
-  [DllImport("user32.dll")] static extern bool EnumWindows(Visit f,IntPtr arg);
-  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
-  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int id);
-  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
-  public static void Test(int owner) {
-    IntPtr found=IntPtr.Zero; int count=0;
-    EnumWindows(delegate(IntPtr h,IntPtr p){
-      int who;GetWindowThreadProcessId(h,out who);
-      if(who==owner && IsWindowVisible(h) && (GetWindowLong(h,-20)&0x080800A8)==0x08080088) {found=h;count++;}
-      return true;
-    },IntPtr.Zero);
-    int current;
-    if(count!=1 || GetWindowThreadProcessId(found,out current)==0 || current!=owner ||
-        !PostMessage(found,0x202,IntPtr.Zero,IntPtr.Zero)) throw new Exception("Test control unavailable");
-  }
-}
-'@
-[Tap]::Test(${pid})`],{windowsHide:true,timeout:8000});
-
 test('Windows: real window-scoped batch and UIA flow keep a background form inactive',
   {skip:process.platform!=='win32'||!root,timeout:60000},async t=>{
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pinkie-parallel-'));
@@ -113,8 +83,7 @@ test('Windows: real window-scoped batch and UIA flow keep a background form inac
     fs.writeFileSync(script,'\ufeff'+form);
     const child=spawn('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','Bypass','-File',script,out,title],{windowsHide:true,stdio:['ignore','ignore','pipe']});
     let error=''; child.stderr.on('data',bytes=>error+=bytes);
-    let renderer;
-    const halo=createHalo({onReady:pid=>renderer=pid});
+    const {halo,tap}=haloLab(t);
     const driver=startWorker({root,pointer:true,halo,holdBetweenCalls:false});
     const live=createLiveScreen({halo,worker:{stop(){}},interrupt:()=>driver.stop('paused')});
     const old=process.env.PINKIE_STATE_ROOT;
@@ -186,7 +155,7 @@ test('Windows: real window-scoped batch and UIA flow keep a background form inac
       steps:[{click:{role:'Button',name:'SaveDraft'}},{click:{role:'Button',name:'SaveDraft'}}]}});
     for(let i=0;i<60 && read()?.count!==23;i++)await wait(40);
     assert.equal(read()?.count,23);
-    await toggle(renderer);
+    await tap();
     for(let i=0;i<30 && !halo.paused;i++)await wait(40);
     assert.equal(halo.paused,true);
     const pausedAt=performance.now();
@@ -194,7 +163,7 @@ test('Windows: real window-scoped batch and UIA flow keep a background form inac
     assert.equal(interrupted?.isError,true,'pause should free the desktop lease immediately');
     const releasedAt=performance.now();
     assert.match(await live.gate('computer',{action:'click',arguments:target},'test'),/暂停/);
-    await toggle(renderer);
+    await tap();
     for(let i=0;i<30 && halo.paused;i++)await wait(40);
     assert.equal(halo.paused,false);
     assert.match(await live.gate('computer',{action:'click',arguments:target},'test'),/重新查看/);

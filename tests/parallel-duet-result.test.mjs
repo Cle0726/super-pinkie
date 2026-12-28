@@ -37,5 +37,8 @@ test('gesture drill requires both scroll directions, both drag directions, fresh
     assert.equal(duetResult({...input,...bad}).passed,false);
   }
   const preflight=duetResult({...input,mode:'track-check',round:4,track:{scrolls:4,offset:0}});
+  const long=duetResult({...input,mode:'track-check-long',track:{scrolls:20,offset:0}});
+  assert.ok(long.passed&&long.scrollConfirmed&&!long.gestureOverlap&&!long.continuousFocus);
+  assert.equal(duetResult({...input,mode:'track-check-long',round:4,track:{scrolls:4,offset:0}}).passed,false);
   assert.ok(preflight.passed && preflight.scrollConfirmed && !preflight.gestureOverlap);
 });

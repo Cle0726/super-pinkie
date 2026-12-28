@@ -1,9 +1,10 @@
 // Use only anonymous counters. A changed foreground does not tell us why it
 // changed. Report that separately; never infer user intent or erase a blur.
 export function duetResult(s) {
-  const check=s.mode==='track-check',track=s.mode==='track';
+  const sustained=s.mode==='track-check-long';
+  const check=sustained||s.mode==='track-check',track=s.mode==='track';
   const smoke=s.mode==='smoke'||check,mouse=s.mode==='mouse';
-  const rounds=check?4:smoke?3:20;
+  const rounds=sustained?20:check?4:smoke?3:20;
   const fixtureOk=s.state==='done' && s.round===rounds && s.samples>=20 &&
     s.clipboardChanged===false && s.layerGaps===0 && s.badField===false &&
     s.activated===false && s.rendererForeground===false && s.tipJumps===0 &&
