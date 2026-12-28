@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {capture, changedIds, forget, merge, remember, render, restore, signature} from '../services/mode-architecture/about-you.mjs';
 import {aboutEligible, applyTidy, createDesktopCard} from '../services/mode-architecture/about-you-sync.mjs';
+import {LongTermMemoryStore} from '../services/mode-architecture/memory.mjs';
 
 const live = items => items.filter(item => !item.gone);
 const texts = items => live(items).map(item => `${item.kind}:${item.text}`).sort();
@@ -275,10 +276,10 @@ test('整理：一天最多一次，用账号里的轻量模型，没有新记�
   assert.equal(await a.card.tidy.run(), false);
   assert.equal(calls, 0);
   now += 25 * 3600_000;
-  records = [{kind: 'preference', text: '说话口语一点', updatedAt: now}];
+  records = [{kind: 'preference', text: '说话口语一点', updatedAt: now, tidyScope:a.card.tidyScope()}];
   assert.equal(await a.card.tidy.run(), true);
   assert.deepEqual(a.names(), ['tone:喜欢口语一点']);
-  records = [{kind: 'preference', text: '又说了一次', updatedAt: now + 1}];
+  records = [{kind: 'preference', text: '又说了一次', updatedAt: now + 1, tidyScope:a.card.tidyScope()}];
   assert.equal(await a.card.tidy.run(), false);
   assert.equal(calls, 1);
 });
@@ -317,7 +318,7 @@ test('默认不上传，已关闭记忆也能清空同步过的内容，删除�
 test('整理不会外发截断处之后的隐私，也不会把旧账号的结果写到新账号', async t => {
   let answer, sent = '';
   const config = () => ({models:{providers:{official:{apiKey:'fixture',baseUrl:'http://cloud/v1',models:[{id:'hy4-flash'}]}}}});
-  const a = computer(t, server(), {config, memory:{list:()=>({records:['先说结论', 'a'.repeat(82)+'密码是私密内容'].map(text=>({kind:'preference',updatedAt:1,text}))})}});
+  const a = computer(t, server(), {config, memory:{list:()=>({records:['先说结论', 'a'.repeat(82)+'密码是私密内容'].map(text=>({kind:'preference',updatedAt:1,text,tidyScope:a.card.tidyScope()}))})}});
   a.login('lin');
   a.card.tidy.ask = (_,input) => new Promise(resolve => {sent = JSON.stringify(input); answer = resolve;});
   const pending = a.card.tidy.run();
@@ -326,4 +327,34 @@ test('整理不会外发截断处之后的隐私，也不会把旧账号的结�
   answer(JSON.stringify({add:[{kind:'tone',text:'林的语气'}]}));
   assert.equal(await pending,false);
   assert.deepEqual(a.names(),[]);
+});
+
+test('云端整理只用当前账号同一段授权内的记录，停用、改写或清空使旧来源失效', t => {
+  const a = computer(t, server());
+  const memory = new LongTermMemoryStore({home:a.dir, stateRoot:a.dir, config:()=>({}), tidyScope:a.card.tidyScope});
+  const ctx = {mode:'chat',sessionKey:'agent:main:main',workspaceDir:a.dir};
+  a.card.tidy.memory = {list:({mode}) => mode === 'chat' ? memory.list(ctx) : {records:[]}};
+  const put = (key,text) => memory.remember(ctx,{kind:'preference',key,text});
+  const notes = () => a.card.tidy.notes(0,a.card.tidyScope());
+  put('guest','访客偏好');
+  a.login('lin',false);
+  put('local','本地偏好');
+  a.card.methods.cloud({on:true});
+  put('one','林的偏好');
+  assert.deepEqual(notes(),['林的偏好']);
+  a.login('wang');
+  put('two','王的偏好');
+  assert.deepEqual(notes(),['王的偏好']);
+  a.card.methods.set({on:false});
+  put('two','不上传的改写');
+  a.card.methods.set({on:true});
+  assert.deepEqual(notes(),[]);
+  a.login('lin');
+  assert.deepEqual(notes(),['林的偏好']);
+  a.card.methods.clear({confirm:'CLEAR_ABOUT_YOU'});
+  assert.deepEqual(notes(),[]);
+  put('three','新偏好');
+  a.card.methods.cloud({on:false});
+  a.card.methods.cloud({on:true});
+  assert.deepEqual(notes(),[]);
 });

@@ -237,6 +237,7 @@ export class AboutYouStore {
       const data = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (data?.v !== 1) return null;
       return {...blank(String(data.owner || '')), cloud: data.cloud === true, off: data.off === true, items: sanitizeItems(data.items), version: Number(data.version) || 0, dirty: data.dirty === true, tidiedAt: Number(data.tidiedAt) || 0,
+        tidyScope: typeof data.tidyScope === 'string' ? data.tidyScope : '',
         history: (Array.isArray(data.history) ? data.history : []).filter(entry => Array.isArray(entry?.ids)).slice(0, LIMITS.history)
           .map(entry => ({at: Number(entry.at) || 0, ids: entry.ids.filter(id => typeof id === 'string'), items: sanitizeItems(entry.items)}))};
     } catch { return null; }
@@ -256,7 +257,7 @@ export class AboutYouStore {
     if (data.owner === owner) return data;
     // 未登录也是独立的本地卡片，不能让下一位登录者把访客的偏好同步到自己的账号。
     if (data.dirty || (!data.cloud && data.items.length)) this.write(data, this.stash(data.owner));
-    else if (data.off || data.cloud) this.write({...blank(data.owner), off: data.off, cloud: data.cloud}, this.stash(data.owner));
+    else if (data.off || data.cloud) this.write({...blank(data.owner), off: data.off, cloud: data.cloud, tidyScope:data.tidyScope, tidiedAt:data.tidiedAt}, this.stash(data.owner));
     else fs.rmSync(this.stash(data.owner), {force: true});
     const kept = this.read(this.stash(owner));
     const next = kept?.owner === owner ? kept : blank(owner);
@@ -289,6 +290,7 @@ export class AboutYouStore {
 
   clear() {
     const data = this.data(), now = this.now();
+    data.tidyScope = data.cloud ? crypto.randomUUID() : '';
     data.items = capped(data.items.map(item => item.gone ? item : tombstone(item, now)));
     data.history = [];
     data.dirty = true;

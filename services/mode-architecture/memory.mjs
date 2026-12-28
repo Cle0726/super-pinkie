@@ -140,6 +140,7 @@ export class LongTermMemoryStore {
     this.api = options.api || null;
     this.config = options.config || null;
     this.parentForChild = options.parentForChild || (sessionKey => sessionKey);
+    this.tidyScope = options.tidyScope;
   }
 
   workspaceForMode(mode) {
@@ -292,6 +293,12 @@ export class LongTermMemoryStore {
         sourceSession: scope.sessionKey, createdAt: now, updatedAt: now, useCount: 0,
       };
       document.records.push(record);
+    }
+    // 只给同一账号开启云端整理期间写下的偏好做本地标记。改写旧记录也要更新来源。
+    delete record.tidyScope;
+    if (['preference', 'feedback', 'identity'].includes(kind) && ['chat', 'ideas', 'learning'].includes(scope.mode)) {
+      const marker = this.tidyScope?.();
+      if (marker) record.tidyScope = marker;
     }
     this.save(scope, document);
     return {mode: scope.mode, namespace: scope.namespace, record, ...(merged ? {merged: true} : {})};

@@ -5,7 +5,7 @@
 // 同步走连接服务的 /about-you，凭这台电脑的连接凭证；没登录、没开会员、服务器没开通时只存本机。
 // 每天整理用账号里轻量的模型（算在用户自己的周用量里），只能改语气和习惯里「推测的」那部分。
 import fs from 'node:fs';
-import {createHash} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {OFFICIAL_ID} from './model-setup.mjs';
 import {listModels} from './metre-models.mjs';
@@ -121,11 +121,13 @@ export class AboutYouTidy {
   }
 
   // 上次整理之后新记下的偏好和纠正。项目模式的记忆不取。
-  notes(since) {
+  notes(since, tidyScope) {
+    if (!tidyScope) return [];
     const found = [];
     for (const [mode, agent] of [['chat', 'main'], ['ideas', 'thinking'], ['learning', 'learning']]) {
       try {
         for (const record of this.memory.list({mode, sessionKey: `agent:${agent}:main`}, {limit: 40}).records) {
+          if (record.tidyScope !== tidyScope) continue;
           const text = String(record.text).replace(/\s+/g, ' ').slice(0, 200);
           if (['preference', 'feedback', 'identity'].includes(record.kind) && record.updatedAt > since && !rejectReason(text)) found.push(text);
         }
@@ -135,9 +137,13 @@ export class AboutYouTidy {
   }
 
   run() {
-    this.running ||= this.once().catch(() => {
+    if (this.running) return this.running;
+    const {owner, tidyScope} = this.store.data();
+    this.running = this.once().catch(() => {
       // 没整理成，一小时后再试。
-      this.store.settle({tidiedAt: this.now() - TIDY_EVERY + 3600_000});
+      const current = this.store.data();
+      if (current.owner === owner && current.tidyScope === tidyScope)
+        this.store.settle({tidiedAt: this.now() - TIDY_EVERY + 3600_000});
       return false;
     }).finally(() => { this.running = null; });
     return this.running;
@@ -148,7 +154,7 @@ export class AboutYouTidy {
     if (data.off || started - data.tidiedAt < TIDY_EVERY) return false;
     const target = this.target();
     if (!target || !data.cloud || !data.owner || target.base.replace(/\/$/, '') !== this.base + '/v1') return false;
-    const notes = this.notes(data.tidiedAt);
+    const notes = this.notes(data.tidiedAt, data.tidyScope);
     if (!notes.length) { this.store.settle({tidiedAt: started}); return false; }
     const input = {
       card: data.items.filter(item => !item.gone).map(({id, kind, text, said}) => ({id, kind, text, said})),
@@ -156,7 +162,7 @@ export class AboutYouTidy {
     };
     const answer = await this.ask(target, input);
     const current = this.store.data();
-    if (current.owner !== data.owner || current.off || !current.cloud || !same(current.items, data.items)) return false;
+    if (current.owner !== data.owner || current.tidyScope !== data.tidyScope || current.off || !current.cloud || !same(current.items, data.items)) return false;
     const reply = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1));
     this.store.change(items => applyTidy(items, reply, this.now()));
     this.store.settle({tidiedAt: started});
@@ -261,7 +267,8 @@ export function createDesktopCard({stateDir, config, memory, health = null, base
     clear: ({confirm} = {}) => { if (confirm !== 'CLEAR_ABOUT_YOU') throw fail('缺少清空确认'); store.clear(); turns.clear(); return view(); },
     cloud: ({on} = {}) => {
       if (!store.data().owner || typeof on !== 'boolean') throw fail('请先登录并选择同步开关');
-      store.settle({cloud:on});
+      const data = store.data();
+      store.settle({cloud:on, tidyScope:on ? data.tidyScope || randomUUID() : ''});
       sync.state = 'local';
       if (on) store.onChange();
       return view();
@@ -274,7 +281,11 @@ export function createDesktopCard({stateDir, config, memory, health = null, base
     },
   };
 
-  return {store, sync, tidy, turn, tool, methods, stop: () => clearTimeout(timer)};
+  const tidyScope = () => {
+    const data = store.data();
+    return data.cloud && !data.off && data.owner ? data.tidyScope : '';
+  };
+  return {store, sync, tidy, tidyScope, turn, tool, methods, stop: () => clearTimeout(timer)};
 }
 
 export function registerAboutYou(api, {config, memory, health, base, ...options}) {

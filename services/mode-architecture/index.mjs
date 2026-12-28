@@ -537,7 +537,7 @@ export default {
       }
       return undefined;
     }, {priority: 99000});
-    const memory = new LongTermMemoryStore({config: pluginConfig, parentForChild: sessionKey => architecture?.resolveParent(sessionKey) || sessionKey});
+    const memory = new LongTermMemoryStore({config: pluginConfig, tidyScope: () => architecture?.aboutYou?.tidyScope(), parentForChild: sessionKey => architecture?.resolveParent(sessionKey) || sessionKey});
     const learning = new LearningInteractionStore();
     // Le Pacte（学习约定 + 每日账本 + 连续天数）：账本挂在学习存储上，由后者的
     // 作答 / 复习 / 新建笔记路径顺手记录；所有遗留存储没有 pact 时保持原行为。
