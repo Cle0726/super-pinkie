@@ -100,3 +100,23 @@ test('looking a bubble up in the narrowed list answers exactly like the whole hi
   }
   assert.match(source, /narrow\(history, id\) \?\? history/);
 });
+
+test('a session replaced while the tail is in flight gets nothing, and a window reset is not kept', async () => {
+  const window = {Pinkie: {}};
+  vm.runInNewContext(read('laolao-history-reuse.js'), {window, Date});
+  const pane = {state: {currentSessionId: 'one'}};
+  let scans = 0;
+  let during = () => {};
+  const run = (windowReset = false) => window.Pinkie.historyReuse.read({
+    pane, sessionKey: 'k', client: 'c', live: () => true,
+    params: () => ({}),
+    request: async () => { during(); return {totalMessages: 3, messages: []}; },
+    scan: async () => { scans += 1; return {messages: [], windowReset}; },
+  });
+  await run(true);
+  await run();
+  assert.equal(scans, 2);
+  during = () => { pane.state.currentSessionId = 'two'; };
+  assert.equal(await run(), null);
+  assert.equal(scans, 2);
+});

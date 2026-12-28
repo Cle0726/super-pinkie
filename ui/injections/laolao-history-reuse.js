@@ -15,14 +15,17 @@
 
   const read = async ({pane, sessionKey, client, scan, request, params, live}) => {
     const state = pane.state;
+    const sessionId = state.currentSessionId;
     const last = scans.get(state);
     const tail = tailOf(await request("chat.history", {...params(sessionKey, 0), limit: TAIL}, 20000, client));
-    if (!live() || pane.state !== state) return null;
+    // 等尾巴的这会儿会话被换掉或重置了：这次对账作废。
+    if (!live() || pane.state !== state || state.currentSessionId !== sessionId) return null;
     if (tail && last && last.sessionKey === sessionKey && last.client === client
         && last.tail === tail && Date.now() - last.at < FULL_EVERY_MS) return copy(last.result);
     // 先取尾巴、再整段拉：两次之间来了新消息，下次对账尾巴就对不上，会再拉一次。
     const result = await scan(pane, sessionKey, client);
-    if (tail && result) scans.set(state, {sessionKey, client, tail, at: Date.now(), result: copy(result)});
+    // windowReset 是「这一次」的事，留着下次再报会让对账以为又重置了一遍。
+    if (tail && result && !result.windowReset) scans.set(state, {sessionKey, client, tail, at: Date.now(), result: copy(result)});
     else scans.delete(state);
     return result;
   };
