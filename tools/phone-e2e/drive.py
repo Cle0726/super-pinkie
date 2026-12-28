@@ -14,7 +14,8 @@ shots = work / 'shots'; shots.mkdir(exist_ok=True)
 def adb(*args, check=True, binary=False):
     done = subprocess.run(['adb', *args], capture_output=True, timeout=120)
     if check and done.returncode:
-        raise SystemExit(f'adb {args[0]} 失败：{done.stderr.decode()[-500:]}')
+        devices = subprocess.run(['adb', 'devices'], capture_output=True, timeout=60).stdout.decode('utf8', 'replace')
+        raise SystemExit(f'adb {" ".join(args[:4])} 失败（{done.returncode}）：{done.stderr.decode()[-500:]}\n{devices}')
     return done.stdout if binary else done.stdout.decode('utf8', 'replace')
 
 
@@ -86,6 +87,8 @@ def wait(match, what, seconds=60, scroll=False):
         time.sleep(1)
     shot('failed')
     print('页面上有：', [label(n) for n in nodes() if label(n)])
+    crash = adb('logcat', '-d', '-b', 'crash', '-v', 'raw', check=False).splitlines()
+    print('闪退记录：', *[n for i, n in enumerate(crash) if i < 25 or 'ai.openclaw' in n or 'Exception' in n or 'Error' in n or n.startswith('Caused')][:70], sep='\n')
     print(adb('logcat', '-d', '-t', '150', '*:W', check=False)[-6000:])
     raise SystemExit(f'没等到：{what}')
 
@@ -112,6 +115,8 @@ def fill(field, value, whole=False):
     adb('shell', 'input', 'text', value.replace(' ', '%s'))
     if whole:
         typed(value)
+    elif RECORD:
+        time.sleep(1.5)
     adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
     time.sleep(.5)
 
@@ -315,9 +320,77 @@ else:
 fill(ACCOUNT, 'studio'); fill('密码', 'e2e-password'); press('登录')
 wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); shot('2-home'); print('✓ 登录就连上了电脑，没有配对这一步')
 
+def menu():
+    # 电脑端支持子聊天时，左上角这个面板上面是子聊天、下面是菜单。
+    if not has('子聊天'):
+        press('菜单'); return
+    press('子聊天')
+    end = time.time() + 15
+    while time.time() < end and not has('主对话'):
+        time.sleep(1)
+    if not has('主对话'):
+        # 分清是这一下被启动过渡吃掉了，还是真的打不开。
+        shot('drawer-not-open')
+        print('· 列表没打开，页面上有：', [label(n) for n in nodes() if label(n)])
+        press('子聊天')
+        wait('^主对话$', '再点一次打开列表', 20)
+        print('· 第二次点开了')
+
+
+def todo_tour():
+    menu(); wait('^手机记忆$', '菜单打开', scroll=True); time.sleep(.8)  # 等面板滑完再看有没有待办
+    if not has('待办'):  # 还没有待办页的版本
+        adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); return
+    clip = start_clip('20-todos')
+    press('待办'); wait('^还没有待办$', '空的待办页'); time.sleep(1.2); shot('20-todos-empty')
+
+    def add(title, day=None):
+        press('记一件')
+        # 这张表单在云端模拟器上每敲一个字都慢，一次灌太长，排队的按键会被系统丢掉：分段打，每段看着字进框。
+        words = title.split(' ')
+        type_in('什么事', ' '.join(words[:3]).replace(' ', '%s'))
+        for end in range(3, len(words), 3):
+            wait(f'^{" ".join(words[:end])}$', f'字进框 {end}')
+            adb('shell', 'input', 'text', ('%s' + ' '.join(words[end:end + 3])).replace(' ', '%s'))
+        if day:
+            press(day)
+        wait(f'^{title}$', f'字打全了 {title}')
+        press('保存'); wait(f'^{title}$', f'记下了 {title}'); time.sleep(1)
+
+    add('Math homework', '今天')
+    add('Pay dorm fee', '明天')
+    add('Physics lab report with all raw data tables and the error analysis part', '后天' if has('后天') else '明天')
+    add('Return library book')
+    add('Club signup form', '明天')
+    shot('21-todos-many')
+    press('做完了'); bar = wait('^撤销$', '做完以后能撤销'); shot('22-todos-done'); tap(bar); wait(  # 撤销条只停几秒，找到就点，不再重新找
+        '^Math homework$', '撤销回来')
+    press('Pay dorm fee'); wait('^删除$', '修改'); time.sleep(1); shot('23-todos-editor')
+    press('删除'); tap(wait('^撤销$', '删掉能撤销')); wait('^Pay dorm fee$', '删掉的回来了')
+    press('记一件'); wait('^什么事$', '空白的编辑'); time.sleep(1); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.2)
+    shot('24-todos-before-pull')
+    adb('shell', 'input', 'swipe', '700', '230', '700', '1700', '500'); time.sleep(3)
+    if has('记一件') or has('下一件'):
+        print('✗ 下拉一次没缩回待办页'); shot('25-todos-pull-failed')
+        adb('shell', 'input', 'swipe', '700', '230', '700', '2200', '900'); time.sleep(3)
+    wait('^电脑在线$', '下拉缩回首页')
+    menu(); press('待办', scroll=True); wait('^Math homework$', '再进来还在'); time.sleep(1); press('返回'); time.sleep(1.5)
+    finish_clip(clip)
+    print('✓ 待办：空、记、做完撤销、改删撤销、缩回')
+
+
+todo_tour()
 chat_clip = start_clip('01-chat')
 say('submit my work')
 wait('^等你确认$', '确认卡', 60); shot('3-card-strip'); press('查看')
+if RECORD:
+    # 拉一点会弹回，拉到底缩回卡片里，再点开。
+    wait('contest@example.com', '卡片内容'); time.sleep(1.2)
+    adb('shell', 'input', 'swipe', '540', '1530', '540', '1700', '600'); time.sleep(1.2)
+    adb('shell', 'input', 'swipe', '540', '1530', '540', '2250', '300'); time.sleep(3)
+    if not has('查看'):
+        print('✗ 确认卡下拉一次没缩回'); adb('shell', 'input', 'swipe', '540', '1530', '540', '2300', '600'); time.sleep(3)
+    press('查看')
 wait('contest@example.com', '卡片内容'); shot('4-card'); press('发送')
 wait('作品已经发出去了', '点头以后碧琪接着做', 60); shot('5-approved'); print('✓ 确认卡：看到内容，点头，接着做完')
 
@@ -362,7 +435,96 @@ time.sleep(3); shot('7-control')
 press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ 交还')
 
 # 回复边写边显示：最后一句还没出来时，前面的已经在屏幕上。发布的内核带上这个改动以前只报告，不算失败。
+# 电脑画面收起时曾经闪退（弹簧冲成负的边距）。开着动效，展开、收起，再等它自己撤掉，App 得还在。
+if has('展开电脑'):
+    press('展开电脑'); time.sleep(1.5); press('收起电脑'); time.sleep(1.5)
+until(lambda: not has('展开电脑') and not has('收起电脑'), '电脑画面自己撤掉', 150)
+time.sleep(2); wait('让(?:碧琪| Pinkie )做点什么', '电脑画面撤掉以后 App 还在'); print('✓ 电脑画面收起，没有闪退')
 finish_clip(desk_clip)
+# 录屏时再走一遍首页上每天要做的动作，一步一停，事后能按帧切开。
+def find(pattern):
+    for node in nodes():
+        if re.search(pattern, label(node)):
+            return node
+
+
+def touch(pattern, hold=140, after=1.6):
+    node = find(pattern)
+    if node is None:
+        print('录屏跳过：' + pattern)
+        return False
+    b = box(node); x, y = str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)
+    adb('shell', 'input', 'swipe', x, y, x, y, str(hold)); time.sleep(after)
+    return True
+
+
+def back():
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.4)
+
+
+def keyboard_up():
+    return 'mInputShown=true' in adb('shell', 'dumpsys', 'input_method', check=False)
+
+
+def ensure_home():
+    for _ in range(6):
+        if find('^菜单$') is not None:
+            return
+        time.sleep(1)
+    print('录屏：回到首页')
+    # 在桌面上下滑会拉出通知栏，它盖在 App 上面，重开 App 也不会收。
+    adb('shell', 'cmd', 'statusbar', 'collapse', check=False)
+    launch()
+    for _ in range(30):
+        if find('^菜单$') is not None:
+            return
+        time.sleep(1)
+
+
+def swipe(x1, y1, x2, y2, ms, after=1.4):
+    adb('shell', 'input', 'swipe', str(x1), str(y1), str(x2), str(y2), str(ms)); time.sleep(after)
+
+
+if RECORD:
+    clip = start_clip('10-home-menu')
+    if touch('^菜单$'):
+        # 侧栏：推一点会弹回，推到底收走。旧版是底部弹层，横着划不动它，再往下拉。
+        swipe(700, 1300, 590, 1300, 600); swipe(760, 1300, 60, 1300, 300)
+        if find('^使用引导$') is not None:
+            swipe(540, 900, 540, 2200, 450)
+    if touch('^菜单$'):
+        adb('shell', 'input', 'tap', '1040', '1300'); time.sleep(1.6)
+        if find('^使用引导$') is not None:
+            back()
+    touch('^菜单$'); back()
+    if touch('^电脑在线$'):
+        back()
+    finish_clip(clip)
+    ensure_home()
+    adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1', check=False)
+    clip = start_clip('11-home-composer')
+    if touch('^让 Pinkie 做点什么$', after=2.2) and keyboard_up():
+        back()
+    swipe(540, 800, 540, 1700, 350); swipe(540, 800, 540, 1700, 120)
+    touch('^回到最新$')
+    finish_clip(clip)
+    adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
+    ensure_home()
+    clip = start_clip('12-home-dock')
+    # 改前是四个弹层，改后是并排的页面；两边走同一套动作。
+    for name in ('任务', '作品', '工作台', '记忆', '课表'):
+        touch('^展开工具栏$', after=1.0)
+        if touch('^' + name + '$') and not touch('^聊天$'):
+            back()
+    touch('^收起工具栏$'); touch('^展开工具栏$')
+    finish_clip(clip)
+    ensure_home()
+    clip = start_clip('13-home-screen')
+    if touch('^看电脑$', after=3.0):
+        back()
+    finish_clip(clip)
+    ensure_home()
+
 return_clip = start_clip('03-return')
 say('tell me slowly')
 first = label(wait('开头一句', '慢慢说的回复', 60)); shot('7a-writing')
@@ -385,23 +547,6 @@ say('are you back'); wait('我回来了', '连回以后接着能用', 60); print
 wait('碧琪到啦', '手机上看到的自称换成了碧琪', 10); print('✓ 手机上看到的自称是碧琪')
 
 
-def menu():
-    # 电脑端支持子聊天时，菜单在列表底部。
-    if has('子聊天'):
-        press('子聊天')
-        end = time.time() + 15
-        while time.time() < end and not has('主对话'):
-            time.sleep(1)
-        if not has('主对话'):
-            # 分清是这一下被启动过渡吃掉了，还是真的打不开。
-            shot('drawer-not-open')
-            print('· 列表没打开，页面上有：', [label(n) for n in nodes() if label(n)])
-            press('子聊天')
-            wait('^主对话$', '再点一次打开列表', 20)
-            print('· 第二次点开了')
-    press('菜单')
-
-
 # 还没带子聊天的安卓端没有这个键，跳过这一段。
 if not has('子聊天'):
     print('· 这个版本的安卓端没有子聊天')
@@ -411,11 +556,15 @@ elif not RECORD:
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); time.sleep(2); shot('8-reopened'); print('✓ 重开 App 直接就能用'); time.sleep(6); shot('8b-reopened')
 # 会员版菜单显示本周用量，老版本显示积分。
-menu(); wait('^本周已用 |^本周用量已用完$|积分$', '菜单里的用量'); shot('9-menu')
+menu(); wait('^本周已用 |^本周用量已用完$|积分$', '菜单里的用量', scroll=True); shot('9-menu')
 if any(label(n) == '升级' for n in nodes()):
     press('升级'); wait('^四种档位$', '档位页'); time.sleep(1); shot('12-plans')
     adb('shell', 'input', 'swipe', '500', '1700', '500', '500', '300'); time.sleep(1); shot('12b-plans-end')
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); menu(); print('✓ 能看四档')
+# 有单独页面的版本：设置、外观各截一张。
+if has('设置'):
+    press('设置', scroll=True); wait('^完全访问$', '设置页'); time.sleep(1); shot('9a-settings'); press('返回'); time.sleep(1); menu()
+    press('外观', scroll=True); wait('^首页背景$', '外观页'); time.sleep(1); shot('9b-look'); press('返回'); time.sleep(1); menu()
 press('我的电脑', scroll=True); wait('^(已连接|连接)$', '我的电脑页'); time.sleep(1); shot('10-computers'); press('返回')
 press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
 menu(); press('退出登录', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); print('✓ 退出登录')

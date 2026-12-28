@@ -12,7 +12,7 @@ on:
       night: {description: 夜间模式出图, type: boolean, default: false}
 
 permissions: {contents: read}
-concurrency: {group: "phone-e2e-${{ github.ref }}", cancel-in-progress: true}
+concurrency: {group: "phone-e2e-${{ github.ref }}-${{ inputs.android_ref }}-${{ inputs.night }}", cancel-in-progress: true}
 
 jobs:
   phone:
@@ -56,7 +56,7 @@ jobs:
           grep -q pinkie_e2e_ca "$res/xml/network_security_config.xml"
       - name: Build the app and install the core side by side
         run: |
-          (cd cle-core/apps/android && chmod +x gradlew && ./gradlew --no-daemon -q :app:assembleThirdPartyDebug -PpinkieBaseUrl=https://10.0.2.2:8443) & build=$!
+          (cd cle-core/apps/android && chmod +x gradlew && ./gradlew --no-daemon --console=plain :app:assembleThirdPartyDebug -PpinkieBaseUrl=https://10.0.2.2:8443) & build=$!
           (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox python3-tk >/dev/null) & apt=$!
           if [[ "$CORE_RUN" =~ ^[0-9]+$ ]]; then
             gh run download "$CORE_RUN" -R Cle0726/cle-core -p 'cle-core-pack*' -D "$WORK/pack"
@@ -93,6 +93,11 @@ jobs:
           profile: pixel_6
           disable-animations: ${{ !inputs.record }}
           script: python3 tools/phone-e2e/drive.py "$WORK" "$WORK/app.apk"
+      - if: failure()
+        run: |
+          free -h; df -h /tmp | tail -1
+          sudo dmesg | grep -iE "out of memory|killed process|qemu|segfault|emulator" | tail -30 || true
+          ls -la /tmp/android-runner 2>/dev/null || true
       - if: always()
         run: rm -f "$WORK"/*.key; tail -60 "$WORK/gateway.log" "$WORK/stack.log" || true
       - if: always()
@@ -102,4 +107,5 @@ jobs:
           path: |
             /tmp/phone-e2e/shots
             /tmp/phone-e2e/*.log
+            /tmp/phone-e2e/home/.openclaw/agents/*/sessions/*.jsonl
           if-no-files-found: ignore
