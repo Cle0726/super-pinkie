@@ -236,6 +236,7 @@ def rooms_tour():
     clip = start_clip('06-list')
     press('＋ 新开子聊天'); wait('^名字$', '起名字'); time.sleep(1.5); shot('r10-naming')
     type_in('名字', 'trip'); typed('trip'); press('创建'); wait('^‹ 主对话', '建好直接进去'); time.sleep(1); shot('r11-created')
+    press('帮我理一下下一步'); wait('知道了', '点开场就发出去、有回答', 60); shot('r11b-opened')
     to_main(); drawer()
     type_in('搜索', 'trip'); typed('trip'); wait('^trip$', '搜得到'); shot('r12-search'); key('KEYCODE_DEL', 4); time.sleep(.5)
     hold(row('trip')); wait('^改名$', '长按出操作'); shot('r13-actions')
