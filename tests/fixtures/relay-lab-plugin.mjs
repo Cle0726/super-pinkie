@@ -70,8 +70,13 @@ export default {id:'duet-relay-lab',name:'Duet fixture only',register(api){
       if(job.op==='encode')return encode(job);
       if(job.op!=='frame'||!job.strict||!key(job.window))throw Error('no desktop source');
       const k=key(job.window);
-      const pngBase64=readFileSync(path(k+'.png')).toString('base64');
-      return encode({op:'encode',source:'window',maxEdge:job.maxEdge,quality:job.quality,seen:job.seen,pngBase64});
+      const png=readFileSync(path(k+'.png'));
+      // A synthetic point on our WPF bitmap only. Never query or move a
+      // physical cursor, and never add a point to unknown/other surfaces.
+      const pointer=k==='wps' && process.env.DUET_LAB_EDGE==='1'
+        ? {x:png.readUInt32BE(16)-1,y:png.readUInt32BE(20)-1}:null;
+      return encode({op:'encode',source:'window',maxEdge:job.maxEdge,quality:job.quality,seen:job.seen,
+        pngBase64:png.toString('base64'),pointer});
     }};
     globalThis[slot]={driver,worker,servers:new AppBrowserServers({memoryFile:''})};
   }

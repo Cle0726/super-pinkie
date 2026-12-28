@@ -39,6 +39,18 @@ function activityFor(tool, params) {
   return LOOKING.has(action)?'reading':'executing';
 }
 
+// A successful transport receipt can still describe an unconfirmed outcome.
+// Never interpolate raw tool text or private labels into the status strip.
+function pendingReview(params,details) {
+  if(params?.action==='window_wait') {
+    if(details?.state==='timeout')return '等待已超时，请先核对';
+    if(!['appeared','already_present'].includes(details?.state))return '状态未确认，请先核对';
+  }
+  if(details?.verification==='unconfirmed' || details?.saveState==='unconfirmed' || details?.mayHaveExecuted===true)
+    return '结果未确认，请先核对';
+  return '';
+}
+
 function stepSummary(tool, params = {}) {
   const clean = value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 24);
   if (tool === 'computer_flow') {
@@ -523,8 +535,8 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
       // helper tool. No HUD for an ordinary chat, a browser or another user.
       if (tool && !control && !localPause && heldSessions.has(sessionId(session)) &&
           (!working || (working.ended && working.session===session))) {
-        const calls=auxiliaryCalls.get(session)||new Set();
-        calls.add(callId || tool);
+        const calls=auxiliaryCalls.get(session)||{ids:new Set(),failed:false};
+        calls.ids.add(callId || tool);
         auxiliaryCalls.set(session,calls);
         halo?.activity?.('calling');
       }
@@ -593,10 +605,12 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   const finished = (tool, session, params, success=true, details, callId='') => {
     if (!LIVE_TOOLS.has(tool)) {
       const calls=auxiliaryCalls.get(session);
-      if (calls?.delete(callId || tool) && !calls.size) {
+      if (!calls?.ids.delete(callId || tool))return;
+      if(!success)calls.failed=true;
+      if (!calls.ids.size) {
         auxiliaryCalls.delete(session);
         if (!working || (working.ended && working.session===session))
-          halo?.activity?.(success?'thinking':'blocked');
+          halo?.activity?.(calls.failed?'blocked':'thinking');
       }
       return;
     }
@@ -617,11 +631,13 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     if (!working || working.tool !== tool || !usesScreen(tool, params)) return;
     if (session != null && working.session !== session) return;
     if (working.callId && callId && working.callId!==callId) return;
-    if(working.relay&&working.ended)return;
+    if(working.ended!=null)return;
+    let review='';
     if (DESKTOP_TOOLS.has(tool)) {
-      if(success&&working.epoch===pauseEpoch&&requiresRead(session)&&!desktopRead(tool,params)&&
+      review=pendingReview(params,details) || (!success?'操作已停止，请先核对':'');
+      if(!review&&working.epoch===pauseEpoch&&requiresRead(session)&&!desktopRead(tool,params)&&
           tool==='computer'&&!LOOKING.has(params.action)&&hasRead(tool,params,session))verifiedTurns.add(session);
-      halo?.activity?.(success?'thinking':'blocked');
+      halo?.activity?.(review?'blocked':'thinking');
     }
     if(tool==='app_browser'){
       // Only a receipt for this call may bind a newly opened tab. Parallel
@@ -635,7 +651,8 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
       // another tool takes the screen, takeover, agent_end or a reset.
       return;
     }
-    working = {...working, ended: now()};
+    working = {...working, ended: now(), ...(review?{step:review}:{})};
+    if(review)changed();
     const mine = working;
     setTimeout(() => {
       if (working === mine) { working = null; changed(); }

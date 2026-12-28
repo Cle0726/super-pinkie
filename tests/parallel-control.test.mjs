@@ -664,3 +664,38 @@ test('adaptive forms plan from actual controls without content, guessing or chan
     assert.doesNotMatch(hint,/run_flow/);
   }
 });
+
+test('unconfirmed receipts stop busy feedback, update phone without leaking values, and ignore late duplicates',async t=>{
+  const {live,lines,halo}=fixture();t.after(()=>halo.close());
+  const ctx={who:'phone'};
+  for(const [i,details] of [
+    {state:'timeout'}, {state:'stop_label'}, {state:'ambiguous'},
+    {verification:'unconfirmed'}, {saveState:'unconfirmed'}, {mayHaveExecuted:true}
+  ].entries()){
+    const request={action:i<3?'window_wait':'run_steps',arguments:{...target,steps:[]}};
+    const id='receipt-'+i;
+    assert.equal(await live.gate('computer',request,'s',id),undefined);
+    const before=await live.status({},ctx);
+    live.finished('computer','s',request,true,{...details,labels:['private-result']},id);
+    const after=await live.status({},ctx);
+    assert.notEqual(after.rev,before.rev);
+    assert.match(after.working.step,/核对/);
+    assert.ok(!JSON.stringify(after).includes('private-result'));
+    assert.equal(lines.at(-1),'stage blocked');
+    live.finished('computer','s',request,true,{state:'appeared'},id);
+    assert.equal(lines.at(-1),'stage blocked');
+    assert.deepEqual(await live.status({},ctx),after);
+  }
+  const wait={action:'window_wait'};
+  for(const state of ['appeared','already_present']){
+    await live.gate('computer',wait,'s',state);
+    live.finished('computer','s',wait,true,{state},state);
+    assert.equal(lines.at(-1),'stage thinking');
+  }
+  await live.gate('read',{},'s','helper-1');
+  await live.gate('read',{},'s','helper-2');
+  live.finished('read','s',{},false,{},'helper-1');
+  assert.equal(lines.at(-1),'stage calling');
+  live.finished('read','s',{},true,{},'helper-2');
+  assert.equal(lines.at(-1),'stage blocked');
+});

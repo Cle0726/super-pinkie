@@ -425,7 +425,8 @@ export async function windowWait(driver,args,end,signal,update) {
   const cancel=driver.cancel || signal;
   update?.('waiting','正在等待窗口状态变化…');
   while(Date.now()<until && reads<28){
-    driver.activity?.('verifying');
+    // Polls are part of the same wait. Alternating the HUD on every read
+    // resets its elapsed clock and makes long waits look like a busy loop.
     const {tree}=await read();
     reads++;
     // A slow provider may finish after the requested polling period.

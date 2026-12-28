@@ -37,14 +37,29 @@ export async function verifyRelay({t,env,config,state,entry,token,origin,pagePor
   json(config,cfg);
   const photon=createRequire(root)('@silvia-odwyer/photon-node');
   const colors={azure:[22,99,181],wx:[18,141,105],wps:[204,112,41],qq:[101,72,181],waiting:[250,242,252]};
+  const edge=process.env.DUET_EDGE_TEST==='1';
+  if(edge)env.DUET_LAB_EDGE='1';
   function matches(png,name){
     const image=photon.PhotonImage.new_from_byteslice(png);
     try{
       const rgb=image.get_raw_pixels();
       const [r,g,b]=colors[name];
-      let count=0;
+      let count=0,last=0;
       for(let i=0;i<rgb.length;i+=4)
-        if(Math.abs(rgb[i]-r)+Math.abs(rgb[i+1]-g)+Math.abs(rgb[i+2]-b)<40)count++;
+        if(Math.abs(rgb[i]-r)+Math.abs(rgb[i+1]-g)+Math.abs(rgb[i+2]-b)<40){count++;last=i;}
+      if(edge && name==='wps'){
+        // Locate the bottom of the orange WPF panel (letterboxed on Android).
+        // This corner is blank in the source. Require pink ink at the edge
+        // in both the real gateway JPEG and the emulator's rendered output.
+        const w=image.get_width(),h=image.get_height(),bottom=Math.floor(last/4/w);
+        let ink=0;
+        for(let y=Math.max(0,bottom-38);y<Math.min(h,bottom+6);y++)for(let x=Math.max(0,w-40);x<w;x++){
+          const i=(y*w+x)*4;
+          if(rgb[i]>150&&rgb[i+2]>92&&rgb[i]-rgb[i+1]>48&&rgb[i+2]>rgb[i+1]+12)ink++;
+        }
+        if(ink<12)return false;
+        console.log('edge ink: '+ink+' pixels, surface '+w+'x'+h);
+      }
       return name==='waiting'?count>rgb.length/24:count>Math.min(12000,rgb.length/32);
     }finally{image.free();}
   }

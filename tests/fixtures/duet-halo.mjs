@@ -16,6 +16,7 @@ const checks=String.raw`
     int ticks,redraws;
     IntPtr first;
     bool inspect;
+    string painted="";
     void Sample(long at) {
         if((held || paused) && active) {
             if(tip==null || !tip.Shown || border.Count!=6 || border.Exists(l=>!l.Shown))
@@ -23,6 +24,13 @@ const checks=String.raw`
             if(first==IntPtr.Zero)first=tip.Handle;
             if(first!=tip.Handle)throw new Exception("tip replaced during hold");
             ticks++;
+            // Report a fixed key only after the actual caption was painted.
+            // No window details or application values cross this test pipe.
+            if(caption==Label(at)){
+                string key=paused?"paused":stage;
+                if(caption.Contains(" · "))key+=":elapsed";
+                if(key!=painted){Report("painted "+key);painted=key;}
+            }
         }
         if(!inspect)return;
         inspect=false;
