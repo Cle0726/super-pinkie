@@ -112,6 +112,25 @@ def fill(field, value):
     time.sleep(.5)
 
 
+def verified_input(field, value):
+    # 在慢机上分批送键。只补实际输入框缺失的后缀，提交之前必须看到全文。
+    tap(wait('^' + field + '$', field))
+    for chunk in re.split(r'(?<=-)|(?= )', value):
+        adb('shell', 'input', 'text', chunk.replace(' ', '%s'))
+        time.sleep(.28)
+    for _ in range(3):
+        seen = nodes()
+        if any(label(n) == value for n in seen):
+            return
+        partial = next((label(n) for n in seen if n.get('class') == 'android.widget.EditText'
+                        and label(n) and value.startswith(label(n))), '')
+        if partial:
+            adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
+            adb('shell', 'input', 'text', value[len(partial):].replace(' ', '%s'))
+        time.sleep(.5)
+    wait('^' + re.escape(value) + '$', '字打全了 ' + value)
+
+
 def type_in(field, value):
     # 不按 ESC：注册那几步里它等于返回。
     tap(wait(f'^{field}$', field))
@@ -226,22 +245,7 @@ def todo_tour():
 
     def add(title, day=None):
         press('记一件')
-        # 慢机可能丢掉一批按键的末尾。只补输入框中确实缺失的后缀，保存前仍核对全文。
-        tap(wait('^什么事$', '待办标题'))
-        for word in re.findall(r' ?\S+', title):
-            adb('shell', 'input', 'text', word.replace(' ', '%s'))
-            time.sleep(.28)
-        for _ in range(3):
-            seen = nodes()
-            if any(label(n) == title for n in seen):
-                break
-            partial = next((label(n) for n in seen if n.get('class') == 'android.widget.EditText'
-                            and label(n) and title.startswith(label(n))), '')
-            if partial:
-                adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
-                adb('shell', 'input', 'text', title[len(partial):].replace(' ', '%s'))
-            time.sleep(.5)
-        wait(f'^{title}$', f'字打全了 {title}')
+        verified_input('什么事', title)
         if day:
             press(day)
         press('保存'); wait(f'^{title}$', f'记下了 {title}'); time.sleep(1)
@@ -587,7 +591,10 @@ until(lambda: pc_state().get('clicks', 0) >= 1, '手机上点一下，电脑上�
 on_screen(state['box'])
 if has('键盘'):
     press('键盘')
-fill('在电脑上打字', 'hello-from-phone'); press('打到电脑上')
+verified_input('在电脑上打字', 'hello-from-phone')
+adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
+time.sleep(.5)
+press('打到电脑上')
 until(lambda: pc_state().get('text') == 'hello-from-phone', '手机打的字出现在电脑上'); print('✓ 手机打字到了电脑')
 time.sleep(3); shot('7-control')
 press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ 交还')
