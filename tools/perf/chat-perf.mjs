@@ -147,6 +147,7 @@ function summarizeProfile(profile) {
 
 async function measure(page, cdp, name, seconds, during) {
   await page.evaluate(() => window.__perf.reset());
+  const logAt = await page.evaluate(() => window.__fake.log.length);
   const before = await metrics(cdp);
   await cdp.send('Profiler.start');
   const started = Date.now();
@@ -156,13 +157,14 @@ async function measure(page, cdp, name, seconds, during) {
   const {profile} = await cdp.send('Profiler.stop');
   const after = await metrics(cdp);
   const wall = (Date.now() - started) / 1000;
-  const page_ = await page.evaluate(() => ({
+  const page_ = await page.evaluate((from) => ({
+    requests: window.__fake.log.slice(from).filter((e) => JSON.stringify(e).includes('method')).reduce((m, e) => { const hit = /"method":"([^"]+)"/.exec(JSON.stringify(e)); if (hit) m[hit[1]] = (m[hit[1]] || 0) + 1; return m; }, {}),
     perf: window.__perf.take(),
     groups: document.querySelectorAll('.chat-thread .chat-group').length,
     parked: document.querySelectorAll('.chat-group[data-pinkie-offscreen]').length,
     elements: document.getElementsByTagName('*').length,
     animations: (() => { const m = {}; for (const a of document.getAnimations()) { if (a.playState !== 'running') continue; const k = `${a.animationName || a.transitionProperty || 'waapi'}${a.effect?.getTiming?.().iterations === Infinity ? ' (infinite)' : ''}`; m[k] = (m[k] || 0) + 1; } return m; })(),
-  }));
+  }), logAt);
   const d = (k) => Math.round((after[k] - before[k]) * 1000);
   const result = {
     label, name, wallSeconds: Math.round(wall),
@@ -170,6 +172,7 @@ async function measure(page, cdp, name, seconds, during) {
     counts: {layouts: after.LayoutCount - before.LayoutCount, styleRecalcs: after.RecalcStyleCount - before.RecalcStyleCount},
     size: {nodes: after.Nodes, elements: page_.elements, heapMB: Math.round(after.JSHeapUsedSize / 1e5) / 10, listeners: after.JSEventListeners, groups: page_.groups, parked: page_.parked},
     animations: page_.animations,
+    requests: page_.requests,
     ...page_.perf,
     profile: summarizeProfile(profile),
   };

@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   probe:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +32,7 @@ jobs:
           deps="$RUNNER_TEMP/perf-deps"
           version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
           npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
+          "$deps/node_modules/.bin/playwright" install --with-deps chromium
           echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
       - name: Take the released control UI
         shell: bash
@@ -58,7 +59,7 @@ jobs:
           PY
       - name: Measure the released UI
         shell: bash
-        run: node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui" --channel msedge --label before --soak 180 --out perf-out
+        run: node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui" --label before --soak 180 --out perf-out
       - name: Measure with this branch's injection files
         shell: bash
         run: |
@@ -66,7 +67,7 @@ jobs:
           [ -s "$list" ] || exit 0
           cp -r "$RUNNER_TEMP/control-ui" "$RUNNER_TEMP/control-ui-after"
           while read -r file; do [ -n "$file" ] && cp "ui/injections/$file" "$RUNNER_TEMP/control-ui-after/$file"; done < "$list"
-          node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui-after" --channel msedge --label after --soak 180 --out perf-out
+          node tools/perf/chat-perf.mjs --control-ui "$RUNNER_TEMP/control-ui-after" --label after --soak 180 --out perf-out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
