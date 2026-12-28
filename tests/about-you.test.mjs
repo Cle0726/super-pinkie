@@ -126,6 +126,25 @@ test('换电脑记得住，删除也传过去；上传的内容里没有删掉�
   assert.ok(!JSON.stringify(cloud.saved.get('lin').doc).includes('改完先跑测试'));
 });
 
+test('换到时钟较慢的电脑，删掉、撤销、清空不会被服务器上的旧记录盖回去', async t => {
+  const cloud = server(), fast = computer(t, cloud, {now:()=>5000}), slow = computer(t, cloud, {now:()=>1000});
+  fast.login('lin'); slow.login('lin');
+  fast.card.methods.save({kind:'habit',text:'先看日志再改'});
+  await fast.card.sync.sync();
+  await slow.card.sync.sync();
+  slow.card.methods.forget({id:slow.card.store.data().items[0].id});
+  await slow.card.sync.sync();
+  assert.deepEqual(texts(cloud.saved.get('lin').doc.items),[]);
+  slow.card.methods.undo();
+  await slow.card.sync.sync();
+  assert.deepEqual(texts(cloud.saved.get('lin').doc.items),['habit:先看日志再改']);
+  slow.card.methods.clear({confirm:'CLEAR_ABOUT_YOU'});
+  await slow.card.sync.sync();
+  await fast.card.sync.sync();
+  assert.deepEqual(fast.names(),[]);
+  assert.ok(!JSON.stringify(cloud.saved.get('lin').doc).includes('先看日志再改'));
+});
+
 test('版本撞车：先合并再传，两边说的都在', async t => {
   const cloud = server(), a = computer(t, cloud), b = computer(t, cloud);
   a.login('lin'); b.login('lin');

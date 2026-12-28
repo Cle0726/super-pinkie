@@ -48,7 +48,9 @@ function similar(sig, text) {
 }
 const buried = (items, text) => items.some(item => item.gone && (item.was && fold(item.was) === fold(text) || similar(item.sig, text)));
 
-const tombstone = (item, now, said = true) => ({id: item.id, kind: item.kind, at: now, said, gone: true, sig: signature(item.text)});
+// 本机时钟可能落后于另一台电脑。编辑、删除及撤销要排在已经看见的那一版之后。
+const after = (item, now) => item ? Math.max(now, Math.min(Number.MAX_SAFE_INTEGER, item.at + 1)) : now;
+const tombstone = (item, now, said = true) => ({id: item.id, kind: item.kind, at: after(item, now), said, gone: true, sig: signature(item.text)});
 
 /** 从文件或服务器拿来的条目：形状不对、或现在不让记的内容，一律丢掉。 */
 export function sanitizeItems(list) {
@@ -112,7 +114,7 @@ export function remember(items, {id, kind, text, said = true}, now = Date.now())
   const old = id ? live.find(item => item.id === id) : live.find(item => item.kind === kind && fold(item.text) === fold(value));
   if (id && !old) return {items, error: '没有这一条'};
   if (old?.said && !said) return {items, error: '这一条是用户亲口说的，不能用猜的改'};
-  const item = {id: old?.id ?? crypto.randomBytes(6).toString('hex'), kind, at: now, said: said || Boolean(old?.said), text: value};
+  const item = {id: old?.id ?? crypto.randomBytes(6).toString('hex'), kind, at: after(old, now), said: said || Boolean(old?.said), text: value};
   let rest = items.filter(entry => entry.id !== item.id);
   if (kind === 'name') rest = rest.map(entry => !entry.gone && entry.kind === 'name' ? tombstone(entry, now) : entry);
   return {items: capped([...rest, item]), item};
@@ -134,11 +136,12 @@ export function restore(current, step, now = Date.now()) {
   const before = new Map(step.items.filter(item => !item.gone).map(item => [item.id, item]));
   let out = current;
   for (const id of step.ids) {
-    if (current.some(item => item.id === id && item.at > step.at)) continue;
+    const latest = current.find(item => item.id === id);
+    if (latest && latest.at > step.at) continue;
     const old = before.get(id);
     if (!old) { out = out.map(item => item.id === id && !item.gone ? tombstone(item, now) : item); continue; }
     if (old.kind === 'name') out = out.map(item => !item.gone && item.kind === 'name' && item.id !== id ? tombstone(item, now) : item);
-    out = [...out.filter(item => item.id !== id), {...old, at: now, said: true}];
+    out = [...out.filter(item => item.id !== id), {...old, at: after(latest, now), said: true}];
   }
   return capped(out);
 }
@@ -270,7 +273,9 @@ export class AboutYouStore {
   change(edit) {
     const data = this.data(), result = edit(data.items);
     if (result.items === data.items || JSON.stringify(result.items) === JSON.stringify(data.items)) return result;
-    data.history = [{at: this.now(), ids: changedIds(data.items, result.items), items: data.items}, ...data.history].slice(0, LIMITS.history);
+    const ids = changedIds(data.items, result.items);
+    const at = Math.max(this.now(), ...result.items.filter(item => ids.includes(item.id)).map(item => item.at));
+    data.history = [{at, ids, items: data.items}, ...data.history].slice(0, LIMITS.history);
     data.items = result.items;
     data.dirty = true;
     this.write(data);
