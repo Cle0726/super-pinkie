@@ -105,3 +105,51 @@ test('only the final position in a complete Windows path is a drag endpoint',()=
   assert.deepEqual(pointerReceipts('drag',path,{text,isError:true}),[]);
   assert.deepEqual(pointerReceipts('run_steps',{steps:[{tool:'drag',args:path}]},{data:{steps:[{ok:true,tool:'drag',message:text}]}}),[r]);
 });
+
+const offerKey='PinkieHold1:archive:'+'d'.repeat(32)+':';
+const controlsFor=(key,phase)=>[
+  '- Text "'+key+phase+'"',
+  ...['press','move','drop'].map((name,i)=>'- ['+i+'] Button "'+key+name+'" [actions=[invoke]]')
+].join('\n');
+const hold={...spec,route:'archive',hold_ms:250};
+for(const name of Object.keys(path))delete hold[name];
+test('long press cannot silently become a normal drag on unpaired, stale or ambiguous windows',async()=>{
+  for(const fault of ['absent','missing','stale','duplicate','mixed','title','expired','already','duration']){
+    const {fixture,read,log,driver}=lab();
+    const tool=createCuaComputerTool({sessionKey:'alpha'},undefined,{},driver);
+    const text=controlsFor(offerKey,'ready');
+    fixture.override={tree_markdown:fault==='absent'?'- Text "Ready"':text};
+    await read();
+    const args={...hold};
+    if(fault==='missing')fixture.override.tree_markdown=text.split('\n').slice(0,-1).join('\n');
+    if(fault==='stale')fixture.override.tree_markdown=text.replaceAll('dddd','1111');
+    if(fault==='duplicate')fixture.override.tree_markdown=text+'\n'+text;
+    if(fault==='mixed')args.from_x=10;
+    if(fault==='title')args.window_title='another';
+    if(fault==='expired')driver.epoch++;
+    if(fault==='already')fixture.override.tree_markdown+='\n- Text "Archived"';
+    if(fault==='duration')args.hold_ms=3200;
+    assert.ok((await tool.execute('x',{action:'window_hold_drag',arguments:args})).isError,fault);
+    assert.ok(log.every(job=>job.tool==='get_window_state'),fault);
+  }
+});
+test('a lost press receipt cannot trigger movement, click fallback, or reuse of a screenshot',async()=>{
+  const {fixture,read,log,driver}=lab();
+  const tool=createCuaComputerTool({sessionKey:'alpha'},undefined,{},driver);
+  fixture.override={tree_markdown:controlsFor(offerKey,'ready')};
+  await read();
+  const before=driver.run;
+  driver.run=async job=>{
+    if(job.tool==='run_steps'){
+      log.push(job);
+      throw Error('lost receipt');
+    }
+    return before(job);
+  };
+  for(let i=0;i<2;i++){
+    const result=await tool.execute('hold',{action:'window_hold_drag',arguments:hold});
+    assert.ok(result.isError);
+    if(!i)assert.equal(result.details.mayHaveExecuted,true);
+  }
+  assert.deepEqual(log.map(a=>a.tool),['get_window_state','get_window_state','run_steps']);
+});

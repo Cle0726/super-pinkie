@@ -295,7 +295,7 @@ export function controlPlan(prompt, platform = process.platform) {
   if(platform==='win32'&&/陌生|新版|改版|换了|改名|新软件|新程序|新界面/.test(instruction)&&/表单|填表|填写|填入/.test(instruction))
     return {kind:'desktop',dedicated:true,hint:'【界面重新核对】先用 window_probe 确认当前窗口，传 window_form preview_only:true 制定只读计划，仅可传用户已确认的 aliases。重名、失效、已有内容或切换对象就停止；不要重放旧流程或已完成的步骤。'+PARALLEL_NOTICE};
   if(/拖动|拖拽|拖到/.test(instruction)&&!observeOnly.test(instruction)&&!readIntent.test(instruction))
-    return {kind:'desktop',dedicated:true,hint:'【窗口内拖动】先定位唯一窗口取图；window_drag 按住左键移动，duration_ms 只是移动时间。窗口改动、要求起点静止长按或不能后台执行就停下。'+PARALLEL_NOTICE};
+    return {kind:'desktop',dedicated:true,hint:'【窗口内拖动】先定位唯一窗口取图；window_drag 按住左键移动，duration_ms 只是移动时间。先原地长按再拖只能用有 PinkieHold1 接入的 window_hold_drag，传 route 和 hold_ms；画面变化、无路线或不支持就停下。'+PARALLEL_NOTICE};
   const task = /表单|填写|填入|填表|填好/.test(text) ? '按唯一标题与字段名用 window_form 一次填入并回读，不提交。' :
     /进度|完成了没|状态|报错|检查|盯着/.test(text) ? '查多个窗口用 window_status；单窗口可用 get_window_state，后续 since:"latest"，不点确认或关闭弹窗。' :
     /未读|消息|回复/.test(text) ? '先核对窗口、账号与对象，只读未读；仅在确认当前会话后用 window_form 填草稿，不按回车。' :
@@ -435,6 +435,93 @@ function staticLabels(tree) {
   return labels;
 }
 
+// Cooperative desktop route. The application explicitly advertises ONE
+// transaction using three named UIA Invoke controls and a state label.
+// Never synthesize system mouse events, paste commands or split SDK drag.
+function holdOffer(data,route) {
+  if(typeof route!=='string' || !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(route))return;
+  const start='PinkieHold1:'+route+':';
+  const labels=staticLabels(data?.tree_markdown).filter(s=>s.startsWith(start));
+  if(labels.length!==1)return;
+  const [nonce,phase,...extra]=labels[0].slice(start.length).split(':');
+  if(extra.length || !/^[a-f0-9]{32}$/.test(nonce)||!phase)return;
+  return {prefix:start+nonce+':',phase};
+}
+function readyRoutes(data){
+  return staticLabels(data?.tree_markdown)
+    .filter(s=>s.startsWith('PinkieHold1:') && s.endsWith(':ready'))
+    .map(s=>holdOffer(data,s.split(':')[1])?.prefix).filter(Boolean);
+}
+async function cooperativeHold(driver,args,end,signal,update,frame,old) {
+  const {pid,window_id,window_title,route,hold_ms,expect_label}=args;
+  const target={pid,window_id},cancel=driver.cancel||signal;
+  const offer=holdOffer(frame,route);
+  if(!offer || offer.phase!=='ready' || !old.routes.includes(offer.prefix))
+    refused('应用未在原窗口提供该长按路线，不能用普通拖动替代。');
+  const run=sessionDriver(driver,end,cancel);
+  // No stale control token survives a read or an application rerender.
+  function inspect(data) {
+    const current=holdOffer(data,route);
+    if(data?.degraded || current?.prefix!==offer.prefix)throw Error('长按路线已更换。');
+    const controls=checkWindow(data,target,window_title);
+    const buttons={};
+    for(const suffix of ['press','move','drop']){
+      const hits=controls.filter(c=>c.name===offer.prefix+suffix);
+      if(hits.length!==1 || hits[0].type!=='Button' || !hits[0].actions.includes('invoke'))
+        throw Error('缺少唯一的原生手势控件。');
+      buttons[suffix]=hits[0];
+    }
+    const labels=staticLabels(data.tree_markdown);
+    const matched=labels.filter(s=>s===expect_label).length;
+    if(current.phase!=='dropped' && matched)throw Error('目标状态已发生变化。');
+    return {phase:current.phase,buttons,matched};
+  }
+  const read=async()=>inspect(await run('get_window_state',{...target,include_screenshot:false}));
+  const wait=async (expected,allowed,limit)=>{
+    const until=performance.now()+limit;
+    for(;;){
+      const state=await read();
+      if(cancel?.aborted || Date.now()>=end || performance.now()>=until)throw Error('操作中断或超时。');
+      if(state.phase===expected)return state;
+      if(!allowed.includes(state.phase))throw Error('应用已结束本次手势。');
+      await sleep(85,null,{signal:cancel});
+    }
+  };
+  const act=async(state,key)=>{
+    const button=state.buttons[key];
+    if(!button.enabled || cancel?.aborted || Date.now()>=end)throw Error('窗口不接受当前操作。');
+    const result=await run('run_steps',{...target,steps:[{tool:'click',args:{element_token:button.token}}]});
+    if(result?.steps?.length!==1||result.steps[0].ok!==true)throw Error('缺少操作回执。');
+  };
+  const initial=inspect(frame);
+  let stage='press';
+  try{
+    driver.activity?.('holding');
+    update?.('holding','碧琪正在原地按住…');
+    await act(initial,'press');
+    await wait('held',['ready'],1300);
+    const start=performance.now();
+    while(performance.now()-start<hold_ms)
+      await sleep(Math.ceil(hold_ms-(performance.now()-start)),null,{signal:cancel});
+    const held=await read();
+    if(held.phase!=='held'||Date.now()+2300>=end)throw Error('已解除长按或时间不足。');
+    stage='move';
+    driver.activity?.('dragging');
+    update?.('dragging','碧琪正在按住拖动…');
+    await act(held,'move');
+    const arrived=await wait('arrived',['held','moving'],2500);
+    stage='drop';
+    await act(arrived,'drop');
+    driver.activity?.('verifying');
+    update?.('verifying','正在核对松开后的窗口状态…');
+    const done=await wait('dropped',['arrived'],1200);
+    if(done.matched===1)return {ok:true,action:'window_hold_drag',verification:'label_seen',
+      hold_ms,note:'应用确认已按住、拖动并松开，且同窗出现新的状态文字。'};
+  }catch{/* No further input after interruption. The provider cancels its preview locally. */}
+  return {ok:false,action:'window_hold_drag',stage,verification:'unconfirmed',mayHaveExecuted:true,
+    error:'手势中断或状态未确认。未继续派发，原生组件会清理未提交的预览；请先只读核对，不重试。'};
+}
+
 // Only one short-lived frame proof per driver. Neither screenshots nor
 // window contents are retained. A write consumes its proof before dispatch.
 const dragFrames=new WeakMap();
@@ -450,13 +537,14 @@ export function rememberDragFrame(owner,data,images){
   dragFrames.delete(owner.driver);
   const proof=frameProof(data,images);
   if(!proof)return;
-  dragFrames.set(owner.driver,{...proof,session:owner.sessionKey,epoch:owner.driver.epoch,pid:data.pid,window:data.window_id,
+  dragFrames.set(owner.driver,{...proof,routes:readyRoutes(data),session:owner.sessionKey,epoch:owner.driver.epoch,pid:data.pid,window:data.window_id,
     title:data.window_title??data.title,capture:data.capture_id,expires:Date.now()+45000});
   return data.capture_id;
 }
-export async function windowDrag(driver,args,end,signal,update,owner){
-  checkDrag(args);
-  readArgs(args,['pid','window_id','window_title','capture_id','from_x','from_y','to_x','to_y','duration_ms','expect_label'],'窗口拖动模板不接受其他动作或参数。');
+export async function windowDrag(driver,args,end,signal,update,owner,hold=false){
+  if(!hold)checkDrag(args);
+  const fields=hold?['route','hold_ms']:['from_x','from_y','to_x','to_y','duration_ms'];
+  readArgs(args,['pid','window_id','window_title','capture_id',...fields,'expect_label'],'窗口拖动模板不接受其他动作或参数。');
   pinned(args);
   const {pid,window_id,window_title,capture_id,from_x,from_y,to_x,to_y,duration_ms=1200,expect_label}=args;
   const old=dragFrames.get(owner?.driver);
@@ -464,14 +552,19 @@ export async function windowDrag(driver,args,end,signal,update,owner){
       old.window!==window_id || old.capture!==capture_id || old.title!==window_title || !plainLabel(window_title,512))
     refused('请先看同一会话内该窗口的最新截图，核对标题和 capture_id。');
   if(contextKind(window_title)||/\bExcel\b/i.test(window_title))refused('会话或表格需先核对上下文，不按坐标拖动。');
-  if(!validDragLabel(expect_label) || ![from_x,from_y,to_x,to_y].every(n=>Number.isSafeInteger(n)&&n>=0) ||
+  if(!validDragLabel(expect_label)||expect_label.startsWith('PinkieHold1:'))refused('请指定完整的新状态文字。');
+  if(hold && (!Number.isSafeInteger(args.hold_ms)||args.hold_ms<200||args.hold_ms>3000||
+       typeof args.route!=='string'||!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(args.route)||
+       !old.routes.some(prefix=>prefix.startsWith('PinkieHold1:'+args.route+':'))))
+    refused('需要应用明确提供的原生路线 route 和 200–3000 毫秒的 hold_ms。不支持就停止。');
+  if(!hold && (![from_x,from_y,to_x,to_y].every(n=>Number.isSafeInteger(n)&&n>=0) ||
       Math.max(from_x,to_x)>=old.width || Math.max(from_y,to_y)>=old.height ||
-      Math.hypot(from_x-to_x,from_y-to_y)<8 || duration_ms<200 || duration_ms>3000)
+      Math.hypot(from_x-to_x,from_y-to_y)<8 || duration_ms<200 || duration_ms>3000))
     refused('需要窗口截图内两个不同的像素点、200–3000 毫秒的移动和完整的预期新状态文字。');
   dragFrames.delete(owner.driver);
   const target={pid,window_id};
   const check=()=>{
-    if(signal?.aborted || driver.cancel?.aborted || Date.now()>=old.expires || end-Date.now()<=duration_ms+700)
+    if(signal?.aborted || driver.cancel?.aborted || Date.now()>=old.expires || end-Date.now()<=(hold?args.hold_ms+4200:duration_ms+700))
       refused('窗口图已过期、时间不足或已暂停。');
   };
   check();
@@ -485,6 +578,7 @@ export async function windowDrag(driver,args,end,signal,update,owner){
   checkWindow(frame.data,target,window_title);
   if(staticLabels(frame.data.tree_markdown).includes(expect_label))refused('当前已经显示目标状态，不能重复拖动。');
   check();
+  if(hold)return cooperativeHold(driver,args,end,signal,update,frame.data,old);
   const run=sessionDriver(driver,end,signal);
   driver.activity?.('dragging');
   update?.('dragging','碧琪正在按住拖动…');

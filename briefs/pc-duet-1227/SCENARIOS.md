@@ -68,3 +68,8 @@
 - “把这张看板上的卡片按住拖到归档区，核对出现『已归档』。”使用 computer 的 get_window_state，参数 pid、window_id、include_screenshot:true。核实用户指定的窗口标题、起点、终点和释放后应出现的新状态文字，截图稳定才继续；不能用聊天、WPS 受保护的表格、跨窗口投文件或敏感动作试错。
 - 在同一会话 45 秒内用 computer 的 window_drag，arguments 为 pid、window_id、window_title、capture_id（刚才截图的标识）、from_x、from_y、to_x、to_y（窗口截图原像素，不是屏幕坐标）、duration_ms（200–3000，默认 1200）、expect_label。只有识别出新的目标静态文字才报 label_seen，不能据此断言后续业务完成。画面变化、文字原本已有、暂停或者应用不支持就停止。没有回执只能先读，不能再次拖动。
 - 如果要求按在起点不动一段时间后再移动：内置网页使用 holdMs；桌面当前 SDK 无此接口，不用慢拖、延迟点击或系统鼠标替代。
+
+## 原生软件先按住、再移动（有明确手势接口时）
+- 应用方将 `tools/live-driver/PinkieHoldSurface.cs` 集成到自己的 WinForms 程序，主动提供一条命名路线，箭头起终点由该软件在自己的控件内定义，不开放任意系统输入。Offer 绑定到唯一表单的三个专用按钮及状态标签；按下和移动只更新控件内预览，唯一提交点为 Dropped。stillValid 必须核对业务对象未换且尚未完成；不绑定会更改系统焦点、捕获或剪贴板的处理程序。接入例子见 tests/fixtures/duet-hold.ps1。
+- 例如“把这个窗口的卡片原地按住至少 750 毫秒再移入归档区”。computer 先确认窗口，get_window_state 取图。只有应用控件树的 PinkieHold1:archive:…:ready 与用户指定动作一致时，调用 window_hold_drag，arguments 含 pid、window_id、window_title、capture_id、route:"archive"、hold_ms:750、expect_label:"Archived"。hold_ms 是确认后最短停留时间，不是精确调度。移动路径和时长由接入应用决定。回读动作结束与出现新的状态文字，失败不重发。
+- 不提供此能力的原生应用只允许原有的按住移动，不能把它用作静止长按的替代。禁止绕过模板逐个点协议按钮、发送窗口消息或借用系统键鼠。

@@ -76,6 +76,7 @@ function stepSummary(tool, params = {}) {
     if (action === 'window_find') return '查找匹配窗口';
     if (action === 'window_probe') return '核对按钮和字段';
     if (action === 'drag') return '按住拖动';
+    if (action === 'window_hold_drag') return '原地按住、拖动并核对';
     if (action === 'window_drag') return '按住拖动并核对落点';
     if (action === 'window_wait') return '等待窗口状态变化';
     if (action === 'window_status') return '核对窗口进度';

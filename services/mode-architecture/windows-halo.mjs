@@ -10,7 +10,7 @@ const boot = [
   "Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $env:PINKIE_HALO 'PinkieHalo.cs'))) -ReferencedAssemblies System.Drawing,System.Windows.Forms,System.Core,System.Xml",
   "[PinkieHalo]::Run((Join-Path $env:PINKIE_HALO 'pinkie-pointer.png'))",
 ].join(';');
-const stages=new Set(['locating','reading','typing','dragging','executing','verifying','waiting','thinking','calling','blocked','refresh']);
+const stages=new Set(['locating','reading','typing','holding','dragging','executing','verifying','waiting','thinking','calling','blocked','refresh']);
 const cues = new Set(['hold','release','active','move','drag','up','down','scroll','click','dock','stop']);
 const noPoint = new Set(['hold','release','active','dock','stop']);
 const point = p => [p?.x,p?.y].every(v => Number.isFinite(v) && Math.abs(v)<1e6);

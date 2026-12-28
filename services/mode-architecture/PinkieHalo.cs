@@ -265,7 +265,7 @@ public sealed class PinkieHalo {
     // Only fixed stage identifiers cross the pipe; no app names or inputs.
     static readonly Dictionary<string,string> phases=new Dictionary<string,string>{
         {"locating","碧琪正在找窗口"},{"reading","碧琪正在读取窗口"},{"typing","碧琪正在填写"},
-        {"dragging","碧琪正在按住拖动"},{"executing","碧琪正在操作"},{"verifying","碧琪正在核对结果"},{"waiting","碧琪正在等待响应"},
+        {"holding","碧琪正在原地按住"},{"dragging","碧琪正在按住拖动"},{"executing","碧琪正在操作"},{"verifying","碧琪正在核对结果"},{"waiting","碧琪正在等待响应"},
         {"thinking","碧琪正在思考"},{"calling","碧琪正在调用工具"},{"blocked","碧琪需要重新核对"},
         {"refresh","碧琪正在复查"}
     };
