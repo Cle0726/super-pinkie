@@ -408,7 +408,7 @@ elif not RECORD:
     rooms_tour()
 
 launch()
-wait('^电脑在线$', '重开 App 自动连回', 90); time.sleep(2); shot('8-reopened'); print('✓ 重开 App 直接就能用')
+wait('^电脑在线$', '重开 App 自动连回', 90); time.sleep(2); shot('8-reopened'); print('✓ 重开 App 直接就能用'); time.sleep(6); shot('8b-reopened')
 # 会员版菜单显示本周用量，老版本显示积分。
 menu(); wait('^本周已用 |^本周用量已用完$|积分$', '菜单里的用量'); shot('9-menu')
 if any(label(n) == '升级' for n in nodes()):
