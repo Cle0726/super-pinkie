@@ -220,10 +220,16 @@ def todo_tour():
     press('待办'); wait('^还没有待办$', '空的待办页'); time.sleep(1.2); shot('20-todos-empty')
 
     def add(title, day=None):
-        press('记一件'); type_in('什么事', title.replace(' ', '%s'))
+        press('记一件')
+        # 这张表单在云端模拟器上每敲一个字都慢，一次灌太长，排队的按键会被系统丢掉：分段打，每段看着字进框。
+        words = title.split(' ')
+        type_in('什么事', ' '.join(words[:3]).replace(' ', '%s'))
+        for end in range(3, len(words), 3):
+            wait(f'^{" ".join(words[:end])}$', f'字进框 {end}')
+            adb('shell', 'input', 'text', ('%s' + ' '.join(words[end:end + 3])).replace(' ', '%s'))
         if day:
             press(day)
-        wait(f'^{title}$', f'字打全了 {title}')  # 慢模拟器上字还没进框就保存会缺半句
+        wait(f'^{title}$', f'字打全了 {title}')
         press('保存'); wait(f'^{title}$', f'记下了 {title}'); time.sleep(1)
 
     add('Math homework', '今天')
