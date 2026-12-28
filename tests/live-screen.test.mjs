@@ -308,8 +308,9 @@ test('Mac: the older driver gets only arguments it knows, the picture is shrunk 
     const [, tool, json] = argv, args = JSON.parse(json);
     calls.push([tool, args]);
     const extra = Object.keys(args).find(key => !known[tool].includes(key));
-    if (extra) return done(new Error('exit 1'), '', `unknown property ${extra}`);
-    done(null, JSON.stringify({content: [{type: 'image', data: 'cG5n'}], structuredContent: {screen_width: 1440, screen_height: 900}}), '');
+    // Both replies copied from the real driver on macOS 26: a refusal also exits 0.
+    if (extra) return done(null, JSON.stringify({code: 'invalid_arguments', detail: `unknown field \`${extra}\``, tool}), '');
+    done(null, JSON.stringify({screen_width: 1440, screen_height: 900, screenshot_width: 2880, screenshot_height: 1800, screenshot_png_b64: 'cG5n'}), '');
   };
   const image = (w, h) => ({get_width: () => w, get_height: () => h, get_bytes_jpeg: () => Buffer.from('j'), free() {}});
   const photon = {resize: (_, w, h) => image(w, h), PhotonImage: {new_from_byteslice: () => image(2880, 1800)}};
@@ -323,6 +324,8 @@ test('Mac: the older driver gets only arguments it knows, the picture is shrunk 
 test('Mac: a missing screen recording permission is said in plain words', async () => {
   const exec = (file, argv, options, done) => done(new Error('exit 1'), '', 'Screen Recording permission is not granted');
   await assert.rejects(cliDriver({binaryPath: '/d', socketPath: '/s'}, exec)('get_desktop_state', {}), /没有允许录屏/);
+  const refused = (file, argv, options, done) => done(null, JSON.stringify({code: 'invalid_arguments', detail: 'unknown field', tool: 'click'}), '');
+  await assert.rejects(cliDriver({binaryPath: '/d', socketPath: '/s'}, refused)('click', {}), /unknown field/);
 });
 
 test('layered Windows desktop capture skips duplicate pointer and calibrates touch space once per resolution', async () => {
