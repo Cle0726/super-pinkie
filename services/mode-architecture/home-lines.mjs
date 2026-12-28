@@ -66,7 +66,7 @@ export function cleanLines(raw, {mode, input, festivalNames = []}) {
 }
 
 // 只收流式：有的轻量模型不流式时会带空的工具调用。
-async function readStream(response) {
+export async function readStream(response) {
   let text = '', rest = '', done = false;
   const decoder = new TextDecoder();
   for await (const chunk of response.body) {
