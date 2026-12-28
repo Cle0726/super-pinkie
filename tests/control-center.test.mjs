@@ -28,7 +28,11 @@ function fakeRelay(clock) {
   const fetchImpl = async (target, init) => {
     const url = new URL(target), at = `${init.method} ${url.pathname}`, q = url.searchParams, body = init.body ? JSON.parse(init.body) : null;
     const reply = (data, ok = true, message = '') => ({ok: true, status: 200, text: async () => JSON.stringify({success: ok, data, message})});
-    if (at === 'POST /api/user/login') { const user = users.find(row => row.username === body.username); return body.password === 'right' && user ? reply({access_token: 'login-token', user}) : reply(null, false); }
+    if (at === 'POST /api/user/login') {
+      if (trouble.loginStatus) return {ok: false, status: trouble.loginStatus, text: async () => JSON.stringify({success: false, code: trouble.loginCode || '', message: trouble.loginMessage || ''})};
+      const user = users.find(row => row.username === body.username);
+      return body.password === 'right' && user ? reply({access_token: 'login-token', user}) : reply(null, false);
+    }
     if (at === 'POST /api/user/auth/logout') { seen.push(['logout', init.headers.Authorization]); return reply(null); }
     if (at === 'POST /api/verify') {
       if (init.headers.Authorization !== 'Bearer login-token') return {ok: false, status: 401, text: async () => JSON.stringify({success: false, message: 'The current sign-in method does not support security verification'})};
@@ -134,6 +138,23 @@ test('only an administrator gets in, and the session is the console\'s own', asy
   assert.equal((await r.call('POST', 'members/2/reset', {}, {'X-Pinkie-Console': ''})).status, 403);
   r.clock.now += 13 * 3600_000;
   assert.equal((await r.call('GET', 'session')).status, 401);
+});
+
+test('login surfaces session limit and relay errors instead of blaming password', async t => {
+  const r = await rig(t);
+  r.trouble.loginStatus = 409;
+  r.trouble.loginCode = 'AUTH_SESSION_LIMIT';
+  const hit409 = await r.call('POST', 'session', {username: 'boss', password: 'right'});
+  assert.equal(hit409.status, 409);
+  assert.equal(hit409.body.error.code, 'SESSION_LIMIT');
+  assert.match(hit409.body.error.message, /活跃登录会话/);
+
+  r.trouble.loginStatus = 500;
+  r.trouble.loginMessage = 'db busy';
+  const hit500 = await r.call('POST', 'session', {username: 'boss', password: 'right'});
+  assert.equal(hit500.status, 502);
+  assert.equal(hit500.body.error.code, 'RELAY_ERROR');
+  assert.equal(hit500.body.error.message, 'db busy');
 });
 
 test('guessing passwords is slowed down', async t => {

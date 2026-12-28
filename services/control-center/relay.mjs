@@ -88,8 +88,10 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
 
   // 只有管理员能进。登录成功后马上退掉中转站那边的登录，中控台用自己的会话。
   async function signIn(username, password) {
-    const {ok, status, data} = await call('POST', '/api/user/login', {username, password}, {auth: null});
+    const {ok, status, data, message} = await call('POST', '/api/user/login', {username, password}, {auth: null});
     if (status === 429) throw new HttpError(429, 'RATE_LIMITED', '尝试太频繁，请稍后再试。');
+    if (status === 409) throw new HttpError(409, 'SESSION_LIMIT', '这个账号的活跃登录会话已达上限，请先清理旧会话后再试。');
+    if (status >= 500) throw new HttpError(502, 'RELAY_ERROR', message.slice(0, 200) || '中转站暂时出错，请稍后再试。');
     if (!ok) throw new HttpError(401, 'BAD_LOGIN', '账号或密码不对。');
     if (data?.require_2fa) throw new HttpError(403, 'TWO_FACTOR', '这个账号开了两步验证，暂时不能在这里登录。');
     const user = data?.user ?? {};
