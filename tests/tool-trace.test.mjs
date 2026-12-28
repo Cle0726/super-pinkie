@@ -194,3 +194,27 @@ test('the first line of an exec command is kept so a fresh browser can still say
   assert.equal(calls.x2.command.length, 200);
   assert.equal(store.list(KEY).calls.x1.images, undefined);
 });
+
+test('聊天附件（media://inbound/）用 image 工具看过也进读图小框，只认 inbound 下的单个文件名', () => {
+  const dir = tmp();
+  const stateDir = path.join(dir, 'openclaw');
+  const inbound = path.join(stateDir, 'media', 'inbound');
+  fs.mkdirSync(inbound, {recursive: true});
+  const id = '截图---1c77ce17-20b9-4546-be64-6e36a9adcb2c.png';
+  fs.writeFileSync(path.join(inbound, id), PNG);
+  fs.writeFileSync(path.join(stateDir, 'media', 'outside.png'), PNG);
+  const store = new ToolTraceStore({root: path.join(dir, 'state'), stateDir});
+  const ctx = {sessionKey: KEY};
+  for (const [callId, image] of [['plain', `media://inbound/${id}`], ['encoded', `media://inbound/${encodeURIComponent(id)}`], ['at', `@media://inbound/${id}`]]) {
+    store.afterTool({toolName: 'image', toolCallId: callId, params: {image}, result: {content: [{type: 'text', text: '一张图'}], details: {image}}}, ctx);
+    const call = store.list(KEY).calls[callId];
+    assert.equal(call?.images?.length, 1, callId);
+    assert.equal(call.images[0].name, '截图.png', '名字不带内核加的 uuid');
+    assert.equal(call.images[0].exists, true);
+  }
+  for (const [callId, image] of [['dotdot', 'media://inbound/..%2Foutside.png'], ['bucket', 'media://outbound/outside.png'], ['missing', 'media://inbound/没有.png']]) {
+    store.afterTool({toolName: 'image', toolCallId: callId, params: {image}, result: {}}, ctx);
+    assert.equal(store.list(KEY).calls[callId], undefined, callId);
+  }
+  assert.equal(resolveToolPath('@scope/a.png', [dir]), path.join(dir, '@scope', 'a.png'), '目录名以 @ 开头的相对路径原样保留');
+});
