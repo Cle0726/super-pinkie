@@ -648,16 +648,14 @@
     const aboutCard = card(scroll, "about", "关于与更新", "查看版本和本机累计用量。" );
     const versionRow = row(aboutCard, "版本");
     state.version = element("span", "pinkie-user-settings__value", versionRow.control, "读取中…");
-    const site = element("a", "pinkie-user-settings__text-button", row(aboutCard, "官网").control, "cle0726.cv");
-    Object.assign(site, {href: "https://cle0726.cv/", target: "_blank", rel: "noopener noreferrer"});
+    Object.assign(element("a", "pinkie-user-settings__text-button", row(aboutCard, "官网").control, "cle0726.cv"), {href: "https://cle0726.cv/", target: "_blank", rel: "noopener noreferrer"});
     // 设定防护（A8）：正式版 / 开发版一眼区分；设定被改过、不是官方版本时留标记，方便排查反馈。
     const guardRow = row(aboutCard, "产品设定");
     state.guardStatus = element("span", "pinkie-user-settings__value pinkie-user-settings__guard", guardRow.control, "读取中…");
     state.guardDetail = element("p", "pinkie-user-settings__soft-note pinkie-user-settings__guard-detail", aboutCard);
     state.guardDetail.hidden = true;
     const metreRow = row(aboutCard, "开发者模式");
-    metreRow.item.hidden = true;
-    state.metreRow = metreRow.item;
+    state.metreRow = metreRow.item; state.metreRow.hidden = true;
     const metreControls = element("div", "pinkie-user-settings__segments pinkie-user-settings__segments--wrap", metreRow.control);
     state.metreStatus = element("span", "pinkie-user-settings__value pinkie-user-settings__guard", metreControls, "已上锁");
     state.metreAction = button("重新上锁", "pinkie-user-settings__button pinkie-user-settings__button--small", metreControls, () => {

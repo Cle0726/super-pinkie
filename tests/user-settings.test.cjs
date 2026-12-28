@@ -73,7 +73,7 @@ test('settings use the native config RPC and do not destructively edit Lit-owned
     assert.ok(source.includes(`"${label}"`), `missing settings group: ${label}`);
   }
   assert.match(source, /高级设置（开发者）/);
-  assert.match(source, /row\(aboutCard, "官网"\)\.control, "cle0726\.cv"\);\s+Object\.assign\(site, \{href: "https:\/\/cle0726\.cv\/", target: "_blank", rel: "noopener noreferrer"\}\)/);
+  assert.match(source, /row\(aboutCard, "官网"\)\.control, "cle0726\.cv"\), \{href: "https:\/\/cle0726\.cv\/", target: "_blank", rel: "noopener noreferrer"\}\)/);
   assert.match(source, /网关可能可以从本机以外连接，但还没有设置访问验证/);
 });
 
