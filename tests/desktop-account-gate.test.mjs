@@ -209,7 +209,9 @@ test('head fragment, regions.json, webp art, official service and smoke wiring a
   assert.match(OFFICIAL_JS, /Pinkie\.accountGate\?\.openLogin/);
   assert.match(OFFICIAL_JS, /Pinkie\.accountGate\?\.renderPlansSheet/);
   assert.match(OFFICIAL_JS, /syncAfterAuth/);
-  assert.match(GATE_CSS, /#pinkie-account-gate/);
+  assert.match(GATE_CSS, /#pinkie-account-gate\s*\{[\s\S]*isolation:\s*isolate/);
+  assert.doesNotMatch(GATE_CSS, /\.pinkie-gate__frame\s*\{[^}]*z-index:/, 'frame must not create a stacking context above atmos or mix-blend-mode white-box bugs return');
+  assert.match(GATE_CSS, /#pinkie-account-gate\s+\.pinkie-gate__cover\s+\.pinkie-gate__desk/, 'desk hide selector must outrank .pinkie-gate__cover img');
   assert.match(GATE_CSS, /#pinkie-plans/);
   assert.match(SMOKE_PY, /#pinkie-account-gate/);
   assert.match(SMOKE_PY, /\[data-action="skip"\]/);
