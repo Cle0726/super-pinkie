@@ -32,6 +32,11 @@ try {
     ['展开步骤', 'process/after-running-open-@'],
     ['完成后', 'process/after-done-@'],
   ]);
+  if (fs.existsSync(path.join(source, 'process/after-think-night.png'))) await sheet('thinking', [
+    ['回答中 · 极致思考', 'process/after-think-@'],
+    ['选择档位后', 'process/after-think-saved-@'],
+    ['完成后 · 文件和网址', 'process/after-done-@'],
+  ]);
   await sheet('ci-controls', [
     ['#1760 自动修 · 默认', '1760/env-autofix-off-pinkie-1440-#'],
     ['#1760 自动修 · 开启', '1760/env-autofix-on-pinkie-1440-#'],

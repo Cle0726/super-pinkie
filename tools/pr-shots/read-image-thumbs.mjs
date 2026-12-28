@@ -13,6 +13,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import * as H from '../../tests/visual/lib/real-harness.mjs';
 
 const args = process.argv.slice(2);
+const duet = args.includes('--duet');
 const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
 fs.mkdirSync(out, {recursive: true});
@@ -126,7 +127,18 @@ async function cell(variant, modulePath, theme) {
       await page.waitForTimeout(2500);
       await shot('running-open');
     }
-    await page.evaluate(() => window.__fake.scenario('finish-read-images', {uiRunId: 'read-images-run'}));
+    if (duet) {
+      await page.locator('.agent-chat__input .laolao-deep-think-btn:visible').first().click({timeout:5000});
+      const footer = page.locator('.laolao-deep-think-menu__footer:visible').first();
+      await footer.waitFor({timeout:4000});
+      if (!(await footer.innerText()).includes('这一轮照旧')) throw new Error('运行中换档提示缺失');
+      await shot('think');
+      await page.locator('.laolao-deep-think-menu__item:visible').first().click();
+      await page.getByText(/已固定.*这一轮照旧/).first().waitFor({timeout:4000});
+      await shot('think-saved');
+    }
+    const reply = duet ? '对比结果已整理好。\n\n[月度报告](C:/work/项目/月度报告.pdf) · https://example.org/docs/reports/2026/12/monthly/overview/details' : undefined;
+    await page.evaluate(reply => window.__fake.scenario('finish-read-images', {uiRunId: 'read-images-run', reply}), reply);
     await page.waitForTimeout(4000);
     await shot('done');
   } finally {
@@ -136,7 +148,7 @@ async function cell(variant, modulePath, theme) {
 }
 
 try {
-  const before = beforeModule();
+  const before = duet ? '' : beforeModule();
   const current = path.join(repoRoot, 'services/mode-architecture/tool-trace.mjs');
   if (before) await cell('before', before, 'day');
   await cell('after', current, 'day');
