@@ -3,7 +3,7 @@ import {declinesControl,browserReadingHint,browserDraftHint} from './parallel-co
 import fs from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 
-export const FAST_GUIDE = '高性能浏览已开启。fast 直接选 template：search 站内搜索只给 query 和结果标志 expect；extract 提取或 compare 并行对比给 columns 字段名数组；chart 看图给 goal；dates 摘出原文时间节点；links 只列可见链接名称与引用，prices 摘录带币种的报价和计费单位，不排名，以上三者只给页面；find_text 用 terms 逐页查原文，不是站内搜索。未命中不代表不存在。普通续做只传原 tabId 代替 url。例外：批量草稿用 template=draft，必须给已核对的 tabId、当前完整 url、fields:[{name,value}]（最多 8 个简单短文本框），不用 pages，不提交、不覆盖。看图、提取内容、已知控件或并行任务（即使只有一页）直接一次 action=fast，pages 数组每项 {url,engine} 或 {tabId}，最多四页。不要先逐页 open 或 status。相同任务请同时把共同步骤放顶层 steps，如输入、点击、等待网页文字。用 name 定位。只读时省略 steps，goal 写提取目标，图表和画布用 vision=true。analysis.visual 已是实际截图识别结果，除非结果不确定，不要重复截图。只处理 pages 中失败项，绝不重发已完成步骤。';
+export const FAST_GUIDE = '高性能浏览已开启。fast 直接选 template：search 站内搜索只给 query 和结果标志 expect；extract 提取或 compare 并行对比给 columns 字段名数组；chart 看图给 goal；dates 摘出原文时间节点；links 只列可见链接名称与引用，prices 摘录带币种的报价和计费单位，不排名，以上三者只给页面；find_text 用 terms 逐页查原文，不是站内搜索。未命中不代表不存在。普通续做只传原 tabId 代替 url。例外：批量草稿用 template=draft，必须给已核对的 tabId、当前完整 url、fields:[{name,value}]（最多 8 个简单短文本框），不用 pages，不提交、不覆盖。草稿失败的 recheck 仅表示只读复核的位置与现状，即使 matched 或 empty 也不重发。看图、提取内容、已知控件或并行任务（即使只有一页）直接一次 action=fast，pages 数组每项 {url,engine} 或 {tabId}，最多四页。不要先逐页 open 或 status。相同任务请同时把共同步骤放顶层 steps，如输入、点击、等待网页文字。用 name 定位。只读时省略 steps，goal 写提取目标，图表和画布用 vision=true。analysis.visual 已是实际截图识别结果，除非结果不确定，不要重复截图。只处理 pages 中失败项，绝不重发已完成步骤。';
 // The hook adds a recommendation only for the current turn. Never keep the
 // raw request or bind a later chat message to an earlier browsing intent.
 export function browserTurnHint(prompt) {
@@ -164,7 +164,7 @@ function pageEvidence(page, template, terms) {
       .map(e=>({name:short(e.name,100),ref:e.ref}));
     const names=new Set(), duplicateNames=new Set();
     for (const {name} of links) { if (names.has(name)) duplicateNames.add(name); names.add(name); }
-    return {links:links.slice(0,30),ambiguous:[...duplicateNames].slice(0,30),partial:!!page.truncated||links.length>30,empty:!links.length};
+    return {links:links.slice(0,30),ambiguous:[...duplicateNames].slice(0,30),partial:!!(page.truncated||page.frames?.length||links.length>30),empty:!links.length};
   }
   const lines=String(page.text || '').split(/[\r\n]+/).map(line=>line.trim()).filter(Boolean);
   const partial=!!(page.truncated||page.frames?.length||page.text?.length>=15990);
@@ -190,7 +190,7 @@ function pageEvidence(page, template, terms) {
       dates.push({literal:match[0],excerpt:short(context+line.slice(Math.max(0,match.index-50),match.index+80),170)});
     }
   }
-  return {dates,partial:!!page.truncated,empty:!dates.length};
+  return {dates,partial,empty:!dates.length};
 }
 
 function validate(params,native) {
@@ -325,41 +325,61 @@ async function runDraft(params,{request,lockTab,signal:parent}){
   const result={ok:false,tabId,requests:0,verified:0,written:0,recovered:0,submitted:false};
   const confirmed=new Set();
   const release=lockTab(tabId);
-  let doc,attempting=false;
+  let doc,attempting=false,pending=-1;
+  const uncertain=new Error('unconfirmed draft write');
   const call=async(action,options)=>{
     signal.throwIfAborted();
     result.requests++;
-    const reply=await request(action,{tabId,...options},{signal});
+    let reply;
+    try{reply=await request(action,{tabId,...options},{signal});}
+    catch(error){
+      if(action==='type'&&(error?.code==='APP_BROWSER_TIMEOUT'||error?.name==='TimeoutError'))throw uncertain;
+      throw error;
+    }
     signal.throwIfAborted();
     const data=merge(reply?.result||{});
-    if(!reply?.ok || data.tabId!==tabId || data.url!==url || data.manual || data.paused || data.loadFailed)
+    if(data.manual||data.paused||data.loadFailed||data.tabId&&data.tabId!==tabId||data.url&&data.url!==url)
       throw Error('target');
+    if(!reply?.ok||data.tabId!==tabId||data.url!==url)
+      throw action==='type'?uncertain:Error('target');
     return data;
   };
-  const read=async()=>{
+  const read=async(allowLate=false)=>{
     const page=await call('snapshot',{scope:'page',draftCheck:true,maxElements:120,maxChars:4200});
     const token=page.snapshotId?.split(':')[0];
     if(!token || doc && doc!==token || page.truncated || !Array.isArray(page.elements) ||
-       page.frames?.length || page.loading || sensitive(page))throw Error('target');
+       page.frames?.length || sensitive(page))throw Error('target');
     doc=token;
+    let late=!!page.loading;
     const nodes=fields.map(({name,value},i)=>{
       const hits=page.elements.filter(e=>e.name===name && e.role==='textbox');
+      if(!hits.length){late=true;return null;}
       const node=hits[0];
       if(hits.length!==1 || !node.ref || !node.draftReady || node.disabled || node.protected ||
          node.draftMax>=0 && value.length>node.draftMax || node.value!=='' && node.value!==value ||
          confirmed.has(i) && node.value!==value)throw Error('conflict');
       return node;
     });
-    if(new Set(nodes.map(n=>n.ref)).size!==fields.length)throw Error('ambiguous');
-    nodes.forEach((node,i)=>{if(node.value===fields[i].value)confirmed.add(i);});
+    const visible=nodes.filter(Boolean);
+    if(new Set(visible.map(n=>n.ref)).size!==visible.length)throw Error('ambiguous');
+    // Remember even initial matches, so a disappearing sibling cannot
+    // make an existing user value eligible for a later write.
+    nodes.forEach((node,i)=>{if(node?.value===fields[i].value)confirmed.add(i);});
+    if(late){
+      if(!allowLate||result.recovered)throw Error('incomplete');
+      result.recovered++;
+      await delay(180,null,{signal});
+      return read();
+    }
     result.verified=confirmed.size;
     return {nodes,snapshotId:page.snapshotId};
   };
   try{
-    let current=await read();
+    let current=await read(true);
     while(confirmed.size<fields.length){
       const i=current.nodes.findIndex((_,index)=>!confirmed.has(index));
       const {name,value}=fields[i];
+      pending=i;
       attempting=true;
       const receipt=await call('type',{ref:current.nodes[i].ref,observe:false,targetTimeoutMs:0,
         draftWrite:{snapshotId:current.snapshotId,url,name,value}});
@@ -371,7 +391,7 @@ async function runDraft(params,{request,lockTab,signal:parent}){
         current=await read();
         continue;
       }
-      if(receipt.draftWritten!==true)throw Error('unknown');
+      if(receipt.draftWritten!==true)throw uncertain;
       await delay(80,null,{signal});
       current=await read();
       if(!confirmed.has(i))throw Error('unknown');
@@ -380,7 +400,17 @@ async function runDraft(params,{request,lockTab,signal:parent}){
     }
     result.ok=true;
     result.unchanged=fields.length-result.written;
-  }catch{
+  }catch(error){
+    // If the response was lost, take at most one read-only observation
+    // under the same tab lease. It is evidence, never permission to replay.
+    if(error===uncertain&&attempting&&!signal.aborted){
+      let state='unavailable';
+      try{
+        await read();
+        state=confirmed.has(pending)?'matched':'empty';
+      }catch{}
+      result.recheck={fieldIndex:pending+1,state};
+    }
     result.mayHaveExecuted=attempting||result.written>0;
     result.reason=signal.aborted?'已中断。':attempting?'写入结果未确认。':'页面、字段、权限或现有内容不满足草稿条件。';
     result.nextAction='先只读核对已填内容，保留已有草稿，不重发未确认动作、不提交。';
@@ -392,7 +422,7 @@ export async function runFast(params,{native='webkit',request,memory,ownerKey,lo
   if(params.template==='draft')return runDraft(params,{request,lockTab,signal:parent});
   params=plan(params);
   const {pages,steps:requested}=validate(params,native);
-  const reading=params.template==='prices'||params.template==='find_text';
+  const reading=['prices','find_text','dates','links'].includes(params.template);
   const search=params.template==='search';
   const extracting=!!params.columns;
   if(search&&pages.length!==1)throw Error('搜索每次只向一个站点发送关键词。');
@@ -506,7 +536,7 @@ export async function runFast(params,{native='webkit',request,memory,ownerKey,lo
         throw Error('请接管确认当前页。');
       }
       result.page=reading?{title:short(page.title),origin}:compact(page);
-      if(reading||params.template==='dates'||params.template==='links'){
+      if(reading){
         result.evidence=pageEvidence(page,params.template,params.terms);
         if(result.evidence.empty || result.evidence.partial || result.evidence.missing?.length)
           result.nextAction='仅有当前页部分证据，按原 tabId 回读正文或定位，不推断缺失内容。';

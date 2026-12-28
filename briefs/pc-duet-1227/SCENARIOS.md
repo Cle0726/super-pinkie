@@ -52,3 +52,6 @@
 
 ## 先查冲突，不把个人信息贴到聊天
 “把微信的三组字段经 WPS 转填到 QQ，先只看差异。” 核实三个目标、会话标签及字段对应关系后，使用 window_relay，传 preview_only:true。只有两窗口时使用 window_transfer。diff.rows 的 at 表示中转或目标，fieldIndex 从 1 开始。same 跳过，empty 只说明当前为空，conflict 请用户确认，unconfirmed 表示先前结果不一致，禁止再写。遇到失败不得根据不完整的回执继续。预览本身不授权写入。
+
+## 网页草稿第三步没有收到回执
+在内置 app_browser 的 fast/template=draft 中，首读字段未到最多再定位一次。若第三格写入超时，recheck.fieldIndex 为 3；state=matched 表示只读复查时值相符，empty 表示当时为空，unavailable 表示无法确认。三种情况均停止，不自动重发或提交。written 统计得到成功回执且回读通过的实际操作，verified 是观察到与目标相符的字段数量。暂停、换目标或用户接管不补发请求。

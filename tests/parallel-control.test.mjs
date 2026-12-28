@@ -524,3 +524,33 @@ test('window_form: reject protected IDs, unreadable values and duplicated elemen
     assert.equal(jobs.length,1);
   }
 });
+
+test('A14: metadata stays dark and a single session can return from browser to desktop without stale pointer state',async t=>{
+  const {live,halo,lines,say}=fixture();
+  t.after(()=>halo.close());
+  const meta=async()=>{
+    for(const action of ['list_tools','describe_tool','get_guide','control_profile','chat_sheet','sheet_drafts'])
+      assert.equal(await live.gate('computer',{action},'s'),undefined);
+    for(const op of ['flows','save_flow','delete_flow'])
+      assert.equal(await live.gate('computer_flow',{do:op},'s'),undefined);
+  };
+  await meta();
+  await live.gate('app_browser',{action:'open'},'s');
+  assert.deepEqual(lines,[]);
+  await live.gate('computer',read,'s','first');
+  say('visible');say('point 8 9');
+  assert.deepEqual(halo.position,{x:8,y:9});
+  await meta();
+  assert.deepEqual(lines,['hold','stage reading']);
+  await live.gate('app_browser',{action:'snapshot',tabId:'a'},'s','web');
+  assert.equal(halo.held,false);
+  assert.equal(halo.position,null);
+  live.finished('computer','s',read,true,null,'first');
+  await meta();
+  await live.gate('computer',read,'s','next');
+  say('visible');
+  assert.equal(halo.held,true);
+  assert.equal(halo.position,null);
+  live.turnEnded('s');
+  assert.deepEqual(lines,['hold','stage reading','release','hold','stage reading','release']);
+});

@@ -95,3 +95,28 @@ test('do not merge the initial observation and a different page after expansion'
   assert.match(page.reason,/网页已变化/);
   assert.equal(page.evidence,undefined);
 });
+
+test('dates and links: distinguish missing evidence, duplicate entries and unsafe input; no raw page dump',async t=>{
+  for(const template of ['dates','links']){
+    const {run,pages,calls}=fixture(t);
+    const a=pages[0];
+    a.elements=[{role:'textbox',value:'TEST-VALUE'}];
+    const handoff=await run(template);
+    assert.equal(handoff.details.pages[0].handoff,true);
+    assert.doesNotMatch(JSON.stringify(handoff),/TEST-VALUE/);
+    a.text='版本 v2028.01.02，票价 12.30\n活动 2027-02-29，25:80';
+    a.elements=[{role:'link',name:'隐藏',ref:'x',hidden:true}];
+    const empty=(await run(template)).details.pages[0];
+    assert.equal(empty.evidence.empty,true);
+    assert.match(empty.nextAction,/不推断/);
+    assert.doesNotMatch(JSON.stringify(empty),/隐藏|票价|PRIVATE/);
+    a.frames=[{accessible:false}];
+    a.text='2027-12-31 至 2028-01-01';
+    a.elements=['a','b'].map(ref=>({role:'link',name:'资料',ref}));
+    const p=(await run(template)).details.pages[0];
+    assert.equal(p.evidence.partial,true);
+    if(template==='dates')assert.deepEqual(p.evidence.dates.map(d=>d.literal),['2027-12-31','2028-01-01']);
+    else assert.deepEqual(p.evidence.ambiguous,['资料']);
+    assert.deepEqual(calls.map(c=>c.action),['tab','tab','tab']);
+  }
+});

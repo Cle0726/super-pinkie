@@ -80,3 +80,62 @@ test('draft: never replay on uncertain delivery, changed document, new sibling c
     assert.equal(result.details.pages[0].mayHaveExecuted,failure!=='unstable');
   }
 });
+
+test('draft: one same-document read while fields load; reject ambiguity, edits and changed documents',async t=>{
+  for(const mode of ['loading','late','missing','changed','cleared','conflict','ambiguous','pause']){
+    const ctl=new AbortController();
+    const f=fixture(t,({n,el,result})=>{
+      if(n===1){
+        if(mode==='loading')result.loading=true;
+        else result.elements=el.slice(0,1);
+        if(mode==='cleared')el[0].value=fields[0].value;
+        if(mode==='conflict')el[0].value='private';
+        if(mode==='ambiguous')result.elements=[el[0],el[0]];
+        if(mode==='pause')queueMicrotask(()=>ctl.abort());
+      }
+      if(n===2){
+        if(mode==='cleared')el[0].value='';
+        if(mode==='changed')result.snapshotId='other:2';
+        if(mode==='missing')result.elements=el.slice(0,1);
+      }
+    });
+    const response=await f.run({},ctl.signal);
+    const success=mode==='loading'||mode==='late';
+    assert.equal(response.isError,!success,mode);
+    assert.deepEqual(f.calls.slice(0,2),['conflict','ambiguous','pause'].includes(mode)?['snapshot']:['snapshot','snapshot']);
+    assert.equal(f.calls.filter(c=>c==='type').length,success?2:0,mode);
+    if(success)assert.equal(response.details.pages[0].recovered,1);
+  }
+});
+test('draft: lost third acknowledgement only rechecks the original document; never assume failure or send the fourth edit',async t=>{
+  const list=[...fields,{name:'城市',value:'杭州'},{name:'日期',value:'本周六'}];
+  for(const mode of ['matched','empty','unavailable','pause','manual','different']){
+    const ctl=new AbortController();
+    const f=fixture(t,({n,el,result})=>{
+      if(n===6){
+        if(mode==='pause')ctl.abort();
+        if(mode==='manual')return {ok:false,result:{manual:true}};
+        if(mode==='different')return {ok:false,result:{tabId:'other'}};
+        if(mode==='matched')el[2].value=list[2].value;
+        throw new DOMException('timeout','TimeoutError');
+      }
+      if(n===7&&mode==='unavailable')result.snapshotId='new:7';
+    });
+    for(let i=2;i<4;i++)f.el.push({...f.el[0],ref:'e'+i,name:list[i].name});
+    const r=await f.run({fields:list},ctl.signal);
+    const page=r.details.pages[0];
+    assert.ok(r.isError&&page.mayHaveExecuted);
+    assert.equal(page.written,2);
+    assert.equal(f.el[3].value,'');
+    assert.equal(f.calls.filter(c=>c==='type').length,3);
+    if(['pause','manual','different'].includes(mode)){
+      assert.equal(f.calls.length,6);
+      assert.equal(page.recheck,undefined);
+    }else{
+      assert.equal(f.calls.length,7);
+      assert.equal(f.calls.at(-1),'snapshot');
+      assert.deepEqual(page.recheck,{fieldIndex:3,state:mode});
+    }
+    assert.doesNotMatch(JSON.stringify(r),/杭州|本周六|西湖|样例草稿/);
+  }
+});

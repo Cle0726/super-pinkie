@@ -21,7 +21,7 @@ test('real isolated Chromium: read evidence, guard drafts, rebind replaced field
     const dir=mkdtempSync(join(tmpdir(),'duet-browser-'));
     const hits=[];
     const arm=Promise.withResolvers(), changed=Promise.withResolvers();
-    let race=false;
+    let race=false,dropAt=0;
     const site=createServer((req,res)=>{
       hits.push(req.url);
       res.setHeader('content-type','text/html;charset=utf-8');
@@ -32,6 +32,10 @@ test('real isolated Chromium: read evidence, guard drafts, rebind replaced field
         'el.oninput=()=>document.querySelector("#status").textContent="unexpected write";fetch("/changed");});</script>');
       if(req.url==='/arm'){arm.resolve(res);return;}
       if(req.url==='/changed'){changed.resolve();return res.end('ok');}
+      if(req.url==='/uncertain')return res.end('<title>填表</title><main><form action="/not-allowed">'+
+        ['标题','城市','地点','备注'].map(name=>'<input aria-label="'+name+'">').join('')+
+        '<span id="status"></span></form></main><script>let count=0,focuses=0;document.addEventListener("focusin",()=>focuses++);'+
+        'document.addEventListener("input",()=>document.querySelector("#status").textContent="edits="+(++count)+" focuses="+focuses);</script>');
       if(req.url==='/notes')return res.end('<title>计划</title><main><form action="/not-allowed">'+
         '<input aria-label="标题" id="subject"><input aria-label="城市" id="city"><input aria-label="地点" id="place">'+
         '<span id="status"></span></form></main><script>let edits=0,focuses=0;document.addEventListener("focusin",()=>focuses++);'+
@@ -85,6 +89,10 @@ test('real isolated Chromium: read evidence, guard drafts, rebind replaced field
         pending.set(++id,resolve);
         proc.stdin.write(JSON.stringify({...fields,id,tabId,action:action==='tab'?'open':action})+'\n');
       });
+      if(action==='type'&&dropAt&&--dropAt===0){
+        assert.equal(response.result.draftWritten,true);
+        throw new DOMException('lost acknowledgement','TimeoutError');
+      }
       return {...response,result:{...response.result,tabId,engine:'chromium'}};
     };
     const tool=createAppBrowserTool({sessionKey:'agent:main:parallel-test'},{servers});
@@ -119,8 +127,9 @@ test('real isolated Chromium: read evidence, guard drafts, rebind replaced field
     assert.equal(repeat.written,0);
     const collision=await tool.execute('t',{action:'fast',template:'draft',...args,fields:[{name:'城市',value:'新内容'}]});
     assert.equal(collision.isError,true);
-    const observed=await run('links',{tabId:tab.tabId});
-    assert.match(observed.page.text,/edits=2 focuses=0/);
+    const snapshot=async()=>tool.execute('view',{action:'snapshot',tabId:tab.tabId});
+    const observed=await snapshot();
+    assert.match(observed.details.text,/edits=2 focuses=0/);
     assert.equal(hits.filter(u=>u==='/notes').length,1);
     assert.ok(!hits.includes('/not-allowed'));
     const racing=url.replace('events','racing');
@@ -130,8 +139,20 @@ test('real isolated Chromium: read evidence, guard drafts, rebind replaced field
     assert.equal(stoppedDraft.isError,true);
     assert.equal(stoppedDraft.details.pages[0].recovered,1);
     assert.equal(stoppedDraft.details.pages[0].mayHaveExecuted,false);
-    const retained=await run('links',{tabId:tab.tabId});
-    assert.equal(retained.page.text,'用户自己的字');
+    const retained=await snapshot();
+    assert.equal(retained.details.text,'用户自己的字');
+    const uncertain=url.replace('events','uncertain');
+    await run('links',{url:uncertain,engine:'chromium'});
+    dropAt=3;
+    const lost=await tool.execute('uncertain',{action:'fast',template:'draft',tabId:tab.tabId,url:uncertain,
+      fields:[...fields,{name:'备注',value:'不应继续'}]});
+    assert.equal(lost.isError,true);
+    assert.deepEqual(lost.details.pages[0].recheck,{fieldIndex:3,state:'matched'});
+    assert.equal(lost.details.pages[0].written,2);
+    assert.equal(lost.details.pages[0].verified,3);
+    assert.match((await snapshot()).details.text,/edits=3 focuses=0/);
+    assert.ok(!hits.includes('/not-allowed'));
+    t.diagnostic('Chromium actual third edit, lost reply, read-only match, no fourth edit, 0 focus and submit');
     const root=process.env.PINKIE_PARALLEL_TEST_ROOT;
     if(process.platform==='win32' && root)await t.test('phone stream: actual Chromium tab pixels through existing view and JPEG encoder',async()=>{
       const photon=createRequire(root)('@silvia-odwyer/photon-node');

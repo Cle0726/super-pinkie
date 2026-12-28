@@ -260,7 +260,11 @@ export function requestAppBrowser(action, params = {}, {environment = process.en
       cancel.on('close', () => clearTimeout(deadline));
     };
     const onAbort = () => { cancelNative(); finish(new Error('浏览器操作已取消；请先观察页面确认已完成的部分。')); };
-    const timer = setTimeout(() => { cancelNative(); finish(new Error(`App 浏览器操作超时（${Math.ceil(timeoutMs / 1000)} 秒），请先观察页面确认结果。`)); }, timeoutMs);
+    const timer = setTimeout(() => {
+      cancelNative();
+      const error = new Error(`App 浏览器操作超时（${Math.ceil(timeoutMs / 1000)} 秒），请先观察页面确认结果。`);
+      finish(Object.assign(error, {code:'APP_BROWSER_TIMEOUT'}));
+    }, timeoutMs);
     signal?.addEventListener('abort', onAbort, {once: true});
     socket.setEncoding('utf8');
     socket.on('connect', () => socket.write(`${JSON.stringify(request)}\n`));
