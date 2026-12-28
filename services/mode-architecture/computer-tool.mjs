@@ -60,6 +60,7 @@ const WINDOWS_GUIDE = [
   '核对窗口按钮和字段 window_probe：names 给 1–8 个准确名称，只读不点，不回传输入值。状态 listed 不代表可安全操作。',
   '等待明确状态 window_wait：expect_labels 给 1–4 个完整静态提示，可加 stop_labels 异常提示和 wait_ms（默认 6000，上限 20000）。只读，already_present 表示本来就有；出现文字不证明导出成功，超时或冲突停下，不重放。',
   '多窗口只读：window_blanks 查漏填，window_match 按顺序对照首窗与其余窗口的文本框（至少两窗），window_checklist 逐项核对静态状态文字和异常。arguments.windows 给 1–4 个 {pid,window_id,window_title,names}，每项 names 为 1–8 个准确名称，微信/QQ/WPS 加 context_label；清单可加 stop_labels。结果按顺序，未见不代表不存在。只用简单非敏感字段。',
+  'window_duplicates 按完全相同原文找重复组，window_total 合计同单位整数数量。沿用 windows 给 2–4 个独立窗口，每窗 names 仅一个相同名称。合计限数量、件数、人数、份数、箱数、库存数量、Quantity 或 Count，0–999999999，无前导零。缺值不下结论。',
   '进度模板 window_status：window_titles 传 1–4 个完整窗口标题，一次只读提取状态文字，找不到或有重名不猜。',
   '微信、QQ 和 WPS 的 window_transfer / window_form 必须在对应窗口参数中带 context_label（用户指定的会话或工作表完整名称），来源也要。先用 window_probe 带 context_label 核对；无唯一活动标题、发生切换或无法确认就停，不改用低层动作，不发送。',
   '跨三个窗口传短文本用 window_relay：arguments 的顶层是终点，另给 source 和 via；三处各有 pid、window_id、window_title，微信/QQ/WPS 另带 context_label。单项三处各指定 field；多项改用 arguments.mapping:[{from,via,to}]，1–8 组字段名，不与 field 混用。preview_only:true 只读预检。一次核对全链路，先中转再到最终草稿，不覆盖、不发送，回读未确认停下。',

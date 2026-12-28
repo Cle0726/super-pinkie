@@ -76,6 +76,8 @@ function stepSummary(tool, params = {}) {
     if (action === 'get_window_state' || action === 'get_desktop_state') return '查看画面';
     if (action === 'window_find') return '查找匹配窗口';
     if (action === 'window_blanks') return '检查遗漏字段';
+    if (action === 'window_duplicates') return '查找重复项';
+    if (action === 'window_total') return '合计窗口数量';
     if (action === 'window_match') return '对照窗口字段';
     if (action === 'window_checklist') return '核对状态清单';
     if (action === 'window_probe') return '核对按钮和字段';

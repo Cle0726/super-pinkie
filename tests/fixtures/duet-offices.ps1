@@ -3,6 +3,7 @@
 param([string]$Dir,[ValidateSet('wx','qq','wps')][string]$Kind,[string]$Title,[switch]$Overlap)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore,PresentationFramework,WindowsBase
+. "$PSScriptRoot/passive.ps1"
 $prefix = Join-Path $Dir $Kind
 $win = New-Object Windows.Window
 $win.Title = $Title
@@ -118,6 +119,7 @@ if ($Overlap) {
         $editor.Text='Local-'+$script:updates+'-AB'
         $editor.Select($editor.Text.Length-2,2)
     })
+    Protect-DuetWindow $other
     $other.Show();$ticker.Start()
     $store=New-Object Windows.Controls.Button
     $store.Content='SaveDraft';$store.Width=138;$store.Height=40
@@ -186,4 +188,5 @@ $timer.add_Tick({
     [IO.File]::WriteAllText("$prefix.ack",$action)
 })
 $timer.Start()
+Protect-DuetWindow $win
 [void](New-Object Windows.Application).Run($win)

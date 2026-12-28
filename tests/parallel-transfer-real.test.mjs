@@ -1,6 +1,7 @@
 // Off-screen processes only. No desktop enumeration, external app, global
 // input, clipboard access, production gateway, or real agent HUD in this test.
 import test from 'node:test';
+import {passiveWindow} from './fixtures/duet-passive.mjs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -67,6 +68,8 @@ $f.add_ContentRendered({
   $h=(New-Object Windows.Interop.WindowInteropHelper $f).Handle
   [IO.File]::WriteAllText("$Dir\dest.id",$h.ToInt64().ToString())
 })
+${passiveWindow}
+Protect-DuetWindow $f
 [void](New-Object Windows.Application).Run($f)`;
 
 test('WinForms catalog to separate WPF draft: actual SDK transfer, field readback, no focus or duplicate edits',

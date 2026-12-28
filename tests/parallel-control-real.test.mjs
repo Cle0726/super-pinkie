@@ -13,6 +13,7 @@ import {createLiveScreen,startWorker} from '../services/mode-architecture/live-s
 import {createCuaComputerTool} from '../services/mode-architecture/computer-tool.mjs';
 import {runSteps} from '../services/mode-architecture/desk.mjs';
 import {haloLab} from './fixtures/duet-halo.mjs';
+import {passiveWindow} from './fixtures/duet-passive.mjs';
 
 const root=process.env.PINKIE_PARALLEL_TEST_ROOT;
 const form=String.raw`param($Out,$Title)
@@ -63,6 +64,8 @@ $timer.add_Tick({
   if ($newPos -ne $script:cursor) { $script:cursorChanges++; $script:cursor=$newPos }
 })
 $user.Add_Activated({$script:stole=$true})
+${passiveWindow}
+Protect-DuetWindow $user
 $user.Show(); $timer.Start()
 function Save {
   [IO.File]::WriteAllText("$Out.metrics",(@{ticks=$script:beats;copied=$script:clipChanges;focus=$script:frontChanges;cursorChanges=$script:cursorChanges;corrupt=$script:mismatch}|ConvertTo-Json -Compress))
@@ -73,6 +76,7 @@ $t.Add_TextChanged({Save})
 $f.Add_Activated({$script:stole=$true;Save})
 $f.Add_Loaded({Save})
 $app=New-Object Windows.Application
+Protect-DuetWindow $f
 [void]$app.Run($f)`;
 
 test('Windows: real window-scoped batch and UIA flow keep a background form inactive',

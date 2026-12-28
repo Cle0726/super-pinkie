@@ -262,6 +262,7 @@ export function controlPlan(prompt,platform=process.platform,profile) {
 }
 function planForIntent(prompt,platform) {
   const text=String(prompt || '').slice(-3000);
+  if(/(?:不要|禁止|别|无需|不用|勿).{0,12}(?:查重|检查重复|合计|求和|统计数量)/.test(text))return;
   if (declinesControl(text) || /(?:不要|不用|禁止|无需|勿|别)(?:再|帮我|去|实际|真的)?(?:长按|拖动|拖拽|拖到)/.test(text)) return;
   if(/\.(?:csv|tsv|xlsx)\b|Excel 导出的 Unicode/i.test(text)&&
      !/https?:\/\/|网页|网站|官网|浏览器|在线表格|网盘|在线文档|发送给|只解释|如何|怎么|能否|禁止操作/.test(text)){
@@ -280,14 +281,18 @@ function planForIntent(prompt,platform) {
     if(draft || (sheet && !/草稿/.test(text)))return {kind:'file',dedicated:true,hint:'【跨软件文件】用 computer.'+(draft?'sheet_drafts 按列名生成逐人未发送的文本草稿':'chat_sheet 将明确排版的聊天文本整理为 XLSX')+
       '。仅使用用户指定的工作区根目录文件，核对渠道、字段与输出文件名；缺文件或归属不清先问，不读取客户端、不打开窗口、不发消息。'};
   }
-  if (!readIntent.test(text) && !/打开|操作|访问|点开|对比|比较|搜索|整理|查一下|汇总|填写|填入|填表|查询|下载|上传|读出|导出|帮我|控制|切换|保存|检索|监看|查官网|操控|筛选|等待|盯住|盯一下|提醒我|告诉我|通知我|出现过|转填|抄到|转抄|复制到|填到|填进|搬到|搬运|补齐|填好|填上|填草稿|批量填|预检|接力|拖动|拖拽|拖到/.test(text)) return;
+  if (!readIntent.test(text) && !/打开|操作|访问|点开|对比|比较|搜索|整理|查一下|汇总|查重|合计|求和|统计数量|填写|填入|填表|查询|下载|上传|读出|导出|帮我|控制|切换|保存|检索|监看|查官网|操控|筛选|等待|盯住|盯一下|提醒我|告诉我|通知我|出现过|转填|抄到|转抄|复制到|填到|填进|搬到|搬运|补齐|填好|填上|填草稿|批量填|预检|接力|拖动|拖拽|拖到/.test(text)) return;
   if(platform==='win32' && /窗口|客户端|桌面软件/.test(text) &&
       !/https?:\/\/|网页|网站|官网|浏览器|在线文档|在线表格|网盘|转填|填入|补齐|写入|发送/.test(text)){
-    const task=/漏填|漏项|空白字段|必填项/.test(text)?'window_blanks':
+    const task=/查重|重复的?(?:编号|字段)|编号.{0,8}重复/.test(text)?'window_duplicates':
+      /(?:数量|件数|人数).{0,8}(?:合计|总共|一共|加起来|求和)|(?:合计|汇总|统计).{0,8}(?:数量|件数|人数)/.test(text)?'window_total':
+      /漏填|漏项|空白字段|必填项/.test(text)?'window_blanks':
       /字段.{0,12}(?:一致|相同|不同|对得上)|对照.{0,12}字段/.test(text)?'window_match':
       /状态清单|完成和异常|完成与失败|逐项核对.{0,8}状态/.test(text)?'window_checklist':'';
     if(task)return {kind:'desktop',inspection:true,hint:'【多窗口只读核对】用 computer.'+task+
-      '，windows 逐个给已确认的 pid、window_id、完整 window_title、names。只报序号和状态，不传值、不执行流程，不确定就停。'+PARALLEL_NOTICE};
+      '，windows 逐个给已确认的 pid、window_id、完整 window_title、names。'+
+      (['window_total','window_duplicates'].includes(task)?'每窗一个同名字段，数量须同单位。只报分组或合计。':'只报序号和状态。')+
+      '不传原值、不执行流程，不确定就停。'+PARALLEL_NOTICE};
   }
   const comparePages=/(?:比较|对比)(?:一下)?(?:这|那)?(?:几|两|三|四|[2-4])个页面/.test(text)
     && !/桌面|软件|客户端|文档|幻灯片|小程序|PDF|WPS|Excel|Word/i.test(text);
@@ -757,12 +762,13 @@ function transferEdit(items,name) {
 }
 // One lease, sequential snapshots. Compare only explicitly named positions.
 // No UIA values, handles, screenshots or reusable tokens leave this function.
-export const WINDOW_CHECKS=Object.freeze(['window_blanks','window_match','window_checklist']);
+export const WINDOW_CHECKS=Object.freeze(['window_blanks','window_match','window_checklist','window_duplicates','window_total']);
 export async function windowChecks(driver,action,args,end,signal){
   readArgs(args,['windows']);
   const {windows}=args;
   const match=action==='window_match',labels=action==='window_checklist';
-  if(!Array.isArray(windows)||windows.length<(match?2:1)||windows.length>4||
+  const sum=action==='window_total',group=sum||action==='window_duplicates';
+  if(!Array.isArray(windows)||windows.length<(match||group?2:1)||windows.length>4||
       windows.some(w=>!record(w))||new Set(windows.map(w=>w.window_id)).size!==windows.length)
     refused('请指定不同的已核对窗口，最多四个，跨窗对照至少两个。');
   const jobs=windows.map(w=>{
@@ -770,12 +776,15 @@ export async function windowChecks(driver,action,args,end,signal){
     const verify=contextCheck(w);
     const stops=labels&&w.stop_labels!==undefined?w.stop_labels:[];
     if(!names(w.names,8)||!Array.isArray(stops)||(stops.length&&!names(stops,4))||
+        (group&&(w.names.length!==1||w.names[0]!==windows[0].names[0]))||
+        (sum&&!/^(?:数量|件数|人数|份数|箱数|库存数量|Quantity|Count)$/i.test(w.names[0]))||
         stops.some(n=>w.names.includes(n))||(match&&w.names.length!==windows[0].names.length)||
         [w.window_title,...w.names,...stops].some(n=>transferRisk.test(n)||n.trim()!==n||/["\\]/.test(n)))
       refused('请指定非敏感的准确名称，最多八项和四个异常提示，对照字段按位置一一对应。');
     return {read,verify,fields:w.names,stops};
   });
-  const results=[],base=[];
+  const results=[],base=[],groups=new Map();
+  let total=0;
   for(const [i,{read,verify,fields,stops}] of jobs.entries()){
     const {items,tree}=await read();
     verify?.(tree);
@@ -794,11 +803,28 @@ export async function windowChecks(driver,action,args,end,signal){
       if(!edit)return 'not_seen';
       if(edit.value==='')return 'empty';
       if(!safeTransferValue(edit.value))return 'unconfirmed';
+      if(group){
+        if(sum){
+          if(!/^(?:0|[1-9]\d{0,8})$/.test(edit.value))return 'unconfirmed';
+          total+=Number(edit.value);
+        }else{
+          if(!groups.has(edit.value))groups.set(edit.value,[]);
+          groups.get(edit.value).push(i+1);
+        }
+        return 'checked';
+      }
       if(!match)return 'filled';
       if(!i){base[j]=edit.value;return 'reference';}
       return base[j]===undefined?'unconfirmed':base[j]===edit.value?'same':'different';
     });
     results.push({window:i+1,states});
+  }
+  if(group){
+    const complete=results.every(r=>r.states[0]==='checked');
+    const summary=sum?{total}:{duplicates:[...groups.values()].filter(row=>row.length>1)};
+    return {action,results,...(complete?summary:{verification:'unconfirmed'}),
+      note:'按传入顺序逐窗读取，非同一时刻快照。'+(!complete?'存在缺项或无法核对，未给出部分结论。':
+        sum?'仅合计同单位的整数数量。':'按原文精确分组，序号从 1 开始。')};
   }
   return {action,results,note:'按窗口和名称的传入顺序逐个读取。未见不等于不存在，状态文字不证明成功。未写入，非同一时刻快照。'};
 }

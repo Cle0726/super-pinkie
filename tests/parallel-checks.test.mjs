@@ -74,3 +74,35 @@ test('window checks only route explicit local reviews',()=>{
     assert.ok(!controlPlan('在网页上'+intent,'win32')?.hint.includes(action));
   }
 });
+
+test('跨窗查重能找到不含首窗的重复组，数量缺失不算零，也不泄露原值',async()=>{
+  const rows=[4,5,6].map(window_id=>({...a,window_id,names:['Quantity']}));
+  const make=values=>lab((data,i)=>{
+    data.window_id=rows[i-1].window_id;
+    data.window_title='Draft';
+    data.tree_markdown='- [1] Edit "Quantity" [value="'+values[i-1]+'" actions=[set_value]]';
+  });
+  const d=await make(['007','7','7']).run('window_duplicates',rows);
+  assert.deepEqual(d.details.duplicates,[[2,3]]);
+  assert.doesNotMatch(JSON.stringify(d),/007|Quantity|private/);
+  const sum=await make(['0','12','15']).run('window_total',rows);
+  assert.equal(sum.details.total,27);
+  for(const s of ['','01','1,200','-1','1.5','10箱','1234567890','***']){
+    const out=await make(['7','12',s]).run('window_total',rows);
+    assert.equal(out.details.verification,'unconfirmed');
+    assert.ok(!Object.hasOwn(out.details,'total'));
+  }
+  const missing=await make(['7','7','']).run('window_duplicates',rows);
+  assert.equal(missing.details.verification,'unconfirmed');
+  assert.equal(missing.details.duplicates,undefined);
+  const {jobs,run}=lab();
+  for(const windows of [[rows[0]],rows.slice(0,2).map(r=>({...r,names:['Phone']})),
+    [rows[0],{...rows[1],names:['Count']}],[rows[0],{...rows[1],names:['Quantity','Count']}]]){
+    assert.ok((await run('window_total',windows)).isError);
+  }
+  assert.equal(jobs.length,0);
+  for(const [text,action] of [['给这三个窗口的编号查重','window_duplicates'],['合计三个窗口的数量','window_total']]){
+    assert.match(controlPlan(text,'win32').hint,new RegExp(action));
+    for(const prefix of ['不要','打开网页','不要操作电脑，'])assert.ok(!controlPlan(prefix+text,'win32')?.hint.includes(action));
+  }
+});

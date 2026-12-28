@@ -2,6 +2,7 @@
 // off-screen WPF window. A dedicated test session has no production HUD.
 // Refuse to read the tree of ANY other window, and never issue input.
 import test from 'node:test';
+import {passiveWindow} from './fixtures/duet-passive.mjs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -40,6 +41,8 @@ $timer.add_Tick({
 })
 $f.add_ContentRendered({[IO.File]::WriteAllText("$Dir\ready","yes")})
 $timer.Start()
+${passiveWindow}
+Protect-DuetWindow $f
 [void](New-Object Windows.Application).Run($f)`;
 
 test('isolated WPF: filter window, probe button and edit, wait for a changed label without activation or input',
