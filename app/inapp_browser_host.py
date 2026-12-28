@@ -326,6 +326,7 @@ class BrowserApp:
         form.ResizeEnd += lambda *_: self._save_window_soon()
         self.save_timer: Optional[threading.Timer] = None
         self.login_timer: Optional[threading.Timer] = None
+        self.login_lock = threading.Lock()
         if not args.hidden or args.restore:
             self._ensure_legacy_tabs()
 
@@ -980,7 +981,7 @@ class BrowserApp:
     # person signed in once and expects to stay signed in, so those cookies get
     # a real expiry; everything else already lives in the profile folder.
     def _keep_logins_soon(self) -> None:
-        if self.login_timer:
+        if self.user_closed or self.login_timer:
             return
         self.login_timer = threading.Timer(4, self._keep_logins)
         self.login_timer.daemon = True
@@ -990,14 +991,36 @@ class BrowserApp:
         tabs = [*self.tabs, *self.desk.tabs.values()]
         return next((tab.core for tab in tabs if tab.core is not None), None)
 
-    def _keep_logins(self) -> None:
-        self.login_timer = None
+    def _keep_logins(self, *, final=False) -> None:
+        # Both callers are worker threads. Never wait for this lock on the UI
+        # thread: the pending read itself needs the UI thread to complete.
+        with self.login_lock:
+            if not final and self.user_closed:
+                return
+            if final and self.login_timer:
+                self.login_timer.cancel()
+            self.login_timer = None
+            self._save_logins()
+
+    def _save_logins(self) -> None:
         try:
             core = self._on_ui(self._any_core)
             if core is None:
                 return
-            call = lambda method, data: self._await(self._on_ui(lambda: core.CallDevToolsProtocolMethodAsync(method, json.dumps(data))), 2)  # noqa: E731
-            fresh = lasting_cookies(json.loads(str(call("Storage.getCookies", {}) or "{}")).get("cookies") or [], time.time())
+            def call(method, data):
+                return self._await(self._on_ui(lambda: core.CallDevToolsProtocolMethodAsync(method, json.dumps(data))), 2)
+
+            try:
+                snapshot = call("Storage.getCookies", {})
+            except Exception:
+                # A background task can close its temporary tab during this read.
+                # Only re-read through a surviving view of the same profile.
+                replacement = self._on_ui(self._any_core)
+                if replacement is None or replacement is core:
+                    raise
+                core = replacement
+                snapshot = call("Storage.getCookies", {})
+            fresh = lasting_cookies(json.loads(str(snapshot or "{}")).get("cookies") or [], time.time())
             if fresh:
                 call("Storage.setCookies", {"cookies": fresh})
         except Exception as error:  # noqa: BLE001
@@ -1073,7 +1096,7 @@ class BrowserApp:
             try:
                 self.desk.stop()
                 self._on_ui(self._save_window)
-                self._keep_logins()
+                self._keep_logins(final=True)
                 self._finish_browser()
             except Exception:  # noqa: BLE001
                 pass

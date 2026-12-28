@@ -177,7 +177,7 @@ function renderNode(){const b=$('node');b.classList.toggle('on',!!vpn.applied);b
   if(Date.now()<flashUntil)return;b.classList.remove('flash');
   $('nodeText').textContent=vpn.applied?(vpn.selected||'节点'):(vpn.enabled?'节点未生效':'直连');}
 function flashNode(text){flashUntil=Date.now()+4500;$('node').classList.add('flash');$('nodeText').textContent=text;setTimeout(renderNode,4600);}
-function renderSheet(){if(vpn.message&&vpn.message!==lastMsg&&/自动换到/.test(vpn.message)){const m=/自动换到[^「]*「([^」]+)」/.exec(vpn.message);flashNode('已换到 '+(m?m[1]:'新节点'));}lastMsg=vpn.message||'';
+function renderSheet(){if(vpn.message&&vpn.message!==lastMsg&&/已自动换到/.test(vpn.message)){const m=/已自动换到[^「]*「([^」]+)」/.exec(vpn.message);if(m)flashNode('已换到 '+m[1]);}lastMsg=vpn.message||'';
   renderNode();const t=$('toggle');t.classList.toggle('on',!!vpn.enabled);t.disabled=vpn.coreAvailable===false;$('autoTog').classList.toggle('on',vpn.auto!==false);
   $('swHint').textContent=vpn.coreAvailable===false?'这个安装包缺少节点核心，无法开启。':vpn.enabled?('已开启'+(vpn.selected?'：'+vpn.selected:'')+'。只影响这个浏览器。'):'开启后浏览器会重新打开一次，当前网页会保留。';
   const subs=vpn.subscriptions||[];$('subs').innerHTML=subs.length?subs.map(s=>'<div class="sub-item"><div class="n"><b>'+esc(s.title)+'</b><small>'+esc(s.host||'')+' · '+(s.count||0)+' 个节点'+(s.updatedAt?' · '+new Date(s.updatedAt*1000).toLocaleString():'')+(s.usage?' · '+esc(s.usage):'')+'</small>'+(s.error?'<div class="e">'+esc(s.error)+'</div>':'')+'</div>'+(s.refreshable?'<button class="btn" data-r="'+esc(s.id)+'">刷新</button>':'')+'<button class="btn ghost" data-d="'+esc(s.id)+'">删除</button></div>').join(''):'<div class="empty" style="border:0">还没有订阅。把机场给的订阅链接粘贴到上面。</div>';

@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {duetResult} from './duet-result.mjs';
 import {cloudResult} from './duet-cloud-result.mjs';
+import {compileHalo} from './cloud-halo.mjs';
 import {createHalo} from '../../services/mode-architecture/windows-halo.mjs';
 import {startWorker,createLiveScreen} from '../../services/mode-architecture/live-screen.mjs';
 import {createCuaComputerTool} from '../../services/mode-architecture/computer-tool.mjs';
@@ -30,7 +31,8 @@ const proof=(name,object)=>fs.writeFileSync(path.join('proof',name),JSON.stringi
 // Isolated preflight borrows the test-only renderer, whose drawing guard
 // aborts if any layer intersects the actual desktop.
 const halo=checkTrack ? (await import('../../tests/fixtures/duet-halo.mjs')).haloLab({after(){}}).halo :
-  createHalo({onReady:pid=>renderer=pid});
+  createHalo({launch:cloud?compileHalo(fs.mkdtempSync(path.join(os.tmpdir(),'duet-renderer-'))):undefined,
+    onReady:pid=>renderer=pid});
 const driver=startWorker({root,pointer:true,halo,holdBetweenCalls:false});
 const live=createLiveScreen({halo,worker:{stop(){}},interrupt:()=>{paused=true;driver.stop('paused');}});
 const computer=createCuaComputerTool({},undefined,{},driver);
@@ -48,7 +50,9 @@ async function until(fn,timeout=6000) {
   }
 }
 try {
-  halo.warm({standby:true});await until(()=>checkTrack?halo.ready:renderer,12000);
+  if(!halo.warm({standby:true}))throw Error('renderer launch refused');
+  await until(()=>checkTrack?halo.ready:renderer,cloud?30000:12000);
+  if(cloud)console.log('halo: ready');
   if(checkTrack)renderer=0;
   const script=fileURLToPath(new URL('./duet-fixture.ps1',import.meta.url));
   // PS 5 reads UTF-8 source reliably with a BOM. Launch only this fixture.

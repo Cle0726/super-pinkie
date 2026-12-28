@@ -296,17 +296,18 @@ class NodeSwitchFlashTest(unittest.TestCase):
             self.assertIsNotNone(match, text)
             self.assertEqual(match.group(1), "节点A", text)
 
-    @unittest.expectedFailure
     def test_turning_auto_switch_on_does_not_flash_a_fake_switch(self):
-        # 已知缺陷（未修）：set_auto(True) 的提示「已开启自动切换：当前节点不通时会自动换到最快的可用节点。」
-        # 经 VpnService.handle -> _note 写进 vpn.message 推给工具栏；renderSheet 只用 /自动换到/ 判断，
-        # 于是用户刚打开开关、什么都没换，节点按钮就闪「已换到 新节点」。修好后这里会变成 unexpected success，
-        # 届时去掉 expectedFailure 即可。
+        # 开启自动切换只说明将来的行为，不能当成刚切换成功的通知。
         trigger, _ = flash_regexes()
         notices = [t for t in manager_texts() if "自动换到" in t and "「" not in t]
         self.assertTrue(notices)
         for text in notices:
             self.assertIsNone(trigger.search(text), text)
+
+    def test_switch_flash_requires_a_named_destination(self):
+        _, name = flash_regexes()
+        self.assertIsNone(name.search("已自动换到「」。"))
+        self.assertIn("if(m)flashNode(", js_function("renderSheet"))
 
 
 if __name__ == "__main__":

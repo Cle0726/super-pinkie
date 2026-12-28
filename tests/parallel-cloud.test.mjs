@@ -1,8 +1,47 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {once} from 'node:events';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {compileHalo} from '../tools/live-driver/cloud-halo.mjs';
+import {createHalo} from '../services/mode-architecture/windows-halo.mjs';
 import {cloudResult,checkDesktopFrame} from '../tools/live-driver/duet-cloud-result.mjs';
+
+test('托管验收两入口共用预编译的原生提示条，离屏实测待机、首绘和坐标回执',
+  {skip:process.platform!=='win32',timeout:90000},async t=>{
+    for(const name of ['duet-human','cloud-visual']){
+      assert.match(readFileSync('tools/live-driver/'+name+'.mjs','utf8'),/compileHalo\(/);
+    }
+    const dir=mkdtempSync(join(tmpdir(),'duet halo '));
+    const source=join(dir,'Offscreen.cs');
+    const code=readFileSync('services/mode-architecture/PinkieHalo.cs','utf8')
+      .replaceAll(/Screen\.(PrimaryScreen|FromPoint\(\w+\))\.Bounds/g,'new Rectangle(0,-16000,1280,800)')
+      .replace('var blend=new Blend',`if(new Rectangle(position,size).IntersectsWith(SystemInformation.VirtualScreen))
+          throw new InvalidOperationException("not offscreen"); var blend=new Blend`);
+    assert.doesNotMatch(code,/Screen\.(PrimaryScreen|FromPoint)/);
+    assert.match(code,/IntersectsWith\(SystemInformation.VirtualScreen\)/);
+    writeFileSync(source,code);
+    let child,ready,halo;
+    t.after(async()=>{
+      halo?.close();
+      if(child?.exitCode===null){child.ref();await once(child,'exit',{signal:AbortSignal.timeout(5000)});}
+      rmSync(dir,{recursive:true,force:true,maxRetries:5});
+    });
+    const launch=compileHalo(dir,source);
+    halo=createHalo({onReady:pid=>ready=pid,launch:(...args)=>child=launch(...args)});
+    assert.ok(halo.warm({standby:true}));
+    assert.match(child.spawnfile,/DuetHalo\.exe$/);
+    for(let i=0;i<400&&!ready&&child.exitCode===null;i++)await sleep(25);
+    assert.equal(ready,child.pid);
+    assert.ok(halo.ready&&!halo.held);
+    assert.ok(halo.acquire('cloud')&&await halo.whenVisible(10000));
+    halo.cue('move',{x:400,y:-15700});
+    for(let i=0;i<120&&halo.position?.x!==400;i++)await sleep(25);
+    assert.deepEqual(halo.position,{x:400,y:-15700});
+  });
 
 test('云端入口在普通机器上先拒绝，不能创建窗口或发送输入',()=>{
   const env={...process.env,GITHUB_ACTIONS:'false',RUNNER_ENVIRONMENT:'github-hosted'};
