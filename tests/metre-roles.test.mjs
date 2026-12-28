@@ -1088,15 +1088,20 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
   const sha = value => crypto.createHash('sha256').update(value, 'utf8').digest('hex');
   const expected = JSON.parse(fs.readFileSync(path.resolve(baseline), 'utf8'));
   assert.equal(sha(JSON.stringify(expected.modes)), expected.overallSha256, '基线文件自身的校验不对');
-  // PT1 only adds text to these two manuals. Pin the old lengths and the
-  // exact new bytes: deriving expected lengths from the checkout would let
-  // later edits pass unnoticed. Leave the historical captures untouched.
+  // PT1 adds text to two manuals, and the plan-list change (12-28) rewords a
+  // line or two in each of five. Pin the old lengths and the exact new bytes: deriving
+  // expected lengths from the checkout would let later edits pass unnoticed.
+  // Leave the historical captures untouched.
   for (const [mode, before, added, digest] of [
-    ['project', 23460, 716, '0e72097b0029f16eeedc12fcb9b61a44f19b7eefde66bf7eb29dd6e8c510dbea'],
-    ['thinking', 17690, 428, '98675eaf74574f0cb50cff57e159f13c741ae1cc5f685dadbbc240247e4b1a65'],
+    ['main', 15046, 166, 'efef0d1089331767e9566769a7eebda46967b8596093d5e4b872dfa589815ff1'],
+    ['project', 23460, 720, '20344a09b7d3c7d31cb3e4f03705bef739e369ac049a8924b23207185c424158'],
+    ['thinking', 17690, 432, '9e7d7315fd5683d55e4a5bc7c08687b958ec6128464ccb6bbe518435c284588c'],
+    ['learning', 14321, 13, 'ec66373b1c2a1a08607060ec3718dda9b4dec4acca4aca59ef87540bb94d9e2d'],
+    ['metre', 5348, 1, 'f9685145ed91ad5977119754c54759094e250ae2e258fc4ace79b23ce314cddc'],
   ]) {
-    const entry = expected.modes[mode];
-    const manual = fs.readFileSync(new URL(`../personas/${mode}/AGENTS.md`, import.meta.url), 'utf8');
+    const entry = mode === 'metre' ? expected.metre : expected.modes[mode];
+    if (!entry) continue; // captures from before Metre was sampled
+    const manual = fs.readFileSync(new URL(`../personas/${mode === 'main' ? 'chat' : mode}/AGENTS.md`, import.meta.url), 'utf8');
     assert.equal(sha(manual), digest, `${mode}: unexpected AGENTS.md change`);
     assert.equal(sha(JSON.stringify(entry.workspace)), entry.workspaceSha256);
     assert.equal(entry.workspace['AGENTS.md'], before);
@@ -1107,15 +1112,23 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
       sample.total += added;
     }
   }
-  // 2026-12-28「只有明确交付的才进作品库」：工作守则第 10、11 条改了这两处，按原文钉住。
-  const wording = [
-    ['碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）'],
+  // 打计划（12-28）：改了几句互相打架的做事规矩，四个对话模式前面多一段清单规矩。
+  const reworded = [
     ['回复附截图并给出网页路径，HTML', '回复附截图，并把网页写成 [名称](/绝对路径) 链接交付；HTML'],
     ['MEDIA: 行不要放进代码块。', 'MEDIA: 行不要放进代码块。作品库只收这样交付的文件，读过、顺手改过、只提到路径的都不算。'],
+    ['三步以上的长任务先调用 plan_update', '要动手做几步的活先调用 plan_update'],
+    ['例如“我先检查消息排序，看看说明文字和工具记录有没有被合并。”', '例如“先跑一遍测试，看看报错在哪。”'],
+    ['- 计划、自检、规则复述只在内部完成，不写进回复，也不提任何内部规则或检查的名字（例如带【】的规则名）；', '- 自检、规则复述只在内部完成，不写进回复，也不提任何内部规则或检查的名字（例如带【】的规则名）；计划同样不写进回复，要分几步做的活记到 plan_update 清单里给用户看。'],
+    ['或缺少一个关键偏好、问了能明显少返工时', '或缺少一个关键偏好、猜错了要大返工时'],
+    ['能从项目、记录或常识自己判断的事不要问；', '能从项目、记录或常识自己判断的事不要问；风格、范围、小细节能按合理默认值先做出第一版的，先做出来给对方改，不在开工前问。'],
+    ['用户明确说“记住”时写 memory/feedback/；', '用户明确说“记住”时按长期记忆引擎的规则办，不另写 memory/feedback/ 文件；'],
   ];
-  for (const entry of [...Object.values(expected.modes), expected.metre].filter(Boolean)) {
+  const planBlock = '\n【干活先列计划】要动手做两步以上的活（改文件、做出成品、跑命令、操作电脑、查几处资料再整理），动手前先调 plan_update 列出步骤：2 到 8 步，每步写清做什么、怎样算做完。列完直接开工（当前设置要求先等用户点头时除外）。做完一项、核对过就马上标完成，下一项标进行中；计划变了就改清单；收尾前不能留着做完了却没勾的项。步骤只写进清单，不在回复里再抄一遍。聊天、回答问题、查一下就能答的不列。';
+  for (const [mode, entry] of [...Object.entries(expected.modes), ['metre', expected.metre]].filter(pair => pair[1])) {
     for (const sample of entry.samples) {
-      const text = wording.reduce((out, [was, now]) => out.replaceAll(was, now), sample.text);
+      let text = reworded.reduce((out, [from, to]) => out.replaceAll(from, to),
+        sample.text.replaceAll('碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）'));
+      if (['main', 'project', 'thinking', 'learning'].includes(mode)) text = text.replace('聊天已支持富回复', `${planBlock}\n聊天已支持富回复`);
       const longer = text.length - sample.text.length;
       Object.assign(sample, {pluginChars: sample.pluginChars + longer, total: sample.total + longer, sha256: sha(text), text});
     }

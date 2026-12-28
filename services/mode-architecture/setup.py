@@ -329,7 +329,8 @@ def _tidy_metre_workspace(home: Path, backup_root: Path) -> bool:
             file.write_text("", encoding="utf-8")
             changed = True
     return changed
-UNUSED_OPENCLAW_TOOLS = ("workboard_*", "wiki_*", "skill_workshop", "canvas", "llm-task", "node_inference")
+# update_plan 和碧琪的 plan_update 是两套清单：内核遇到 GPT-5 会自带前者，列在那边的计划不上计划卡、也不续跑。
+UNUSED_OPENCLAW_TOOLS = ("workboard_*", "wiki_*", "skill_workshop", "canvas", "llm-task", "node_inference", "update_plan")
 # Metre 角色 agent（briefs/metre-roles-1118 PLAN 3.6 & R0 MEASURE.md）：
 # 不是模式（不进 MODE_AGENT_IDS），按 R0 实测把所有角色都不用的内建工具和会话/记忆/计划/渠道工具一并砍掉，
 # 使固定输入压到 ~14.5k token（远低于 30k 目标）。
