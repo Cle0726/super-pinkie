@@ -136,6 +136,7 @@
     return /^agent:(main|project|thinking|learning|unrestricted|metre):/.test(key) ? key : "";
   };
 
+  const runGoing = () => Boolean(document.querySelector?.(".agent-chat__input .chat-send-btn--stop")); // 档位跟着下一次发送走，这一轮不变
   const toast = (msg) => {
     const shared = window.__laolaoToast;
     if (typeof shared === "function") shared(msg);
@@ -473,8 +474,7 @@
         item.append(icon, copy);
       }
       const explain = () => { hint.textContent = tier.short; };
-      item.addEventListener("pointerenter", explain);
-      item.addEventListener("focus", explain);
+      item.addEventListener("pointerenter", explain); item.addEventListener("focus", explain);
       item.classList.toggle("is-selected", selectedTier === tier.id);
       item.setAttribute("aria-checked", String(selectedTier === tier.id));
       item.addEventListener("click", async () => {
@@ -495,7 +495,7 @@
               window.setTimeout(() => trigger.classList.remove("is-tier-enter"), 760);
             }
           }
-          toast(disabling ? "当前档位已停止，恢复普通发送" : `${tier.label}已固定，之后发送都会使用`);
+          toast(disabling ? "当前档位已停止，恢复普通发送" : `${tier.label}已固定${runGoing() ? "：这一轮照旧，回答完再发的消息起用" : "，之后发送都会使用"}`);
           closeMenu();
         } catch (error) {
           toast(`档位取消失败：${error?.message || "网关暂时不可用"}`);
@@ -507,7 +507,7 @@
     menu.append(choices, hint);
     const footer = document.createElement("div");
     footer.className = "laolao-deep-think-menu__footer";
-    footer.textContent = selectedTier ? "再次点选当前档位即可取消 · 继承当前模式与项目" : "先选档位，再正常输入和发送";
+    footer.textContent = runGoing() ? "正在回答：这一轮照旧，换档从回答完再发的消息起用" : selectedTier ? "再次点选当前档位即可取消 · 继承当前模式与项目" : "先选档位，再正常输入和发送";
     menu.append(footer);
     const rect = btn.getBoundingClientRect();
     menu.style.position = "fixed";
