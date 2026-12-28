@@ -319,6 +319,50 @@ def small_night_tour():
     print('夜间小屏资料、用量、断线和直连走查通过')
 
 
+def attachment_tour():
+    # Give the app real content URIs from this disposable emulator. The drafts are never sent.
+    image = next(Path('cle-core/apps/android/app/src/main/res').glob('*/charm_haze.png'))
+    for filename, data in [('Sky.png', image.read_bytes()),
+                           ('Club_report_with_a_long_title.txt', b'club report'),
+                           ('Empty.txt', b'')]:
+        # The system picker grants access to non-media files. A shell-created MediaStore
+        # URI can list the right name yet deny access to its bytes on Android 14.
+        local = work / filename
+        local.write_bytes(data)
+        remote = '/sdcard/Download/' + filename
+        adb('push', str(local), remote)
+        adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file://' + remote)
+        time.sleep(2)
+        press('加图片或文件'); press('文件')
+        time.sleep(2)
+        stem = filename.split('.')[0]
+        prefix = stem[:8]
+        if not any(prefix in label(n) for n in nodes()):
+            # Recent can omit zero-byte files. Use the Downloads root in DocumentsUI.
+            if any('Show roots' in label(n) for n in nodes()):
+                press('Show roots')
+            if has('Downloads'):
+                press('Downloads')
+        item = wait(prefix, '文件选择器中的 ' + filename, 20)
+        # On a grid a tap on the thumbnail opens a preview. Long press to select
+        # the document, then confirm the selection in the system action bar.
+        x0, y0, x1, y1 = box(item)
+        x, y = str((x0 + x1) // 2), str((y0 + y1) // 2)
+        adb('shell', 'input', 'swipe', x, y, x, y, '850')
+        time.sleep(1); shot('picker-' + stem)
+        press('(?i:select|open|choose|done)', seconds=15)
+        time.sleep(2)
+        shot('38-' + stem)
+        if data:
+            wait('移除 ' + prefix, '附件进入草稿', 20)
+        else:
+            wait('文件是空的', '空文件提示', 20)
+
+
+if os.environ.get('FILES_ONLY') == 'true':
+    attachment_tour()
+    sys.exit(0)
+
 if COMPACT and os.environ.get('NIGHT') == 'true':
     small_night_tour()
     sys.exit(0)
@@ -414,38 +458,7 @@ if COMPACT:
     press('工作台'); wait('^任务$', '任务邮票'); time.sleep(3); shot('30b-work-history')
     press('摘录'); time.sleep(1); shot('32b-clippings-history')
     press('聊天'); time.sleep(1)
-    # Give the app real content URIs from this disposable emulator. The drafts are never sent.
-    image = next(Path('cle-core/apps/android/app/src/main/res').glob('*/charm_haze.png'))
-    for filename, data in [('Sky.png', image.read_bytes()),
-                           ('Club_report_with_a_long_title.txt', b'club report'),
-                           ('Empty.txt', b'')]:
-        # The system picker grants access to non-media files. A shell-created MediaStore
-        # URI can list the right name yet deny access to its bytes on Android 14.
-        local = work / filename
-        local.write_bytes(data)
-        remote = '/sdcard/Download/' + filename
-        adb('push', str(local), remote)
-        adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file://' + remote)
-        time.sleep(2)
-        press('加图片或文件'); press('文件')
-        time.sleep(2)
-        stem = filename.split('.')[0]
-        prefix = stem[:8]
-        if not any(prefix in label(n) for n in nodes()):
-            # Recent can omit zero-byte files. Use the Downloads root in DocumentsUI.
-            if any('Show roots' in label(n) for n in nodes()):
-                press('Show roots')
-            if has('Downloads'):
-                press('Downloads')
-        tap(wait(prefix, '文件选择器中的 ' + filename, 20))
-        if has('SELECT') or has('Select'):
-            press('(?:SELECT|Select)')
-        time.sleep(2)
-        shot('38-' + stem)
-        if data:
-            wait('移除 ' + prefix, '附件进入草稿', 20)
-        else:
-            wait('文件是空的', '空文件提示', 20)
+    attachment_tour()
     print('小屏大字走查通过')
     sys.exit(0)
 desk_clip = start_clip('02-window')
