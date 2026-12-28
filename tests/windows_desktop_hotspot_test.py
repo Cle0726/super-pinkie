@@ -53,7 +53,7 @@ class _Window:
     def __init__(self, url=""):
         self.url, self.calls, self.scripts = url, [], []
         self.events = SimpleNamespace(**{name: _Slot() for name in
-                                         ("before_show", "loaded", "maximized", "restored", "closed")})
+                                         ("before_show", "loaded", "maximized", "minimized", "restored", "closed")})
 
     def get_current_url(self):
         self.calls.append("get_current_url")
