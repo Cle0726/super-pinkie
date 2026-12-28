@@ -211,6 +211,30 @@ jobs:
               fi
             done
           done
+          python3 - <<'PY'
+          import socket, subprocess, time
+          ports = (5255, 5256, 5257)
+          deadline = time.monotonic() + 45
+          while True:
+              busy = []
+              for p in ports:
+                  s = socket.socket()
+                  try:
+                      s.bind(("127.0.0.1", p))
+                  except OSError as exc:
+                      busy.append((p, str(exc)))
+                  finally:
+                      s.close()
+              if not busy:
+                  print("Isolated test ports 5255-5257 are all free and bindable.", flush=True)
+                  break
+              if time.monotonic() >= deadline:
+                  for p, err in busy:
+                      out = subprocess.run(["lsof", "-nP", f"-iTCP:{p}"], capture_output=True, text=True).stdout
+                      print(f"Port {p} still busy ({err}):\n{out}", flush=True)
+                  raise SystemExit(1)
+              time.sleep(2)
+          PY
           rm -rf -- "$root"
           mkdir -p -- "$root"
           cache_dir="$HOME/Library/Caches/SuperPinkie/build/rc-baselines"
