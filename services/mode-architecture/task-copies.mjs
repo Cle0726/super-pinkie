@@ -13,9 +13,9 @@ const KEEP_MERGED_MS = 7 * 24 * 60 * 60 * 1000;
 const CLAIM_MS = 60_000;
 const GIT_TIMEOUT = 60_000;
 
-export function runGit(cwd, args, {ok = [0]} = {}) {
+export function runGit(cwd, args, {ok = [0], index} = {}) {
   return new Promise((resolve, reject) => {
-    execFile('git', ['-c', 'core.quotepath=off', ...args], {cwd, encoding: 'buffer', windowsHide: true,
+    execFile('git', ['-c', 'core.quotepath=off', ...args], {cwd, encoding: 'buffer', windowsHide: true, env: index ? {...process.env, GIT_INDEX_FILE:index} : process.env,
       timeout: GIT_TIMEOUT, maxBuffer: 256 * 1024 * 1024}, (error, stdout, stderr) => {
       const code = error ? (typeof error.code === 'number' ? error.code : -1) : 0;
       if (!ok.includes(code)) reject(new Error(`git ${args[0]} 失败：${String(stderr || error?.message || '').trim().slice(0, 300)}`));
@@ -46,6 +46,7 @@ function insideRoot(root, relative) {
   let parent = path.dirname(target);
   while (!fs.existsSync(parent)) parent = path.dirname(parent);
   const real = realPath(parent);
+  if (real !== parent) throw new Error('不能通过链接写入项目');
   if (real !== root && !real.startsWith(root + path.sep)) throw new Error('路径越出项目');
   return target;
 }
@@ -67,39 +68,82 @@ async function mergeText(ours, base, theirs) {
 }
 
 // 副本里自 base 以来的改动合回原项目。有一个文件合不上就一个都不写。
-export async function mergeCopy({top, copy, base}) {
-  await runGit(copy, ['add', '-A']);
-  const changed = names((await runGit(copy, ['diff', '--cached', '--name-status', '--no-renames', '-z', base])).stdout);
-  const next = await text(copy, ['write-tree']);
-  await runGit(copy, ['reset', '-q']);
+// Never stage or reset the user's copy. A separate index represents only this snapshot.
+async function snapshot(copy, base) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-copy-index-'));
+  const index = path.join(dir, 'index');
+  try {
+    await runGit(copy, ['read-tree', base], {index});
+    await runGit(copy, ['add', '-A'], {index});
+    return (await runGit(copy, ['write-tree'], {index})).stdout.toString().trim();
+  } finally { fs.rmSync(dir, {recursive:true, force:true}); }
+}
+
+export async function mergeCopy({top, copy, base, head, protectedPaths = [], inner = ''}) {
+  if (head && await text(top, ['rev-parse','HEAD']) !== head) throw new Error('项目提交已改变');
+  const next = await snapshot(copy, base);
+  const changed = names((await runGit(copy, ['diff', '--name-status', '--no-renames', '-z', base, next])).stdout);
+  const protectedSet = new Set([...protectedPaths, ...names((await runGit(top, ['diff','--cached','--name-only','--no-renames','-z'])).stdout)]);
   const plan = [], conflicts = [];
   for (let i = 0; i + 1 < changed.length; i += 2) {
     const status = changed[i], file = changed[i + 1];
     try {
+      if (protectedSet.has(file) || (inner && !file.startsWith(inner + '/'))) throw new Error('原来有未提交改动或超出项目');
       const target = insideRoot(top, file);
       // --filters：按工作区的换行和过滤规则取旧内容，Windows 上不会因为 CRLF 全算冲突。
       const before = status === 'A' ? null : (await runGit(copy, ['cat-file', '--filters', `${base}:${file}`])).stdout;
-      const theirs = status === 'D' ? null : readFileOrNull(path.join(copy, file));
+      const theirs = status === 'D' ? null : readFileOrNull(insideRoot(copy, file));
       const ours = readFileOrNull(target);
       if (same(ours, theirs)) continue;
       const mode = theirs === null ? 0 : fs.statSync(path.join(copy, file)).mode;
-      if (same(ours, before)) plan.push({target, data: theirs, mode});
+      if (same(ours, before)) plan.push({file, target, ours, data: theirs, mode});
       else if (before && ours && theirs && [before, ours, theirs].every(isText)) {
         const merged = await mergeText(ours, before, theirs);
         if (merged === null) conflicts.push(file);
-        else plan.push({target, data: merged, mode});
+        else plan.push({file, target, ours, data: merged, mode});
       } else conflicts.push(file);
     } catch {
       conflicts.push(file);
     }
   }
   if (conflicts.length) return {merged: false, conflicts, files: 0, base};
-  for (const {target, data, mode} of plan) {
-    if (data === null) { fs.rmSync(target, {force: true}); continue; }
-    fs.mkdirSync(path.dirname(target), {recursive: true});
-    fs.writeFileSync(target, data);
-    if (mode & 0o111) fs.chmodSync(target, mode & 0o777);
+  // Recheck every input after all asynchronous merges, then publish with exclusive links.
+  // Keep the old file until the whole batch succeeds. Never truncate an existing inode.
+  const applied = [];
+  try {
+    for (const step of plan) {
+      const {file, target, ours} = step;
+      if (!same(readFileOrNull(insideRoot(top, file)), ours)) throw new Error('合回期间原件已改变');
+      fs.mkdirSync(path.dirname(target), {recursive:true});
+      step.temp = target + '.pinkie-' + crypto.randomUUID();
+      if (step.data !== null) fs.writeFileSync(step.temp, step.data, {flag:'wx', mode:step.mode & 0o777});
+    }
+    for (const step of plan) {
+      const {file, target, ours, data, temp} = step;
+      insideRoot(top, file);
+      applied.push(step);
+      if (ours !== null) {
+        fs.renameSync(target, temp + '.old');
+        step.backup = temp + '.old';
+        if (!same(readFileOrNull(step.backup), ours)) throw new Error('合回期间原件已改变');
+      }
+      if (data !== null) { fs.linkSync(temp, target); step.published = true; }
+    }
+  } catch (error) {
+    for (const step of applied.reverse()) {
+      try {
+        if (step.published && same(readFileOrNull(step.target), step.data)) fs.unlinkSync(step.target);
+        if (step.backup) {
+          fs.linkSync(step.backup, step.target);
+          fs.unlinkSync(step.backup);
+        }
+      } catch { /* An intervening edit wins. Keep the .old file for recovery. */ }
+    }
+    throw error;
+  } finally {
+    for (const step of plan) if (step.temp) fs.rmSync(step.temp, {force:true});
   }
+  for (const {backup} of plan) if (backup) fs.rmSync(backup, {force:true});
   return {merged: true, conflicts: [], files: plan.length, base: next};
 }
 
@@ -140,7 +184,10 @@ export class TaskCopies {
   async choose(lineage, parentKey, key, binding) {
     const shared = {path: binding.root, name: binding.name};
     const existing = this.record(key);
-    if (existing) return {path: existing.path, name: binding.name};
+    if (existing) {
+      if (existing.origin !== binding.root || !fs.existsSync(existing.path)) throw new Error('项目绑定已改变或副本已移除');
+      return {path: existing.path, name: binding.name};
+    }
     try {
       const parallel = await this.someoneElseWorking(lineage, parentKey, key, binding.root);
       this.claims.set(key, {parentKey, root: binding.root, at: this.now()});
@@ -150,7 +197,12 @@ export class TaskCopies {
       this.save(key, {...made, parentKey, createdAt: this.now()});
       return {path: made.path, name: binding.name};
     } catch (error) {
-      this.log(`开不出项目副本，和别的任务共用文件夹：${String(error?.message || error).slice(0, 200)}`);
+      this.claims.delete(key);
+      for (let dir = path.resolve(binding.root); ; dir = path.dirname(dir)) {
+        if (fs.existsSync(path.join(dir, '.git'))) throw error;
+        if (path.dirname(dir) === dir) break;
+      }
+      this.log('非 Git 项目沿用共享文件夹');
       return shared;
     }
   }
@@ -172,7 +224,11 @@ export class TaskCopies {
     const top = realPath(await text(origin, ['rev-parse', '--show-toplevel']));
     // 项目文件夹在仓库里的位置问 git 要；两个绝对路径相减，写法不一样时会算错。
     const inner = (await text(origin, ['rev-parse', '--show-prefix'])).replace(/\/$/, '');
-    await runGit(top, ['rev-parse', '--verify', 'HEAD']);
+    const head = await text(top, ['rev-parse', '--verify', 'HEAD']);
+    const dirty = names((await runGit(top, ['diff','--name-only','--no-renames','-z','HEAD'])).stdout);
+    // Older gateways run repository-provided setup for worktrees.create. Never opt into that implicitly.
+    if (fs.existsSync(path.join(top, '.openclaw', 'worktree-setup.sh')) || fs.existsSync(path.join(top, '.worktreeinclude')))
+      throw new Error('项目有工作树初始化脚本或私有文件清单，不自动创建副本');
     const untracked = names((await runGit(top, ['ls-files', '--others', '--exclude-standard', '-z'])).stdout)
       .filter(file => !file.endsWith('/') && fs.lstatSync(path.join(top, file), {throwIfNoEntry: false})?.isFile());
     const bytes = untracked.reduce((sum, file) => sum + fs.statSync(path.join(top, file)).size, 0);
@@ -185,17 +241,17 @@ export class TaskCopies {
       const stash = await text(top, ['-c', 'user.name=pinkie', '-c', 'user.email=pinkie@localhost', 'stash', 'create']);
       if (stash) await runGit(copy, ['stash', 'apply', stash]);
       for (const file of untracked) {
-        const target = path.join(copy, file);
+        const target = insideRoot(copy, file);
         fs.mkdirSync(path.dirname(target), {recursive: true});
-        fs.copyFileSync(path.join(top, file), target);
+        fs.copyFileSync(insideRoot(top, file), target, fs.constants.COPYFILE_EXCL);
       }
-      await runGit(copy, ['add', '-A']);
-      const base = await text(copy, ['write-tree']);
+      const base = await snapshot(copy, head);
+      const carried = names((await runGit(copy, ['diff','--name-only','--no-renames','-z',head,base])).stdout);
+      const protectedPaths = [...new Set([...dirty,...untracked,...carried])];
       // 记一个引用，git 清理时不会把开工时的快照回收掉。
       await runGit(copy, ['update-ref', `refs/pinkie/copies/${name}`, base]);
-      await runGit(copy, ['reset', '-q']);
       fs.mkdirSync(path.join(copy, inner), {recursive: true});
-      return {id: worktree.id, name, origin, top, copy, path: path.join(copy, inner), base};
+      return {id: worktree.id, name, origin, top, copy, inner, head, protectedPaths, path: path.join(copy, inner), base};
     } catch (error) {
       await this.rpc('worktrees.remove', {id: worktree.id, force: true}).catch(() => {});
       throw error;
@@ -206,7 +262,13 @@ export class TaskCopies {
   async prune(lineage) {
     for (const [key, record] of Object.entries(this.load())) {
       if (!record.mergedAt || record.pending || this.now() - record.mergedAt < KEEP_MERGED_MS || lineage.busy(key)) continue;
-      try { await this.rpc('worktrees.remove', {id: record.id}); this.save(key, null); }
+      try {
+        if (!record.head || await text(record.copy, ['rev-parse', 'HEAD']) !== record.head) continue;
+        if (await text(record.copy, ['status', '--porcelain', '--ignored'])) continue;
+        await this.rpc('worktrees.remove', {id: record.id});
+        this.save(key, null);
+        await runGit(record.top, ['update-ref', '-d', `refs/pinkie/copies/${record.name}`, record.base]);
+      }
       catch (error) { this.log(`旧副本没删掉：${String(error?.message || error).slice(0, 200)}`); }
     }
   }
@@ -246,7 +308,7 @@ export class TaskCopies {
       if (news.merged) lines.push(`${title}在项目副本里做的改动已经合回项目（${news.files} 个文件）。`);
       else if (news.failed) lines.push(`${title}没做完，它的改动还在副本 ${JSON.stringify(record.copy)}，没有进项目。`);
       else {
-        lines.push(`${title}的改动没能合回项目，项目文件一个都没动。` +
+        lines.push(`${title}的改动没能合回项目，请核对项目和副本。` +
           (news.conflicts?.length ? `对不上的文件：${news.conflicts.map(file => JSON.stringify(file)).join('、')}。` : `原因：${news.error}。`) +
           `副本在 ${JSON.stringify(record.copy)}：对照两边内容手工合并，并如实告诉用户。`);
       }
@@ -270,7 +332,7 @@ export function registerTaskCopies(api, {lineage, file}) {
   const copies = new TaskCopies({file, rpc,
     log: message => api.logger?.warn?.(`task-copies: ${message}`)});
   lineage.childFolder = (parentKey, key, binding) => copies.folderFor(lineage, parentKey, key, binding);
-  api.on?.('agent_end', (event, ctx) => { copies.finish(String(ctx?.sessionKey || ''), event?.success !== false); });
+  api.on?.('agent_end', (event, ctx) => { copies.finish(String(ctx?.sessionKey || ''), event?.success === true && !event?.aborted && !event?.error); });
   api.on?.('before_prompt_build', async (event, ctx) => {
     const key = String(ctx?.sessionKey || '');
     const added = copies.childNote(key) + await copies.parentNote(key, child => lineage.lineage()[child]?.title);

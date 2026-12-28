@@ -178,3 +178,49 @@ test('a folder that is not a git repository is shared as before', async t => {
   assert.equal(chosen.path, plain);
   assert.equal(calls.includes('worktrees.create'), false);
 });
+
+test('副本不会覆盖创建时就有的未提交文件、未跟踪文件，也不重置副本暂存区', async t => {
+  const {project, copies, start} = setup(t);
+  write(project,'a.txt','mine');
+  write(project,'note.txt','private draft');
+  await start(FIRST);
+  const {path: copy} = await start(SECOND);
+  write(copy,'a.txt','other');
+  write(copy,'note.txt','replacement');
+  git(copy,'add','a.txt');
+  write(copy,'new.txt','new');
+  await copies.finish(SECOND,true);
+  assert.equal(read(project,'a.txt'),'mine');
+  assert.equal(read(project,'note.txt'),'private draft');
+  assert.equal(git(copy,'show',':a.txt'),'other');
+  assert.equal(fs.existsSync(path.join(project,'new.txt')),false);
+});
+
+test('不会自动调用仓库的工作树初始化脚本', async t => {
+  const {project, copies, calls} = setup(t);
+  write(project,'.openclaw/worktree-setup.sh','exit 1');
+  await assert.rejects(copies.create(project), /初始化脚本/);
+  assert.ok(!calls.includes('worktrees.create'));
+});
+
+test('创建副本失败不会让并行任务写回 Git 工作区', async t => {
+  const {project, start} = setup(t);
+  await start(FIRST);
+  write(project, '.worktreeinclude', 'draft');
+  await assert.rejects(start(SECOND), /私有文件清单/);
+});
+
+test('过期副本里有新提交或新文件就不清理', async t => {
+  const {copies, start, running, lineage, calls} = setup(t);
+  await start(FIRST);
+  const {path: copy} = await start(SECOND);
+  await copies.finish(SECOND, true);
+  running.clear();
+  copies.now = () => Date.now() + 10 * 86400000;
+  write(copy, 'draft', 'mine');
+  await copies.prune(lineage);
+  git(copy, 'add', 'draft');
+  git(copy, 'commit', '-qm', 'mine');
+  await copies.prune(lineage);
+  assert.ok(!calls.includes('worktrees.remove'));
+});
