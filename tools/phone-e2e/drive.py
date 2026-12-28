@@ -195,7 +195,7 @@ def rooms_tour():
     time.sleep(3)
     clip = start_clip('04-rooms')
     say('new room')
-    wait('^# 港赛 ›$', '气泡上的子聊天标签', 60); time.sleep(1); shot('r1-main-link')
+    wait('^.港赛$', '回答里的子聊天链接', 60); time.sleep(1); shot('r1-main-link')
     press('.港赛'); wait('^‹ 主对话', '从正文链接进子聊天'); time.sleep(1); shot('r2-room')
     say_in_room('work slowly')
     # 等待提示只在前 5 秒；录屏时读一次界面就要好几秒，直接截图，录屏里看。
@@ -205,6 +205,7 @@ def rooms_tour():
         wait('正在落笔构思', '等待提示', 20)
     shot('r3-waiting')
     wait('做完了', '子聊天里出回答', 60); time.sleep(1); shot('r4-answered')
+    until(lambda: not has('停止'), '回答写完，停止键变回发送键', 90); shot('r4b-done')
     # 拖到一半又拖回去：还在子聊天里。
     touch('DOWN', 2, 1200)
     for x in (120, 300, 520):
@@ -220,7 +221,7 @@ def rooms_tour():
 
     clip = start_clip('05-two-rooms')
     say('homework room')
-    wait('^# 作业 ›$', '第二个子聊天', 60); press('# 作业 ›'); wait('^‹ 主对话', '从标签进子聊天')
+    wait('^.作业$', '第二个子聊天', 60); press('.作业'); wait('^‹ 主对话', '从链接进子聊天')
     say_in_room('work slowly'); to_main()
     drawer(); tap(row('港赛')); wait('^‹ 主对话', '进港赛'); say_in_room('work slowly'); to_main()
     drawer(); wait('^在干活$', '列表里看得出在干活'); shot('r7-two-working')
