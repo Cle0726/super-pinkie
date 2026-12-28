@@ -601,6 +601,8 @@ test('model-router: free/web/dot before subscription GPT priority, generous time
   assert.equal(defaultTimeoutForModel('claude-opus-5-5'), 180_000);
   assert.equal(defaultTimeoutForModel('gemini-4-neon'), 180_000);
   assert.equal(defaultTimeoutForModel('gemini-helium'), 180_000);
+  assert.equal(defaultTimeoutForModel('gemini-web-neon'), 95_000);
+  assert.equal(defaultTimeoutForModel('gemini-web-helium'), 95_000);
   assert.equal(defaultTimeoutForModel('gpt-image-2', true), 240_000);
   assert.equal(defaultTimeoutForModel('flow-veo-3.1-fast'), 240_000);
 
@@ -613,9 +615,13 @@ test('model-router: free/web/dot before subscription GPT priority, generous time
   assert.ok(gpt62.indexOf('qwen4-max') < gpt62.indexOf('gpt-6.1-terra'));
   assert.ok(gpt62.indexOf('gemini-web-helium') < gpt62.indexOf('gpt-6-sol'));
   const gemNeon = defaultFallbacksForModel('gemini-4-neon');
-  assert.equal(gemNeon[0], 'gemini-web-helium');
+  assert.equal(gemNeon[0], 'qwen4-max');
+  assert.ok(gemNeon.indexOf('gemini-web-helium') > 0 && gemNeon.indexOf('gemini-web-helium') < gemNeon.indexOf('gpt-6.3-astra'));
   assert.ok(gemNeon.indexOf('qwen4-max') < gemNeon.indexOf('gpt-6.3-astra'));
   assert.ok(gemNeon.indexOf('claude-opus-5-5') < gemNeon.indexOf('gpt-6.3-astra'));
+  const gemWebNeon = defaultFallbacksForModel('gemini-web-neon');
+  assert.equal(gemWebNeon[0], 'gemini-4-neon');
+  assert.ok(gemWebNeon.indexOf('qwen4-max') < gemWebNeon.indexOf('flash'));
   const opus = defaultFallbacksForModel('claude-opus-5-5');
   assert.ok(opus.indexOf('qwen4-max') < opus.indexOf('gpt-6.3-astra'));
   assert.ok(opus.indexOf('dot-gpt-6.3-astra') < opus.indexOf('gpt-6.3-astra'));
@@ -977,5 +983,82 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
   } finally {
     await app.close();
     await new Promise(r => mockNewApi.close(r));
+  }
+});
+
+test('model-router: Gemini Web canned Google error returned as HTTP 200 triggers seamless failover (JSON & SSE)', async () => {
+  const seen = [];
+  const mockUpstream = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    seen.push({model: body.model, stream: Boolean(body.stream)});
+
+    if (body.model === 'gemini-web-neon') {
+      if (body.stream) {
+        res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8'});
+        res.write('data: {"choices":[{"index":0,"delta":{"role":"assistant"}}]}\n\n');
+        res.write('data: {"choices":[{"index":0,"delta":{"content":"I encountered an error doing what you asked. Could you try again?"}}]}\n\n');
+        res.end('data: [DONE]\n\n');
+      } else {
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({
+          id: 'chatcmpl-canned',
+          choices: [{index: 0, message: {role: 'assistant', content: 'I encountered an error doing what you asked. Could you try again?'}}],
+        }));
+      }
+      return;
+    }
+    if (body.model === 'gemini-4-neon') {
+      if (body.stream) {
+        res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8'});
+        res.write('data: {"choices":[{"index":0,"delta":{"content":"REAL_GEMINI4_SSE"}}]}\n\n');
+        res.end('data: [DONE]\n\n');
+      } else {
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({id: 'chatcmpl-ok', choices: [{message: {role: 'assistant', content: 'REAL_GEMINI4_JSON'}}]}));
+      }
+      return;
+    }
+    res.writeHead(502, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({error: {message: 'unexpected model'}}));
+  });
+  await new Promise(r => mockUpstream.listen(0, '127.0.0.1', r));
+  const upPort = mockUpstream.address().port;
+
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  const router = createModelRouter({db, relayBase: `http://127.0.0.1:${upPort}`});
+  const fakeRelay = {members: async () => [], usage: async () => [], byDay: () => [{requests: 0, tokens: 0, cost: 0}], byModel: () => []};
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter: router});
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const port = app.server.address().port;
+
+  try {
+    // 1. 非流式假 200 Google 通用错误文案 -> 自动降级到 gemini-4-neon
+    const rJson = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-dev', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'gemini-web-neon', stream: false, messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(rJson.status, 200);
+    assert.equal(rJson.headers.get('x-pinkie-served-model'), 'gemini-4-neon');
+    assert.equal(rJson.headers.get('x-pinkie-failover'), '1');
+    assert.equal((await rJson.json()).choices[0].message.content, 'REAL_GEMINI4_JSON');
+
+    // 2. 流式 SSE 假 200 Google 通用错误文案 -> 同样识别并降级到 gemini-4-neon（清冷却后重新触发）
+    router.resetCooldowns();
+    const rSse = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-dev', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'gemini-web-neon', stream: true, messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(rSse.status, 200);
+    assert.equal(rSse.headers.get('x-pinkie-served-model'), 'gemini-4-neon');
+    assert.equal(rSse.headers.get('x-pinkie-failover'), '1');
+    assert.match(await rSse.text(), /REAL_GEMINI4_SSE/);
+  } finally {
+    await app.close();
+    await new Promise(r => mockUpstream.close(r));
   }
 });

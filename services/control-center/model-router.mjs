@@ -155,11 +155,11 @@ export const DEFAULT_MODEL_FALLBACKS = Object.freeze({
   'doubao-xiaodou': ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'hy4-flash', 'flash'],
   'doubao-xiaodou-think': ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'auto-reasoning', 'flash'],
 
-  // ── Gemini Web（网页额度优先；故障时平滑降级到同级账号/免费快模） ──
-  'gemini-web-neon': ['gemini-web-helium', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-3-flash-preview', 'qwen4-max', 'flash', 'deepseek-v4.1-flash'],
-  'gemini-web-hydrogen': ['gemini-web-helium', 'gemini-4-hydrogen', 'gemini-3-flash-preview', 'qwen4-max', 'flash'],
-  'gemini-web-helium': ['gemini-helium', 'gemini-3-flash-preview', 'qwen4-max', 'flash', 'hy4-flash'],
-  'gemini-web-argon': ['gemini-web-helium', 'gemini-3-flash-preview', 'qwen4-max', 'flash', 'hy4-flash'],
+  // ── Gemini Web（网页额度优先；故障或账号冷却时快速平滑降级到同级 Antigravity / 免费强模） ──
+  'gemini-web-neon': ['gemini-4-neon', 'gemini-web-helium', 'gemini-4-carbon', 'qwen4-max', 'glm-5.4', 'gemini-3-flash-preview', 'flash', 'deepseek-v4.1-flash'],
+  'gemini-web-hydrogen': ['gemini-4-hydrogen', 'gemini-helium', 'qwen4-max', 'glm-5.4', 'gemini-3-flash-preview', 'flash'],
+  'gemini-web-helium': ['gemini-helium', 'gemini-4-carbon', 'qwen4-max', 'glm-5.4', 'gemini-3-flash-preview', 'flash', 'hy4-flash'],
+  'gemini-web-argon': ['gemini-4-neon', 'gemini-helium', 'qwen4-max', 'glm-5.4', 'gemini-3-flash-preview', 'flash', 'hy4-flash'],
 
   // ── Pro 旗舰主力档（严格按：免费/限免 → Gemini Web / ChatGPT·Dot → 其他付费池 → 订阅 GPT 会员号最后） ──
   'gpt-6.2-sol': ['dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'gemini-web-helium', 'claude-sonnet-5-5', 'gemini-4-carbon', 'deepseek-v4-pro', 'gpt-6.1-terra', 'gpt-6-sol'],
@@ -192,9 +192,9 @@ export const DEFAULT_MODEL_FALLBACKS = Object.freeze({
   'gpt-6.3-astra': ['dot-gpt-6.3-astra', 'qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.2-sol', 'claude-opus-5-5', 'gemini-4-neon', 'claude-sonnet-5-5'],
   'dot-gpt-6.3-astra': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.2-sol', 'claude-opus-5-5', 'gemini-4-neon', 'claude-sonnet-5-5', 'gpt-6.3-astra'],
   'claude-opus-5-5': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.3-astra', 'gemini-4-neon', 'claude-sonnet-5-5', 'deepseek-v4-pro', 'gpt-6.3-astra'],
-  'gemini-4-neon': ['gemini-web-helium', 'qwen4-max', 'glm-5.4', 'dot-gpt-6.3-astra', 'claude-opus-5-5', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gpt-6.3-astra'],
-  'gemini-4-hydrogen': ['gemini-web-helium', 'qwen4-max', 'glm-5.4', 'gemini-4-neon', 'claude-opus-5-5', 'gemini-helium', 'gemini-4-carbon'],
-  'gemini-helium': ['gemini-web-helium', 'qwen4-max', 'glm-5.4', 'gemini-4-neon', 'gemini-4-hydrogen', 'claude-opus-5-5', 'gemini-4-carbon'],
+  'gemini-4-neon': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.3-astra', 'claude-opus-5-5', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gpt-6.3-astra'],
+  'gemini-4-hydrogen': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'gemini-4-neon', 'claude-opus-5-5', 'gemini-helium', 'gemini-4-carbon'],
+  'gemini-helium': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'gemini-4-neon', 'gemini-4-hydrogen', 'claude-opus-5-5', 'gemini-4-carbon'],
   'cue-manus': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.3-astra', 'claude-opus-5-5', 'claude-sonnet-5-5', 'deepseek-v4-pro'],
   'cue-agent': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.2-sol', 'claude-opus-5-5', 'claude-sonnet-5-5', 'deepseek-v4-pro'],
   'hark-agent': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'deepseek-v4-pro'],
@@ -243,6 +243,8 @@ const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 5
 export function defaultTimeoutForModel(model, isImagePath = false) {
   const m = String(model || '').toLowerCase();
   if (isImagePath || /image|banana|imagen|dall-e|flux|video|veo/i.test(m)) return 240_000;
+  // Gemini Web 正常大上下文响应在 20-80s；超过 95s 基本是上游卡死或死循环重试，需及时触发降级
+  if (/^gemini-web-/i.test(m)) return 95_000;
   if (/opus|6\.3-astra|6\.2-sol|gemini-4-(?:neon|hydrogen|carbon)|helium|dot-|cue-|muse-|hark-|aws-smart|qwen4-max|reasoning|397b|5\.4|step-5/i.test(m)) return 180_000;
   if (LIGHTWEIGHT_ALIAS_MODELS.has(m) || /flash|mini|lite|nano|fast|1\.5b|1\.7b|9b|20b|26b|30b|spark|kado|auto$|minimax-m3$/i.test(m)) return 90_000;
   return 120_000;
@@ -358,23 +360,42 @@ function forwardHeaders(reqHeaders) {
   return out;
 }
 
+// 上游网页桥（如 Gemini Web）偶发把后端报错文案当成正常 HTTP 200 正文吐出，识别后按假 200 故障无缝降级
+const CANNED_UPSTREAM_ERROR_RE = /^\s*(?:I encountered an error doing what you asked\.?\s*(?:Could you try again\??)?|Something went wrong(?: and I couldn't|[\s,!.]+please try again)[^.\n]*\.?|There was an error generating a response\.?|An error occurred while generating[^.\n]*\.?|I'?m sorry,?\s*I encountered an error[^.\n]*\.?)\s*$/i;
+
+function isCannedUpstreamErrorText(text) {
+  const s = String(text || '').trim();
+  return s.length > 0 && s.length <= 240 && CANNED_UPSTREAM_ERROR_RE.test(s);
+}
+
 function looksLikeErrorPayload(text) {
   const s = String(text || '').trim();
   if (!s) return false;
   if (s.startsWith('{')) {
-    try { const j = JSON.parse(s); return Boolean(j?.error); } catch {}
+    try {
+      const j = JSON.parse(s);
+      if (j?.error) return true;
+      const msgContent = j?.choices?.[0]?.message?.content;
+      if (typeof msgContent === 'string' && isCannedUpstreamErrorText(msgContent)) return true;
+    } catch {}
   }
   if (/^event:\s*error\b/m.test(s)) return true;
+  let sseContent = '';
+  let sawSseData = false;
   for (const line of s.split(/\r?\n/)) {
     if (!line.startsWith('data:')) continue;
     const payload = line.slice(5).trim();
     if (!payload || payload === '[DONE]' || !payload.startsWith('{')) continue;
+    sawSseData = true;
     try {
       const j = JSON.parse(payload);
       if (j?.error && !j?.choices && !j?.content) return true;
       if (j?.type === 'error' || j?.type === 'response.failed') return true;
+      const d = j?.choices?.[0]?.delta?.content;
+      if (typeof d === 'string') sseContent += d;
     } catch {}
   }
+  if (sawSseData && isCannedUpstreamErrorText(sseContent)) return true;
   return false;
 }
 
