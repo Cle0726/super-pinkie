@@ -173,6 +173,7 @@ jobs:
       - name: Upload WebKit UI proof
         uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: mac-release-ui-proof
           path: mac-ui-proof
@@ -195,9 +196,10 @@ jobs:
           old_zip="super-pinkie-macos-${OLD_TAG#v}.zip"
           cached="$cache_dir/$old_zip"
           if [[ ! -s "$cached" ]]; then
-            tmp_dl="$root/$old_zip.part"
-            gh release download "$OLD_TAG" -R "$GITHUB_REPOSITORY" -p "$old_zip" -O "$tmp_dl"
-            mv "$tmp_dl" "$cached"
+            tmp_dir="$root/dl"
+            mkdir -p -- "$tmp_dir"
+            gh release download "$OLD_TAG" -R "$GITHUB_REPOSITORY" -p "$old_zip" -D "$tmp_dir"
+            mv "$tmp_dir/$old_zip" "$cached"
           fi
           cp "$cached" "$root/$old_zip"
           unset GH_TOKEN
