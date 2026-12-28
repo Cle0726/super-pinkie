@@ -123,6 +123,17 @@ async function metrics(cdp) {
   return Object.fromEntries(list.filter((m) => METRICS.includes(m.name)).map((m) => [m.name, m.value]));
 }
 
+const sources = new Map();
+function snippet(file, line, column) {
+  if (!/\.(js|mjs)$/.test(file)) return '';
+  if (!sources.has(file)) {
+    const full = [path.join(controlUiDir, file), path.join(controlUiDir, 'assets', file)].find((f) => fs.existsSync(f));
+    sources.set(file, full ? fs.readFileSync(full, 'utf8').split('\n') : null);
+  }
+  const text = sources.get(file)?.[line];
+  return text ? text.slice(Math.max(0, column - 90), column + 150) : '';
+}
+
 function summarizeProfile(profile) {
   const self = new Map();
   const byId = new Map(profile.nodes.map((n) => [n.id, n]));
@@ -139,6 +150,7 @@ function summarizeProfile(profile) {
   const parent = new Map();
   for (const n of profile.nodes) for (const c of n.children || []) parent.set(c, n.id);
   const callers = new Map();
+  const where = new Map();
   for (let i = 0; i < (profile.samples || []).length; i += 1) {
     const node = byId.get(profile.samples[i]);
     if (!node || !/^(get scrollHeight|getBoundingClientRect|querySelectorAll|querySelector|getPointAtLength|closest|checkVisibility|get offsetParent|get offsetHeight|get clientHeight)$/.test(node.callFrame.functionName)) continue;
@@ -147,6 +159,7 @@ function summarizeProfile(profile) {
     const at = up ? `${up.callFrame.url.split('?')[0].split('/').pop()}:${up.callFrame.lineNumber + 1}:${up.callFrame.columnNumber + 1} ${up.callFrame.functionName || '(anon)'}` : '?';
     const key = `${node.callFrame.functionName} <- ${at}`;
     callers.set(key, (callers.get(key) || 0) + (deltas[i] || 0));
+    if (up) where.set(key, snippet(up.callFrame.url.split('?')[0].split('/').pop(), up.callFrame.lineNumber, up.callFrame.columnNumber));
   }
   const files = new Map();
   for (const [key, us] of self) {
@@ -154,7 +167,8 @@ function summarizeProfile(profile) {
     files.set(file, (files.get(file) || 0) + us);
   }
   const top = (map, n) => [...map].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, us]) => `${(us / 1000).toFixed(0)}ms ${k}`);
-  return {files: top(files, 14), functions: top(self, 25), callers: top(callers, 14)};
+  return {files: top(files, 14), functions: top(self, 25), callers: [...callers].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, us]) => ({ms: Math.round(us / 1000), at: k, code: where.get(k) || ''})),
+    hot: [...self].filter(([k]) => /\.m?js:\d+ /.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, us]) => { const n = profile.nodes.find((node) => { const c = node.callFrame; return c.url && `${c.url.split('?')[0].split('/').pop()}:${c.lineNumber + 1} ${c.functionName || '(anon)'}` === k; }); return {ms: Math.round(us / 1000), at: k, code: n ? snippet(k.split(':')[0], n.callFrame.lineNumber, n.callFrame.columnNumber) : ''}; })};
 }
 
 async function measure(page, cdp, name, seconds, during) {
