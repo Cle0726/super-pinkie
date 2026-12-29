@@ -343,6 +343,7 @@ const KNOWN_VISION_BLIND = new Set([
   'spark-x2.6',
   'ling-3.1-flash',
   'mimo-v2.6-flash',
+  '豆包',
   '@cf/zai-org/glm-4.7-flash',
   '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
   '@cf/qwen/qwen3-30b-a3b-fp8',

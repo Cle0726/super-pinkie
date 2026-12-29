@@ -1358,7 +1358,7 @@ test('model-router: image request on text-only small model seamlessly rescues to
     assert.equal(rKnown.headers.get('x-pinkie-served-model'), 'hy4-flash');
     assert.ok(!seen.some(s => s.model === 'qwen3-32b'), 'KNOWN_VISION_BLIND model must be skipped in 0ms on image turn');
 
-    // 5. 中文模型名（如 豆包）写入自定义响应头时不触发 ERR_INVALID_CHAR 500
+    // 5. 中文模型名（如 豆包）带图时 0ms 切到 hy4-flash，且非 ASCII 模型名写入自定义响应头时不触发 ERR_INVALID_CHAR 500
     seen.length = 0;
     const rZh = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: 'POST',
@@ -1367,6 +1367,17 @@ test('model-router: image request on text-only small model seamlessly rescues to
     });
     assert.equal(rZh.status, 200);
     assert.equal(decodeURIComponent(rZh.headers.get('x-pinkie-requested-model') || ''), '豆包');
+    assert.equal(rZh.headers.get('x-pinkie-served-model'), 'hy4-flash');
+    assert.ok(!seen.some(s => s.model === '豆包'), 'vision-blind 豆包 must be skipped on image turn');
+
+    seen.length = 0;
+    const rZhText = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: '豆包', stream: false, messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(rZhText.status, 200);
+    assert.equal(decodeURIComponent(rZhText.headers.get('x-pinkie-served-model') || ''), '豆包');
 
     // 6. 纯文本请求照常直达原模型 text-only-flash，零影响
     seen.length = 0;
