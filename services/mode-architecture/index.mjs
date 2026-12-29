@@ -44,7 +44,7 @@ import {sessionHintBlock, noteCompaction} from './session-hints.mjs';
 import {designDirectionBlock} from './design-directions.mjs';
 import {ensureManualLimits, repairStoredModelNames} from './config-floor.mjs';
 import {createDeskTool, deskHintBlock} from './desk.mjs';
-import {createCuaComputerTool} from './computer-tool.mjs';
+import {createCuaComputerTool, startupControlProfile} from './computer-tool.mjs';
 export {createCuaComputerTool};
 import {WORK_KINDS, WORK_ROLES, waitingSection, WORK_ROLE_LABELS, artifactPaths, classifyWorkKind, clipToolOutput, toolResultText, evidenceGaps, hasEvidenceBackedReview, independentViews, isViewRole, isWorkKind, kindLabel, kindPlanSection, kindRoles, legacyKinds, milestoneCheck, refineKinds, roleFromLabel, tierName, truncatedFinal, workRoleGate, workRoleTask, workStages} from './work-kinds.mjs';
 import {BackgroundJobs, rememberKinds, runningBackgroundJobs, softenWaitNudge} from './background-jobs.mjs';
@@ -56,6 +56,7 @@ import {cleanReplyText, sanitizeAssistantMessage} from './reply-hygiene.mjs';
 import {APP_GUIDE_RULES} from './app-guide.mjs';
 import {registerModelSync} from './model-sync.mjs';
 import {createModelCapabilityTool, registerModelSetup} from './model-setup.mjs'; import {officialBase, registerOfficialService} from './official-service.mjs'; import {registerAboutYou} from './about-you-sync.mjs'; import {registerTrust} from './trust.mjs';
+import {transfers} from './file-transfer.mjs';
 import {registerAppBrowserLifecycle} from './app-browser.mjs';
 import {createFileDelivery} from './file-delivery.mjs';
 import {PLAN_CONTROL_MARK, PlanContinuationState, RichStore, registerRichRuntime} from './rich-runtime.mjs';
@@ -631,6 +632,7 @@ export default {
     // 飞书 / 微信会话不显示实时思考（用户 11-16）；网页保持。网关起来后补一遍，之后每条聊天软件消息再补。
     const channelReasoning = createChannelReasoningGuard(api);
     api.on('gateway_start', () => { setTimeout(() => { channelReasoning.sweep().catch(() => {}); }, 8000).unref?.(); });
+    api.on('gateway_start', () => { architecture.controlProfile = startupControlProfile(); });
     const appBrowserTool = registerAppBrowserLifecycle(api);
     toolApi.registerTool?.(ctx => (isMetreTurnLocked(null, ctx) ? null : appBrowserTool(ctx)), {name: 'app_browser'});
     toolApi.registerTool?.(ctx => (isMetreTurnLocked(null, ctx) ? null : metreWording(createPinkieSearchTool(), ctx?.sessionKey)), {name: 'pinkie_search'});
@@ -744,7 +746,8 @@ export default {
     // 输入框上方「后台工作」小面板读的就是这一份：子代理、独立解答与批评、后台命令。
     registerWorkGateway(toolApi, {reasoning, architecture, background});
     const modelSync = registerModelSync(toolApi);
-    const trust = registerTrust(toolApi, {file: path.join(pinkieStateRoot(), 'trust.json'), rpc: (...args) => gatewayAccess.rpc(...args), managed: (key, full) => Boolean(key) && !key.startsWith('agent:unrestricted:') && (!key.startsWith('agent:metre:') || full) && !isInternalExecutionSession(key), lessDefault: process.env.PINKIE_BROWSER_DESK === '1'}); const modelSetup = registerModelSetup(toolApi, modelSync); officialService = registerOfficialService(toolApi, modelSetup, {work: {settled: record => trust.settle(record), trusted: () => trust.full, access: gatewayAccess, sharedDir: pinkieStateRoot(), isBusy: key => architecture.activityFor(key).parentRunning}});
+    const trust = registerTrust(toolApi, {file: path.join(pinkieStateRoot(), 'trust.json'), rpc: (...args) => gatewayAccess.rpc(...args), managed: (key, full) => Boolean(key) && !key.startsWith('agent:unrestricted:') && (!key.startsWith('agent:metre:') || full) && !isInternalExecutionSession(key), lessDefault: process.env.PINKIE_BROWSER_DESK === '1'}); const modelSetup = registerModelSetup(toolApi, modelSync); officialService = registerOfficialService(toolApi, modelSetup, {work: {settled: record => trust.settle(record), trusted: () => trust.full, access: {...gatewayAccess, fileManager: sessionManager}, sharedDir: pinkieStateRoot(), isBusy: key => architecture.activityFor(key).parentRunning}});
+    transfers.bind(fileDelivery,sessionManager,trust);
     architecture.phoneMemory = officialService?.phoneMemory || null;
     toolApi.registerTool?.((ctx) => (isMetreTurnLocked(null, ctx) ? null : createModelCapabilityTool(modelSetup, ctx)), {name: 'pinkie_model_capability'});
     registerRichRuntime(toolApi, {cli: resolveGatewayCliEntry()});
@@ -763,7 +766,7 @@ export default {
     sharePluginState(integrity, 'integrity', ['runs']);
     sharePluginState(architecture, 'architecture', ['lastUserPrompts', 'active', 'lastRuns', 'recentCompaction', 'pendingByParent', 'parentByChild', 'lastChildEventAt', 'liveParentRuns', 'lastParentEventAt']);
     sharePluginState(reasoning, 'reasoning', ['completed', 'independent', 'controllers']);
-    sharePluginState(fileDelivery, 'fileDelivery', ['active', 'finals']);
+    sharePluginState(fileDelivery, 'fileDelivery', ['active', 'finals','transferTasks']);
     // 聊天里那张失败卡：这一轮为什么没成、换哪个模型能接着用。
     api.registerGatewayMethod('pinkie.model.failure', ({params, respond}) => {
       try {

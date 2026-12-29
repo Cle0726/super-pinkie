@@ -1,0 +1,42 @@
+<!doctype html><meta charset="utf-8"><title>Parallel workspace</title>
+<style>
+body{margin:0;font:15px system-ui;color:#162c40;background:#f1f6ff}
+section,input,canvas,#divider,#area,output{position:absolute;left:20px;touch-action:none;user-select:none}
+section{width:340px;background:#b3c5e9;line-height:34px}
+span{display:inline-block;width:145px;background:#3765ad;color:white;text-align:center;margin-right:8px}
+#slider{top:65px;width:316px}#divider{left:147px;top:110px;background:navy;width:10px;height:32px}
+canvas{top:165px;background:white}#field{top:330px}#area{top:330px;left:225px;background:white;padding:10px}
+output{top:380px;width:490px;overflow-wrap:anywhere}
+</style>
+<section id="cards" style="top:12px"><span id="a" draggable="true">A</span><span id="b">B</span></section>
+<input id="slider" type="range" value="20"><section style="top:110px">Split pane</section><div id="divider"></div>
+<canvas id="draw" width="340" height="94"></canvas><section id="track" style="top:270px">Timeline</section>
+<input id="field" aria-label="Notes"><div id="area">Wheel / menu</div><output id="report"></output>
+<script>
+const $=id=>document.getElementById(id),ctx=$('draw').getContext('2d');
+let hot=0,menu=0,wheel=0;
+function show(){
+  $('report').textContent='sort='+$('cards').textContent+';slider='+$('slider').value+';divider='+$('divider').offsetLeft+
+  ';canvas='+ctx.getImageData(100,65,1,1).data[3]+';timeline='+$('track').dataset.position+';text='+$('field').value+
+  ';shortcut='+hot+';right='+menu+';wheel='+wheel+';';
+}
+$('b').ondragover=e=>e.preventDefault();
+$('b').ondrop=e=>{e.preventDefault();if(e.isTrusted&&e.dataTransfer.getData('text/plain')==='A')$('cards').append($('a'));show()};
+$('slider').oninput=show;
+for(const id of ['divider','draw','track']){
+  const el=$(id);
+  el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);ctx.beginPath();ctx.lineWidth=6;ctx.moveTo(e.offsetX,e.offsetY)};
+  el.onpointermove=e=>{
+    if(!e.isTrusted||e.buttons!==1||!el.hasPointerCapture(e.pointerId))return;
+    if(id==='divider')el.style.left=e.clientX+'px';
+    if(id==='draw'&&e.shiftKey){ctx.lineTo(e.offsetX,e.offsetY);ctx.stroke()}
+    if(id==='track'&&e.ctrlKey){el.dataset.position=e.clientX;el.style.width=(e.clientX-20)+'px'}
+    show();
+  };
+}
+$('field').oninput=show;
+$('field').onkeydown=e=>{if(e.isTrusted&&e.ctrlKey&&e.key==='a'){hot++;show();e.preventDefault()}};
+$('area').oncontextmenu=e=>{e.preventDefault();if(e.isTrusted&&e.altKey)menu++;show()};
+$('area').onwheel=e=>{if(e.isTrusted)wheel+=e.deltaY;show()};
+show();
+</script>

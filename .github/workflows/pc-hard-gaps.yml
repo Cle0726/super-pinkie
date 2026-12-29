@@ -1,0 +1,47 @@
+name: PC hard skipped regressions
+on:
+  push:
+    branches: [feat/pc-hard-ops]
+    paths: ['.github/workflows/pc-hard-gaps.yml']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      PINKIE_PC_DUET: '1'
+      OPENCLAW_GATEWAY_PORT: '1'
+      PINKIE_GATEWAY_PORT: '1'
+      OPENCLAW_GATEWAY_URL: ws://127.0.0.1:1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Prepare isolated fixture
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_ACTIONS -cne 'true') { throw 'Actions only' }
+          $dir = Join-Path $env:RUNNER_TEMP 'duet-sdk'
+          New-Item -ItemType Directory -Path $dir,proof | Out-Null
+          Set-Content -Encoding ascii -Path "$dir/package.json" -Value '{}'
+          "PINKIE_PARALLEL_TEST_ROOT=$dir/package.json" >> $env:GITHUB_ENV
+          "OPENCLAW_HOME=$dir/home" >> $env:GITHUB_ENV
+          "OPENCLAW_STATE_DIR=$dir/state" >> $env:GITHUB_ENV
+          "PINKIE_STATE_ROOT=$dir/state" >> $env:GITHUB_ENV
+          node tools/live-driver/install.mjs $dir --with-photon
+      - name: Run four previously skipped tests
+        env:
+          DUET_LONG_HUD: '1'
+          DUET_COMPILE_HUD: '1'
+        run: |
+          node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=1 --test-reporter=tap --test-name-pattern='real Windows worker|offscreen HUD' tests/parallel-final-check.test.mjs tests/parallel-hud.test.mjs | Tee-Object -FilePath proof/gaps.txt
+          if ($LASTEXITCODE -ne 0 -or !(Select-String -Path proof/gaps.txt -Pattern '^# pass 4$')) { throw 'Expected four passing tests' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skipped-regressions
+          path: proof/

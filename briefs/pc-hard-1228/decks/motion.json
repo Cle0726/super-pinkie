@@ -1,0 +1,294 @@
+{
+ "height": 540,
+ "pages": [
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 256,
+   "warnings": [],
+   "effects": [
+    {
+     "effect": 10,
+     "id": 3,
+     "trigger": 1
+    },
+    {
+     "effect": 10,
+     "id": 4,
+     "trigger": 3
+    },
+    {
+     "effect": 22,
+     "id": 5,
+     "trigger": 2
+    }
+   ],
+   "notes": "单击显示标题。太阳随后淡入，地平线同步出现。",
+   "frame": "7FE69E77C33476C99FF04D83F229DEA669E6C417329E7686628942E0DB7A9B1D",
+   "page": 1,
+   "master": "Office 主题​​",
+   "interactive": [],
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "label",
+     "type": 17,
+     "x": 58,
+     "y": 45,
+     "w": 760,
+     "h": 53,
+     "rotation": 0,
+     "z": 1,
+     "text": "光线实验     /     01",
+     "size": 19
+    },
+    {
+     "id": 3,
+     "name": "title",
+     "type": 17,
+     "x": 54,
+     "y": 122,
+     "w": 855,
+     "h": 85,
+     "rotation": 0,
+     "z": 2,
+     "text": "日出前，光先抵达山顶",
+     "size": 39
+    },
+    {
+     "id": 4,
+     "name": "!!sun",
+     "type": 1,
+     "x": 116,
+     "y": 342,
+     "w": 106,
+     "h": 106,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "!!horizon",
+     "type": 1,
+     "x": 54,
+     "y": 403,
+     "w": 852,
+     "h": 6,
+     "rotation": 0,
+     "z": 4,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  },
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 257,
+   "warnings": [],
+   "effects": [],
+   "notes": "从上一页切入，观察太阳的位置变化。",
+   "frame": "4997FECBA6C7BB848043618EA344A54CF1C2C3748E53EFE858D5A60D847A0224",
+   "page": 2,
+   "master": "Office 主题​​",
+   "interactive": [],
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "label",
+     "type": 17,
+     "x": 58,
+     "y": 45,
+     "w": 760,
+     "h": 53,
+     "rotation": 0,
+     "z": 1,
+     "text": "光线实验     /     02",
+     "size": 19
+    },
+    {
+     "id": 3,
+     "name": "title",
+     "type": 17,
+     "x": 54,
+     "y": 122,
+     "w": 855,
+     "h": 85,
+     "rotation": 0,
+     "z": 2,
+     "text": "太阳升起，阴影缩短",
+     "size": 39
+    },
+    {
+     "id": 4,
+     "name": "!!sun",
+     "type": 1,
+     "x": 700,
+     "y": 221,
+     "w": 106,
+     "h": 106,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "!!horizon",
+     "type": 1,
+     "x": 54,
+     "y": 403,
+     "w": 852,
+     "h": 6,
+     "rotation": 0,
+     "z": 4,
+     "text": ""
+    }
+   ],
+   "transition": 3954
+  }
+ ],
+ "ok": true,
+ "width": 960,
+ "steps": [
+  {
+   "step": 1,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 2,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 1,
+   "op": "text"
+  },
+  {
+   "step": 3,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 2,
+   "op": "text"
+  },
+  {
+   "step": 4,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 3,
+   "op": "shape"
+  },
+  {
+   "step": 5,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 4,
+   "op": "shape"
+  },
+  {
+   "step": 6,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 4,
+   "op": "animate"
+  },
+  {
+   "step": 7,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 4,
+   "op": "animate"
+  },
+  {
+   "step": 8,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 4,
+   "op": "animate"
+  },
+  {
+   "step": 9,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 4,
+   "op": "notes"
+  },
+  {
+   "step": 10,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "duplicate"
+  },
+  {
+   "step": 11,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "set"
+  },
+  {
+   "step": 12,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "set"
+  },
+  {
+   "step": 13,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "set"
+  },
+  {
+   "step": 14,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "transition"
+  },
+  {
+   "step": 15,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "notes"
+  }
+ ],
+ "engine": "PowerPoint",
+ "action": "ppt",
+ "created": true,
+ "verified": true,
+ "saveStamp": "45663:1798510558946.9316:1798510558946.9316",
+ "previewPage": 2,
+ "previewPages": [
+  2
+ ],
+ "previews": [
+  "motion.pages\\slide-1.png",
+  "motion.pages\\slide-2.png"
+ ]
+}

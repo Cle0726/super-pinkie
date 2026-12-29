@@ -616,3 +616,101 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         }
     }
 }
+
+/// Shared by the App toolbar and the separate WebKit test host. It does not blink.
+final class BrowserActivityIndicator: NSStackView {
+    private let dot = NSView(frame: .zero)
+    private let label = NSTextField(labelWithString: "碧琪正在使用浏览器")
+    init() {
+        super.init(frame: .zero)
+        orientation = .horizontal
+        alignment = .centerY
+        spacing = 5
+        translatesAutoresizingMaskIntoConstraints = false
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        dot.wantsLayer = true
+        dot.layer?.cornerRadius = 3
+        label.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        label.lineBreakMode = .byTruncatingTail
+        addArrangedSubview(dot)
+        addArrangedSubview(label)
+        NSLayoutConstraint.activate([dot.widthAnchor.constraint(equalToConstant: 6), dot.heightAnchor.constraint(equalToConstant: 6)])
+        setNight(false)
+        isHidden = true
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    func setNight(_ dark: Bool) {
+        let accent = dark ? NSColor(srgbRed: 1, green: 0.61, blue: 0.77, alpha: 1)
+            : NSColor(srgbRed: 0.82, green: 0.33, blue: 0.57, alpha: 1)
+        dot.layer?.backgroundColor = accent.cgColor
+        label.textColor = accent
+    }
+}
+/// WebKit hands simulated pointer input to a page only while it considers the
+/// page's window active, and it reads that from `isKeyWindow`. When the user is
+/// working in another app the floating browser's window is not key, so an agent
+/// hover or drag reached the page as nothing at all (0 mouse moves). For the
+/// length of an agent gesture this lets that one window answer "key" to WebKit,
+/// without ordering it front, taking keyboard focus or touching other windows,
+/// then hands the real state back.
+enum BrowserAgentActivation {
+    private typealias KeyGetter = @convention(c) (NSWindow, Selector) -> Bool
+    private static var forced = Set<ObjectIdentifier>()
+    private static var releases: [ObjectIdentifier: DispatchWorkItem] = [:]
+    private static var original: KeyGetter?
+    private static func install() -> Bool {
+        if original != nil { return true }
+        let selector = #selector(getter: NSWindow.isKeyWindow)
+        guard let method = class_getInstanceMethod(NSWindow.self, selector) else { return false }
+        let real = unsafeBitCast(method_getImplementation(method), to: KeyGetter.self)
+        original = real
+        let replacement: @convention(block) (NSWindow) -> Bool = { window in
+            forced.contains(ObjectIdentifier(window)) || real(window, selector)
+        }
+        method_setImplementation(method, imp_implementationWithBlock(replacement))
+        return true
+    }
+    /// Keeps `window` active for WebKit until `linger` after the latest call,
+    /// so a hover still holds when the next step of a batch arrives.
+    static func hold(_ window: NSWindow, linger: TimeInterval = 1.5) {
+        guard Thread.isMainThread, install(), let real = original else { return }
+        let id = ObjectIdentifier(window)
+        releases[id]?.cancel()
+        if !forced.contains(id) {
+            if real(window, #selector(getter: NSWindow.isKeyWindow)) { return }
+            forced.insert(id)
+            // WebKit re-reads isKeyWindow when its window posts this.
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        }
+        let release = DispatchWorkItem { [weak window] in
+            releases[id] = nil
+            guard forced.remove(id) != nil, let window else { return }
+            NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        }
+        releases[id] = release
+        DispatchQueue.main.asyncAfter(deadline: .now() + linger, execute: release)
+    }
+    /// The user took over: give the window its real state back at once.
+    static func releaseAll() {
+        for (_, release) in releases { release.cancel(); release.perform() }
+    }
+    static var isHolding: Bool { !forced.isEmpty }
+}
+private final class BrowserFeedbackView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+enum BrowserClickFeedback {
+    static func show(in browser: WKWebView, x: Double, y: Double) {
+        guard !browser.subviews.contains(where: { $0 is BrowserAgentPointer && !$0.isHidden }) else { return }
+        guard !PinkieMotion.reduce,
+              x.isFinite, y.isFinite else { return }
+        let spot = BrowserFeedbackView(frame: NSRect(x: x - 12, y: Double(browser.bounds.height) - y - 12, width: 24, height: 24))
+        spot.wantsLayer = true
+        spot.layer?.cornerRadius = 12
+        spot.layer?.backgroundColor = NSColor(srgbRed: 0.88, green: 0.40, blue: 0.63, alpha: 0.18).cgColor
+        spot.layer?.borderWidth = 1
+        spot.layer?.borderColor = NSColor(srgbRed: 0.88, green: 0.40, blue: 0.63, alpha: 0.28).cgColor
+        browser.addSubview(spot)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { spot.removeFromSuperview() }
+    }
+}

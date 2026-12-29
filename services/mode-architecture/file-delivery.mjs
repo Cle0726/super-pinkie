@@ -1,4 +1,5 @@
 import {PREVIEW_FILES, PREVIEW_TEXT} from './artifact-inspect.mjs';
+import {cancelled,rememberTransfer,revokeTransfer} from './file-transfer.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -152,6 +153,7 @@ export class FileDeliveryTracker {
     this.now = now;
     this.finalTtlMs = Math.min(FINAL_TTL_MS, Math.max(1, finalTtlMs));
     this.active = new Map();
+    this.transferTasks = new Map();
     this.generationByTurn = new WeakMap();
     this.nextGeneration = 0;
     // Only reply hashes survive agent_end, so one reply is recorded once. No
@@ -185,12 +187,29 @@ export class FileDeliveryTracker {
     const control = INTERNAL_CONTROL.test(String(event.prompt ?? event.content ?? ''));
     const agent = String(bound.ctx.agentId || /^agent:([^:]+):/.exec(key)?.[1] || '');
     const automatic = Boolean(ctx.jobId || event.jobId || (ctx.trigger && !['user', 'manual'].includes(ctx.trigger)));
-    const userOrigin = MODES.has(agent) && !INTERNAL_SESSION.test(key) && !automatic && !control;
+    const transferOnly = agent==='unrestricted'||agent==='phone'&&key==='agent:phone:pinkie-phone';
+    const userOrigin = (MODES.has(agent)||transferOnly) && !INTERNAL_SESSION.test(key) && !automatic && !control;
     if (!record || record.generation !== bound.generation || record.startedAt !== turn.startedAt) {
-      this.clear(key);
+      this.clear(key,true);
       record = {sessionKey: key, sessionId: String(ctx.sessionId || event.sessionId || ''), startedAt: turn.startedAt, generation: bound.generation,
-        userOrigin, paths: new Set(), runIds: new Set(), allowedRuns: new Set(), continuations: new Set()};
+        userOrigin, transferOnly, paths: new Set(), runIds: new Set(), allowedRuns: new Set(), continuations: new Set()};
       this.active.set(key, record);
+    }
+    if(userOrigin && event.provenance?.kind!=='inter_session' && cancelled(event.content ?? event.body ?? event.prompt)){
+      revokeTransfer(this.transferTasks,record);
+    }
+    // First hook can have a run id but no text. Bind only the first actual
+    // inbound text and its metadata, never a later model/tool transcript.
+    if (userOrigin && record.userOrigin && !record.attachments && event.provenance?.kind !== 'inter_session') {
+      const raw=event.content ?? event.body ?? event.prompt;
+      const text=typeof raw==='string'?raw.trim():'';
+      if (text || event.attachments?.length || event.mediaPaths?.length || event.MediaPaths?.length) {
+        record.transferText=text;
+        record.attachments=new Set([...(Array.isArray(event.attachments)?event.attachments:[]),
+          ...(Array.isArray(event.mediaPaths)?event.mediaPaths:[]),...(Array.isArray(event.MediaPaths)?event.MediaPaths:[])]
+          .map(a=>typeof a==='string'?a:a?.path||a?.filePath).filter(s=>typeof s==='string'&&path.isAbsolute(s)));
+        rememberTransfer(this.transferTasks,record,bound.ctx.workspaceDir);
+      }
     }
     const runId = String(ctx.runId || event.runId || turn.runId || '');
     if (!runId) return;
@@ -202,19 +221,19 @@ export class FileDeliveryTracker {
     else if (automatic || control || !MODES.has(agent)) record.allowedRuns.delete(runId);
   }
 
-  record(event = {}, ctx = {}) {
+  record(event = {}, ctx = {}, transfer = false) {
     const bound = this.binding(event, ctx);
     if (!bound?.turn) return null;
     const record = this.active.get(bound.sessionKey);
     const runId = String(ctx.runId || event.runId || event.message?.runId || bound.turn.runId || '');
-    if (!record?.userOrigin || record.generation !== bound.generation || record.startedAt !== bound.turn.startedAt || !runId || !record.allowedRuns.has(runId)) return null;
+    if ((!transfer&&record?.transferOnly)||!record?.userOrigin || record.generation !== bound.generation || record.startedAt !== bound.turn.startedAt || !runId || !record.allowedRuns.has(runId)) return null;
     if (record.sessionId && [ctx.sessionId, event.sessionId].some(value => value && value !== record.sessionId)) return null;
     if ((ctx.jobId || event.jobId || (ctx.trigger && !['user', 'manual'].includes(ctx.trigger))) && !record.continuations.has(runId)) return null;
     return {record, bound, runId};
   }
 
   afterTool(event = {}, ctx = {}) {
-    const current = this.record(event, ctx);
+    const current = this.record(event, ctx, true);
     if (!current) return;
     const {record, bound} = current;
     const latest = this.supervisor.integrity?.runs.get(bound.sessionKey)?.tools?.at(-1);
@@ -223,7 +242,19 @@ export class FileDeliveryTracker {
     const params = event.params && typeof event.params === 'object' ? event.params : {};
     const values = [];
     const cwd = String(params.cwd || params.workdir || bound.ctx.workspaceDir || '');
-    if (['write', 'edit', 'apply_patch'].includes(name)) {
+    if (name === 'computer') {
+      const details=event.result?.details;
+      const output=params.outputFile;
+      if(!details?.saveStamp||!(details.saveState==='changed'||details.created===true&&details.verified===true)||
+          typeof output!=='string'||!bound.ctx.workspaceDir)return;
+      const full=path.resolve(bound.ctx.workspaceDir,output);
+      if(!inside(bound.ctx.workspaceDir,full))return;
+      try{
+        const stat=fs.statSync(full);
+        if(details.saveStamp!==[stat.size,stat.mtimeMs,stat.ctimeMs].join(':'))return;
+        values.push(full);
+      }catch{return;}
+    } else if (['write', 'edit', 'apply_patch'].includes(name)) {
       for (const key of ['path', 'file_path', 'filePath', 'target', 'destination', 'dest', 'outputPath', 'output_path']) {
         if (typeof params[key] === 'string') values.push(params[key]);
       }
@@ -319,13 +350,15 @@ export class FileDeliveryTracker {
     return ended;
   }
 
-  clear(key) {
+  clear(key,keepTask=false) {
+    if (!keepTask) { if(key)this.transferTasks.delete(key);else this.transferTasks.clear(); }
     if (!key) { this.active.clear(); this.finals.clear(); return; }
     this.active.delete(key);
     for (const [runId, final] of this.finals) if (final.sessionKey === key) this.finals.delete(runId);
   }
 
   sessionEnded(event = {}, ctx = {}) {
+    this.transferTasks.delete(ctx.sessionKey||event.sessionKey);
     for (const [key, record] of this.active) if (sameSession(record, event, ctx)) this.active.delete(key);
     for (const [runId, final] of this.finals) if (sameSession(final, event, ctx)) this.finals.delete(runId);
   }

@@ -4,6 +4,7 @@
 //   POST   /devices                 登记这台设备 → 它专用的模型密钥 key 和连接凭证 link_token（都只返回这一次）
 //   DELETE /devices/{id}            下线：停用密钥、注销登录、断开连接
 //   DELETE /self                    这台设备自己退出登录（用 link_token）
+//   POST   /build                   这台设备用的是哪一版（用 link_token），只记录，见 builds.mjs
 //   POST   /events                  电脑发一条提醒（任务完成、等你确认）        ┐ 用 link_token
 //   GET    /events?after=0          手机按序号取提醒                              ┘
 //   GET    /membership             会员档位和这周用量；POST /membership/redeem 用兑换码（见 membership.mjs；都也接受 link_token）
@@ -20,6 +21,7 @@ import crypto from 'node:crypto';
 import {createRequire} from 'node:module';
 import {DatabaseSync} from 'node:sqlite';
 import {pathToFileURL} from 'node:url';
+import {createBuilds} from './builds.mjs';
 import {createMembership} from './membership.mjs';
 import {OPEN, TEXT, BINARY, CLOSE, MAX_FRAME, encode, decode, safeCode, safeReason} from '../mode-architecture/phone-link-protocol.mjs';
 
@@ -94,6 +96,7 @@ export function createRelay({base, fetchImpl = globalThis.fetch, now = Date.now}
 
 export function createLinkServer({store, relay, admin = null, aboutKey = process.env.ABOUT_KEY || '', WebSocketServer, now = Date.now, perMinute = 120, pingMs = 30_000, slowest = SLOWEST, log = console.log}) {
   const {s} = store;
+  const builds = createBuilds({db: store.db, now});
   // 没配管理员令牌就没有会员功能，其他照常。
   const membership = admin && createMembership({db: store.db, HttpError, now, request: (route, init) => relay.request(admin.token, route, {...init, userId: admin.userId})});
   const hosts = new Map();   // 电脑编号 → {ws, userId, phones: Map<路号, ws>, next}
@@ -154,7 +157,7 @@ export function createLinkServer({store, relay, admin = null, aboutKey = process
   }
 
   function forgetDevice(userId, id) {
-    s.drop.run(userId, id); s.dropEvents.run(userId, id);
+    s.drop.run(userId, id); s.dropEvents.run(userId, id); builds.forget(id);
     dropHost(id, 4001, 'device removed');
     for (const host of hosts.values()) for (const phone of host.phones.values()) if (phone.deviceId === id) phone.close(4001, 'device removed');
   }
@@ -185,6 +188,11 @@ export function createLinkServer({store, relay, admin = null, aboutKey = process
     if (at === 'GET /health') { store.db.prepare('SELECT 1').get(); return {ok: true, hosts: hosts.size}; }
     throttle(`ip:${ipOf(req)}`, perMinute * 4);
     if (at === 'DELETE /self') { const device = linkDevice(req); forgetDevice(device.user_id, device.id); return {ok: true}; }
+    if (at === 'POST /build') {
+      const device = linkDevice(req);
+      throttle(`build:${device.id}`, 10);
+      return builds.record(device, await readBody(req));
+    }
     if (at === 'POST /events') {
       const device = linkDevice(req);
       if (!HOSTS.has(device.platform)) throw new HttpError(403, 'NOT_HOST', '只有电脑可以发提醒。');

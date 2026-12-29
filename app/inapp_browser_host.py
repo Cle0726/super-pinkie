@@ -39,7 +39,7 @@ from urllib.parse import urlsplit
 NAV_ACTIONS = {"open", "back", "forward", "reload", "show_file"}
 DOM_ACTIONS = {"snapshot", "locate", "read", "click", "type", "select", "press", "scroll"}
 POINTER_ACTIONS = {"move", "hover", "drag", "set_slider"}
-OBSERVE_AFTER = {"click", "type", "select", "press", "scroll", "move", "hover", "drag", "set_slider"}
+OBSERVE_AFTER = {"upload", "click", "type", "select", "press", "scroll", "move", "hover", "drag", "set_slider"}
 HOME_URL = "pinkie://start"
 SEARCH_URL = "https://www.bing.com/search?q="
 # WebView2 errors that mean "the network path is broken" rather than "the
@@ -326,6 +326,7 @@ class BrowserApp:
         form.ResizeEnd += lambda *_: self._save_window_soon()
         self.save_timer: Optional[threading.Timer] = None
         self.login_timer: Optional[threading.Timer] = None
+        self.login_lock = threading.Lock()
         if not args.hidden or args.restore:
             self._ensure_legacy_tabs()
 
@@ -709,6 +710,8 @@ class BrowserApp:
     def _wire_tab(self, tab: Tab) -> None:
         core = tab.view.CoreWebView2
         tab.core = core
+        from inapp_browser_download import wire
+        wire(tab, core)
         settings = core.Settings
         settings.IsStatusBarEnabled = True
         settings.AreDevToolsEnabled = not tab.desk
@@ -730,7 +733,7 @@ class BrowserApp:
                     tab.desk.dialog = True
 
             core.PermissionRequested += permission
-            core.DownloadStarting += cancel_external
+
             if hasattr(core, "LaunchingExternalUriScheme"):
                 core.LaunchingExternalUriScheme += cancel_external
             core.ScriptDialogOpening += dialog
@@ -785,10 +788,10 @@ class BrowserApp:
             self._sync_chrome()
 
         def new_window(sender, args):
-            if tab.desk:
+            if tab.desk or getattr(tab, "download", {}).get("state") == "waiting":
                 args.Handled = True
                 uri = str(args.Uri or "")
-                if uri.startswith(("http://", "https://")) and not tab.desk.stopped:
+                if uri.startswith(("http://", "https://")) and (not tab.desk or not tab.desk.stopped):
                     core.Navigate(uri)
                 return
             deferral = args.GetDeferral()
@@ -980,7 +983,7 @@ class BrowserApp:
     # person signed in once and expects to stay signed in, so those cookies get
     # a real expiry; everything else already lives in the profile folder.
     def _keep_logins_soon(self) -> None:
-        if self.login_timer:
+        if self.user_closed or self.login_timer:
             return
         self.login_timer = threading.Timer(4, self._keep_logins)
         self.login_timer.daemon = True
@@ -990,14 +993,36 @@ class BrowserApp:
         tabs = [*self.tabs, *self.desk.tabs.values()]
         return next((tab.core for tab in tabs if tab.core is not None), None)
 
-    def _keep_logins(self) -> None:
-        self.login_timer = None
+    def _keep_logins(self, *, final=False) -> None:
+        # Both callers are worker threads. Never wait for this lock on the UI
+        # thread: the pending read itself needs the UI thread to complete.
+        with self.login_lock:
+            if not final and self.user_closed:
+                return
+            if final and self.login_timer:
+                self.login_timer.cancel()
+            self.login_timer = None
+            self._save_logins()
+
+    def _save_logins(self) -> None:
         try:
             core = self._on_ui(self._any_core)
             if core is None:
                 return
-            call = lambda method, data: self._await(self._on_ui(lambda: core.CallDevToolsProtocolMethodAsync(method, json.dumps(data))), 2)  # noqa: E731
-            fresh = lasting_cookies(json.loads(str(call("Storage.getCookies", {}) or "{}")).get("cookies") or [], time.time())
+            def call(method, data):
+                return self._await(self._on_ui(lambda: core.CallDevToolsProtocolMethodAsync(method, json.dumps(data))), 2)
+
+            try:
+                snapshot = call("Storage.getCookies", {})
+            except Exception:
+                # A background task can close its temporary tab during this read.
+                # Only re-read through a surviving view of the same profile.
+                replacement = self._on_ui(self._any_core)
+                if replacement is None or replacement is core:
+                    raise
+                core = replacement
+                snapshot = call("Storage.getCookies", {})
+            fresh = lasting_cookies(json.loads(str(snapshot or "{}")).get("cookies") or [], time.time())
             if fresh:
                 call("Storage.setCookies", {"cookies": fresh})
         except Exception as error:  # noqa: BLE001
@@ -1073,7 +1098,7 @@ class BrowserApp:
             try:
                 self.desk.stop()
                 self._on_ui(self._save_window)
-                self._keep_logins()
+                self._keep_logins(final=True)
                 self._finish_browser()
             except Exception:  # noqa: BLE001
                 pass
@@ -1157,6 +1182,12 @@ class BrowserApp:
         tab = self._ready_tab(deadline)
         if not self._on_ui(lambda: self.form.Visible):
             raise RuntimeError("请先用 open 打开 App 浏览器。")
+        if action == "download":
+            from inapp_browser_download import download
+            return download(self, tab, body, deadline)
+        if action == "upload":
+            from inapp_browser_upload import upload
+            return upload(self, tab, body, deadline)
         if action == "eval":
             url = self._on_ui(lambda: tab.url)
             if not local_page(url):
@@ -1311,7 +1342,7 @@ class BrowserApp:
         return str(self._await(task, max(0.5, deadline - time.monotonic())) or "")
 
     def _run_control(self, tab: Tab, params: Dict[str, Any], deadline: float) -> Dict[str, Any]:
-        if tab.desk:
+        if tab.desk or params.get("fileAudit") or params.get("fileSubmit"):
             return self.desk.control(tab, params, deadline)
         if not self.control_js:
             raise RuntimeError("浏览器控制脚本缺失，请重新安装。")
@@ -1381,6 +1412,7 @@ class BrowserApp:
     def _pointer(self, tab: Tab, action: str, body: Dict[str, Any], deadline: float) -> Dict[str, Any]:
         operation = {"move": "move", "hover": "hover", "drag": "drag", "set_slider": "set_slider"}.get(action, "click")
         params = dict(body)
+        identity = (tab.core, tab.nav_id, tab.desk)
         params.update({"action": "pointer-plan", "operation": operation})
         has_target = any(body.get(k) for k in ("ref", "selector", "name", "role"))
         if not tab.desk and not has_target and body.get("x") is not None and body.get("y") is not None and action in ("click", "move", "hover"):
@@ -1407,17 +1439,8 @@ class BrowserApp:
         to = plan.get("to") or {}
         if "x" not in to:
             raise RuntimeError("拖拽终点无效。")
-        self._show_pointer(tab, x, y, "drag", rect, "拖动")
-        self._mouse(tab, "mouseMoved", x, y, deadline)
-        self._mouse(tab, "mousePressed", x, y, deadline)
-        steps = 12
-        for i in range(1, steps + 1):
-            px, py = x + (to["x"] - x) * i / steps, y + (to["y"] - y) * i / steps
-            self._mouse(tab, "mouseMoved", px, py, deadline, "left")
-            if i % 3 == 0:
-                self._show_pointer(tab, px, py, "drag", None, "拖动")
-            time.sleep(0.01)
-        self._mouse(tab, "mouseReleased", to["x"], to["y"], deadline)
+        from inapp_browser_gestures import drag
+        drag(self, tab, body, plan, deadline, identity)
         if action == "set_slider":
             slider = plan.get("slider") or {}
             check = self._run_control(tab, {"action": "slider-value", "ref": plan.get("ref")}, deadline).get("slider") or {}

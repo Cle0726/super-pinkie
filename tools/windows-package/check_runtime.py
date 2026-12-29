@@ -53,7 +53,15 @@ def plugin_imports():
 def source_problems():
     problems = []
     listed = setup_copy_list()
-    for name in sorted(plugin_imports()):
+    for module in ("file-transfer.mjs", "file-copy.ps1", "file-dialog.ps1", "FileDialog.cs", "desktop-files.mjs",):
+        if module not in listed:
+            problems.append(f"missing transfer module: {module}")
+    if not (ROOT / "app/inapp_browser_download.py").is_file():
+        problems.append("missing download handler")
+    if not (ROOT / "app/inapp_browser_upload.py").is_file():
+        problems.append("missing WebView2 upload handler")
+    # PowerShell compiles the adjacent C# worker at runtime, outside JS imports.
+    for name in sorted(plugin_imports() | {"PathDrag.cs", "WindowCapture.cs"}):
         if not plugin_source(name).exists():
             problems.append(f"mode plugin imports {name}, which does not exist")
         elif not name.startswith("vendor/") and name not in listed:
@@ -94,6 +102,10 @@ def migrated_core_problems(openclaw):
 
 def package_problems(package):
     package = Path(package)
+    for base in (package, package / "_internal"):
+        for relative in ("tools/live-driver", "tools/pc-parallel", "tools/pc-window-card", "tests/fixtures"):
+            if (base / relative).exists():
+                return [f"test-only directory in Windows package: {relative}"]
     roots = [p.parent for p in package.rglob("node_modules/openclaw/openclaw.mjs")]
     if not roots:
         return [f"no bundled OpenClaw under {package}"]

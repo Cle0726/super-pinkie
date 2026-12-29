@@ -283,7 +283,7 @@ final class BrowserDesk {
         }
         tab.record(paused ? "已暂停" : "已交还")
     }
-    private static let names = ["open":"打开网页","type":"填写","click":"点击","press":"按键","read":"阅读","snapshot":"观察",
+    private static let names = ["download":"下载","upload":"上传","open":"打开网页","type":"填写","click":"点击","press":"按键","read":"阅读","snapshot":"观察",
         "screenshot":"截图","select":"选择","scroll":"滚动","wait":"等待","drag":"拖动","hover":"悬停","locate":"定位",
         "back":"后退","forward":"前进","reload":"刷新","show_file":"预览文件","move":"移动","set_slider":"滑杆","status":"检查状态"]
     func route(_ body:DeskData, completion:@escaping DeskReply) -> Bool {

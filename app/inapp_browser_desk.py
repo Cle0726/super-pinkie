@@ -11,11 +11,11 @@ from collections import deque
 from pathlib import Path
 from urllib.parse import urlsplit
 
-LABELS = dict(open="打开网页", back="后退", forward="前进", reload="刷新", show_file="预览文件",
+LABELS = dict(download="下载", upload="上传", open="打开网页", back="后退", forward="前进", reload="刷新", show_file="预览文件",
               read="阅读", snapshot="观察", screenshot="截图", locate="定位", status="检查状态",
               click="点击", type="填写", select="选择", press="按键", scroll="滚动", wait="等待",
               move="移动", hover="悬停", drag="拖动", set_slider="滑杆", blank="新标签")
-WRITES = {"click", "type", "press", "select", "drag", "set_slider", "scroll", "move", "hover"}
+WRITES = {"download", "upload", "click", "type", "press", "select", "drag", "set_slider", "scroll", "move", "hover"}
 READS = {"snapshot", "read", "locate", "screenshot"}
 PAUSED = "网页已暂停或由本人接管，请等交还后重新观察。"
 
@@ -350,7 +350,10 @@ class BrowserDesk:
                 if task.engine == "chromium":
                     tab.url, tab.title = data.get("url", tab.url), data.get("title", tab.title)
                 task.record(LABELS[action] + "完成", tab.url)
-                data.update(info(tab))
+                meta = info(tab)
+                if action == "download":
+                    meta["taskState"] = meta.pop("state")
+                data.update(meta)
             else:
                 if task.failed:
                     reply["result"] = info(tab)
@@ -440,6 +443,12 @@ class BrowserDesk:
             if host._load_failed(tab, deadline):
                 raise RuntimeError("网页加载失败：" + tab.nav_error)
             result = {"open": True, "page": host._page(tab)}
+        elif action == "download":
+            from inapp_browser_download import download
+            return self.with_surface(tab, lambda: download(host, tab, body, deadline))
+        elif action == "upload":
+            from inapp_browser_upload import upload
+            return self.with_surface(tab, lambda: upload(host, tab, body, deadline))
         elif action == "screenshot":
             return self.with_surface(tab, lambda: host._screenshot(tab, body, deadline))
         elif action == "wait":
@@ -449,6 +458,9 @@ class BrowserDesk:
             task.cancelled.wait(ms / 1000)
             task.check()
             return {"waitedMs": ms}
+        elif body.get("independentInput"):
+            from inapp_browser_gestures import independent
+            result = self.with_surface(tab, lambda: independent(host, tab, body, deadline))
         elif action in ("move", "hover", "drag", "set_slider") or (action == "click" and (
                 body.get("input") == "native" or any(k in body for k in ("x", "button", "clickCount")))):
             result = self.with_surface(tab, lambda: host._pointer(tab, action, body, deadline))
