@@ -1,0 +1,93 @@
+name: Windows setup
+
+# Clicks through the double-click Windows setup on a real Windows desktop:
+# fresh install, reinstall over an older running copy, blocked after the persona
+# is changed, reinstall again, uninstall. See tools/windows-smoke/setup_probe.py.
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Published release to pack into a setup built from this ref"
+        default: v2.5.59
+      old_tag:
+        description: "Older release that is installed and running before the reinstall"
+        default: v2.5.56
+  workflow_call:
+    inputs:
+      candidate_artifact:
+        description: "Signed Windows packages from this workflow run"
+        type: string
+        required: true
+      old_tag:
+        type: string
+        default: v2.5.56
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+      OLD_TAG: ${{ inputs.old_tag || 'v2.5.56' }}
+      RELEASE: ${{ inputs.release || 'v2.5.59' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.20.0"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check pywinauto pillow psutil pywin32
+      - name: Download the release candidate
+        if: inputs.candidate_artifact != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.candidate_artifact }}
+          path: packages
+      - name: Build a setup from this ref around a published release
+        if: inputs.candidate_artifact == ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:RELEASE -R $env:GITHUB_REPOSITORY -p '*-portable.zip' -p latest.json -D packages
+          if ($LASTEXITCODE) { throw 'Published release unavailable' }
+          $version = $env:RELEASE.TrimStart('v')
+          python installer/windows/build_setup.py --portable (Get-Item packages/*-portable.zip).FullName `
+            --manifest packages/latest.json --out built --zip "packages/SuperPinkie-Setup-$version-win64.zip"
+          if ($LASTEXITCODE) { throw 'Windows setup build failed' }
+      - name: Download the older release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:OLD_TAG -R $env:GITHUB_REPOSITORY -p '*-portable.zip' -D old
+          if ($LASTEXITCODE) { throw 'Older release unavailable' }
+      - name: Install, reinstall, get blocked, repair and uninstall by clicking
+        shell: pwsh
+        run: |
+          python tools/windows-smoke/desktop_shot.py --prepare
+          $extra = if ('${{ inputs.candidate_artifact }}') { @('--expect-block') } else { @() }
+          python -u tools/windows-smoke/setup_probe.py --setup-zip (Get-Item packages/SuperPinkie-Setup-*-win64.zip).FullName `
+            --portable (Get-Item packages/*-portable.zip).FullName --old (Get-Item old/*-portable.zip).FullName --out setup-out @extra
+          if ($LASTEXITCODE) { throw 'Windows setup walk-through failed' }
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && !cancelled() }}
+        with:
+          name: windows-setup-shots
+          path: setup-out/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && !cancelled() }}
+        with:
+          name: windows-setup-receipt
+          path: setup-out/setup.json
+          if-no-files-found: error
+          retention-days: 14

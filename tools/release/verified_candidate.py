@@ -19,7 +19,7 @@ REQUIRED_JOBS = frozenset({
     "windows-smoke / smoke", "windows-legacy-smoke / smoke",
     "windows-in-place-update / probe", "windows-live-channel-update / probe",
     "ui-parity", "windows-data-migration", "macos-data-migration",
-    "windows-onefile-migration", "candidate-evidence",
+    "windows-onefile-migration", "windows-setup / setup", "candidate-evidence",
 })
 MACOS_OPTIONAL_JOBS = frozenset({
     "macos-release-package", "macos-data-migration", "ui-parity",
