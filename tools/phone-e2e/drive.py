@@ -1048,7 +1048,7 @@ wait('^电脑在线$', '离线走查后自动连回', 60); print('✓ 没连电�
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); time.sleep(2); shot('8-reopened'); print('✓ 重开 App 直接就能用')
 press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
-press('菜单'); press('退出登录', scroll=True); press('确认退出', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); print('✓ 退出登录')
+press('菜单'); press('退出登录', scroll=True); press('确认退出', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); time.sleep(1.5); shot('41-signed-out'); print('✓ 退出登录')
 if has('注册'):
     to_code_step('new@example.com'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')
     wait('^(电脑在线|正在连接电脑)$', '注册完自动登录', 90); time.sleep(2); shot('18-signup-done'); print('✓ 注册完直接进去')
