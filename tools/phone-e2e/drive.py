@@ -169,9 +169,12 @@ def say(words):
     press('发送')
 
 
+# 屏幕尺寸跟样张一样（390×844，小屏 360×780），左右对照才是同一把尺子。
+width = int(re.findall(r'(\d+)x\d+', adb('shell', 'wm', 'size'))[-1])
+points, tall = (360, 780) if COMPACT else (390, 844)
+adb('shell', 'wm', 'size', f'{width}x{round(width * tall / points)}')
+adb('shell', 'wm', 'density', str(round(width * 160 / points)))
 if COMPACT:
-    width = int(re.findall(r'(\d+)x\d+', adb('shell', 'wm', 'size'))[-1])
-    adb('shell', 'wm', 'density', str(round(width * 160 / 360)))
     adb('shell', 'settings', 'put', 'system', 'font_scale', '1.3')
 def say_in_room(words):
     # 子聊天里不能按 ESC：键盘没弹出时它等于返回，会退回主对话。
@@ -247,13 +250,13 @@ def rooms_tour():
     finish_clip(clip)
 
     clip = start_clip('06-list')
-    press('＋ 开一个子聊天'); wait('^名字$', '起名字'); time.sleep(1.5); shot('r10-naming')
-    type_in('名字', 'trip'); typed('trip'); press('开'); wait('^‹ 主对话', '建好直接进去'); time.sleep(1); shot('r11-created')
+    press('＋ 开一个子聊天'); wait('^名字$', '起名字'); time.sleep(1)
+    type_in('名字', 'trip'); typed('trip'); time.sleep(1); shot('r10-naming'); press('开'); wait('^‹ 主对话', '建好直接进去'); time.sleep(1); shot('r11-created')
     press('帮我理一下下一步'); wait('知道了', '点开场就发出去、有回答', 60); shot('r11b-opened')
     to_main(); drawer()
     press('搜索'); time.sleep(.8); type_in('搜索', 'trip'); typed('trip'); wait('^trip$', '搜得到'); shot('r12-search'); adb('shell', 'input', 'text', 'zzz'); wait('^没有找到$', '搜不到'); time.sleep(.8); shot('r12b-none'); press('取消'); time.sleep(.8)
     hold(row('trip')); wait('^改名$', '长按出操作'); shot('r13-actions')
-    press('改名'); time.sleep(.8); shot('r13b-rename'); key('KEYCODE_MOVE_END'); key('KEYCODE_DEL', 24); adb('shell', 'input', 'text', 'travel'); typed('travel'); press('保存')
+    press('改名'); time.sleep(.8); key('KEYCODE_MOVE_END'); key('KEYCODE_DEL', 24); adb('shell', 'input', 'text', 'travel'); typed('travel'); time.sleep(.8); shot('r13b-rename'); press('保存')
     row('travel'); print('✓ 改名')
     hold(row('travel')); press('归档'); wait('^已归档 1', '归档收在底部'); time.sleep(.8); shot('r14-archived')
     press('已归档 1.*'); time.sleep(1); shot('r14b-archived-open'); hold(row('travel')); press('恢复'); time.sleep(1.5); row('travel'); print('✓ 归档和恢复')
@@ -263,8 +266,6 @@ def rooms_tour():
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); wait('^电脑在线$', '关掉列表')
     finish_clip(clip)
-    adb('shell', 'cmd', 'overlay', 'enable', 'com.android.internal.systemui.navbar.threebutton', check=False)
-    time.sleep(3)
 
 
 adb('install', '-r', '-g', apk)
@@ -343,6 +344,15 @@ wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); sho
 rooms_tour()
 # 样张里剩下的状态：长名字、等确认、断线还能点进去看、手机直连。
 say('long room'); wait('^.关于下学期', '长名字子聊天的链接', 90); time.sleep(1); press('^.关于下学期.*'); wait('^‹ 主对话', '长名字子聊天'); time.sleep(1.5); shot('s1-long-empty')
+if COMPACT:
+    # 样张 ⑰⑱ 是正常字号的小屏，同一页再拍一张。换字号会重开界面，掉出子聊天就再进一次。
+    for scale, name in (('1.0', 's1b-long-empty'), ('1.3', '')):
+        adb('shell', 'settings', 'put', 'system', 'font_scale', scale); time.sleep(8)
+        if not any(label(n).startswith('‹ 主对话') for n in nodes()):
+            drawer(); tap(wait('^关于下学期', '长名字子聊天')); wait('^‹ 主对话', '回到长名字子聊天')
+        time.sleep(1.5)
+        if name:
+            shot(name)
 say_in_room('submit my work'); wait('等你点头', '子聊天里出确认卡', 90); time.sleep(2); shot('s2-card')
 to_main(); drawer(); time.sleep(6); shot('s3-waiting-row'); print('✓ 长名字和等确认')
 adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
@@ -356,9 +366,12 @@ drawer(); time.sleep(1); shot('s7-direct-panel'); print('✓ 手机直连')
 adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
 # 回来时还停在刚才那个子聊天，先退回主对话。
 wait('^‹ 主对话(?: · .*)?$', '服务器恢复后自己连回', 200); time.sleep(2); to_main()
-# 没做成：发出去马上退出来，名单上要看得到。没出现只记一笔，不让整轮红。
-drawer(); tap(row('港赛')); wait('^‹ 主对话', '进港赛'); say_in_room('break this'); to_main()
-drawer(); end = time.time() + 90
+# 没做成：让它开工、退出来，再从电脑那头停掉这一轮，名单上要看得到。没出现只记一笔，不让整轮红。
+drawer(); tap(row('港赛')); wait('^‹ 主对话', '进港赛'); say_in_room('work slowly'); to_main()
+time.sleep(4)
+with open(work / 'in', 'w') as pipe:
+    pipe.write('abort 港赛\n')
+drawer(); end = time.time() + 60
 while time.time() < end and not has('没做成'):
     time.sleep(3)
 time.sleep(1); shot('s8-failed-row'); print('✓ 没做成' if has('没做成') else '· 没做成没有出现')
@@ -370,6 +383,8 @@ for _ in range(4):
 time.sleep(1); shot('s10-many-end'); print('✓ 二十个以上')
 adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
 # 三键导航下从账号栏退出，必须回到登录页；进程和崩溃记录一并留下。
+adb('shell', 'cmd', 'overlay', 'enable', 'com.android.internal.systemui.navbar.threebutton', check=False)
+time.sleep(3)
 before = adb('shell', 'pidof', HOME.split('/')[0], check=False).strip()
 drawer(); press('studio'); press('退出登录', scroll=True); time.sleep(1); shot('r18-signout-ask')
 press('确认退出', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); time.sleep(2); shot('r19-signed-out')

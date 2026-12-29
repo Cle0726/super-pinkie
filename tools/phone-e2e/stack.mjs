@@ -89,11 +89,6 @@ const relayServer = http.createServer(async (req, res) => {
   if (at === 'POST /api/user/login') return ['studio', 'new@example.com'].includes(body.username) && body.password === PASSWORD ? reply({access_token: 'e2e-account-token-0123456789', user: {id: 1, username: 'studio'}}) : reply(null, 200, {success: false});
   if (at === 'POST /api/user/auth/logout') return reply(null);
   if (at === 'GET /v1/models') return reply([{id: 'deepseek-v4.1-flash'}]);
-  // 过一会儿才报错：手机先退出子聊天，名单上才看得到「没做成」。
-  if (at === 'POST /v1/chat/completions' && (body.messages || []).some(item => item.role === 'user' && JSON.stringify(item.content).includes('break this'))) {
-    await new Promise(resolve => setTimeout(resolve, 12_000));
-    return res.writeHead(500, {'content-type': 'application/json'}).end(JSON.stringify({error: {message: 'server error', type: 'server_error'}}));
-  }
   if (at === 'POST /v1/chat/completions') return await replyAsModel(body, res, answer);
   if (at === 'GET /api/usage/token/') return reply({user_quota: {total_available: 5_000_000}});
   // 会员用的订阅接口（管理员身份）：这个账号是 Plus，本周用了 86%，手机上能看到快用完的提示。
@@ -202,6 +197,10 @@ for await (const line of readline.createInterface({input: process.stdin})) {
       const pause = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000));
       service = 'down'; for (const socket of open) socket.destroy();
       await pause(Number(line.split(' ')[1])); service = 'starting'; await pause(10); service = 'up'; reply = {ok: true};
+    } else if (/^abort /.test(line)) {
+      // 停掉某个子聊天正在跑的那一轮。
+      const room = (await call('pinkie.rooms.list')).rooms.find(item => item.title === line.slice(6));
+      reply = await call('chat.abort', {sessionKey: room.key});
     } else reply = {error: 'unknown'};
   } catch (error) { reply = {error: String(error.message).slice(0, 500)}; }
   fs.writeFileSync(path.join(work, 'reply.tmp'), JSON.stringify(reply)); fs.renameSync(path.join(work, 'reply.tmp'), path.join(work, 'reply.json'));
