@@ -739,7 +739,9 @@ export default {
     toolApi.registerTool?.((ctx) => (isMetreTurnLocked(null, ctx) ? null : createModelCapabilityTool(modelSetup, ctx)), {name: 'pinkie_model_capability'});
     registerRichRuntime(toolApi, {cli: resolveGatewayCliEntry()});
     const workbench = registerWorkbench(toolApi);
-    registerPrFlow(toolApi, {scope: (params) => workbench.scope(params)}); // 新功能第 5 项 PR 一条龙（只在 Metre；引擎台用时再取）
+    registerPrFlow(toolApi, {scope: (params) => workbench.scope(params), autofix: { // 新功能第 5 项 PR 一条龙（只在 Metre；引擎台用时再取）；自动修在环境面板里开
+      file: path.join(pinkieStateRoot(), 'sessions', 'pr-autofix.json'), isBusy: key => architecture.activityFor(key).parentRunning, isLocked: key => metreLock.isLockedSession(key),
+      send: (sessionKey, message, idempotencyKey) => gatewayAccess.rpc('chat.send', {sessionKey, message, idempotencyKey, deliver: false})}});
     registerShellRun(toolApi, {stateRoot: pinkieStateRoot, openclawStateDir, config: () => runtimeConfig(api), configFile: openclawConfigPath, lock: metreLock, roleCardFor: key => architecture.roleCardForSession?.(key), activityFor: key => architecture.activityFor(key), boundRoot: key => boundProjectRoot(key, {stateRoot: pinkieStateRoot()}), rpc: (m, p) => gatewayAccess.rpc(m, p, {admin: true}), agentOf: agentFromSessionKey, log: e => api.logger?.warn?.(String(e?.message || e))}); // I6 聊天里 ! 跑命令
     const feedback = registerFeedback(toolApi, {root: resolveFeedbackRoot({stateRoot: process.env.PINKIE_STATE_ROOT || ''})});
     sharePluginState(watchdog, 'watchdog', ['failures', 'models', 'latestRuns', 'attempts', 'integrityAttempts', 'skipNextFailure', 'timers', 'gatewayBackoff', 'dispatching', 'generations', 'outcomes', 'dispatchFailures']);
