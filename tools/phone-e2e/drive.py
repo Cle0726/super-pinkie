@@ -154,6 +154,32 @@ def has(name):
 
 def press(name, **kw):
     tap(wait(f'^{name}$', f'按钮 {name}', **kw))
+    if name == '返回':
+        # 从账号栏进来的页面，返回后侧栏可能还开着，收起来再走下一步。
+        time.sleep(1)
+        for _ in range(3):
+            if not (menu_showing() or has('主对话')):
+                break
+            adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.2)
+
+
+MENU_OPEN = '^(?:本周用量(?:已用完)?|会员 ›|升级|每日早晚报(?: ›)?)$'
+
+
+def menu_showing():
+    return any(re.search(MENU_OPEN, label(n)) for n in nodes())
+
+
+def open_menu():
+    # 电脑端支持子聊天时，左上角打开的是会话侧栏，菜单从最底下的账号栏进；不支持时直接是菜单。
+    if menu_showing():
+        return
+    if not has('主对话'):
+        if not has('子聊天'):
+            press('菜单'); return
+        press('子聊天')
+    wait('^主对话$', '会话侧栏'); time.sleep(.8)
+    press('studio')
 
 
 def extra(what, steps):
@@ -164,7 +190,7 @@ def extra(what, steps):
         print(f'✗ 没拍到 {what}：{stop}', flush=True)
         for _ in range(4):
             seen = nodes()
-            if any(label(n) == '菜单' for n in seen) and any(re.search(r'让(?:碧琪| Pinkie )做点什么|和 Pinkie 聊聊…', label(n)) for n in seen):
+            if any(label(n) in ('菜单', '子聊天') for n in seen) and not any(label(n) == '主对话' for n in seen) and any(re.search(r'让(?:碧琪| Pinkie )做点什么|和 Pinkie 聊聊…', label(n)) for n in seen):
                 return
             adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
         launch(); wait('^菜单$', '回到首页', 90)
@@ -303,8 +329,8 @@ fill(ACCOUNT, 'studio'); fill('密码', 'e2e-password'); press('登录')
 wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); shot('2-home'); print('✓ 登录就连上了电脑，没有配对这一步')
 
 def menu():
-    press('菜单')
-    wait('^(?:本周用量(?:已用完)?|会员 ›)$', '菜单里的用量')
+    open_menu()
+    wait(MENU_OPEN, '菜单里的用量')
     time.sleep(1.2)
 
 
@@ -517,7 +543,7 @@ if not CARDS_ONLY:
 
 
 def todo_tour():
-    press('菜单'); wait('^(?:本周用量(?:已用完)?|会员 ›|记忆)$', '菜单打开'); time.sleep(.8)  # 等面板滑完再看有没有待办
+    open_menu(); wait(MENU_OPEN, '菜单打开'); time.sleep(.8)  # 等面板滑完再看有没有待办
     if not has('待办'):  # 还没有待办页的版本
         adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); return
     clip = start_clip('20-todos')
@@ -555,7 +581,7 @@ def todo_tour():
         print('✗ 下拉一次没缩回待办页'); shot('25-todos-pull-failed')
         adb('shell', 'input', 'swipe', '700', '230', '700', '2200', '900'); time.sleep(3)
     wait('^电脑在线$', '下拉缩回首页')
-    press('菜单'); press('待办'); wait('^Math homework$', '再进来还在'); time.sleep(1); press('返回'); time.sleep(1.5)
+    open_menu(); press('待办'); wait('^Math homework$', '再进来还在'); time.sleep(1); press('返回'); time.sleep(1.5)
     finish_clip(clip)
     print('✓ 待办：空、记、做完撤销、改删撤销、缩回')
 
@@ -976,7 +1002,7 @@ def ime_bar():
 def drop_keyboard():
     # 硬键盘的模拟器里，输入框一有焦点底下就挂一条输入法，返回键收不掉；开侧栏时 App 会让输入框丢焦点。
     if ime_bar():
-        press('菜单'); time.sleep(1.5)
+        press('(?:菜单|子聊天)'); time.sleep(1.5)
         adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
     print('输入法：', ime_state(), flush=True)
 
@@ -1229,7 +1255,7 @@ def newer_version():
 
 def plans_unreadable():
     launch(); wait('^电脑在线$', '重开 App', 90)
-    press('菜单'); time.sleep(2); press('(?:升级|会员 ›)'); wait('^重试$', '会员读不到', 40); time.sleep(1); shot('12-plans-fail')
+    open_menu(); time.sleep(2); press('(?:升级|会员 ›)'); wait('^重试$', '会员读不到', 40); time.sleep(1); shot('12-plans-fail')
     press('返回'); time.sleep(1.5)
 
 
@@ -1237,7 +1263,7 @@ extra('两台电脑', two_computers)
 extra('有新版本', lambda: flagged('newer', newer_version))
 extra('会员读不到', lambda: flagged('member-down', plans_unreadable))
 launch(); wait('^电脑在线$', '退出前回到首页', 90)
-press('菜单'); press('退出登录', scroll=True); press('确认退出', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); time.sleep(1.5); shot('41-signed-out'); print('✓ 退出登录')
+open_menu(); press('退出登录', scroll=True); press('确认退出', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); time.sleep(1.5); shot('41-signed-out'); print('✓ 退出登录')
 if has('注册'):
     to_code_step('new@example.com'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')
     wait('^(电脑在线|正在连接电脑)$', '注册完自动登录', 90); time.sleep(2); shot('18-signup-done'); print('✓ 注册完直接进去')
