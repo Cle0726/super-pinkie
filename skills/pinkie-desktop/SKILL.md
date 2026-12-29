@@ -1,0 +1,33 @@
+---
+disable-model-invocation: true
+name: pinkie-desktop
+description: 在 Windows 用 computer 批量编辑演示文稿副本，或完成需要停顿、修饰键、跨窗口的拖动。
+---
+
+先查 computer 的 control_profile。仅在列出对应动作时使用。优先软件接口，网页用 app_browser。操作可能已生效时只读核对，禁止重放。
+
+## 演示文稿
+
+`action=ppt`，`outputFile` 填工作区内全新文件名如 课程-v2.pptx。`arguments` 可填 `input_file`、`pdf:true`、`preview_page`，必填 `steps`。文件均用工作区根目录文件名。已有用户实例就停。例子如下。
+
+```json
+{"steps":[{"op":"slide"},{"op":"text","name":"标题","x":48,"y":40,"w":840,"h":72,"text":"研究设计","size":36},{"op":"inspect","page":1}]}
+```
+
+- 页码 page 从 1 起，省略指最后一页。用 inspect 查对象，id 填数字编号或唯一名称。尺寸单位为磅，默认 960×540。输入副本需继续编辑时，上次输出做 input_file，再换输出名。
+- 页用 slide、duplicate、delete、order(to)、layout(layout)、master(design)。文字用 placeholder(index)、text、set，可给 font、size、bold、color、align、after。shape(type) 可设 fill、rotation。picture、replace、media、theme 用 file。crop 用 left/top/right/bottom。
+- align、distribute、merge 用 ids 和 mode，group 用 ids，ungroup、remove、layer(mode) 用 id。connector 用 from、to。table 用 rows 二维数组。chart 或 data 用 type（柱 51、线 4、饼 5）、categories 和 series 如 `[{"name":"人次","values":[10,12]}]`。smartart 用 layout、labels。palette 用 colors。颜色写 #RRGGBB。
+- notes 用 text，link 用 HTTPS url。animate 用 id、effect（淡入 10）、trigger（单击 1、同时 2、之后 3）、order、duration。transition 用 effect（平滑 3954）和 duration 秒。其余枚举按 Office 接口。
+- 核对 steps 和 pages，检查每页 previews，修正溢出、重叠、偏移、小字和低对比。静态图看不到动画，另核 effects 与 transition。失败报 step，缺渲染要说明。
+
+## 多段拖动
+
+先用 window_path_view 传 pid、window_id、window_title 看客户区图。45 秒内用 window_path，坐标取该图物理像素。
+
+```json
+{"capture_id":"本次截图编号","path":[{"x":80,"y":90,"pause":450},{"x":180,"y":90,"ms":700,"pause":250},{"x":270,"y":180,"ms":650}],"keys":["Ctrl"],"button":"left"}
+```
+
+控件支持时指定 control，如 `{"id":"Zoom","pattern":"range","value":70}`。也可用 move、resize（value 和 second 为宽高）、rotate、scroll 或原生滑块 message。仅用户同意借前台才加 borrow:true。跨窗先分别取图，destination_id 填目标截图编号，目标点加 target:true。拖至边缘 pause 等滚动，末段放慢并留吸附时间。可加 highlight 等高亮、expect 核对落点，格式均为 `{"x":80,"y":90,"color":"#168054","tolerance":12}`。
+
+用户接管、弹窗、失焦立即停。changed 仅表示画面变化，检查结果后才能报成功。错拖后先确认应用当前的撤销项确实是刚才的拖动，再凭新图用 undo:true、borrow:true 请求一次撤销并复查。

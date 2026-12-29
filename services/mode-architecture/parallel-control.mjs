@@ -271,6 +271,14 @@ function planForIntent(prompt,platform) {
   const text=String(prompt || '').slice(-3000);
   if(/(?:不要|禁止|别|无需|不用|勿).{0,12}(?:查重|检查重复|合计|求和|统计数量)/.test(text))return;
   if (declinesControl(text) || /(?:不要|不用|禁止|无需|勿|别)(?:再|帮我|去|实际|真的)?(?:长按|拖动|拖拽|拖到)/.test(text)) return;
+  if(platform==='win32' && /PowerPoint|pptx?|幻灯片|演示文稿/i.test(text) &&
+      /做|制作|编排|生成|新建|修改|调整|换主题|改稿|修复|加动画|排版|导出/.test(text) &&
+      !/网页|网站|浏览器|如何|怎么|能否|只读|只看|禁止|不要|不用|别|只解释|在线文档|发送给/.test(text))
+    return {kind:'file',dedicated:true,hint:'【演示文稿】用 computer 的 ppt 批量编辑副本，outputFile 须全新。按页检查 objects、warnings 与预览，核对动画顺序和切换。'};
+  if(platform==='win32' && /框选|拖动|拖拽|拖到/.test(text) &&
+      /框选|跨窗|分隔条|时间轴|滑块|控制点|修饰键|多段|画布|资源管理器|按住.{0,8}(Ctrl|Shift|Alt)/i.test(text) &&
+      !/网页|网站|浏览器|只看|只读|如何|怎么|微信|QQ|密码|付款/.test(text))
+    return {kind:'desktop',dedicated:true,hint:'先用 window_path_view 取图，window_path 优先控件接口。只在用户同意时借前台，打断或未确认时停止并复查。'};
   if(/\.(?:csv|tsv|xlsx)\b|Excel 导出的 Unicode/i.test(text)&&
      !/https?:\/\/|网页|网站|官网|浏览器|在线表格|网盘|在线文档|发送给|只解释|如何|怎么|能否|禁止操作/.test(text)){
     const act=/移动整行|重排|移到.{0,40}(?:之前|之后|前面|后面)/.test(text)?'sheet_move':

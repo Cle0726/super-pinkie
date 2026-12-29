@@ -52,6 +52,7 @@ export async function presentation(params,workspace,signal,execute=run){
     const root=fs.realpathSync(workspace);
     const {input_file,steps,pdf=false,preview_page=1}=params.arguments||{};
     ensure(Array.isArray(steps)&&steps.length>0&&steps.length<=200 && JSON.stringify(steps).length<=512000,'每批提交 1–200 步。');
+    ensure(typeof pdf==='boolean' && Number.isInteger(preview_page) && preview_page>=1,'请核对 pdf 和预览页。');
     const output=local(root,params.outputFile,/\.pptx$/i);
     const stem=path.basename(output).slice(0,-5);
     const target=path.join(root,stem+'.pages');
@@ -75,6 +76,11 @@ export async function presentation(params,workspace,signal,execute=run){
     const batch=steps.map((s,i)=>{
       step=i+1;
       ensure(operations.includes(s?.op),'未知操作。');
+      if(s.page!==undefined)ensure(Number.isInteger(s.page)&&s.page>0,'页码从 1 起。');
+      if(['align','distribute','group','merge'].includes(s.op))
+        ensure(Array.isArray(s.ids)&&s.ids.length>=2&&new Set(s.ids).size===s.ids.length,'需要不同的对象编号。');
+      if(['remove','replace','set','crop','layer','ungroup','link','data','animate'].includes(s.op))
+        ensure(typeof s.id==='string'?Boolean(s.id.trim()):Number.isInteger(s.id)&&s.id>0,'请传对象编号或名称。');
       ensure(s.op!=='link'||(typeof s.url==='string' && /^https:\/\/[^\s]+$/i.test(s.url)),'只可设置 HTTPS 链接。');
       const file=Object.hasOwn(types,s.op)?copy(s.file,types[s.op]):undefined;
       return {...s,file};
@@ -83,7 +89,11 @@ export async function presentation(params,workspace,signal,execute=run){
     fs.writeFileSync(path.join(dir,'job.json'),JSON.stringify({input,steps:batch,pdf:pdf===true}));
     check();
     const receipt=await execute(dir,signal,end);
-    if(!receipt.ok)return receipt;
+    if(!receipt.ok){
+      const issue=receipt.error==='busy'||receipt.error==='user_instance'?'已有演示程序运行，为保护已打开的文件，本次停止。':
+        receipt.engine==='pptx'?'没有 PowerPoint 或 WPS，文件模式无法完成这一步。':receipt.error;
+      return {...receipt,error:issue};
+    }
     check();
     for(const [source,tmp] of copies)ensure(snapshot(source).equals(snapshot(tmp)),'来源文件已变化，停止交付。');
     const names=receipt.pages.map((_,i)=>'slide-'+(i+1)+'.png');
@@ -124,7 +134,7 @@ export async function presentation(params,workspace,signal,execute=run){
           throw e;
         }
       }
-      return {...receipt,action:'ppt',image,created:true,verified:true,saveStamp:[stat.size,stat.mtimeMs,stat.ctimeMs].join(':'),
+      return {...receipt,...(receipt.engine==='WPS'?{note:'未安装 PowerPoint，已用 WPS 接口。'}:{}),action:'ppt',image,created:true,verified:true,saveStamp:[stat.size,stat.mtimeMs,stat.ctimeMs].join(':'),
         previews:files.map(n=>path.join(stem+'.pages',n)),pdf:pdf?path.basename(pdfFile):undefined};
     }catch(e){
       for(const [f,ino] of links)if(fs.existsSync(f)&&fs.lstatSync(f).ino===ino)fs.unlinkSync(f);

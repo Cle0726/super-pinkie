@@ -53,9 +53,12 @@ def view(h):
 def drag(s,a,b,target=None,mods=(),interrupt=None,probe=None):
     def point(pt,ms,pause,dest):
         return dict(x=round(pt[0]),y=round(pt[1]),ms=ms,pause=pause,target=dest)
+    steps=[point(a,0,120,False)]
+    if probe:
+        steps.append(point(((a[0]+b[0])/2,(a[1]+b[1])/2),450,120,False))
+    steps.append(point(b,1250 if interrupt else 600,200,bool(target)))
     return invoke(dict(source=s,destination=target,borrow=True,keys=list(mods),expect=probe,
-        deadline=int(time.time()*1000)+12000,path=[point(a,0,120,False),
-        point(b,1250 if interrupt else 500,200,bool(target))]),interrupt)
+        deadline=int(time.time()*1000)+12000,path=steps),interrupt)
 
 def run(name,fn,n=10):
     results=[]
@@ -116,7 +119,10 @@ def web(group):
                     page.mouse.click(14,107)
                 if name in ("paint","signature"):
                     page.mouse.move(900,420)
-                    if not i: page.wait_for_timeout(2500)
+                    if not i:
+                        page.wait_for_timeout(2500)
+                        page.context.new_cdp_session(page).send("Page.stopLoading")
+                        page.wait_for_timeout(1500)
                 page.wait_for_timeout(3500 if name in ("paint","signature","divider") else 950)
                 h=locate()
                 s,img=view(h)
@@ -222,6 +228,11 @@ def explorer():
     other,out=folder(dst,win32api.GetSystemMetrics(0)//2)
     h,doc=folder(src,0)
     def trial(i,copy):
+        if copy:
+            name=f"sample-copy-{i}.txt"
+            for old in src.glob("sample*.txt"): old.unlink()
+            (src/name).write_text(f"signed test {i}")
+            time.sleep(1.2)
         # User-like activation of the test folder before taking a fresh frame.
         win32api.SetCursorPos((320,450))
         win32api.mouse_event(2,0,0)
@@ -235,12 +246,12 @@ def explorer():
         s,_=view(h)
         x,y=s["left"],s["top"]
         if copy:
+            assert len(items)==1 and not (dst/name).exists(), "precondition"
             t,_=view(other)
             a=(items[0].left+20-x,items[0].mid_point().y-y)
             r=drag(s,a,(t['width']-105,t['height']-100),t,[17])
-            name="sample0.txt"
             time.sleep(.65)
-            ok=(dst/name).exists() and (dst/name).read_text()=="signed test" and (src/name).exists()
+            ok=(dst/name).exists() and (src/name).exists() and (dst/name).read_text()==(src/name).read_text()==f"signed test {i}"
             if ok:
                 (dst/name).unlink()
                 time.sleep(1.2)

@@ -1,11 +1,11 @@
 ---
 name: pinkie-skill-library
-description: 碧琪自带的 161 个现成技能的目录（视频短片、动效、海报封面、小红书、logo 品牌、PPT、信息图、网页界面、GIF、排错、写计划……）。要做出一件成品、而系统这条消息没有给你配好技能时，先读这份目录挑最合适的一个。
+description: 碧琪自带的 164 个现成技能的目录（视频短片、动效、海报封面、小红书、logo 品牌、PPT、信息图、网页界面、GIF、排错、写计划……）。要做出一件成品、而系统这条消息没有给你配好技能时，先读这份目录挑最合适的一个。
 ---
 
 # 碧琪自带的现成技能
 
-前 5 个是碧琪自己的薄技能（底下是开源工具），其余来自社区开源项目（来源和许可证见每个文件夹里的 SOURCE.md、LICENSE，总表在 `../THIRD_PARTY_SKILLS.md`）。
+前 7 个由碧琪维护，其余来自社区开源项目（来源和许可证见每个文件夹里的 SOURCE.md、LICENSE，总表在 `../THIRD_PARTY_SKILLS.md`）。
 它们不在系统技能清单里，免得把清单挤满；系统通常会在消息里直接写好「这件活先用这些现成的技能」和路径。没写、而活儿像下面某一种时：
 
 1. 在表里挑最贴近的 1–2 个（视频类先看 hyperframes，再看按片子类型分的那些）。
@@ -14,6 +14,7 @@ description: 碧琪自带的 161 个现成技能的目录（视频短片、动�
 
 | 技能 | 干什么 | SKILL.md |
 |---|---|---|
+| pinkie-desktop | Windows 多段拖动和演示文稿副本编辑（需开启电脑并行操控） | `../pinkie-desktop/SKILL.md` |
 | pinkie-toolbox | 缺少工具或安装失败时，检查和补齐用户目录中的工具 | `../pinkie-toolbox/SKILL.md` |
 | pinkie-id-photo | 证件照：换白 / 蓝 / 红底、一寸二寸等标准尺寸、六寸排版冲印（底层 HivisionIDPhotos，Apache-2.0，本地跑） | `../pinkie-id-photo/SKILL.md` |
 | pinkie-remove-background | 抠图去背景、换纯色底或背景图、批量处理（底层 rembg，MIT，本地跑） | `../pinkie-remove-background/SKILL.md` |

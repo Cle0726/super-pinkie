@@ -231,6 +231,7 @@ public sealed class PathDrag {
                 Point a=At(path[0]);
                 Move(a); Wait(65,true); Hit(a,source);
                 foreach(int k in keys){Guard(true);down.Push(k);Key(k,false);}
+                if(keys.Length>0)Wait(35,true);
                 Guard(true); sent=true; held=true; step=1;
                 mouse_event(right?8U:2U,0,0,0,tag);
                 Wait(path[0].pause,true);
@@ -253,7 +254,7 @@ public sealed class PathDrag {
                         Require(sw.ElapsedMilliseconds<1500,"highlight_timeout");Wait(30,true);
                     }
                 }
-                Guard(true); Hit(a,end); finishReady=true;
+                Guard(true); Hit(a,end); Guard(true); finishReady=true;
             } finally {
                 if(held) {
                     // Cancel a pending OLE drop where possible. Never type in a new foreground window.
@@ -261,11 +262,20 @@ public sealed class PathDrag {
                         Key(27,false);Key(27,true);
                     }
                     mouse_event(right?16U:4U,0,0,0,tag);
+                    // OLE can sample the current key state and pointer after WM_LBUTTONUP.
+                    // Keep both stable briefly, without delaying release on takeover.
+                    if(finishReady){
+                        var drain=Stopwatch.StartNew();
+                        while(!external && !cancelled && drain.ElapsedMilliseconds<160 &&
+                              GetForegroundWindow()==source.Handle){
+                            Application.DoEvents(); Thread.Sleep(4);
+                        }
+                    }
                 }
                 while(down.Count>0)Key(down.Pop(),true);
                 released=true;
                 Application.DoEvents();
-                if(!external && GetForegroundWindow()==source.Handle) {
+                if(!external && !cancelled && GetForegroundWindow()==source.Handle) {
                     if(!undo)Move(cursor);
                     restored=old==source.Handle || SetForegroundWindow(old);
                 }
@@ -291,8 +301,14 @@ public sealed class PathDrag {
             Require(destination==null || before==destination.digest,"stale_destination");
             Require(!Matches(data,expect) && !Matches(data,highlight),"already_present");
             Guard(false);
-            if(!Background())Foreground();
-            Wait(300,false);
+            if(!Background()) {
+                Guard(false);
+                Require(Hash(Capture(source,false))==source.digest,"stale_source");
+                if(destination!=null)Require(Hash(Capture(destination,false))==destination.digest,"stale_destination");
+                Guard(false);
+                Foreground();
+            }
+            Wait(destination==null?300:850,false);
             data=Capture(destination??source,false);
             after=Hash(data);changed=before!=after;
             Guard(false);

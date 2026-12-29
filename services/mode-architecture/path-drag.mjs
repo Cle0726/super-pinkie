@@ -12,7 +12,7 @@ function only(o,list){
 function invoke(job,signal) {
   assert(process.platform==='win32' && !signal?.aborted,'仅支持未暂停的 Windows 桌面。');
   return new Promise((resolve,reject)=>{
-    const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-STA','-File',
+    const child=spawn(process.env.SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',['-NoProfile','-NonInteractive','-STA','-File',
       fileURLToPath(new URL('./path-drag.ps1',import.meta.url))],{windowsHide:true,stdio:['pipe','pipe','ignore']});
     // Keep stdin open. EOF, even on parent death, tells the native loop to release.
     const cancel=()=>child.stdin.end();
@@ -85,11 +85,13 @@ export async function pathDrag(driver,action,args,owner,end,send=invoke){
     const {data,...frame}=await send({view:true,source:args,deadline:end},driver.cancel);
     assert(data && frame.digest && !driver.cancel?.aborted && end>Date.now());
     const capture_id=randomUUID();
+    for(const [id,v] of cache)if(v.window.window_id===window_id)cache.delete(id);
     if(cache.size>=6)cache.delete(cache.keys().next().value);
     cache.set(capture_id,{window:{...args,...frame},epoch:owner.driver.epoch,session:owner.sessionKey,expiry:Date.now()+45000});
-    return {ok:true,capture_id,width:frame.width,height:frame.height,image:{type:'image',mimeType:'image/png',data}};
+    return {ok:true,capture_id,observed:{pid,window_id,title,capture:capture_id,pathView:true},width:frame.width,height:frame.height,image:{type:'image',mimeType:'image/png',data}};
   }
   assert(action==='window_path');
+  assert(!args.undo || args.undo===true);
   function get(id){
     const frame=cache.get(id);
     assert(frame && frame.session===owner.sessionKey,'需要本会话 45 秒内的 window_path_view 截图。');

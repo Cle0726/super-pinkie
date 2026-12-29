@@ -51,7 +51,7 @@ const OFFICE_GUIDE = 'Windows 演示文稿用 ppt，outputFile 填全新 .pptx�
 const TABLE_GUIDE = '表格仅用工作区内指定的简单 CSV、TSV、Excel Unicode .txt 或 Windows 单表 .xlsx。用 arguments.input_file、key（唯一编号列名）；sheet_compare 输出差异，sheet_fill 仅按编号补空格且有冲突整批停止，另给 other_file、other_key、mapping:[{from:"对照列",to:"主表列"}]。sheet_move 整行重排，传 move_keys（按期望顺序的编号字符串数组）及 before_key 或 after_key。只读用 preview_only:true，不填 outputFile；执行必须把顶层 outputFile 指定为新的 .xlsx 数据副本，不保留原格式，不发送。';
 const WINDOWS_GUIDE = [
   '操作这台 Windows 电脑上已经打开、支持后台动作的软件：查看、点按、打字、滚动、拖动。不抢用户的鼠标和焦点。',
-  PARALLEL_NOTICE,
+  '除已授权的 window_path 外，'+PARALLEL_NOTICE,
   '只在能力不确定时用 control_profile 检查驱动、提示层和内置浏览器配置，不读屏、不唤醒软件。',
   '网页任务走 app_browser；对桌面写入必须给 pid、window_id，delivery_mode 只能是 background。',
   '1. 已知完整窗口标题时直接 get_window_state {window_title:"完整标题"}，自动定位唯一窗口并返回 pid、window_id 和控件，默认不带图；找不到或重名再用 list_windows。',
@@ -286,7 +286,7 @@ export function createCuaComputerTool(
               desktopDrag:enabled?'held_motion_and_opt_in_hold':'unavailable',
               halo:agentHalo.paused?'paused':agentHalo.ready?'ready':'not_ready',
               templates:enabled?[...WINDOW_CHECKS,'window_find','window_probe','window_wait','window_status','window_drag','window_hold_drag','window_path_view','window_path','window_form','window_transfer','window_relay']:[],
-              note:'仅检查本机配置，不代表目标可操作。网页用 app_browser；桌面按需检查控件，不支持后台就停下。'}:
+              note:'仅检查本机配置。网页用 app_browser，桌面优先控件。仅已授权的 window_path 可借前台。'}:
               {desktop:'not_verified'})});
         }
         const timeout = Math.min(600_000, Number(params.timeout_ms) || (driver ? 120_000 : 300_000));

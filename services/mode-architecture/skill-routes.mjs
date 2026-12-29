@@ -1,6 +1,7 @@
 // 技能路由：碧琪按这条消息自己挑出最合适的 1–3 个技能，把路径直接给模型，不用用户指定用哪个。
 // 纯函数、无 OpenClaw 依赖：classifyWorkKind 给出活儿种类，这里再按说法挑具体技能；
 // index.mjs 负责把名字解析成本机真实路径（工作区 > ~/.openclaw/skills > 碧琪自带），找不到的跳过。
+import {pcDuetEnabled} from './pc-duet.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {openclawStateDir} from './openclaw-paths.mjs';
@@ -62,6 +63,7 @@ export const SKILL_ROUTES = Object.freeze([
   {skill: 'web-artifacts-builder', kinds: ['web_ui', 'app_game_ai'], when: /react|单页|小工具|应用|计算器|看板|后台|仪表盘|dashboard/i, why: '复杂单页应用（React + 组件）'},
   {skill: 'browser-testing-with-devtools', kinds: ['web_ui', 'app_game_ai', 'debugging'], when: /控制台|devtools|开发者工具|网页.{0,6}(?:慢|卡|报错|白屏)/i, why: '用浏览器开发者工具查网页问题'},
   {skill: 'webapp-testing', kinds: ['web_ui', 'app_game_ai', 'debugging'], when: /测试|点一遍|试一下|试用|自测|bug|点不动|没反应/i, why: '用浏览器自动点一遍网页、截图验证'},
+  {skill:'pinkie-desktop', kinds:['document','tutoring','automation','video_motion'], when:/PowerPoint|pptx?|演示文稿|幻灯片|跨窗.{0,10}拖|拖[动拽].{0,10}(?:滑块|路径|时间轴|分隔条)/i, why:'Windows 演示文稿副本编辑、批量自查和复杂拖动'},
   // 文档 / PPT / PDF
   {skill: 'officecli-pitch-deck', kinds: ['document'], when: /路演|融资|招商|投资人|pitch|\bbp\b|商业计划/i, why: '路演 / 融资 deck'},
   {skill: 'ppt-master', kinds: ['document', 'tutoring'], when: /ppt|pptx|幻灯片|演示文稿|课件|汇报|路演|答辩|述职|deck|keynote/i, why: '可编辑 .pptx 全流程：课件、汇报、路演，品牌模板、图标、动画（第一次用要下载，放后台）'},
@@ -173,7 +175,7 @@ export function routeSkills(kinds = [], prompt = '', {limit = 3, available = nul
   const unsure = !wanted.size || (wanted.size === 1 && (wanted.has('simple') || wanted.has('pending')));
   if (unsure) {
     if (!ACTION.test(text) && !TOOLBOX_REQUEST.test(text)) return [];
-    const direct = SKILL_ROUTES.filter(r => r.when && r.when.test(text) && (!available || available.has(r.skill)));
+    const direct = SKILL_ROUTES.filter(r => (r.skill!=='pinkie-desktop'||pcDuetEnabled()) && r.when && r.when.test(text) && (!available || available.has(r.skill)));
     if (!direct.length) return [];
     wanted = new Set(direct[0].kinds.slice(0, 1));
     kinds = [...wanted];
@@ -181,6 +183,7 @@ export function routeSkills(kinds = [], prompt = '', {limit = 3, available = nul
   const specific = [], fallback = [];
   const directEdit = wanted.has('video_motion') && simpleVideoEdit(text) && !/hyperframes/i.test(text);
   for (const route of SKILL_ROUTES) {
+    if(route.skill==='pinkie-desktop'&&!pcDuetEnabled())continue;
     if (directEdit && route.kinds.includes('video_motion') && !['pinkie-toolbox','media-use'].includes(route.skill)) continue;
     if (!route.kinds.some(k => wanted.has(k))) continue;
     if (available && !available.has(route.skill)) continue;

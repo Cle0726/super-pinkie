@@ -16,7 +16,7 @@ import {fileURLToPath} from 'node:url';
 const SLOT = Symbol.for('pinkie.liveScreen');
 export const DESKTOP_TOOLS = new Set(['computer', 'computer_flow']);
 export const LIVE_TOOLS = new Set(['computer', 'computer_flow', 'app_browser']);
-const LOOKING = new Set([...WINDOW_CHECKS,'get_desktop_state', 'get_window_state', 'list_windows', 'list_apps', 'list_tools', 'describe_tool', 'get_screen_size', 'get_cursor_position', 'window_status', 'window_find', 'window_probe', 'window_wait', 'control_profile', 'get_guide', 'verify_state', 'zoom']);
+const LOOKING = new Set(['window_path_view',...WINDOW_CHECKS,'get_desktop_state', 'get_window_state', 'list_windows', 'list_apps', 'list_tools', 'describe_tool', 'get_screen_size', 'get_cursor_position', 'window_status', 'window_find', 'window_probe', 'window_wait', 'control_profile', 'get_guide', 'verify_state', 'zoom']);
 const BROWSER_LOOKING = new Set(['status', 'snapshot', 'screenshot', 'locate', 'read', 'recipes', 'serve_logs']);
 const HANDED_BACK = '用户刚接管过电脑，现在已经交还。画面可能变了：先重新看一眼屏幕，再决定下一步，不要照着之前的画面继续。';
 const LEFT = '用户接管电脑后离开了，还没有交还。不要继续操作电脑；停下来，告诉用户做到了哪一步。';
@@ -362,6 +362,10 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     const seen=observations.get(session);
     if (!seen) return false;
     if (tool==='computer') {
+      if(params.action==='window_path'){
+        const covers=id=>typeof id==='string' && [...seen.values()].some(o=>o.pathView && o.capture===id);
+        return covers(params.arguments?.capture_id) && (!params.arguments?.destination_id||covers(params.arguments.destination_id));
+      }
       const latest=seen.get(pair(params.arguments));
       if (!latest) return false;
       const fresh=args=>{
@@ -396,7 +400,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   const pausedReason='电脑上已暂停碧琪操控。不要继续操作，等待用户点击「继续」后重新读取窗口。';
   const readAgain='刚刚暂停过，先重新查看目标窗口和控件，使用新控件编号，不沿用旧坐标，核对结果后再继续。';
   const desktopRead=(tool,params)=>tool==='computer'
-    ? params?.action==='get_window_state'
+    ? params?.action==='get_window_state'||params?.action==='window_path_view'
     : tool==='computer_flow' && (params?.do??'run')==='run' && Array.isArray(params.steps) &&
       params.steps.length>0 && params.steps.every(s=>['windows','ui','screenshot'].includes(s?.op)) &&
       params.steps.some(s=>['ui','screenshot'].includes(s.op));
