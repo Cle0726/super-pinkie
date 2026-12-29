@@ -209,6 +209,10 @@ else:
         self.assertEqual((info["version"], info["currentVersion"]), ("2.1.0", "2.0.0"))
         self.assertIn("第一项", info["notes"])
 
+    def test_still_says_what_changed_without_the_notes_parser(self):
+        self.stage.release_notes = None
+        self.assertEqual(self.stage.check()["notes"], "第一项\n第二项")
+
     def test_no_offer_for_same_version_or_a_windows_only_release(self):
         for version, package in (("2.0.0", True), ("2.1.0", False)):
             self.publish(version, package=package)
