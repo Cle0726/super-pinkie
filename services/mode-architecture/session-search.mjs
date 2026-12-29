@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import {createInterface} from 'node:readline';
 import {agentOf, channelTitle, isBadTitle, isInternalMessage, isInternalSessionKey, isPersona,
-  messageText, registerSessionMethod, resolveSessionTranscript, safeText, userChildPrompt} from './session-titles.mjs';
+  messageText, registerSessionMethod, resolveSessionTranscript, safeText, stripMentionBlocks, userChildPrompt} from './session-titles.mjs';
 
 // Mode and agent must agree: a search must never accidentally cross modes.
 const MODE_AGENTS = Object.freeze({chat: 'main', project: 'project', thinking: 'thinking', ideas: 'thinking',
@@ -39,7 +39,7 @@ export function searchable(message) {
   }
   if (/^\s*(?:【子会话简报】|【来自关联会话的消息】|【就在这里继续】|NO_REPLY\s*$|HEARTBEAT_OK\s*$)/u.test(text)) return '';
   if (message.role === 'assistant' && /^(?:error|abort(?:ed)?|cancel(?:led)?)$/i.test(message.stopReason || '')) return '';
-  return text;
+  return message.role === 'user' ? stripMentionBlocks(text) : text;
 }
 
 // Stream the file once. Retain only parent links and matching excerpts, not the

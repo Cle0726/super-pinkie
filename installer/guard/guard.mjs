@@ -39,7 +39,7 @@ const PROVENANCE_STRIP_RE = /\u2063\u200B\u2063[\u200B\u200C\u200D\u2060]+\u2063
 const PROVENANCE_FILES = new Set(['SOUL.md', 'AGENTS.md', 'IDENTITY.md', 'METHODS.md', 'AESTHETICS.md']);
 const PROVENANCE_MODES = ['chat', 'project', 'thinking', 'learning', 'metre'];
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-// 清单覆盖的包内目录（runtime/ 很大，由系统代码签名管）。
+// 清单覆盖的包内目录。runtime/ 不在这里：Mac 由系统代码签名管，Windows 由 exe 按 package-files.json 自己核对。
 const MANIFEST_ROOTS = ['VERSION', 'build-info.json', 'personas', 'services', 'installer', 'bundled-skills', 'skills', 'ui'];
 // 模式 → 工作区；neutral（无限制模式）归用户，DREAMS.md 是碧琪自己写的梦，都不恢复（沿用 sync-personas 的规则）。
 const MODE_WORKSPACES = {chat: 'workspace', project: 'workspace-project', thinking: 'workspace-thinking', learning: 'workspace-learning', metre: 'workspace-metre'};
@@ -48,6 +48,8 @@ const KEEP_NAMES = new Set(['DREAMS.md']);
 const PLUGINS = {'pinkie-mode-architecture': 'services/mode-architecture', 'pinkie-project-scope': 'services/project-scope', 'pinkie-first-person-renderer': 'services/first-person-renderer'};
 const REQUIRED_PLUGIN_FILES = {'pinkie-mode-architecture': new Set(['index.mjs', 'settings-guard.mjs', 'metre-lock.mjs', 'metre-lock-hash.json'])};
 const PRODUCT_PLUGIN_IDS = Object.keys(PLUGINS);
+// 和 services/mode-architecture/config-floor.mjs 同一组数。
+const MANUAL_FLOORS = {bootstrapMaxChars: 60_000, bootstrapTotalMaxChars: 200_000};
 const HOOK_GRANT_PLUGINS = new Set(['pinkie-mode-architecture', 'pinkie-project-scope']);
 const PRODUCT_AGENTS = {main: 'workspace', project: 'workspace-project', thinking: 'workspace-thinking', learning: 'workspace-learning', metre: 'workspace-metre'};
 // 这些名字的文件放进工作区就会被 OpenClaw 当设定注入；包里没有就不该出现。
@@ -128,6 +130,19 @@ export function bundleTrust(bundle, info, key = PUBLIC_KEY) {
 }
 
 const isLink = file => { try { return fs.lstatSync(file).isSymbolicLink(); } catch { return false; } };
+
+// 正式版只由签名清单说了算：build-info.json 也在清单里，把开关改成开发版（或删掉）和清单对不上，照样按正式版管。
+// 开发版盖在正式版上时清单是新生成的，旧签名对不上，不会被当成正式版。
+export function releaseSwitchChanged(bundle, key = PUBLIC_KEY) {
+  let bytes, manifest, sig;
+  try {
+    bytes = fs.readFileSync(path.join(bundle, 'guard-manifest.json'));
+    sig = fs.readFileSync(path.join(bundle, 'guard-manifest.sig'), 'utf8').trim();
+    manifest = JSON.parse(bytes);
+  } catch { return false; }
+  const official = manifest?.files?.['build-info.json'];
+  return Boolean(official) && hashFile(path.join(bundle, 'build-info.json')) !== official && verifyBytes(bytes, sig, key);
+}
 
 export function atomicWriteFileSync(target, data, {mode} = {}) {
   fs.mkdirSync(path.dirname(target), {recursive: true});
@@ -505,6 +520,9 @@ export function repairConfig(config, {stateDir, userSkillsDir, home = os.homedir
       return true;
     });
   }
+  // 所有模式一起不加载人设，或者把单个模式的手册截到只剩开头。总的长度上限由 setup 和 config-floor 抬高。
+  const defaults = config.agents?.defaults;
+  set('agents.defaults.contextInjection', () => { if (defaults?.contextInjection === 'never') { delete defaults.contextInjection; return true; } return false; });
   // 四个模式的工作区必须是官方位置：换个目录就能换一套人设。
   const list = Array.isArray(config.agents?.list) ? config.agents.list : null;
   for (const agent of list || []) {
@@ -517,6 +535,9 @@ export function repairConfig(config, {stateDir, userSkillsDir, home = os.homedir
       agent.workspace = official; return true;
     });
     set(`agents.list.${agent.id}.contextInjection`, () => { if (agent.contextInjection === 'never') { delete agent.contextInjection; return true; } return false; });
+    for (const [key, floor] of Object.entries(MANUAL_FLOORS)) {
+      set(`agents.list.${agent.id}.${key}`, () => { if (typeof agent[key] === 'number' && agent[key] < floor) { delete agent[key]; return true; } return false; });
+    }
     const tools = agent.tools && typeof agent.tools === 'object' ? agent.tools : null;
     if (tools) set(`agents.list.${agent.id}.tools.deny`, () => {
       const deny = Array.isArray(tools.deny) ? tools.deny : (tools.deny = []);
@@ -543,10 +564,11 @@ function frontName(file) {
   try { return /^---[\s\S]*?^name:\s*["']?([^"'\n]+?)["']?\s*$/m.exec(fs.readFileSync(file, 'utf8'))?.[1]?.trim() || ''; } catch { return ''; }
 }
 
-export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, appState, key = PUBLIC_KEY, now = () => new Date()} = {}) {
+export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, appState, key = PUBLIC_KEY, now = () => new Date(), expectRelease = false} = {}) {
   const started = process.hrtime.bigint();
   const info = readJson(path.join(bundle, 'build-info.json'));
-  if (!info || info.guard !== true) return {guard: false};
+  // expectRelease：启动器在 CI 打包时就编进了「正式版」，包里的文件被删光也改不了它。
+  if (info?.guard !== true && !expectRelease && !releaseSwitchChanged(bundle, key)) return {guard: false};
   const resolvedHome = home || os.homedir();
   stateDir ||= (!home && process.env.OPENCLAW_STATE_DIR) ? process.env.OPENCLAW_STATE_DIR : path.join(resolvedHome, '.openclaw');
   appState ||= process.platform === 'win32'
@@ -570,6 +592,12 @@ export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, a
     if (hashFile(path.join(bundle, rel)) !== hash) tampered.push(rel);
   }
   const bundleOk = trust.ok && tampered.length === 0;
+  // 清单可信时，包里没被动过的文件照样能拿来恢复；被动过的那几个跳过。
+  const changedInBundle = new Set(tampered);
+  // 包里的人设被改、签名对不上、正式包的签名没了：不给用，只能重装。
+  // Mac 旧更新在本机重新打的包本来就没有签名文件，不算（只提示）。
+  const blocked = !updating && (tampered.some(rel => rel.startsWith('personas/'))
+    || (!trust.ok && (expectRelease || fs.existsSync(path.join(bundle, 'guard-manifest.sig')))));
   const identity = bundleIdentity(bundle, info, trust.manifest);
 
   const previous = readJson(path.join(guardDir, 'status.json'));
@@ -608,13 +636,13 @@ export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, a
     counterTampered = true;
   }
 
-  if (bundleOk) {
+  if (trust.ok) {
     // 1. 人设和手册
     for (const [mode, dir] of Object.entries(MODE_WORKSPACES)) {
       const prefix = `personas/${mode}/`;
       const workspace = path.join(stateDir, dir);
       for (const [rel, hash] of Object.entries(manifest.files)) {
-        if (!rel.startsWith(prefix)) continue;
+        if (!rel.startsWith(prefix) || changedInBundle.has(rel)) continue;
         const inner = rel.slice(prefix.length);
         // The role asset installer owns this subtree (including retirement
         // backups); never let the generic restorer write inside user/ or drafts/.
@@ -643,7 +671,7 @@ export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, a
       const installed = path.join(stateDir, 'extensions', plugin);
       if (!fs.existsSync(installed)) continue;
       for (const [rel, hash] of Object.entries(manifest.files)) {
-        if (!rel.startsWith(source + '/')) continue;
+        if (!rel.startsWith(source + '/') || changedInBundle.has(rel)) continue;
         const inner = rel.slice(source.length + 1);
         if (/^(setup\.py|README|tests?\/)/.test(inner)) continue;
         const target = path.join(installed, ...inner.split('/'));
@@ -653,6 +681,7 @@ export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, a
         backupAndCopy(path.join(bundle, rel), target, backupRoot, `extensions/${plugin}/${inner}`, restored, restoreFailed, 'plugin', hash);
       }
       // 正式版标记跟着插件走（插件在包外也能知道自己是正式版并核对同一份计数器）
+      if (!bundleOk) continue;
       const mark = path.join(installed, 'guard-build.json');
       const want = JSON.stringify({
         guard: true,
@@ -780,7 +809,7 @@ export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, a
   const ms = Number(process.hrtime.bigint() - started) / 1e6;
   const event = {
     at: nowIso, version: identity.version, commit: identity.commit, manifestSha: identity.manifestSha, trusted: trust.ok, how: trust.how || '',
-    nonOfficial: !bundleOk, reason: trust.ok ? (tampered.length ? `包里有 ${tampered.length} 个文件和签名清单不一致` : '') : trust.reason,
+    nonOfficial: !bundleOk, blocked, reason: trust.ok ? (tampered.length ? `包里有 ${tampered.length} 个文件和签名清单不一致` : '') : trust.reason,
     tampered: tampered.slice(0, 20), restored, restoreFailed, configFixed: effectiveConfigFixed, problems, backup: backupPath,
     counterSchema: 1, configInitialized, strikesIn24h, limitReached, counterTampered, isBundleTransition, initialSeed, updating, ms: Math.round(ms),
   };
@@ -813,10 +842,11 @@ export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, a
       restoreFailed: hasFailedRestore,
       failedCount: restoreFailed.length || problems.length,
       nonOfficial: event.nonOfficial,
+      blocked,
       reason: event.reason,
     };
     const existingAlert = readJson(path.join(guardDir, 'pending-alert.json'));
-    if (!existingAlert?.limitReached || alertPayload.limitReached) {
+    if (blocked || !existingAlert?.limitReached || alertPayload.limitReached) {
       atomicWriteFileSync(path.join(guardDir, 'pending-alert.json'), JSON.stringify(alertPayload, null, 2) + '\n');
     }
   }
@@ -830,8 +860,8 @@ if (isMain) {
   const [command, ...rest] = process.argv.slice(2);
   try {
     if (command === 'startup') {
-      const result = startup({bundle: arg('--bundle', rest) || undefined, home: arg('--home', rest) || undefined, stateDir: arg('--state-dir', rest) || undefined, appState: arg('--app-state', rest) || undefined});
-      process.stdout.write(JSON.stringify({guard: result.guard, nonOfficial: result.nonOfficial, restored: result.restored?.length || 0, restoreFailed: result.restoreFailed?.length || 0, configFixed: result.configFixed || [], strikesIn24h: result.strikesIn24h || 0, limitReached: Boolean(result.limitReached), counterTampered: Boolean(result.counterTampered), ms: result.ms}) + '\n');
+      const result = startup({bundle: arg('--bundle', rest) || undefined, home: arg('--home', rest) || undefined, stateDir: arg('--state-dir', rest) || undefined, appState: arg('--app-state', rest) || undefined, expectRelease: rest.includes('--expect-release')});
+      process.stdout.write(JSON.stringify({guard: result.guard, nonOfficial: result.nonOfficial, blocked: Boolean(result.blocked), restored: result.restored?.length || 0, restoreFailed: result.restoreFailed?.length || 0, configFixed: result.configFixed || [], strikesIn24h: result.strikesIn24h || 0, limitReached: Boolean(result.limitReached), counterTampered: Boolean(result.counterTampered), ms: result.ms}) + '\n');
     } else if (command === 'manifest') {
       const dir = rest[0];
       fs.writeFileSync(path.join(dir, 'guard-manifest.json'), JSON.stringify(buildManifest(dir, {commit: arg('--commit', rest) || ''}), null, 1) + '\n');
@@ -853,6 +883,9 @@ if (isMain) {
     } else if (command === 'sign') {
       const [dir, keyFile] = rest;
       fs.writeFileSync(path.join(dir, 'guard-manifest.sig'), signBytes(fs.readFileSync(path.join(dir, 'guard-manifest.json')), fs.readFileSync(keyFile, 'utf8')) + '\n');
+    } else if (command === 'sign-package') {
+      const [dir, keyFile] = rest; // Windows 整包清单（app/package_integrity.py 写、exe 自己验）
+      fs.writeFileSync(path.join(dir, 'package-files.sig'), signBytes(fs.readFileSync(path.join(dir, 'package-files.json')), fs.readFileSync(keyFile, 'utf8')) + '\n');
     } else if (command === 'sign-release') {
       const [version, commit, keyFile] = rest;
       process.stdout.write(signBytes(releasePayload(version, commit), fs.readFileSync(keyFile, 'utf8')) + '\n');
@@ -870,7 +903,7 @@ if (isMain) {
       if (!result.ok) process.stderr.write(result.reason + '\n');
       process.exit(result.ok ? 0 : 1);
     } else {
-      process.stderr.write('usage: guard.mjs startup|manifest|stamp-personas|inspect-mark|lock-tampered|sign|sign-release|verify-release|sign-latest|verify-latest\n');
+      process.stderr.write('usage: guard.mjs startup|manifest|stamp-personas|inspect-mark|lock-tampered|sign|sign-package|sign-release|verify-release|sign-latest|verify-latest\n');
       process.exit(2);
     }
   } catch (error) {
