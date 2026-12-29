@@ -19,6 +19,7 @@ function setup(t){
     if(op==='status')return {ok:true,result:{url:state.origin}};
     if(op==='upload'){
       uploads++;
+      if(state.interrupted)throw Error('connection closed');
       const selected=p.items.map(({name,size})=>({name,size}));
       state.groups.push({field:p.selector,files:selected});
       return {ok:true,result:{selected,documentToken:state.documentToken}};
@@ -71,5 +72,17 @@ test('目录只接受用户点名的路径，敏感子项和超过限制提前�
   assert.equal((await act(p)).count,files.length);
   fs.writeFileSync(path.join(dir,'.env'),'secret');
   assert.ok(!(await act(p)).ok);
+  assert.deepEqual(counts(),[1,0]);
+});
+
+test('浏览器可能已发出附件但回执丢失，下一次禁止重选',async t=>{
+  const {act,files,state,counts}=setup(t);
+  const step={action:'upload',files,selector:'#gallery'};
+  state.interrupted=true;
+  const first=await act(step);
+  assert.equal(first.ok,false);
+  assert.equal(first.mayHaveExecuted,true);
+  state.interrupted=false;
+  assert.match((await act(step)).reason,/不要重发/);
   assert.deepEqual(counts(),[1,0]);
 });

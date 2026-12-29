@@ -20,7 +20,7 @@
 | 14 转格式 | BrowserControl.js:290 只校验 accept | file-copy.ps1 使用 WIC 和只读 Office，缺组件停下。没验 |
 | 15 报名照 | 无。依据同 14 | JPG 居中裁切并回读像素和大小。没验 |
 | 16 占用、云端、特殊名 | file-transfer.mjs:10 拦截链接、未完成和长路径 | 中文空格 emoji、零字节、50 MB 已过 52495187602。占用和 OneDrive 没验 |
-| 17 网络中断与刷新 | app-browser.mjs:1146 失败停止 | 按上传记录及页面标识核验并阻止重复提交，file-submit 通过。真站没验 |
+| 17 网络中断与刷新 | app-browser.mjs:1146 失败停止 | 断线丢回执锁定同一控件和文件，按上传记录及页面标识阻止重复提交，file-submit 通过。真站没验 |
 | 18 扫码、验证 | app-browser.mjs:97 接管 | 同会话授权续用通过，登录隔离测试 file-submit 通过，真站没验 |
 | 19 进度与取消 | BrowserControl.js:313 只回读一次 | upload_status 和 cancel_upload，file-submit 通过。真站没验 |
 | 20 手机发起 | session-manage.mjs:535 复用卡，thread-runtime.mjs:115 接入 | phone-work.mjs 的 withApprovals 将同一张卡提供给手机，file-phone 验证六模式、换文件与拒绝。另测手机专用会话附件和空正文，手机真机没验 |

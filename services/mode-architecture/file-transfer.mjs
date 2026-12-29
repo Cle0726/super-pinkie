@@ -319,11 +319,26 @@ export async function uploadRequest(ctx,p,request,options){
   const previous=active.get(key);
   if(previous?.origin===origin&&previous.token&&previous.groups.get(field)?.files.some(f=>files.some(item=>item.hash===f.hash&&item.name===f.name)))
     stop('这个控件已经选过相同文件，请先用 upload_status 核对，不要重发。');
-  const reply=await request('upload',{ref,name,selector,drop,tabId,origin,items,directory:!!folder,files:folder?[folder.real]:files.map(f=>f.real),focus:false},options);
-  if(!reply.ok)return reply;
+  // Reserve before crossing the browser boundary. A lost response can follow a successful POST.
+  const attempts=active.uncertain ||= new Set();
+  const ids=files.map(f=>JSON.stringify([origin,key,field,f.name,f.hash]));
+  if(ids.some(id=>attempts.has(id)))stop('相同文件正在处理或上次结果未知，请先核对站点，不要重发。');
+  ids.forEach(id=>attempts.add(id));
+  const release=()=>ids.forEach(id=>attempts.delete(id));
+  let reply;
+  try{
+    reply=await request('upload',{ref,name,selector,drop,tabId:key==='default'?undefined:key,origin,items,directory:!!folder,files:folder?[folder.real]:files.map(f=>f.real),focus:false},options);
+  }catch{
+    return {ok:false,mayHaveExecuted:true,reason:'网页连接中断，上传结果未知，请先查看网站，不要重发。'};
+  }
+  if(!reply.ok){
+    if(reply.mayHaveExecuted===false)release();
+    return reply;
+  }
   const selected=reply.result?.selected;
   if(!matchesRows(items,selected,!!folder))
     return {ok:false,mayHaveExecuted:true,reason:'没有核实全部文件，请查看网页，不要重发。'};
+  release();
   const token=reply.result.documentToken;
   const entry=token&&token===previous?.token?previous:{token,origin,groups:new Map()};
   entry.groups.set(field,{files,directory:!!folder});
