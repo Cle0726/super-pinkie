@@ -1,6 +1,9 @@
 // Test-only renderer host. Use actual Win32 layered windows but require
 // every draw to be outside the virtual desktop. Never capture desktop pixels.
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {compileHalo} from '../../tools/live-driver/cloud-halo.mjs';
 import {createInterface} from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createHalo} from '../../services/mode-architecture/windows-halo.mjs';
@@ -63,6 +66,19 @@ const command=[
   "[PinkieHalo]::Run((Join-Path $dir 'pinkie-pointer.png'))"
 ].join('\n');
 
+// Hosted Windows can spend the whole first-draw budget loading PowerShell.
+// Compile the same offscreen probes once before starting the timed tests.
+let hostedLaunch;
+if(process.env.DUET_COMPILE_HUD==='1' && process.env.RUNNER_ENVIRONMENT==='github-hosted'){
+  const dir=process.env.RUNNER_TEMP;
+  const source=join(dir,'OffscreenHalo.cs');
+  const script=command.slice(0,command.indexOf('Add-Type -TypeDefinition'))+
+    "[IO.File]::WriteAllText($env:DUET_SOURCE,($src.Substring(0,$src.LastIndexOf('}'))+$extra+'}'))";
+  execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{
+    windowsHide:true,timeout:45000,env:{...process.env,DUET_SOURCE:source,
+      PINKIE_HALO:fileURLToPath(new URL('../../services/mode-architecture/',import.meta.url))}});
+  hostedLaunch=compileHalo(dir,source);
+}
 export function haloLab(t,{origin}={}){
   let renderCommand=command;
   if(origin){
@@ -74,7 +90,7 @@ export function haloLab(t,{origin}={}){
   const lines=[];
   let child,errors='';
   const halo=createHalo({launch:(exe,args,options)=>{
-    child=spawn(exe,[...args.slice(0,-1),renderCommand],options);
+    child=hostedLaunch&&!origin?hostedLaunch(exe,args,options):spawn(exe,[...args.slice(0,-1),renderCommand],options);
     child.stderr.on('data',chunk=>errors+=String(chunk).slice(0,360));
     createInterface({input:child.stdout}).on('line',s=>lines.push(s));
     return child;

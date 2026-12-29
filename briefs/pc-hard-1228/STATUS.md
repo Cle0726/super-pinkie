@@ -6,7 +6,7 @@
 
 第七轮准备。云端在初次定位之前预热 UIA，签名要求按住时先命中笔迹采样，画图用产品撤销上一笔并核对，新加系统鼠标属性滑块的 RangeValue 和窗口消息回读。尚待回执。本机只读探测隐藏 COM 布局库返回 Object does not exist，继续查 SmartArt。
 
-新增 pc-hard-gaps.yml，云端隔离 SDK 专跑原来跳过的四项，含 5 分钟 HUD。待取回执。
+新增 pc-hard-gaps.yml，云端隔离 SDK 专跑原来跳过的四项，含 5 分钟 HUD。52425789402 首次 0/4，四项均未等到 HUD 就绪。改为和父分支云测一样先编译离屏探针，不修改生产超时和断言。52426290697 的新系统滑块和打断分组已绿，其他组待取回执。
 
 第六轮 [52424116695](https://github.com/Cle0726/super-pinkie/actions/runs/52424116695) 已结束。真软件 89/90，八项 10/10，签名 9/10 首次画面变化未按下，工作流红。五项模拟打断都停住。证据看 [REPORT.md](REPORT.md)、drag/round-6.jsonl、drag/last-*.png、decks/ 和 regression.txt。三份 PPTX、逐页图与回读已交付。本机 222 过、4 跳、0 失败，无本任务 PowerPoint 进程或长任务。
 
