@@ -449,3 +449,29 @@ test('repairConfig puts back settings that skip or cut the manuals', () => {
   assert.equal(config.agents.list[0].bootstrapTotalMaxChars, 300_000);
   assert.deepEqual(config.agents.list[1], {id: 'unrestricted', workspace: '/tmp/free', contextInjection: 'never', bootstrapMaxChars: 1}, 'the free mode stays the user\'s');
 });
+
+test('changed manuals or signature inside the package block the App; other cases only warn', () => {
+  const run = (change, options = {}, more = {}) => {
+    const f = fixture(options);
+    change(f.bundle, f);
+    const result = startup({bundle: f.bundle, home: f.home, appState: f.appState, key: pub, ...more});
+    const file = path.join(f.appState, 'guard/pending-alert.json');
+    return [result.guard && Boolean(result.blocked), fs.existsSync(file) ? Boolean(JSON.parse(fs.readFileSync(file, 'utf8')).blocked) : false];
+  };
+  const drop = (...names) => bundle => names.forEach(name => fs.rmSync(path.join(bundle, name)));
+  const manifest = bundle => fs.writeFileSync(path.join(bundle, 'guard-manifest.json'), JSON.stringify(buildManifest(bundle)));
+  assert.deepEqual(run(() => {}), [false, false]);
+  assert.deepEqual(run(b => put(path.join(b, 'personas/chat/SOUL.md'), 'evil')), [true, true]);
+  assert.deepEqual(run(drop('personas/chat/SOUL.md')), [true, true]);
+  assert.deepEqual(run(b => { put(path.join(b, 'personas/chat/SOUL.md'), 'evil'); manifest(b); }), [true, true], 'a rewritten manifest no longer matches the signature');
+  assert.deepEqual(run(b => put(path.join(b, 'services/mode-architecture/index.mjs'), 'x')), [false, false], 'other files only warn');
+  // Mac 旧更新在本机重新打的包没有签名文件：只提示。CI 打的正式包没了签名就是被删的。
+  assert.deepEqual(run(() => {}, {sign: false}), [false, false]);
+  assert.deepEqual(run(() => {}, {sign: false}, {expectRelease: true}), [true, true]);
+  assert.deepEqual(run(drop('build-info.json', 'guard-manifest.json', 'guard-manifest.sig'), {}, {expectRelease: true}), [true, true]);
+  // 更新进行中文件本来就在变
+  assert.deepEqual(run((b, f) => {
+    put(path.join(b, 'personas/chat/SOUL.md'), 'half copied');
+    put(path.join(f.appState, 'updates/install-in-progress.json'), JSON.stringify({pid: process.pid}));
+  }), [false, false]);
+});
