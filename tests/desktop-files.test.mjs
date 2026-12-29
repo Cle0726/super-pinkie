@@ -52,3 +52,17 @@ for(const result of ['sent','uncertain'])test(result+' 跨轮不重发，回执�
   await assert.rejects(desktopFiles({},p,undefined,run),/禁止重发/);
   assert.equal(count,1);
 });
+
+test('另存为自动加序号且不覆盖，不允许越界文件名',async t=>{
+  const {p}=setup(t);
+  const folder=path.dirname(p.files[0]),filename=path.basename(p.files[0]);
+  const params={...p,do:'save_as',folder,filename,dialog_id:99};
+  const result=await desktopFiles({},params,undefined,async q=>{
+    assert.equal(q.operation,'save');
+    fs.writeFileSync(q.files[0],'copy',{flag:'wx'});
+  });
+  assert.equal(result.name,'合同 01 (1).txt');
+  assert.equal(result.size,4);
+  assert.equal(fs.readFileSync(p.files[0],'utf8'),'private content');
+  await assert.rejects(desktopFiles({},{...params,filename:'../other'},undefined,()=>{}),/文件名/);
+});

@@ -5,7 +5,7 @@
 | 场景 | 起点和依据 | 补充与结果 |
 |---|---|---|
 | 1 浏览器下载到本机 | 不能。inapp_browser_host.py:734 取消，BrowserChromium.mjs:26 禁用 | 已接 download 和取消，云端案例见 engines.mjs。没验 |
-| 2 保存窗口 | FileDialog.cs:94 有保存判断，无入口 | 补路径和回读。没验 |
+| 2 保存窗口 | FileDialog.cs:94 有保存判断，无入口 | 已接 save_as，自动编号并核实大小。隔离测试见 desktop-files。真实窗口没验 |
 | 3 收到的附件另存 | FileDialog.cs:169 仅选择和发送 | 补可核对的另存为入口。没验 |
 | 4 网页邮箱 | upload 已支持。52495187602 多选通过 | 补收件人和完成核对。真站没验 |
 | 5 作业报名多框 | app-browser.mjs:1146 batch 可重复定位 | 补逐框回读。没验 |
