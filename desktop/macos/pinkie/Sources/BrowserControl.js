@@ -107,9 +107,10 @@
     return {reason:'请提供快照 ref、selector 或唯一的 role/name。'};
   }
   function point(el) {
-    const r=el.getBoundingClientRect(),win=el.ownerDocument.defaultView;
-    const x=(Math.max(0,r.left)+Math.min(win.innerWidth,r.right))/2,y=(Math.max(0,r.top)+Math.min(win.innerHeight,r.bottom))/2;
-    return {x,y,r};
+    const win=el.ownerDocument.defaultView,box=r=>({x:(Math.max(0,r.left)+Math.min(win.innerWidth,r.right))/2,y:(Math.max(0,r.top)+Math.min(win.innerHeight,r.bottom))/2,r});
+    const full=box(el.getBoundingClientRect()),rects=el.getClientRects?.();
+    if(rects&&rects.length>1&&!hitTest(el,full.x,full.y))for(const r of rects)if(r.width>0&&r.height>0&&r.right>0&&r.left<win.innerWidth&&r.bottom>0&&r.top<win.innerHeight){const c=box(r);if(hitTest(el,c.x,c.y))return c;}
+    return full;
   }
   function includes(el,hit) {for(let n=hit;n;n=n.parentElement||n.getRootNode?.().host)if(n===el)return true;return false;}
   function hitTest(el,x,y) {

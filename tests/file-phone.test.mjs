@@ -71,3 +71,24 @@ test('手机专用会话可用附件，空正文不能被后来的工具文字�
   await assert.rejects(transfers.authorize(ctx,[extra],'site'),/用户点名/);
   assert.equal(tracker.record({},ctx),null);
 });
+
+test('电脑和手机六模式会把文件任务引到对应工具，QQ 邮箱与 QQ 聊天分开',async()=>{
+  const {deskHintBlock}=await import('../services/mode-architecture/desk.mjs');
+  const {phonePlaybookBlock}=await import('../services/mode-architecture/phone-playbooks.mjs');
+  for(const mode of ['chat','project','learning','thinking','none','metre']){
+    const opts={platform:'win32',mode,isPhone:true,store:{list:()=>[]}};
+    for(const hint of [deskHintBlock,phonePlaybookBlock]){
+      assert.match(hint('把电脑桌面的报告.pdf发给小吴',opts),/send_files/);
+      assert.match(hint('用微信发文件给小吴',opts),/send_files/);
+      assert.match(hint('用微信发文件给小吴，发送合同附件',opts),/send_files/);
+      assert.match(hint('把QQ里收到的合同保存下来',opts),/save_attachment/);
+      assert.match(hint('把这个文件传到网站',opts),/app_browser upload/);
+      assert.match(hint('用QQ邮箱发送附件',opts),/submit_files/);
+      assert.match(hint('在网页下载回执',opts),/app_browser download/);
+      assert.doesNotMatch(hint('不要上传这个文件',opts),/submit_files|send_files/);
+      const mac={...opts,platform:'darwin'};
+      assert.match(hint('把这个文件传到网站',mac),/app_browser upload/);
+      assert.doesNotMatch(hint('用微信发文件给小吴',mac),/send_files/);
+    }
+  }
+});

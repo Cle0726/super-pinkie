@@ -4,6 +4,7 @@ import {pcDuetEnabled} from './pc-duet.mjs';
 // 同时把这台电脑上通过 computer_flow save_flow 存下来的真实流程暴露给手机端（pinkie.phone.playbooks.list）。
 import {declinesControl, controlPlan, PARALLEL_NOTICE} from './parallel-control.mjs';
 import {FlowStore} from './desk.mjs';
+import {fileTaskHint} from './desktop-files.mjs';
 
 export const BUILTIN_PHONE_PLAYBOOKS = Object.freeze([
   {
@@ -127,7 +128,10 @@ export function phoneReplyRules() {
 }
 
 export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', store = new FlowStore(), platform = process.platform, profile} = {}) {
-  if (!isPhone || mode === 'none' || declinesControl(prompt)) return '';
+  if (!isPhone || declinesControl(prompt)) return '';
+  const files=fileTaskHint(prompt,platform);
+  if(files)return files+'直接调用工具开工。需要用户确认时用原确认卡，做完只回一次结果。';
+  if(mode==='none')return '';
   const text = String(prompt || '');
   const matched = BUILTIN_PHONE_PLAYBOOKS.find(item => item.match.test(text));
   const fileTask = /(?:统计|列出|扫描|整理|查找|对比|比较|汇总).{0,20}(?:文件夹|目录|下载文件|本地文件|日志文件)|(?:文件夹|目录|本地文件).{0,15}(?:统计|列出|查找|汇总)/.test(text) || matched?.id === 'downloads-tidy';

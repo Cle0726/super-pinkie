@@ -43,6 +43,43 @@ class Download(unittest.TestCase):
         with self.assertRaises(ValueError):
             safe_name("COM1.txt")
 
+    def test_security_check_suppresses_default_policy_only_for_active_download(self):
+        from app.inapp_browser_download import wire
+        class Event:
+            def __init__(self): self.handlers = []
+            def __iadd__(self, fn): self.handlers.append(fn); return self
+        core = SimpleNamespace(DownloadStarting=Event(), SaveFileSecurityCheckStarting=Event())
+        tab = SimpleNamespace(desk=SimpleNamespace(manual=False), download=None)
+        wire(tab, core)
+        self.assertEqual(len(core.SaveFileSecurityCheckStarting.handlers), 1)
+        check = core.SaveFileSecurityCheckStarting.handlers[0]
+        # Idle tab: must not suppress default policy.
+        args = SimpleNamespace(SuppressDefaultPolicy=False)
+        check(None, args)
+        self.assertFalse(args.SuppressDefaultPolicy)
+        # Active waiting download: suppress hidden policy deadlock.
+        tab.download = dict(state="waiting", until=time.monotonic()+5)
+        args = SimpleNamespace(SuppressDefaultPolicy=False)
+        check(None, args)
+        self.assertTrue(args.SuppressDefaultPolicy)
+        # Active downloading: suppress hidden policy deadlock.
+        tab.download = dict(state="downloading", until=0)
+        args = SimpleNamespace(SuppressDefaultPolicy=False)
+        check(None, args)
+        self.assertTrue(args.SuppressDefaultPolicy)
+        # Manual takeover: never suppress user's browser security policy.
+        tab.desk.manual = True
+        args = SimpleNamespace(SuppressDefaultPolicy=False)
+        check(None, args)
+        self.assertFalse(args.SuppressDefaultPolicy)
+        # Expired wait or completed state: must not suppress.
+        tab.desk.manual = False
+        for state in (dict(state="waiting", until=0), dict(state="complete", until=0)):
+            tab.download = state
+            args = SimpleNamespace(SuppressDefaultPolicy=False)
+            check(None, args)
+            self.assertFalse(args.SuppressDefaultPolicy)
+
 
 if __name__ == "__main__":
     unittest.main()

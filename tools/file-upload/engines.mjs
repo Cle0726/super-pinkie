@@ -79,7 +79,7 @@ try{
     for(const id of ['direct','bybutton','blob','newpage','inline','data'])await verify(engine,'download-'+id,async()=>{
       let result=await act({action:'download',selector:'#'+id,tabId});
       for(let n=0;n<150&&['waiting','downloading'].includes(result.state);n++)result=await act({action:'download',tabId});
-      assert.equal(result.state,'complete',result.reason||result.state);
+      assert.equal(result.state,'complete',result.reason||JSON.stringify(result));
       assert.equal(result.size,6);
       assert.ok(!saved.has(result.name),'duplicate must not overwrite');
       saved.add(result.name);

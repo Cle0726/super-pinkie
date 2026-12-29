@@ -5,12 +5,28 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout as wait} from 'node:timers/promises';
 
-const secret = /(?:^|[\\/])(?:\.env(?:\..*)?|\.ssh|\.aws|\.gnupg|\.kube|\.azure|\.config[\\/]gcloud|\.openclaw|id_(?:rsa|dsa|ecdsa|ed25519).*|credentials?(?:\..*)?|secrets?(?:\..*)?|.*\.(?:pem|p12|pfx|key|kdbx?|ppk|keychain(?:-db)?)|login data|cookies|local state|user data|google[\\/]chrome|microsoft edge|chromium|firefox[\\/]profiles|safari|wechat files|xwechat_files|wechat|weixin|tencent files|tencent[\\/](?:qq|wechat|weixin)|qq|qqnt|com\.tencent\.[^\\/]+)(?:[\\/]|$)/i;
+const secret = /(?:^|[\\/])(?:\.env(?:\..*)?|\.ssh|\.aws|\.gnupg|\.kube|\.azure|\.config[\\/]gcloud|\.openclaw(?:-[^\\/]+)?|id_(?:rsa|dsa|ecdsa|ed25519).*|credentials?(?:\..*)?|secrets?(?:\..*)?|.*\.(?:pem|p12|pfx|key|kdbx?|ppk|keychain(?:-db)?)|login data|cookies|local state|user data|google[\\/]chrome|microsoft edge|chromium|firefox[\\/]profiles|safari|wechat files|xwechat_files|wechat|weixin|tencent files|tencent[\\/](?:qq|wechat|weixin)|qq|qqnt|com\.tencent\.[^\\/]+)(?:[\\/]|$)/i;
 const privateStore=/(?:^|[\\/])(?:\.npmrc|\.netrc|\.pypirc|\.docker[\\/]config\.json|\.password-store|1password|bitwarden|keepass(?:xc)?|passwords?(?:\..*)?|密码库(?:\..*)?|(?:api[_-]?key|private[_-]?key|access[_-]?token)(?:\..*)?|.*\.(?:jks|keystore|gpg|ovpn)|\.mozilla[\\/]firefox|(?:\.config[\\/])?(?:google-chrome|brave-browser|microsoft-edge)|mozilla[\\/]firefox|bravesoftware|browser[\\/](?:chromium|webview2)|webview2[\\/]ebwebview|qq files|nt_qq|wechatapp|wechatwork|wxwork)(?:[\\/]|$)/i;
 export function sensitive(file) {return secret.test(file)||privateStore.test(file);}
+// A mode workspace can be nested inside the private state directory. Only
+// verified task outputs are exempt from the enclosing directory's rule.
+const workspacePrivate=/(?:^|[\\/])\.|^(?:memory|persona|playbooks|skills)(?:[\\/]|$)|^(?:memory|user|tools|dreams|agents|soul|identity|heartbeat|methods|aesthetics|bootstrap)\.md$/i;
+export function taskOutput(record,file,real){
+  const workspace=record.transferTask?.workspace;
+  if(!workspace||!path.isAbsolute(workspace))return false;
+  try{
+    const base=fs.realpathSync.native(workspace);
+    const relative=path.relative(base,real);
+    if(!relative||relative.startsWith('..')||path.isAbsolute(relative)||sensitive(relative)||workspacePrivate.test(relative))return false;
+    if(path.resolve(file)!==real)return false;
+    const root=fs.realpathSync.native(record.transferHome||os.homedir());
+    return /^\.openclaw(?:-[^\\/]+)?[\\/]workspace(?:-[^\\/]+)?$/i.test(path.relative(root,base));
+  }catch{return false;}
+}
 function trustedAttachment(record,file,item){
+  if((record.paths?.has(file)||record.transferTask?.outputs.has(file))&&taskOutput(record,file,item.real))return true;
   if(!record.attachments?.has(file)&&!record.transferTask?.attachments.has(file))return false;
-  const suffix=item.real.split(/[\\/]\.openclaw[\\/]media[\\/]inbound[\\/]/i);
+  const suffix=item.real.split(/[\\/]\.openclaw(?:-[^\\/]+)?[\\/]media[\\/]inbound[\\/]/i);
   return suffix.length===2&&!sensitive(suffix[0])&&!sensitive(suffix[1])&&!/[\\/]/.test(suffix[1]);
 }
 const stop = message => {throw Error(message);};
@@ -200,6 +216,27 @@ async function chooseLocal(ctx,task,hits,signal){
     for(const card of cards)await transfers.manager.confirm(key,card.id,'dismiss').catch(()=>{});
   }
 }
+// A download does not grant permission to forward it. Keep a receipt only,
+// and check the user's later reference against this exact local version.
+export function rememberSaved(record,file,size){
+  const task=record.transferTask;
+  if(!task||task.revoked||task.expires<=Date.now())return;
+  const item=inspect(file);
+  if(item.size!==size||item.sensitive)return;
+  const saved=task.saved||=new Map();
+  if(!saved.has(item.real))saved.set(item.real,{...item,where:'本次另存',file:item.real});
+}
+export async function downloadRequest(ctx,p,request,options){
+  const reply=await request('download',p,options);
+  const result=reply.result;
+  if(reply.ok&&result?.state==='complete'&&typeof result.name==='string'&&path.basename(result.name)===result.name){
+    try{
+      const rec=transfers.source(ctx);
+      rememberSaved(rec,path.join(rec.transferHome||os.homedir(),'Downloads',result.name),result.size);
+    }catch{/* The download itself succeeded. Missing evidence cannot grant reuse. */}
+  }
+  return reply;
+}
 async function resolveLocal(record,input,task,ctx,signal){
   const allowed=new Set([...(record.attachments||[]),...(task?.attachments||[]),...record.paths,...(task?.outputs||[])]);
   const inputs=task?.inputs||[safeText(record.transferText)];
@@ -213,6 +250,16 @@ async function resolveLocal(record,input,task,ctx,signal){
   if(byName.length===1)return {file:byName[0],named:false};
   for(const text of [...inputs].reverse()){
     if(!text)continue;
+    const saved=[...(task?.saved?.values()||[])];
+    const referenced=saved.filter(f=>mentioned(text,f.name)&&path.basename(input)===f.name);
+    const recent=/刚(?:才)?(?:下载|收到|另存|保存)(?:好|下来)?的(?:那个|这份|那份)?(?:文件|附件|回执)|(?:刚才|刚刚)(?:的)?那个文件|(?:just downloaded|just saved|last download)/i;
+    const options=referenced.length?referenced:recent.test(text)&&
+      (text.includes(input)||saved.some(f=>f.name===input||f.real===input))?saved:[];
+    if(options.length){
+      const picked=options.length===1?options[0]:await chooseLocal(ctx,task,options,signal);
+      if(inspect(picked.real).stamp!==picked.stamp)stop('刚保存的文件已改变，请重新指定。');
+      return picked;
+    }
     const hits=candidateList(record,task,allowed,text);
     if(!hits.length)continue;
     const named=hits.filter(c=>c.named&&c.name===path.basename(input)&&

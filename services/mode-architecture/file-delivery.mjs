@@ -242,7 +242,19 @@ export class FileDeliveryTracker {
     const params = event.params && typeof event.params === 'object' ? event.params : {};
     const values = [];
     const cwd = String(params.cwd || params.workdir || bound.ctx.workspaceDir || '');
-    if (['write', 'edit', 'apply_patch'].includes(name)) {
+    if (name === 'computer') {
+      const details=event.result?.details;
+      const output=params.outputFile;
+      if(!details?.saveStamp||!(details.saveState==='changed'||details.created===true&&details.verified===true)||
+          typeof output!=='string'||!bound.ctx.workspaceDir)return;
+      const full=path.resolve(bound.ctx.workspaceDir,output);
+      if(!inside(bound.ctx.workspaceDir,full))return;
+      try{
+        const stat=fs.statSync(full);
+        if(details.saveStamp!==[stat.size,stat.mtimeMs,stat.ctimeMs].join(':'))return;
+        values.push(full);
+      }catch{return;}
+    } else if (['write', 'edit', 'apply_patch'].includes(name)) {
       for (const key of ['path', 'file_path', 'filePath', 'target', 'destination', 'dest', 'outputPath', 'output_path']) {
         if (typeof params[key] === 'string') values.push(params[key]);
       }

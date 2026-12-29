@@ -1,10 +1,21 @@
 name: File upload Windows
 on:
+  workflow_dispatch:
   push:
     branches: [feat/file-upload]
     paths:
       - '.github/workflows/file-upload.yml'
       - 'tools/file-upload/**'
+      - 'app/inapp_browser*.py'
+      - 'desktop/macos/pinkie/Sources/BrowserControl.*'
+      - 'desktop/macos/pinkie/Sources/BrowserChromium.mjs'
+      - 'services/mode-architecture/*file*.mjs'
+      - 'services/mode-architecture/FileDialog.cs'
+      - 'services/mode-architecture/file-copy.ps1'
+      - 'services/mode-architecture/file-dialog.ps1'
+      - 'services/mode-architecture/app-browser.mjs'
+      - 'services/mode-architecture/desk.mjs'
+      - 'services/mode-architecture/phone-playbooks.mjs'
 permissions:
   contents: read
 concurrency:

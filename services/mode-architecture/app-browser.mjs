@@ -1,4 +1,4 @@
-import {fileFields,uploadGuide,uploadRequest,uploadStatus} from './file-transfer.mjs';
+import {fileFields,uploadGuide,uploadRequest,uploadStatus,downloadRequest} from './file-transfer.mjs';
 import {pcDuetEnabled, requireDuet} from './pc-duet.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -1092,6 +1092,7 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
       let tabId = params.tabId;
       const request = (action,fields,options) => {
         const {fileSubmit:_submit,fileAudit:_audit,...safe}=fields;
+        if(action==='download')return downloadRequest(activeContext,safe,nativeRequest,options);
         if(action==='upload')return uploadRequest(activeContext,safe,nativeRequest,options);
         if(['upload_status','submit_files','cancel_upload'].includes(action))return uploadStatus(activeContext,safe,nativeRequest,options);
         return nativeRequest(action,safe,options);

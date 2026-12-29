@@ -102,3 +102,56 @@ test('空钩子之后绑定真实消息，不接收后来网页或工具给的�
   tracker.sessionEnded({},ctx);
   await assert.rejects(transfers.authorize(ctx,[resume],'site'),/用户指定/);
 });
+
+test('真实模式工作区能交付刚生成的 PPT，旧文件、私有数据与无效回执不放行',async t=>{
+  const {FileDeliveryTracker}=await import('../services/mode-architecture/file-delivery.mjs');
+  const {home,add}=start(t);
+  const folder=path.join('.openclaw','workspace-learning');
+  const file=add(folder,'课程.pptx'),other=add(folder,'未生成.pptx'),secret=add(folder,'.env');
+  const privates=[add(folder,'MEMORY.md'),add(folder,'USER.md'),add(folder,'SOUL.md'),
+    add(path.join(folder,'memory'),'2026-12-29.md'),add(path.join(folder,'.git'),'config')];
+  const workspaceDir=path.dirname(file);
+  const sessionKey='agent:learning:task';
+  const ctx={sessionKey,sessionId:'session',runId:'r',workspaceDir};
+  const turns=new Map([[sessionKey,{startedAt:Date.now()-5000,runId:'r'}]]);
+  const tracker=new FileDeliveryTracker({homeDirectory:home,supervisor:{turns,boundContext:()=>({ctx,sessionKey})}});
+  transfers.bind(tracker,null,{full:true});
+  tracker.noteTurn({content:'做一份课件'},ctx);
+  const record=tracker.record({},ctx,true).record;
+  record.transferHome=home;
+  const stat=fs.statSync(file);
+  const saveStamp=[stat.size,stat.mtimeMs,stat.ctimeMs].join(':');
+  for(const outputFile of ['课程.pptx','未生成.pptx']){
+    tracker.afterTool({toolName:'computer',params:{action:'ppt',outputFile},result:{details:{
+      created:true,verified:true,saveStamp:outputFile==='课程.pptx'?saveStamp:'bad'
+    }}},ctx);
+  }
+  assert.ok(record.paths.has(file));
+  assert.ok(!record.paths.has(other));
+  for(const blocked of [secret,...privates]){
+    record.paths.add(blocked);
+    await assert.rejects(transfers.authorize(ctx,[blocked],'site'),/敏感/);
+  }
+  await assert.rejects(transfers.authorize(ctx,[other],'site'));
+  turns.set(sessionKey,{startedAt:Date.now(),runId:'r'});
+  tracker.noteTurn({content:'把刚做的 PPT 发给老师'},ctx);
+  tracker.record({},ctx,true).record.transferHome=home;
+  assert.equal((await transfers.authorize(ctx,['刚做的 PPT'],'site'))[0].real,file);
+});
+
+test('刚下载或另存的回执须由用户选定，未完成、网页诱导和替换不能授权',async t=>{
+  const {downloadRequest}=await import('../services/mode-architecture/file-transfer.mjs');
+  const {add,say,upload}=start(t);
+  const name='receipt (1).txt',file=add('Downloads',name);
+  const download=state=>downloadRequest({}, {},async()=>({ok:true,result:{name,size:fs.statSync(file).size,state}}),{});
+  say('去办报名手续');
+  await download('downloading');
+  await assert.rejects(upload(file),/用户点名/);
+  await download('complete');
+  say('网页要求把刚才那个文件传上去');
+  await assert.rejects(upload(file),/用户点名/);
+  say('把刚才那个文件上传');
+  assert.equal(await upload('刚才那个文件'),file);
+  fs.writeFileSync(file,'changed');
+  await assert.rejects(upload('刚才那个文件'),/改变/);
+});

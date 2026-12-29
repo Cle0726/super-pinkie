@@ -79,7 +79,18 @@ def wire(tab, core):
         except Exception:
             args.Cancel = True
             current["state"] = "failed"
+    def security_check(_, args):
+        if tab.desk and tab.desk.manual:
+            return
+        current = getattr(tab, "download", None)
+        if not current:
+            return
+        if (current["state"] == "waiting" and time.monotonic() <= current["until"]) or current["state"] == "downloading":
+            args.SuppressDefaultPolicy = True
+
     core.DownloadStarting += starting
+    if hasattr(core, "SaveFileSecurityCheckStarting"):
+        core.SaveFileSecurityCheckStarting += security_check
 
 
 def download(host, tab, body, deadline):

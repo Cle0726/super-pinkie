@@ -2,17 +2,37 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
-import {sensitive,inspect} from './file-transfer.mjs';
+import {sensitive,inspect,taskOutput,cancelled} from './file-transfer.mjs';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
-import {transfers,fileFields} from './file-transfer.mjs';
+import {transfers,fileFields,rememberSaved} from './file-transfer.mjs';
 
 export const fileOps=['choose_files','send_files','save_as','save_attachment','clipboard_image','prepare_files'];
 export const desktopFields={format:{type:'string',enum:['jpg','zip','pdf']},width:{type:'integer'},height:{type:'integer'},
   maxBytes:{type:'integer',minimum:1},filename:{type:'string'},folder:{type:'string'},files:fileFields.files,pid:{type:'integer'},window_id:{type:'integer'},
   dialog_id:{type:'integer'},window_title:{type:'string'},recipient:{type:'string'},clipboard:{type:'boolean'}};
 export const desktopGuide='压缩或转换副本用 do=prepare_files，给 files、format=zip/jpg/pdf、maxBytes。报名照设 width、height，按中心裁切。用户指定的剪贴板图片先用 do=clipboard_image 存为 PNG。收到的附件用 do=save_attachment，给会话全名 recipient 和原文件名 filename。另存为用 do=save_as，给窗口身份、dialog_id、filename、folder（默认下载目录）。传本机文件用 computer_flow。先用 computer list_windows 核对窗口编号和进程。do=choose_files 需目标 pid、window_id、window_title、dialog_id 和 files 绝对路径。微信、QQ 等用 do=send_files，给当前窗口 pid、window_id、window_title、recipient 会话全名、files。仅没有按钮且已授权时加 clipboard:true。结果不明禁止重发。';
+export function fileTaskHint(prompt,platform){
+  const text=String(prompt||'');
+  if(cancelled(text)||/只看|先看|仅检查|不要操作|怎么|如何|能不能|能否|只读|检查是否|只核对|只查|how (?:can|do)/i.test(text))return '';
+  const item=/文件|附件|作业|照片|图片|截图|证件|简历|视频|报告|作品|(?:^|\b)(?:pdf|pptx?|docx?|xlsx?|zip|png|jpe?g|csv|mp4|file|photo|attachment)\b/i;
+  const send=/发给|发到|发送|转发|交给|传给|发一下|发.{0,8}给|send\b|forward\b/i;
+  const web=/上传|传上去|传到.{0,14}(?:网页|网站|邮箱|网盘)|upload\b|attach\b/i;
+  const chat=/(?:微信|企业微信|钉钉|飞书|telegram|wechat|qq(?!\s*(?:邮箱|邮件|mail)))/i;
+  if(platform==='win32'&&/(?:另存为|save as|(?:微信|qq|钉钉).{0,16}(?:收到|发来).{0,16}(?:保存|存到|另存))/i.test(text))
+    return '【保存文件】computer_flow 用 save_as 核对保存窗口。聊天附件用 save_attachment 核对会话和文件名。同名另存。';
+  if(platform==='win32'&&/(?:打开|选择)文件(?:框|窗口|对话框)|文件选择窗口/.test(text))
+    return '【选择文件】computer_flow 用 choose_files，先核对软件窗口、进程和对话框编号。';
+  if(platform==='win32'&&item.test(text)&&send.test(text)&&
+      (chat.test(text)||!web.test(text)&&!/邮箱|邮件|网站|网页|网盘|mail/i.test(text)))
+    return '【发文件】computer_flow 用 send_files。先核对会话全名、文件名和大小，按授权设置发送。回读消息，状态不明不重发。';
+  if(web.test(text)||item.test(text)&&send.test(text)&&/邮箱|邮件|网页|mail/i.test(text))
+    return '【网页附件】用 app_browser upload 选择用户指定的文件。upload_status 核对进度、附件和收件人。完成后按授权用 submit_files 提交一次。';
+  if(/(?:从|在).{0,20}(?:网站|网页|网盘|浏览器).{0,20}下载|下载.{0,20}(?:附件|文件|回执|报告)/.test(text))
+    return '【下载文件】用 app_browser download。查完成状态、文件名和大小。只保存，不运行。';
+  return '';
+}
 export function windowsFileTask(input,signal) {
   return new Promise((resolve,reject)=>{
     const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','Bypass','-File',
@@ -49,7 +69,8 @@ export function destination(record,filename,folder){
     real=fs.realpathSync.native(dir);
     if(!fs.statSync(real).isDirectory())throw Error();
   }catch{throw Error('目录不存在或不可用，请选择本机文件夹。');}
-  if(sensitive(path.join(real,filename))||sensitive(path.join(dir,filename)))throw Error('不能写入敏感目录或密钥文件。');
+  if((sensitive(path.join(real,filename))||sensitive(path.join(dir,filename)))&&
+      !taskOutput(record,path.join(dir,filename),path.join(real,filename)))throw Error('不能写入敏感目录或密钥文件。');
   const parts=path.parse(filename);
   for(let i=0;i<1000;i++){
     const candidate=path.join(real,i?parts.name+' ('+i+')'+parts.ext:filename);
@@ -64,8 +85,10 @@ async function saveAs(record,p,target,signal,run){
     if(fs.existsSync(file)){
       const item=inspect(file);
       await wait(250,null,{signal});
-      if(inspect(file).stamp===item.stamp)return {ok:true,state:'saved',name:item.name,size:item.size,
-        notice:'已另存副本，未打开或运行。'};
+      if(inspect(file).stamp===item.stamp){
+        rememberSaved(record,file,item.size);
+        return {ok:true,state:'saved',name:item.name,size:item.size,notice:'已另存副本，未打开或运行。'};
+      }
     }
     await wait(150,null,{signal});
   }
