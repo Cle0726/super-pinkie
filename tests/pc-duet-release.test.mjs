@@ -23,8 +23,10 @@ const store={list:()=>[]};
 const ctx={isPhone:true,platform:'win32',store};
 const read=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
 
-test('absent, invalid or unreadable PC Duet setting cannot opt anyone in',t=>{
+test('PC Duet ships on; a zero, invalid or unreadable setting turns it off',t=>{
   setMode(t);
+  assert.equal(pcDuetEnabled(),true);
+  setMode(t,'0');
   assert.equal(pcDuetEnabled(),false);
   for(const value of ['','0','false','true','yes',' 1',1])assert.equal(pcDuetEnabled({PINKIE_PC_DUET:value}),false);
   assert.equal(pcDuetEnabled({get PINKIE_PC_DUET(){throw Error();}}),false);
@@ -39,21 +41,21 @@ test('absent, invalid or unreadable PC Duet setting cannot opt anyone in',t=>{
   }
 });
 
-test('default desktop uses the single SDK call and blocks new actions, including nested gestures',async t=>{
-  setMode(t);
+test('switched off, the desktop uses the single SDK call and blocks window tools but keeps the mouse',async t=>{
+  setMode(t,'0');
   const jobs=[];
   const driver={async run(job){jobs.push(job);return {text:'OK'};}};
   const tool=createCuaComputerTool({},undefined,{},driver);
   assert.doesNotMatch(tool.description,/window_find|window_relay|sheet_drafts|chat_sheet|control_profile|严格并行/);
   for(const action of ['control_profile','window_drag','window_hold_drag','window_transfer','window_form',
-    'window_relay','window_find','window_probe','window_match','scroll','drag',...OFFICE_TOOLS]){
+    'window_relay','window_find','window_probe','window_match',...OFFICE_TOOLS]){
     const r=await tool.execute('t',{action,arguments:target});
     assert.ok(r.isError,action);
     assert.match(r.details.error,/未开启/);
   }
   for(const step of [{scroll:{}},{tool:'drag',args:{}}]){
     const r=await tool.execute('t',{action:'run_steps',arguments:{...target,steps:[{click:{}},step]}});
-    assert.ok(r.isError);
+    assert.ok(r.isError,'a gesture without a direction or points is never sent');
   }
   assert.equal(jobs.length,0);
   assert.equal((await officeBridge({action:'sheet_drafts'})).ok,false);
@@ -76,8 +78,8 @@ test('default refuses saved writes, clipboard and arbitrary screenshot destinati
     await assert.rejects(runSteps([step],{platform:'win32',runner:()=>{throw Error('dispatched');}}),/专用目录|未开启|干扰/);
 });
 
-test('default rejects browser hold, batch prefixes and fast draft before requests',async t=>{
-  setMode(t);
+test('switched off, browser hold, batch prefixes and fast draft are refused before requests',async t=>{
+  setMode(t,'0');
   const calls=[];
   const tool=createAppBrowserTool({sessionKey:'agent:main:test'},{servers:{request(...args){calls.push(args);}}});
   assert.equal(tool.parameters.properties.holdMs,undefined);

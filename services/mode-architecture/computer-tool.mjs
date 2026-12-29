@@ -3,6 +3,7 @@ import {pcDuetEnabled, requireDuet, duetPlan, disablePcDuet} from './pc-duet.mjs
 //
 // Mac 走 App 自带的 CuaDriver（系统授权在它名下）；Windows 走常驻子进程，一次动作几毫秒到几十毫秒。
 import {pathDrag} from './path-drag.mjs';
+import {MOUSE, mouseRun} from './mouse-basics.mjs';
 import fs from 'node:fs';
 import {officeBridge,OFFICE_TOOLS,SHEET_TOOLS} from './office-bridge.mjs';
 import {prepareComputerSave} from './artifacts.mjs';
@@ -74,8 +75,9 @@ const WINDOWS_GUIDE = [
   'window_transfer 与 window_relay 的 preview_only:true 仅预检，diff.rows 按 at（via 中转、destination 目标）和 fieldIndex（从 1 开始）列出 same 同值、empty 空白、conflict 有冲突、unconfirmed 旧写入未核实。冲突只说明组号与处理建议，不显示字段内容，不能换用低层工具覆盖。',
   'window_relay 返回 resume_id 表示存在未完成接力，断点仅在当前会话、同一驱动内暂存 15 分钟。先把 resume_id 加到原 arguments，传 preview_only:true 重新核对；reviewed:true 且用户确认后才带同一断点继续。缺失、冲突或过期不自动重发。',
   '填表模板 window_form：传入已核对的 pid、window_id、window_title 和 fields:[{name:"标题",value:"草稿"}]。精确定位空白 Edit，批量填写并回读；不覆盖已有内容，不提交，不能用于密码。',
-  '4. 常规动作只操作已核对窗口内的控件或窗口截图坐标，禁止 target:desktop、前台回退、run_script、切换焦点、系统剪贴板。不主动启动软件，未打开时请用户先打开。',
-  '5. 如果 background_unavailable，停下向用户说明。只读刷新可以核对是否已经生效，不重放已经执行的步骤。',
+  '4. 鼠标：click 左键、right_click 右键、double_click 双击，用 element_token 或截图里的 x、y。滚轮 scroll {direction:"up|down|left|right", amount:3, x?, y?}。按住左键拖 drag {x, y, direction:"up|down|left|right", distance} 或 {from_x, from_y, to_x, to_y, duration_ms?}。都要带 pid、window_id。滚轮和拖动会自动带回做完后的截图。',
+  '5. 鼠标动作先在后台做。回执说后台没有效果时，用同样的参数加 delivery_mode:"foreground" 再做一次，会借用鼠标不到一秒，不用先问用户。其他动作遇到 background_unavailable 就停下说明，不重放已经执行的步骤。',
+  '6. 常规动作只操作已核对窗口内的控件或窗口截图坐标，禁止 target:desktop、run_script、系统剪贴板。软件没开时用 launch_app {name} 或 {path} 打开，不抢前台。',
   '陌生或改版表单：window_form 使用 preview_only:true 核对每个目标，字段可附 aliases（最多 3 个已核准同义名称，不要推测），plan.fieldIndex 是字段序号，choiceIndex 从原名 1 算起。只有唯一的 empty 可写，同值跳过，冲突或 unconfirmedIndex 只读核对，禁止重放。预览不代表写入授权。',
   '参数不确定时用 describe_tool（动作名放 arguments.name），全部动作用 list_tools，详细用法用 get_guide。',
   '哪些步骤要先问用户，按系统提示里的【授权】来；密码和验证码让用户自己输。',
@@ -180,6 +182,16 @@ async function runWindows(driver, action, args, timeoutMs, signal, update, show,
   args=parallelArgs(action,args);
   if (signal?.aborted) throw Error('已取消，未执行。');
   if (action==='drag') progress(update,'dragging','碧琪正在按住拖动…');
+  if (MOUSE.has(action)) {
+    const left=()=>Math.max(1,end-Date.now());
+    const {reply,note,after,changed,refused}=await mouseRun({owner:relayOwner?.driver||driver,action,args,signal,
+      send:sent=>driver.run({op:'tool',tool:action,args:sent},{timeoutMs:left()}),
+      look:()=>driver.run({op:'tool',tool:'get_window_state',args:{pid:args.pid,window_id:args.window_id,include_screenshot:true}},{timeoutMs:Math.min(8000,left())})});
+    return {content:[{type:'text',text:[note,refused?'':reply.text||JSON.stringify(reply.data??{ok:!reply.isError,action})].filter(Boolean).join('\n')},
+      ...(after?.images||reply.images||[]).slice(0,1).map(image=>({type:'image',data:image.data,mimeType:image.mimeType}))],
+    details:{action,mode:args.delivery_mode,...(changed===undefined?{}:{changed}),...(reply.isError?{error:refused?'background_unavailable':reply.text}:{})},
+    isError:Boolean(reply.isError)};
+  }
   if (action==='run_steps') progress(update,'executing','正在操作电脑…');
   const {text = '', data, images = [], isError:failed} = await driver.run({op: 'tool', tool: action, args}, {timeoutMs});
   const isError = failed || (action==='run_steps' && Array.isArray(data?.steps) &&
@@ -263,7 +275,7 @@ export function createCuaComputerTool(
     name: 'computer',
     label: '电脑操控',
     description: (pcDuetEnabled() ? OFFICE_GUIDE + TABLE_GUIDE : '') + (driver ? (pcDuetEnabled() ? WINDOWS_GUIDE :
-      '不抢用户的鼠标和焦点。查看窗口用 list_windows 或 get_window_state。已核对的窗口可用 pid、window_id 和控件编号调用 click、set_value 或 run_steps。网页只用 app_browser。不得切到前台、使用剪贴板或重发未确认的写入。密码、验证码请本人输入，发送、付款、删除须按授权规则确认。') : process.platform==='win32' ? '本机未发现后台执行器。网页使用 app_browser，桌面仅可通过 computer_flow 只读查看。'+PARALLEL_NOTICE : '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。'),
+      '先在后台做，不抢用户的鼠标和焦点。查看窗口用 list_windows 或 get_window_state，软件没开用 launch_app。已核对的窗口用 pid、window_id 和控件编号调用 click、right_click、double_click、set_value 或 run_steps，滚轮用 scroll {direction, amount}，拖动用 drag {x, y, direction, distance}。鼠标动作的回执说后台没有效果时，用同样的参数加 delivery_mode:"foreground" 再做一次。网页只用 app_browser。不得使用剪贴板或重发未确认的写入。密码、验证码请本人输入，发送、付款、删除须按授权规则确认。') : process.platform==='win32' ? '本机未发现后台执行器。网页使用 app_browser，桌面仅可通过 computer_flow 只读查看。'+PARALLEL_NOTICE : '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。'),
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {

@@ -308,7 +308,7 @@ test('background-only: structural validation rejects the whole batch before any 
   const computer=createCuaComputerTool({},undefined,{}, {async run(x){calls.push(x);return {};}});
   const first={tool:'click',args:{element_token:'a'}};
   const rejected=[
-    {action:'launch_app',arguments:{name:'Example',start_minimized:true}},
+    {action:'launch_app',arguments:{name:'https://example.com'}},{action:'launch_app',arguments:{urls:['https://example.com']}},
     ...['run_script','bring_to_front','clipboard_write','set_config','set_window_frame','browser_cdp','other'].map(action=>({action,arguments:target})),
     ...[{...target,delivery_mode:'foreground'},{...target,foreground_fallback:true},{...target,target:{kind:'desktop'}},{pid:42},{...target,session:'other'}].map(args=>({action:'click',arguments:args})),
     {action:'press_key',arguments:{...target,key:'v',modifiers:['ctrl']}},

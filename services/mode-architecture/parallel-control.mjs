@@ -4,6 +4,7 @@ import {requireDuet, duetPlan} from './pc-duet.mjs';
 import {openRelayCheckpoint} from './relay-checkpoints.mjs';
 import {createHash} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {MOUSE, mouseArgs} from './mouse-basics.mjs';
 
 // SDK snapshots and input receipts are scoped to a single resident worker.
 const busy = globalThis[Symbol.for('pinkie.desktopLeases')] ||= new WeakSet();
@@ -105,10 +106,14 @@ function checkDrag(args) {
       args.modifiers!==undefined || (args.button!==undefined && args.button!=='left'))
     refused('后台拖动不使用修饰键，只支持左键。');
 }
+// Only a single mouse action may borrow the pointer. The tool layer allows it
+// after a background attempt on the same window; batches never do.
+const borrows=(action,args)=>MOUSE.has(action) && args?.delivery_mode==='foreground';
 function background(action, args, parent) {
-  checkMode(args);
+  const borrow=parent===undefined && borrows(action,args);
+  checkMode(borrow ? {...args,delivery_mode:undefined} : args);
   pinned(args, parent);
-  if (action==='drag' || action==='scroll') requireDuet();
+  if (MOUSE.has(action)) args=mouseArgs(action,args);
   if (sensitiveWindow.test(String(args.window_title||''))) refused('敏感窗口请本人接管。');
   if (action==='drag') {
     checkDrag(args);
@@ -127,7 +132,7 @@ function background(action, args, parent) {
         keys.length>1 && keys.some(k=>/^(?:c|v|x|delete|del|escape|esc)$/i.test(k.trim())))
       refused('该快捷键可能使用系统剪贴板或系统快捷键。');
   }
-  return {...args,delivery_mode:'background'};
+  return {...args,delivery_mode:borrow?'foreground':'background'};
 }
 
 // Use a single, unambiguous SDK shape. In particular, never validate a
@@ -155,11 +160,16 @@ function normalizeStep(step, parent) {
 }
 
 export function parallelArgs(action, args) {
+  if (borrows(action,args)) return background(action,args);
   checkMode(args);
   if (inspect.has(action)) return args;
-  // start_minimized is only a request. Single-instance apps can instead
-  // activate an existing window, even when their new process is hidden.
-  if (action==='launch_app') refused('启动软件可能抢占前台。请用户先打开软件，后台再接着做。');
+  // The driver shows a new window without activating it. Web pages stay in the
+  // built-in browser, so only an app name, path or ID is accepted here.
+  if (action==='launch_app') {
+    if (args.urls!==undefined || [args.name,args.path].some(v=>/^\s*https?:/i.test(String(v||''))))
+      refused('网页请用 app_browser 打开。');
+    return args;
+  }
   if (action === 'run_steps') {
     pinned(args);
     if (Object.keys(args).some(k=>!['pid','window_id','steps','delivery_mode','foreground_fallback','observe','delay_ms'].includes(k)))
