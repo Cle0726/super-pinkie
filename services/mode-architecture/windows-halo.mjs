@@ -102,7 +102,7 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
       const done=ok=>{
         clearTimeout(timer);clearTimeout(retry);checks.delete(id);resolve(ok);
       };
-      const timer=setTimeout(()=>done(false),Math.min(1500,timeoutMs));
+      let timer=setTimeout(()=>done(false),Math.min(1500,timeoutMs)), waited=false;
       const check=()=>{
         if(proc!==owner || !visible || !held || human || paused)return done(false);
         checks.delete(id);
@@ -111,6 +111,14 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
           if(status==='switching' && ++attempts<=6) {
             checks.set(id,status=>{ if (status===false) done(false); });
             retry=setTimeout(check,45);
+            return;
+          }
+          // The target is in front and the user just touched the computer.
+          // Wait for their hands to rest, but never longer than three seconds.
+          if(status==='busy') {
+            if(!waited){waited=true;clearTimeout(timer);timer=setTimeout(()=>done(false),Math.min(3000,timeoutMs));}
+            checks.set(id,status=>{ if (status===false) done(false); });
+            retry=setTimeout(check,200);
             return;
           }
           done(status==='ok' && proc===owner && visible && held && !paused && !human);
@@ -218,7 +226,7 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
           position=point(spot)?spot:null;
         }
         else if (ready && value.startsWith('check ')) {
-          const match=/^check (\d+) (ok|stop|switching)$/.exec(value);
+          const match=/^check (\d+) (ok|stop|switching|busy)$/.exec(value);
           if(match) checks.get(Number(match[1]))?.(match[2]);
         }
         else if(/^barrier [a-f0-9]{32}$/.test(value))barrier=value.slice(8);

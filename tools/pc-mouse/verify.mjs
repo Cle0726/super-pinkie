@@ -70,7 +70,7 @@ try {
   console.log('halo ready',agentHalo.ready,Date.now()-began,'ms'); if(!agentHalo.ready)throw Error('halo never became ready');
   if (which==='native') {
     const out=path.join(dir,'state.json'), read=()=>{ try{return JSON.parse(fs.readFileSync(out,'utf8'))}catch{return null} };
-    child=spawn('powershell.exe',['-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',here('./fixture.ps1'),out],{windowsHide:true,stdio:'inherit'});
+    child=spawn('powershell.exe',['-NoProfile','-STA','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',here('./fixture.ps1'),out],{windowsHide:false,stdio:'inherit'});
     const target=await windowOf('Mouse pad'); await settle(read,Boolean);
     await suite('winforms',target,read,{x:160,y:200},{x:520,y:230});
   } else {

@@ -249,7 +249,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
       if (!visible || !free || halo.paused || proc!==child || signal?.aborted || limit<=0) {
         if (proc===child && !waiting.size) releaseDriver();
         if (signal?.aborted) throw plain('操作已取消，未发送这一步。');
-        if (visible && !free) throw plain('目标正在前台使用、已经变化或无法核验。未执行这一步，不抢用户的窗口，请只读核对。');
+        if (visible && !free) throw plain('用户正在前台用这个窗口，或窗口已经变化、无法核验。未执行这一步，等几秒重新查看窗口再做。');
         throw plain('操控已暂停或提示边框未就绪，本次未执行。请在电脑上核对后再继续。');
       }
     }

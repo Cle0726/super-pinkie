@@ -620,17 +620,26 @@ public sealed class PinkieHalo {
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         } catch { return true; }
     }
-    static string TargetStatus(IntPtr window,uint pid,IntPtr front) {
+    [StructLayout(LayoutKind.Sequential)] struct LastInput {public uint size,time;}
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
+    static uint IdleMs() {
+        var last=new LastInput();last.size=8;
+        return GetLastInputInfo(ref last)?unchecked((uint)Environment.TickCount-last.time):0;
+    }
+    const uint HandsOff=2000;
+    static string TargetStatus(IntPtr window,uint pid,IntPtr front,uint idle=0) {
         const uint Root=2;
         uint actual;
-        if(window==IntPtr.Zero || window==front || GetWindowThreadProcessId(window,out actual)==0 ||
+        if(window==IntPtr.Zero || GetWindowThreadProcessId(window,out actual)==0 ||
             actual!=pid || SensitiveTarget(window,pid) || !IsWindowEnabled(window) || GetAncestor(window,Root)!=window)return "stop";
         var owner=OwnerRoot(window);
         if(owner==IntPtr.Zero)return "stop";
         if(front==IntPtr.Zero)return "switching";
         var current=OwnerRoot(front);
         if(current==IntPtr.Zero)return "switching";
-        return owner==current?"stop":"ok";
+        // The target may simply be the window left in front, for instance when
+        // the request came from the phone. Only an active user keeps it.
+        return owner!=current || idle>=HandsOff?"ok":"busy";
     }
     // Window card. The halo owns the only bitmap and the only stop control
     // channel. No pixels, window titles or free-form labels cross that pipe.
@@ -994,7 +1003,7 @@ public sealed class PinkieHalo {
                 !Int64.TryParse(parts[3],out handle) || handle<=0)return;
             var window=new IntPtr(handle);
             var front=GetForegroundWindow();
-            var status=active && held && !paused && LayersReady()?TargetStatus(window,pid,front):"stop";
+            var status=active && held && !paused && LayersReady()?TargetStatus(window,pid,front,IdleMs()):"stop";
             // Alt+Tab can briefly clear or change the foreground handle.
             // Recheck permission only; never replay a delivered action.
             if(status=="ok" && GetForegroundWindow()!=front)status="switching";

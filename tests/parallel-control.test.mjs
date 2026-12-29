@@ -254,6 +254,18 @@ test('a momentary foreground gap during a user switch rechecks permission withou
   await new Promise(r=>setTimeout(r,80));
   assert.equal(sent.length,1);assert.ok(!lines.includes('check 4 42 83'));
 });
+test('a target left in front waits for the user to rest, and is refused while they keep working',async t=>{
+  const {halo,say}=fixture();t.after(()=>halo.close());
+  halo.acquire('test');say('visible');
+  const rested=halo.backgroundTarget(target,5000);
+  say('check 1 busy');
+  await new Promise(r=>setTimeout(r,260));
+  say('check 2 ok');
+  assert.equal(await rested,true);
+  const working=halo.backgroundTarget(target,150);
+  say('check 3 busy');
+  assert.equal(await working,false);
+});
 test('a prolonged missing foreground never authorizes an action',async t=>{
   const {halo,say}=fixture();t.after(()=>halo.close());
   halo.acquire('test');say('visible');

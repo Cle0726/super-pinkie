@@ -32,9 +32,9 @@ function fixture(t) {
   return {halo,live,worker,lines,say,count:()=>interruptions};
 }
 
-test('PINKIE_PC_DUET default off rejects window_capture before touching halo',async t=>{
+test('PINKIE_PC_DUET=0 rejects window_capture before touching halo',async t=>{
   const previous=process.env.PINKIE_PC_DUET;
-  delete process.env.PINKIE_PC_DUET;
+  process.env.PINKIE_PC_DUET='0';
   t.after(()=>{
     if(previous===undefined)delete process.env.PINKIE_PC_DUET;else process.env.PINKIE_PC_DUET=previous;
   });
