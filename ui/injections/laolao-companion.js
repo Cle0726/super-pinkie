@@ -25,7 +25,7 @@
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
   const zhError = (error, fallback) => { const raw = String(error?.message || error || ""); console.warn("[pinkie-buddy]", error); return /[㐀-鿿]/.test(raw) && !/[A-Za-z]{3,}\s+[A-Za-z]{3,}|\n\s+at\s|[{}]/.test(raw) ? raw : fallback; }; // P4：英文原文 / 堆栈 / JSON 不上界面，原文进日志
-  const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches, lite = () => document.documentElement.hasAttribute("data-pinkie-lite-mode"); // 轻量模式
   /* 手绘线条图标：替代表情符号，悬停时各有一个小动作（见 CSS .ico--*） */
   const ICON = {
     explain: '<svg viewBox="0 0 24 24"><path class="draw" d="M9 18h6M10 21h4"/><path class="draw" d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z"/><path class="ray" d="M12 0.6v1.2M20.6 4l-.9.9M23 12h-1.2M3.4 4l.9.9M1 12h1.2"/></svg>',
@@ -164,7 +164,7 @@
     return waited > 1500 && !document.getElementById("laolao-splash") && !document.documentElement.hasAttribute("data-laolao-mode-pending");
   };
   const ensureRig = () => {
-    if (rig || rigTried || !figure || !window.__pinkieBuddyRig) return;
+    if (rig || rigTried || !figure || !window.__pinkieBuddyRig || lite()) return;
     if (!firstMountAt) firstMountAt = performance.now();
     if (!pageSettled()) return;
     rigTried = true;
@@ -1178,7 +1178,7 @@
     const stop = () => { cancelAnimationFrame(raf); raf = 0; };
     const sync = () => {
       const card = document.querySelector(".card.chat");
-      const want = prefs.ambient && !reduced() && !document.hidden && card && document.documentElement.getAttribute("data-laolao-mode") !== "metre" && !document.documentElement.hasAttribute("data-laolao-mode-pending") && !document.getElementById("laolao-splash");
+      const want = prefs.ambient && !reduced() && !document.documentElement.hasAttribute("data-pinkie-lite-mode") && !document.hidden && card && document.documentElement.getAttribute("data-laolao-mode") !== "metre" && !document.documentElement.hasAttribute("data-laolao-mode-pending") && !document.getElementById("laolao-splash");
       if (!want) { stop(); canvas?.classList.remove("is-on"); return; }
       // 没人在看（窗口在后台、很久没动）：停在当前这一帧，不消失；回来就接着动。见 laolao-rest.js。
       if (window.__pinkieRest?.away && canvas && canvas.parentElement === card && currentMode === mode()) { stop(); return; }
@@ -1201,14 +1201,14 @@
 
   const beat = () => { try { loop(); ambient.sync(); } catch (e) { console.error("[pinkie-buddy]", e); } };
   let loopTimer = setInterval(beat, 400);
+  const dropRig = () => { if (rig) { const old = rig; rig = null; old.destroy(); } buddy?.classList.remove("is-rig"); rigTried = false; };
+  window.addEventListener("pinkie:lite-change", () => { if (lite()) dropRig(); else if (loopTimer) ensureRig(); ambient.sync(); });
   // Metre 里小碧琪整个停下（批 6）：不跑状态循环，画布和 WebGL 上下文释放掉；离开 Metre 再建回来。
   window.__pinkieQuiet?.register("companion", {
     suspend() {
       clearInterval(loopTimer); loopTimer = 0;
       ambient.sync();
-      if (rig) { const old = rig; rig = null; old.destroy(); }
-      buddy?.classList.remove("is-rig");
-      rigTried = false;
+      dropRig();
     },
     resume() {
       if (!loopTimer) loopTimer = setInterval(beat, 400);
