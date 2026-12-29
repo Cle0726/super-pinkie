@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+52439329536（75b91f6cb）云端 files 五类各 5/5，见 drag/r14/files.json 和 frames.json。新选区、按住、step 2、松手、未抢回、文件相同、弹窗仍在均已核。64 行样本滚动前后各 17 次短间隔采样组内均一致，不能据此确定旧图变化位置。补一组与第十三轮相同的 28 行原文，直接调用产品 View 比对 PNG 哈希，仍按每类五次验收。
+
 已逐项复核 52432712661（181ea1841）的 drag/r11-transform.json。两扇记事本，后台交替移动 5/5、缩放 5/5，每次 requested 与 actual 四边相等，stable、confirmed 均为真。UIA 负责能力和回读，交付走 SetWindowPos。52431225627 的三个网页组及失败的第一版整窗测试均归档到 drag/r10-*。本机补测见 final-regression.txt。
 
 ### 与 Duet 产品批 #1363 的冲突解法（只预演，未合并）

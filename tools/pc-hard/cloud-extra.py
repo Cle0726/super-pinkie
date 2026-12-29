@@ -4,7 +4,7 @@ import hashlib
 from pathlib import Path
 import tempfile
 import threading
-from cloud import (run, proof, windows, Image, ImageChops, ImageStat, sync_playwright,
+from cloud import (run, proof, view, windows, Image, ImageChops, ImageStat, sync_playwright,
                    win32api, gui, win32process, sys, io, base64, subprocess, json, time)
 
 pipe=subprocess.Popen(["node","tools/pc-hard/desktop-pipe.mjs"],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
@@ -75,35 +75,18 @@ def about(h):
     raise RuntimeError('Notepad About unavailable')
 
 def sample_document(h, label):
-    """Measure idle changes with the same PrintWindow flags as PathDrag."""
-    import win32ui
-    _,_,w,height=gui.GetClientRect(h)
-    handle=gui.GetDC(h)
-    dc=win32ui.CreateDCFromHandle(handle)
-    memory=dc.CreateCompatibleDC()
-    bmp=win32ui.CreateBitmap()
-    bmp.CreateCompatibleBitmap(dc,w,height)
-    old=memory.SelectObject(bmp)
+    """Use the product's own PNG capture and digest, including process startup."""
     frames={}
-    try:
-        for i in range(17):
-            assert ctypes.windll.user32.PrintWindow(h,memory.GetSafeHdc(),3)
-            pixels=bmp.GetBitmapBits(True)
-            key=hashlib.sha256(pixels).hexdigest()
-            if key not in frames:
-                img=Image.frombytes("RGB",(w,height),pixels,"raw","BGRX")
-                if not frames: first=img
-                name=f"{label}-{len(frames)}.png"
-                img.save(proof/name)
-                frames[key]=dict(file=name,diff=ImageChops.difference(first,img).getbbox(),samples=[])
-            frames[key]["samples"].append(i)
-            time.sleep(.11)
-    finally:
-        memory.SelectObject(old)
-        gui.DeleteObject(bmp.GetHandle())
-        memory.DeleteDC()
-        dc.DeleteDC()
-        gui.ReleaseDC(h,handle)
+    for i in range(8):
+        time.sleep(.13*(i%4))
+        meta,img=view(h)
+        key=meta["digest"]
+        if key not in frames:
+            if not frames: first=img
+            name=f"{label}-{len(frames)}.png"
+            img.save(proof/name)
+            frames[key]=dict(file=name,digest=key,diff=ImageChops.difference(first,img).getbbox(),samples=[])
+        frames[key]["samples"].append(i)
     return list(frames.values())
 
 def interrupt_files():
@@ -115,7 +98,7 @@ def interrupt_files():
             trial,index=divmod(attempt,len(cases))
             case,expected=list(cases.items())[index]
             file=Path(td)/f"stop-{case}-{trial}.txt"
-            original=("Selection only. Leave this file intact. "*2+"\r\n").encode()*64
+            original=("Selection only. Leave this file intact. "*2+"\r\n").encode()*28
             file.write_bytes(original)
             before=hashlib.sha256(original).hexdigest()
             old=set(windows())
@@ -153,7 +136,7 @@ def interrupt_files():
                 settled=sample_document(h,"scrolled")
                 rejected,_=call("window_path",capture_id=stale,borrow=True,
                                 path=[point(x,y),point(x+400,y+100)])
-                (proof/"frames.json").write_text(json.dumps(dict(visible=baseline,scrolled=settled,
+                (proof/"frames.json").write_text(json.dumps(dict(visible=baseline,scrolled=settled,firstLine=first_line,
                     rejected=rejected),ensure_ascii=False,indent=1),encoding="utf8")
                 assert rejected.get("reason")=="stale_source" and rejected.get("sent") is False
             token,img=take(h)
