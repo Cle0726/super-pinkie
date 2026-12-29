@@ -215,7 +215,7 @@ class PackageIntegrityTest(unittest.TestCase):
         self.assertEqual(Path(child["PINKIE_OPENCLAW_ENTRY"]), Path("R/node_modules/openclaw/openclaw.mjs"))
 
     def test_notices(self):
-        for error, words in ((pi.PackageChanged("x"), "不能继续使用"), (GuardBlocked(incomplete=True), "没有完成"),
+        for error, words in ((pi.PackageChanged("x"), "不能继续使用"), (GuardBlocked(incomplete=True), "先不打开"),
                              (GuardBlocked(nonOfficial=True), "不能继续使用")):
             title, body, critical, leaves = format_guard_alert(blocked_payload(error))
             self.assertTrue(critical and leaves)
