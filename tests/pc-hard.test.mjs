@@ -22,9 +22,9 @@ function folder(t){
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   return dir;
 }
-test('default off covers file, capture, gesture, hints and skills',async()=>{
+test('switched off covers file, capture, gesture, hints and skills',async()=>{
   const tool=createCuaComputerTool({},undefined,{},null);
-  delete process.env.PINKIE_PC_DUET;
+  process.env.PINKIE_PC_DUET='0';
   try{
     for(const action of ['window_path','window_path_view','ppt']){
       const r=await tool.execute('x',{action});

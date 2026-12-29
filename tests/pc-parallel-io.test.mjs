@@ -7,8 +7,10 @@ test('parallel hints prefer file and page routes over background window messages
   const previous=process.env.PINKIE_PC_DUET;
   context.after(()=>{if(previous===undefined)delete process.env.PINKIE_PC_DUET;else process.env.PINKIE_PC_DUET=previous;});
   const hint=prompt=>controlHint(prompt,'win32');
-  delete process.env.PINKIE_PC_DUET;
+  process.env.PINKIE_PC_DUET='0';
   assert.equal(hint('在网页画布画线'),'');
+  delete process.env.PINKIE_PC_DUET;
+  assert.match(hint('在网页画布画线'),/app_browser/,'on by default');
   process.env.PINKIE_PC_DUET='1';
   assert.match(hint('在网页画布画线'),/app_browser.*via/);
   assert.match(hint('https://example.test/ 拖动时间轴'),/app_browser.*drag/);
