@@ -54,6 +54,7 @@ public sealed class PathDrag {
     [DllImport("user32")] static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
     [DllImport("user32")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int width,int height,uint flags);
     [DllImport("user32")] static extern IntPtr WindowFromPoint(Point p);
     [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr h,int flags);
     [DllImport("user32")] static extern short GetAsyncKeyState(int key);
@@ -154,6 +155,33 @@ public sealed class PathDrag {
         errorPx=Math.Max(Math.Abs(actual.X-p.X),Math.Abs(actual.Y-p.Y));
         Require(errorPx<=1,"cursor_mismatch");
     }
+    bool TransformWindow(AutomationElement el,TransformPattern provider,System.Windows.Rect rect,Point start) {
+        // A top-level UIA provider can activate or hide its window on Move.
+        // Keep UIA for capability and readback, and require NOACTIVATE on delivery.
+        bool move=pattern=="move";
+        Require(move?provider.Current.CanMove:provider.Current.CanResize,"transform_unavailable");
+        Require(el.Current.NativeWindowHandle==source.Handle.ToInt32(),"control_changed");
+        Point finish=At(path[path.Length-1]);
+        int x=(int)Math.Round(rect.X),y=(int)Math.Round(rect.Y);
+        int w=(int)Math.Round(rect.Width),h=(int)Math.Round(rect.Height);
+        if(move){x+=finish.X-start.X;y+=finish.Y-start.Y;}
+        else{w=(int)Math.Round(value);h=(int)Math.Round(second);}
+        Require(w>0 && h>0 && (long)w*h<=24000000,"geometry");
+        var next=new Rectangle(x,y,w,h);
+        Require(Array.Exists(Screen.AllScreens,s=>s.WorkingArea.IntersectsWith(new Rectangle(next.X,next.Y,next.Width,30))),"off_desktop");
+        IntPtr previous=GetForegroundWindow();
+        Guard(false);
+        route=move?"SetWindowPos.Move":"SetWindowPos.Resize";
+        sent=true;
+        Require(SetWindowPos(source.Handle,IntPtr.Zero,x,y,w,h,0x0214U|(move?1U:2U)),"transform_failed");
+        Check(source,true);
+        Wait(100,false);
+        Require(previous==GetForegroundWindow(),"focus_changed");
+        var actual=el.Current.BoundingRectangle;
+        confirmed=Math.Abs(actual.X-x)<=1 && Math.Abs(actual.Y-y)<=1 &&
+            Math.Abs(actual.Width-w)<=1 && Math.Abs(actual.Height-h)<=1;
+        return true;
+    }
     // Only opt into providers whose semantics the caller specified. UIA Drag
     // is read-only. RangeValue and Transform have actual mutation methods.
     bool Background() {
@@ -205,18 +233,18 @@ public sealed class PathDrag {
         }
         if(el.TryGetCurrentPattern(TransformPattern.Pattern,out provider)){
             var transform=(TransformPattern)provider;
+            if(windowTransform)return TransformWindow(el,transform,rect,start);
+            Require(el.Current.NativeWindowHandle!=source.Handle.ToInt32(),"explicit_window_required");
             if(pattern=="move" && transform.Current.CanMove){
                 Point finish=At(path[path.Length-1]);
                 double x=rect.X+finish.X-start.X,y=rect.Y+finish.Y-start.Y;
                 route="Transform.Move"; Guard(false); sent=true; transform.Move(x,y);
-                if(windowTransform)Check(source,true);
                 Wait(80,false);
                 rect=el.Current.BoundingRectangle;
                 confirmed=Math.Abs(rect.X-x)<=1 && Math.Abs(rect.Y-y)<=1; return true;
             }
             if(pattern=="resize" && transform.Current.CanResize){
                 route="Transform.Resize"; Guard(false); sent=true; transform.Resize(value,second);
-                if(windowTransform)Check(source,true);
                 Wait(80,false);
                 rect=el.Current.BoundingRectangle;
                 confirmed=Math.Abs(rect.Width-value)<=1 && Math.Abs(rect.Height-second)<=1; return true;

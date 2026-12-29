@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+52431225627 的 transform 首次移动外框误差 0，但焦点变化、窗口身份校验未过，后九次未满足前置条件。整窗改用 UIA 查能力和回读，SetWindowPos 显式 NOACTIVATE/NOZORDER 交付。仅增跑 transform 组，其他组继续等原任务。
+
 文件后备已支持简单页插入、复制、删除，基础造型、旋转、层级和逐步回读。file-edits/result.pptx 为强制文件路径的 11 步新样本，隐藏 PowerPoint 重开逐个比对两页的文字、位置、尺寸、角度和层级，见 readback.json 及 reopened.pages/。没有 WPS 注册，未验 WPS。
 
 隐藏 PowerPoint 导出动画发现实际缺陷，第二页重复入场让太阳在平滑切换时消失。新增 duplicate.main_effects=false，仅重做 motion。前后逐页 PNG 完全相同，但 motion-first.mp4 失败，motion-render.mp4 通过；motion-check.json 为逐帧测量。脚本 render-motion.ps1、verify-motion.py。未打开前台放映窗口。云端补验 52431225627 等回执。

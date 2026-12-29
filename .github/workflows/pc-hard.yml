@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(inputs.suite == 'original' && '["web","canvas","explorer","interrupt","native"]' || '["feedback","edge","right","transform"]') }}
+        group: ${{ fromJSON(inputs.suite == 'original' && '["web","canvas","explorer","interrupt","native"]' || contains(github.event.head_commit.message, '[pc-window]') && '["transform"]' || '["feedback","edge","right","transform"]') }}
     steps:
       - uses: actions/checkout@v4
         with:

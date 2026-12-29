@@ -39,7 +39,7 @@ def transform():
         before=gui.GetWindowRect(h)
         x,y,r,b=before
         cursor=win32api.GetCursorPos()
-        assert gui.GetForegroundWindow()==other
+        assert gui.GetForegroundWindow()==other,"test focus unavailable"
         token,_=take(h)
         move=i%2==0
         offset=23 if (i//2)%2==0 else -23
