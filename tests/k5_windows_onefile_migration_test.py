@@ -196,6 +196,66 @@ class OneFileMigrationTests(unittest.TestCase):
             self.assertNotEqual(run.returncode, 0)
             self.assertFalse(result.exists())
 
+    def test_startup_probe_validates_current_manifest_core_not_old_baseline(self):
+        import windows_startup_probe as startup
+        manifest = json.loads((ROOT / "core-manifest.json").read_text(encoding="utf-8-sig"))["cle"]
+        current = {
+            "guard": True,
+            "channel": "release",
+            "core": "cle",
+            "coreVersion": manifest["version"],
+            "coreSha256": manifest["sha256"],
+        }
+        startup.validate_candidate_identity(current)
+        if manifest["version"] != probe.fixture.OLD_CORE_VERSION:
+            stale = {
+                **current,
+                "coreVersion": probe.fixture.OLD_CORE_VERSION,
+                "coreSha256": probe.fixture.CORE,
+            }
+            with self.assertRaisesRegex(RuntimeError, "unexpected C\\.le\\. core"):
+                startup.validate_candidate_identity(stale)
+
+    def test_startup_probe_accepts_held_final_frame_after_movie_ends(self):
+        import windows_startup_probe as startup
+        program = """
+        const assert = require('node:assert/strict');
+        let video = null;
+        global.innerWidth = 1280;
+        global.innerHeight = 800;
+        global.window = {pywebview: {_jsApiCallback() {}}};
+        global.document = {
+            querySelector: sel => (sel === 'video.scene' ? video : null),
+            elementFromPoint: () => video,
+        };
+        const ready = """ + startup.MOVIE_READY + """;
+        const drag = """ + startup.MOVIE_DRAG_TARGET + """;
+        const make = extra => ({
+            matches: sel => sel === 'video.scene[data-pinkie-startup-drag]',
+            paused: false, ended: false, currentTime: 0, duration: 6.04, readyState: 4,
+            ...extra,
+        });
+        video = make({currentTime: 0});
+        assert.equal(ready(), false);
+        video = make({currentTime: 1.5, paused: false});
+        assert.equal(ready(), true);
+        assert.equal(drag(), true);
+        video = make({currentTime: 1.5, paused: true});
+        assert.equal(ready(), false);
+        assert.equal(drag(), false);
+        // launcher-loading.html pauses at duration - 0.04 once the 6s movie ends.
+        video = make({currentTime: 6.0, paused: true, ended: false, readyState: 4});
+        assert.equal(ready(), true);
+        assert.equal(drag(), true);
+        video = make({currentTime: 6.0, paused: true, readyState: 1});
+        assert.equal(ready(), false);
+        assert.equal(drag(), false);
+        global.window = {};
+        video = make({currentTime: 6.0, paused: true, readyState: 4});
+        assert.equal(ready(), false);
+        """
+        subprocess.run(["node", "-e", program], check=True, timeout=20)
+
 
 if __name__ == "__main__":
     unittest.main()

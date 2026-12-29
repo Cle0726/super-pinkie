@@ -21,6 +21,24 @@ class OneFileObserverTests(unittest.TestCase):
             probe.validate_package_identity(release, "cle")
         current = {**release, "core": "cle", "coreVersion": "2027.1.1", "coreSha256": probe.fixture.CORE}
         probe.validate_package_identity(current, "cle")
+        upgraded = {
+            **release,
+            "core": "cle",
+            "coreVersion": probe.fixture.NEW_CORE_VERSION,
+            "coreSha256": probe.fixture.NEW_CORE,
+        }
+        probe.validate_package_identity(
+            upgraded, "cle",
+            core_version=probe.fixture.NEW_CORE_VERSION,
+            core_sha256=probe.fixture.NEW_CORE,
+        )
+        if probe.fixture.NEW_CORE != probe.fixture.CORE:
+            with self.assertRaisesRegex(RuntimeError, "C.le."):
+                probe.validate_package_identity(
+                    current, "cle",
+                    core_version=probe.fixture.NEW_CORE_VERSION,
+                    core_sha256=probe.fixture.NEW_CORE,
+                )
         with self.assertRaisesRegex(RuntimeError, "upstream"):
             probe.validate_package_identity(current, "upstream")
         with self.assertRaises(ValueError):

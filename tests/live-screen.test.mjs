@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createBrowserShot} from '../services/mode-architecture/official-service.mjs';
 import {createLiveScreen, parseInput, registerLiveScreen, startWorker} from '../services/mode-architecture/live-screen.mjs';
-import {createWorker} from '../services/mode-architecture/live-worker.mjs';
+import {cliDriver, createWorker} from '../services/mode-architecture/live-worker.mjs';
 
 const phone = {who: 'phone-1', name: '我的手机'}, other = {who: 'phone-2', name: '平板'};
 function rig(options = {}) {
@@ -90,6 +90,36 @@ test('status waits for a change and tells the phone when the computer is being u
   const waiting = live.status({rev, waitMs: 2000}, phone);
   await live.gate('computer_flow', {}, 'agent:main:main');
   assert.deepEqual((({tool, session}) => ({tool, session}))((await waiting).working), {tool: 'computer_flow', session: 'agent:main:main'});
+});
+
+test('one continuous session keeps its window ID, but not its old step or a stale window on turn end', async () => {
+  const {live, skip} = rig();
+  const state = async () => (await live.status({}, phone)).working;
+  for (const tool of ['get_guide', 'list_tools', 'describe_tool']) {
+    await live.gate('computer', {action: tool}, 's');
+    assert.equal(await state(), null);
+  }
+  await live.gate('computer_flow', {do: 'flows'}, 's');
+  assert.equal(await state(), null);
+  await live.gate('computer', {action: 'get_desktop_state'}, 's');
+  const first = await state();
+  live.finished('computer', 's');
+  skip(200);
+  await live.gate('computer_flow', {do: 'run_flow', name: '打开文件'}, 's');
+  const second = await state();
+  assert.equal(second.since, first.since);
+  assert.notEqual(second.step, first.step);
+  live.turnEnded('other');
+  assert.deepEqual(await state(), second);
+  live.turnEnded('s');
+  assert.equal(await state(), null);
+  skip(200);
+  await live.gate('computer', {action: 'get_window_state'}, 's');
+  assert.notEqual((await state()).since, first.since);
+  skip(200);
+  await live.gate('app_browser', {action: 'open'}, 'other');
+  live.turnEnded('s');
+  assert.equal((await state()).session, 'other');
 });
 
 test('switched off: no picture, no takeover', async () => {
@@ -270,6 +300,34 @@ test('taking over discards a focused frame still arriving from the window', asyn
   assert.equal((await picture).source,'desktop');
 });
 
+test('Mac: the older driver gets only arguments it knows, the picture is shrunk here, and taps use native pixels', async () => {
+  // CuaDriver 0.22.0 on macOS: additionalProperties is false for every tool.
+  const known = {get_desktop_state: ['screenshot_out_file', 'session'], click: ['action', 'button', 'count', 'delivery_mode', 'session', 'target', 'x', 'y']};
+  const calls = [];
+  const exec = (file, argv, options, done) => {
+    const [, tool, json] = argv, args = JSON.parse(json);
+    calls.push([tool, args]);
+    const extra = Object.keys(args).find(key => !known[tool].includes(key));
+    // Both replies copied from the real driver on macOS 26: a refusal also exits 0.
+    if (extra) return done(null, JSON.stringify({code: 'invalid_arguments', detail: `unknown field \`${extra}\``, tool}), '');
+    done(null, JSON.stringify({screen_width: 1440, screen_height: 900, screenshot_width: 2880, screenshot_height: 1800, screenshot_png_b64: 'cG5n'}), '');
+  };
+  const image = (w, h) => ({get_width: () => w, get_height: () => h, get_bytes_jpeg: () => Buffer.from('j'), free() {}});
+  const photon = {resize: (_, w, h) => image(w, h), PhotonImage: {new_from_byteslice: () => image(2880, 1800)}};
+  const run = createWorker({call: cliDriver({binaryPath: '/d', socketPath: '/s'}, exec), photon});
+  const got = await run({op: 'frame', maxEdge: 640, quality: 50});
+  assert.deepEqual([got.width, got.height], [640, 400]);
+  await run({op: 'input', kind: 'click', x: 0.5, y: 0.5});
+  assert.deepEqual([calls[1][1].x, calls[1][1].y], [1440, 900]);
+});
+
+test('Mac: a missing screen recording permission is said in plain words', async () => {
+  const exec = (file, argv, options, done) => done(new Error('exit 1'), '', 'Screen Recording permission is not granted');
+  await assert.rejects(cliDriver({binaryPath: '/d', socketPath: '/s'}, exec)('get_desktop_state', {}), /没有允许录屏/);
+  const refused = (file, argv, options, done) => done(null, JSON.stringify({code: 'invalid_arguments', detail: 'unknown field', tool: 'click'}), '');
+  await assert.rejects(cliDriver({binaryPath: '/d', socketPath: '/s'}, refused)('click', {}), /unknown field/);
+});
+
 test('layered Windows desktop capture skips duplicate pointer and calibrates touch space once per resolution', async () => {
   const calls = [];
   let screenW = 2560, screenH = 1600, frameIdx = 0;
@@ -386,4 +444,34 @@ test('desktop session prewarms halo on gateway_start and holds from first read-o
   events.length = 0;
   hooks.get('gateway_stop')();
   assert.deepEqual(events, [['cue', 'stop'], ['close']]);
+});
+
+test('the “using the computer” strip is for whole-computer control, not for her own browser', async () => {
+  const held = new Set(), halo = {acquire: key => held.add(key), release: key => held.delete(key), cue: () => held.clear()};
+  const live = createLiveScreen({worker: {run: async () => ({}), stop() {}}, halo});
+  await live.gate('app_browser', {action: 'open'}, 's');
+  assert.equal(held.size, 0);
+  await live.gate('computer', {action: 'click'}, 's');
+  assert.equal(held.size, 1);
+  await live.gate('app_browser', {action: 'click'}, 's');
+  assert.equal(held.size, 0, 'same turn, back in the browser');
+  await live.gate('computer', {action: 'click'}, 's');
+  assert.equal(held.size, 1);
+});
+
+test('the strip goes away soon after the last computer action though the driver stays warm', async () => {
+  const held = new Set(), halo = {acquire: key => { held.add(key); return true; }, release: key => held.delete(key), cue() {}};
+  let child;
+  const worker = startWorker({root: 'x', pointer: true, halo, haloGraceMs: 30, forkImpl: () => {
+    const on = {};
+    return child = {on: (name, fn) => { on[name] = fn; }, send(job, done) { done(null); setImmediate(() => on.message({id: job.id, result: {}})); }, kill() { child.killed = true; }};
+  }});
+  await worker.run({op: 'tool', tool: 'click', args: {}});
+  assert.equal(held.size, 1);
+  await worker.run({op: 'tool', tool: 'click', args: {}});
+  assert.equal(held.size, 1, 'no flicker between two quick steps');
+  await new Promise(resolve => setTimeout(resolve, 90));
+  assert.equal(held.size, 0);
+  assert.equal(child.killed, undefined);
+  worker.stop();
 });

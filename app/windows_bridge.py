@@ -935,17 +935,46 @@ class NativeBridge(InAppBrowserBridge):
 
     def check_for_updates(self, route=None):
         result = self._updater.check(force=True, route="mirror" if route == "mirror" else None)
-        return {**result, "currentVersion": getattr(self._updater, "current_version", "")}
+        info = {**result, "currentVersion": getattr(self._updater, "current_version", "")}
+        if info.get("allRoutes") and info.get("available") and info["currentVersion"] not in ("", "0.0.0"):
+            self._update_status({"stage": "offer", "version": info["version"]})
+        return info
+
+    def _update_status(self, event):
+        if self._window:
+            try:
+                self._window.evaluate_js("window.Pinkie?.updateStatus?.(" + json.dumps(event) + ")")
+            except Exception:
+                pass  # A navigation must not interrupt staging.
 
     def prepare_update(self, route=None):
+        signed = getattr(self._updater, "release_build", False) is True
+        preferred = "mirror" if route == "mirror" else None
+        if signed and route == "official":
+            preferred = route
+        if signed and self._window:
+            # Core also sends an inferred route when no choice has been saved.
+            # Only an explicit choice should override the speed ranking.
+            preferred = None
+            try:
+                saved = self._window.evaluate_js("localStorage.getItem('pinkie-update-route')")
+                if saved in ("official", "mirror") and saved == route:
+                    preferred = saved
+            except Exception:
+                pass
         try:
             def progress(event):
                 if self._window:
-                    self._window.evaluate_js("window.__pinkieUpdateProgress?.(" + json.dumps(event) + ")")
-            return self._updater.prepare(progress=progress, route="mirror" if route == "mirror" else None)
+                    data = json.dumps(event)
+                    status = "window.Pinkie?.updateStatus?.(" + data + ");" if signed else ""
+                    self._window.evaluate_js(status + "window.__pinkieUpdateProgress?.(" + data + ")")
+            result = self._updater.prepare(progress=progress, route=preferred)
         except Exception as error:
             append_log("updater", f"update preparation failed: {error}")
-            return {"available": True, "ready": False, "temporaryError": True, "message": "新版下载没有完成，稍后再点一次就会重试"}
+            result = {"available": True, "ready": False, "temporaryError": True, "message": "新版下载没有完成，稍后再点一次就会重试"}
+        if signed:
+            self._update_status({"stage": "ready" if result.get("ready") else "failed", "version": result.get("version")})
+        return result
 
     def apply_update(self):
         result = self._updater.launch_replacer()
@@ -998,7 +1027,7 @@ class NativeBridge(InAppBrowserBridge):
         except Exception as error:
             append_log("updater", f"startup update check failed: {error}")
             info = {"available": False, "message": "检查更新没有成功"}
-        if info.get("error") or info.get("temporaryError"):
+        if (info.get("error") or info.get("temporaryError")) and not info.get("allRoutes"):
             try:
                 info = self._updater.check(force=True, route="mirror")
             except Exception as error:

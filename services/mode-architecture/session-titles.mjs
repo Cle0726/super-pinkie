@@ -309,17 +309,19 @@ export function createSessionAccess(api, {cli, runProcess, loadSdk, env = proces
   const dist = runtimeDist(cli);
   const sdk = loadSdk || (name => dist ? import(pathToFileURL(path.join(dist, 'plugin-sdk', name + '.js')).href).catch(() => null) : null);
   let gateway, sessionStore;
+  const noDirectGateway = Symbol('no direct gateway');
   async function rpc(method, params, options = {}) {
     gateway ??= Promise.resolve(sdk('gateway-runtime'));
     const direct = (await gateway)?.callGatewayFromCli;
-    if (direct) {
+    if (typeof direct === 'function') {
       const extra = options.admin ? {scopes: ['operator.admin']} : {};
       if (isManagedLoopbackNoAuth(api, env)) Object.assign(extra, {
         clientName: 'gateway-client', mode: 'backend', deviceIdentity: null,
       });
-      return direct(method, {json: true, timeout: '15000'}, params,
+      return direct(method, {json: true, timeout: options.timeout ?? '15000'}, params,
         Object.keys(extra).length ? extra : undefined);
     }
+    if (options.directOnly) return noDirectGateway;
     if (options.admin) throw new Error('session-admin-gateway-unavailable');
     if (!cli || !runProcess) throw new Error('session-gateway-unavailable');
     const {stdout} = await runProcess(process.execPath, [cli, 'gateway', 'call', method,
@@ -344,7 +346,27 @@ export function createSessionAccess(api, {cli, runProcess, loadSdk, env = proces
     const {entries, dir} = await list(agentId);
     return sessionEntry(entries, dir, key);
   }
-  return {rpc, list, entry, sdk};
+  async function resumeProject(params, timeout) {
+    const result = await rpc('chat.send', params, {timeout, directOnly: true});
+    if (result === noDirectGateway) return null;
+    return {stdout: JSON.stringify(result), stderr: ''};
+  }
+  return {rpc, list, entry, sdk, resumeProject};
+}
+
+// Only the exact local watchdog invocation can skip a CLI cold start.
+// A different target, auth override or additional CLI option must stay intact.
+function localProjectRetry(api, env, args) {
+  if (args.length !== 9 || args[4] !== '--params' || args[6] !== '--json'
+      || args[7] !== '--timeout' || !/^[1-9]\d*$/.test(args[8])
+      || String(env.OPENCLAW_GATEWAY_URL || '').trim()) return null;
+  const gateway = runtimeConfig(api, {allowFile: false})?.gateway;
+  if (gateway?.mode !== 'local' || (gateway.bind && gateway.bind !== 'loopback')) return null;
+  let p;
+  try { p = JSON.parse(args[5]); } catch { return null; }
+  return /^agent:project:\S+$/.test(p?.sessionKey) && (!p.agentId || p.agentId === 'project')
+    && p.deliver === false && typeof p.message === 'string' && p.message.startsWith('[pinkie-watchdog] ')
+    && typeof p.idempotencyKey === 'string' && p.idempotencyKey.startsWith('pinkie-watchdog-') ? p : null;
 }
 
 // Existing installs can already have a read-only CLI pairing. A rejected
@@ -353,11 +375,19 @@ export function createSessionAccess(api, {cli, runProcess, loadSdk, env = proces
 // key. Never retry an ambiguous timeout or a different command this way.
 export function scopeUpgradeFallbackRunner(api, {cli, runProcess, access, env = process.env}) {
   return async (file, args, options) => {
+    const isSend = file === process.execPath && args?.[0] === cli
+      && args?.[1] === 'gateway' && args?.[2] === 'call' && args?.[3] === 'chat.send';
+    if (isSend && access?.resumeProject) {
+      const params = localProjectRetry(api, env, args);
+      if (params) {
+        // Outside the CLI catch: after dispatch, even a timeout is not proof of failure.
+        const sent = await access.resumeProject(params, args[8]);
+        if (sent) return sent;
+      }
+    }
     try { return await runProcess(file, args, options); }
     catch (error) {
       const detail = `${error?.message || ''} ${error?.stdout || ''} ${error?.stderr || ''}`;
-      const isSend = file === process.execPath && args?.[0] === cli
-        && args?.[1] === 'gateway' && args?.[2] === 'call' && args?.[3] === 'chat.send';
       if (!isSend || !isManagedLoopbackNoAuth(api, env)
           || !/scope upgrade pending approval|pairing required: device is asking for more scopes/i.test(detail)) throw error;
       const index = args.indexOf('--params');

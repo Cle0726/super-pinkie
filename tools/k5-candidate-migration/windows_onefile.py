@@ -113,12 +113,14 @@ def find_resources(temp, expected_commit, expected_version):
     return matches[0]
 
 
-def validate_package_identity(info, expected_core):
+def validate_package_identity(info, expected_core, *, core_version=None, core_sha256=None):
     if not isinstance(info, dict) or info.get("guard") is not True or info.get("channel") != "release":
         raise RuntimeError("One-file package is not signed for the release channel")
     if expected_core == "cle":
-        if not (info.get("core") == "cle" and info.get("coreVersion") == "2027.1.1"
-                and info.get("coreSha256") == fixture.CORE):
+        want_version = fixture.OLD_CORE_VERSION if core_version is None else core_version
+        want_sha = fixture.CORE if core_sha256 is None else core_sha256
+        if not (info.get("core") == "cle" and info.get("coreVersion") == want_version
+                and info.get("coreSha256") == want_sha):
             raise RuntimeError("One-file package has an unexpected C.le. core")
     elif expected_core == "upstream":
         if "core" in info:

@@ -27,6 +27,15 @@ def run(*args, cwd=None):
 class PureLogicBoundaryTests(unittest.TestCase):
     """Pure-Python checks that need no git/fcntl/bash and run on any platform."""
 
+    def test_only_official_release_transfers_get_stall_limits(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            for route, release in [('official', True), ('mirror', True), ('official', False)]:
+                with mock.patch.object(module, 'ROUTE', route), mock.patch.object(module, 'guard_release_build', return_value=release):
+                    env = module.transfer_environment()
+                    self.assertEqual(env['GIT_TERMINAL_PROMPT'], '0')
+                    expected = ('10240', '60') if release and route == 'official' else (None, None)
+                    self.assertEqual((env.get('GIT_HTTP_LOW_SPEED_LIMIT'), env.get('GIT_HTTP_LOW_SPEED_TIME')), expected)
+
     def test_bundled_version_suppresses_same_and_older_offers(self):
         with mock.patch.object(module, 'installed_version', return_value='2.9.0'), \
                 mock.patch.object(module, 'selected_repo', return_value=None), \

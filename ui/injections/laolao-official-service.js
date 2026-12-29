@@ -134,8 +134,8 @@
     done();
     const row = links(node, [["忘记密码", () => { draft.email = username.value.includes("@") ? username.value.trim() : draft.email; go("forgot"); }]]);
     const offer = () => { if (signupOpen && row.isConnected) btn("注册", "pinkie-user-settings__text-button", row, () => go("signup")); };
-    if (signupOpen !== null) offer();
-    else void call("signupStatus").then((reply) => { signupOpen = reply.open === true; offer(); }).catch(() => {});
+    const ask = (n) => void call("signupStatus").then((reply) => { signupOpen = reply.open === true; offer(); }).catch(() => row.isConnected && setTimeout(() => ask(n + 1), Math.min(30000, 3000 * 2 ** n)));
+    if (signupOpen !== null) offer(); else ask(0);
   }
 
   // 发验证码。第一步和第二步的「重新发送」都走这里。
@@ -244,10 +244,12 @@
     return {loggedIn: Boolean(data.loggedIn), expired: Boolean(data.expired), name: String(data.displayName || data.username || ""), member: membership()};
   }
   function openLogin() {
+    if (typeof Pinkie.accountGate?.openLogin === "function") { Pinkie.accountGate.openLogin(); return; }
     const link = document.querySelector('a[href="/settings/general"], a[href$="/settings/general"]');
     if (link) link.click(); else location.assign("/settings/general" + location.hash);
     setTimeout(() => document.getElementById("pinkie-official-service")?.scrollIntoView({block: "start", behavior: "smooth"}), 600);
   }
+  function syncAfterAuth(data) { state.data = data; view = "login"; render(); modelsChanged(); }
   async function logout() {
     state.data = await call("logout", {}, 30000);
     modelsChanged();
@@ -477,20 +479,27 @@
     layer.querySelector(".pinkie-plans__close")?.focus({preventScroll: true});
   }
 
-  function renderPlans(note = "", tone = "") {
+  function renderPlans(note = "", tone = "", upgrade = null) {
     const layer = state.plans, member = membership();
     if (!layer) return;
     if (!member) { closePlans(); return; }
+    if (typeof Pinkie.accountGate?.renderPlansSheet === "function") {
+      Pinkie.accountGate.renderPlansSheet({
+        layer, member, stateData: state.data, note, tone, upgrade, closePlans, usageText, dateOf, usageBar, plainError,
+        redeem: (code) => call("redeem", {code}, 60000),
+        onAfterRedeem: (next, upgraded, rerender) => {
+          state.data = next; render(); modelsChanged(); if (rerender) renderPlans(`已开通 ${state.data?.membership?.name || "会员"}。`, "success", upgraded); },
+      });
+      return;
+    }
     const sheet = el("div", "pinkie-plans__sheet", null);
     const top = el("header", "pinkie-plans__top", sheet);
     const title = el("div", "", top);
-    el("span", "pinkie-plans__badge", title, "会员");
-    el("h2", "", title, "四种档位");
+    el("span", "pinkie-plans__badge", title, "会员"); el("h2", "", title, "四种档位");
     const used = el("div", "pinkie-plans__used", title);
     el("span", "", used, [usageText(member), member.resetsAt ? `${dateOf(member.resetsAt)}重置` : "", member.expiresAt ? `${member.name} ${dateOf(member.expiresAt)}到期` : ""].filter(Boolean).join(" · "));
     usageBar(used, member);
     btn("✕", "pinkie-plans__close", top, closePlans).setAttribute("aria-label", "关闭");
-    // 节目单样式：一张纸分四栏，细线隔开；栏里的刻线柱按用量倍数升高。
     const grid = el("ul", "pinkie-plans__grid", sheet);
     const most = Math.max(2, ...member.plans.map((plan) => plan.times));
     let input;
@@ -499,12 +508,10 @@
       const current = plan.id === member.plan;
       if (current) { item.setAttribute("aria-current", "true"); el("span", "pinkie-plans__seal", item, "当前"); }
       el("strong", "pinkie-plans__name", item, plan.name);
-      const scale = el("div", "pinkie-plans__scale", item);
-      scale.setAttribute("aria-hidden", "true");
+      const scale = el("div", "pinkie-plans__scale", item); scale.setAttribute("aria-hidden", "true");
       el("i", "", scale).style.height = `${Math.max(7, Math.round(Math.log(plan.times) / Math.log(most) * 100))}%`;
       const times = el("div", "pinkie-plans__times", item);
-      el("b", "", times, `×${plan.times}`);
-      el("small", "", times, plan.id === "free" ? "基础用量" : `免费档的 ${plan.times} 倍用量`);
+      el("b", "", times, `×${plan.times}`); el("small", "", times, plan.id === "free" ? "基础用量" : `免费档的 ${plan.times} 倍用量`);
       const models = el("ul", "pinkie-plans__models", item);
       for (const model of plan.models || []) el("li", "", models, model);
       if (current) el("em", "", item, "当前档位");
@@ -512,26 +519,19 @@
     }
     const form = el("form", "pinkie-plans__redeem", sheet);
     el("span", "pinkie-plans__ticket", form, "兑换码");
-    input = el("input", "", form);
-    input.type = "text"; input.autocomplete = "off"; input.spellcheck = false; input.maxLength = 40;
+    input = el("input", "", form); input.type = "text"; input.autocomplete = "off"; input.spellcheck = false; input.maxLength = 40;
     input.placeholder = "PINKIE-····-····"; input.setAttribute("aria-label", "兑换码");
     el("button", "", form, "兑换").type = "submit";
-    const status = el("p", "pinkie-plans__status", sheet, note);
-    status.setAttribute("role", "status"); status.dataset.tone = tone; status.hidden = !note;
+    const status = el("p", "pinkie-plans__status", sheet, note); status.setAttribute("role", "status"); status.dataset.tone = tone; status.hidden = !note;
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const code = input.value.trim();
       if (!code) { renderPlans("请填写兑换码。", "error"); state.plans.querySelector("input")?.focus(); return; }
       if (state.redeeming) return;
-      state.redeeming = true;
-      for (const node of form.elements) node.disabled = true;
+      state.redeeming = true; for (const node of form.elements) node.disabled = true;
       call("redeem", {code}, 60000).then((next) => {
         state.data = next; render(); renderPlans(`已开通 ${state.data?.membership?.name || "会员"}。`, "success"); modelsChanged();
-      }, (error) => {
-        renderPlans(plainError(error), "error");
-        const field = state.plans?.querySelector("input");
-        if (field) { field.value = code; field.focus(); }
-      }).finally(() => { state.redeeming = false; });
+      }, (error) => { renderPlans(plainError(error), "error"); const f = state.plans?.querySelector("input"); if (f) { f.value = code; f.focus(); } }).finally(() => { state.redeeming = false; });
     });
     layer.replaceChildren(sheet);
   }
@@ -666,7 +666,7 @@
     return card;
   }
 
-  Pinkie.official = Object.freeze({mount, refresh});
+  Pinkie.official = Object.freeze({mount, refresh, loadSerif, syncAfterAuth});
   Pinkie.membership = Object.freeze({current: membership, openPlans, paintBar, barClick: openAccountMenu, menuRow});
   void watchUsage();
 })();

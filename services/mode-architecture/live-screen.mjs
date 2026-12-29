@@ -97,8 +97,8 @@ export function parseInput(params = {}) {
 
 // 懒启动，闲下来就退出；意外退出时把等着的请求都报错，下次再起。
 let driverSeq = 0;
-export function startWorker({root, pointer = false, halo = agentHalo, idleMs = 60_000, timeoutMs = 20_000, forkImpl = fork}) {
-  let child = null, idle = null, next = 1, driverKey = '';
+export function startWorker({root, pointer = false, halo = agentHalo, idleMs = 60_000, timeoutMs = 20_000, haloGraceMs = 1500, forkImpl = fork}) {
+  let child = null, idle = null, next = 1, driverKey = '', letGo = null;
   const waiting = new Map();
   const holdDriver = () => {
     if (!pointer || !child) return false;
@@ -108,6 +108,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, idleMs = 6
     return ok;
   };
   const releaseDriver = ({immediate = false} = {}) => {
+    clearTimeout(letGo);
     const key = driverKey;
     driverKey = '';
     if (immediate) {
@@ -132,6 +133,8 @@ export function startWorker({root, pointer = false, halo = agentHalo, idleMs = 6
         return;
       }
       waiting.delete(id); clearTimeout(job.timer);
+      // 驱动进程为了省启动时间会留很久，提示条不能跟着留：没有动作在做就放手。连着的几步之间由对话那一份撑住，不会闪。
+      if (!waiting.size) { clearTimeout(letGo); letGo = setTimeout(() => { if (!waiting.size) releaseDriver(); }, haloGraceMs); letGo.unref?.(); }
       if (error) job.reject(Object.assign(plain(error.message), {code: error.code})); else job.resolve(result);
     });
     const gone = () => { if (child === proc) { child = null; drop('画面组件意外退出，请重试。'); releaseDriver({immediate: false}); } };
@@ -139,6 +142,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, idleMs = 6
   }
   function run(job, {timeoutMs: limit = timeoutMs} = {}) {
     if (!child) open();
+    clearTimeout(letGo);
     clearTimeout(idle); idle = setTimeout(() => stop('画面已停止', {immediate: false}), idleMs + limit); idle.unref?.();
     return new Promise((resolve, reject) => {
       const id = next++;
@@ -270,14 +274,34 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     const stale = waited || now() - staleAt < 10 * 60_000;
     staleAt = 0;
     if (stale && !looking) return HANDED_BACK;
-    working = {tool, session, since: now(), target: targetFrom(tool, params), step: stepSummary(tool, params)};
-    const drivingDesktop = tool === 'computer' || (tool === 'computer_flow' && !['flows', 'save_flow', 'delete_flow'].includes(String(params?.do || 'run')));
-    if (drivingDesktop) holdSession(session);
+    // Template management and tool documentation never touch the screen.
+    if (!usesScreen(tool, params)) return undefined;
+    // The phone keys dismiss/expand by since. A new click changes the step, not the window.
+    const since = working?.session === session ? working.since : now();
+    working = {tool, session, since, target: targetFrom(tool, params), step: stepSummary(tool, params)};
+    // 「碧琪正在使用电脑」只属于整机操控。换到她自己的浏览器里干活时收起来。
+    if (DESKTOP_TOOLS.has(tool)) holdSession(session); else releaseSession(session);
     changed();
     return undefined;
   }
-  const finished = tool => { if (LIVE_TOOLS.has(tool) && working) { working = {...working, ended: now()}; const mine = working; setTimeout(() => { if (working === mine) { working = null; changed(); } }, 4000).unref?.(); } };
-  const turnEnded = (session = '') => { releaseSession(session); };
+  function usesScreen(tool, params) {
+    if (tool === 'computer_flow') return !['flows', 'save_flow', 'delete_flow'].includes(params?.do);
+    if (tool === 'computer') return !['list_tools', 'describe_tool', 'get_guide'].includes(params?.action);
+    return tool === 'app_browser';
+  }
+  const finished = (tool, session, params) => {
+    if (!working || working.tool !== tool || !usesScreen(tool, params)) return;
+    if (session != null && working.session !== session) return;
+    working = {...working, ended: now()};
+    const mine = working;
+    setTimeout(() => {
+      if (working === mine) { working = null; changed(); }
+    }, 4000).unref?.();
+  };
+  const turnEnded = (session = '') => {
+    releaseSession(session);
+    if (working?.session === session) { working = null; changed(); }
+  };
   const reset = () => {
     generation++;
     views.clear();
@@ -314,7 +338,9 @@ export function registerLiveScreen(api, {root, pointer, browserShot, allowed, sl
     const reason = await live.gate(String(event?.toolName || ''), event?.params, String(ctx?.sessionKey || event?.sessionKey || ''));
     return reason ? {block: true, blockReason: reason} : undefined;
   }, {priority: -90000});
-  api.on?.('after_tool_call', event => { live.finished(String(event?.toolName || '')); });
+  api.on?.('after_tool_call', (event, ctx) => {
+    live.finished(String(event?.toolName || ''), ctx?.sessionKey ?? event?.sessionKey, event?.params);
+  });
   api.on?.('agent_end', (event, ctx) => { live.turnEnded(String(ctx?.sessionKey || event?.sessionKey || '')); });
   api.on?.('gateway_stop', () => { live.reset(); if (prewarmHalo) halo?.close?.(); });
   return live;
