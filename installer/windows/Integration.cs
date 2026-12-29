@@ -52,27 +52,42 @@ internal static class Integration {
     static void Link(string folder, string target, bool remove) {
         if (String.IsNullOrWhiteSpace(folder)) return;
         string path = Path.Combine(folder, Product + ".lnk");
-        if (remove != File.Exists(path)) return;
+        string current = Target(path);
+        if (remove ? !Same(current, target) : current != null && (Same(current, target) || !Replaceable(current))) return;
+        if (remove) { File.Delete(path); return; }
         IShellLinkW link = (IShellLinkW)new ShellLink();
-        bool shouldDelete = false;
         try {
-            IPersistFile file = (IPersistFile)link;
-            if (remove) {
-                file.Load(path, 0);
-                var sb = new StringBuilder(1024);
-                link.GetPath(sb, sb.Capacity, IntPtr.Zero, 4 /* SLGP_RAWPATH */);
-                if (sb.Length == 0) link.GetPath(sb, sb.Capacity, IntPtr.Zero, 0);
-                shouldDelete = String.Equals(sb.ToString(), target, StringComparison.OrdinalIgnoreCase);
-            } else {
-                link.SetPath(target);
-                link.SetWorkingDirectory(Path.GetDirectoryName(target));
-                link.SetIconLocation(target, 0);
-                file.Save(path, true);
-            }
-        } finally {
-            Marshal.FinalReleaseComObject(link);
-        }
-        if (shouldDelete) File.Delete(path);
+            link.SetPath(target);
+            link.SetWorkingDirectory(Path.GetDirectoryName(target));
+            link.SetIconLocation(target, 0);
+            ((IPersistFile)link).Save(path, true);
+        } finally { Marshal.FinalReleaseComObject(link); }
+    }
+
+    static bool Same(string a, string b) { return String.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+
+    // 旧便携版、或者已经打不开的同名快捷方式改指到这次安装；用户自己的别的快捷方式不动。
+    static bool Replaceable(string target) {
+        return Same(Path.GetFileName(target), Exe) || !File.Exists(target);
+    }
+
+    static string Target(string path) {
+        if (!File.Exists(path)) return null;
+        IShellLinkW link = (IShellLinkW)new ShellLink();
+        try {
+            ((IPersistFile)link).Load(path, 0);
+            var sb = new StringBuilder(1024);
+            link.GetPath(sb, sb.Capacity, IntPtr.Zero, 4 /* SLGP_RAWPATH */);
+            if (sb.Length == 0) link.GetPath(sb, sb.Capacity, IntPtr.Zero, 0);
+            return sb.ToString();
+        } finally { Marshal.FinalReleaseComObject(link); }
+    }
+
+    internal static bool OnDesktop(string folder) {
+        try {
+            return Same(Target(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Product + ".lnk")), Program(folder));
+        } catch { return false; }
     }
 
     internal static bool Register(string folder, bool desktop) {

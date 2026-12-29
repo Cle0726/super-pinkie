@@ -14,7 +14,8 @@ from tools.release import candidate_evidence as evidence
 class MigrationEvidenceTests(unittest.TestCase):
     def setUp(self):
         self.commit, self.old = "a" * 40, "b" * 40
-        self.hashes = {"windows_portable": "c" * 64, "windows_onefile": "d" * 64, "macos": "e" * 64}
+        self.hashes = {"windows_portable": "c" * 64, "windows_onefile": "d" * 64, "macos": "e" * 64,
+                       "windows_setup": "f" * 64}
         fingerprints = {
             "home/agents/main/sessions/50a1a533-2af4-487d-af44-6fc24289b005.jsonl": "1" * 64,
             "home/agents/main/sessions/sessions.json": "2" * 64,
@@ -60,6 +61,12 @@ class MigrationEvidenceTests(unittest.TestCase):
         self.reports = {"windows_portable": report("windows_portable"),
                         "windows_onefile": report("windows_onefile"),
                         "macos": report("macos"), "mac_native": native, "windows_startup": startup}
+        self.bind_setup()
+
+    def bind_setup(self):
+        self.reports["windows_setup"] = {
+            "status": "passed", "commit": self.commit, "candidate_sha256": self.hashes["windows_setup"],
+            "portable_sha256": self.hashes["windows_portable"], "checks": {name: True for name in evidence.SETUP_CHECKS}}
 
     def validate(self):
         evidence.validate_reports(self.reports, self.hashes, self.commit, self.old)
@@ -136,6 +143,15 @@ class MigrationEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "portable ZIP"):
             self.validate()
 
+    def test_setup_must_carry_the_tested_portable_and_pass_every_step(self):
+        good = copy.deepcopy(self.reports["windows_setup"])
+        for patch in ({"portable_sha256": "0" * 64}, {"candidate_sha256": "0" * 64}, {"commit": self.old},
+                      {"status": "failed"}, {"checks": {**good["checks"], "changed_persona_blocked": False}},
+                      {"checks": {"fresh_install": True}}):
+            with self.subTest(patch=patch), self.assertRaisesRegex(ValueError, "Windows setup test"):
+                self.reports["windows_setup"] = {**good, **patch}
+                self.validate()
+
     def test_onefile_timeout_is_not_covered_by_the_mac_exception(self):
         self.reports["windows_onefile"]["native"]["restored"]["initial_health"] = {
             "ready": False, "type": "TimeoutError"}
@@ -175,6 +191,7 @@ class MigrationEvidenceTests(unittest.TestCase):
             self.reports["windows_portable"]["candidate_sha256"] = self.hashes["windows_portable"]
             self.reports["windows_startup"]["candidate_sha256"] = self.hashes["windows_portable"]
             self.reports["windows_onefile"]["candidate_sha256"] = self.hashes["windows_onefile"]
+            self.bind_setup()
             self.reports["macos"]["package_sha256"]["candidate"] = self.hashes["macos"]
             self.reports["mac_native"]["candidate_sha256"] = self.hashes["macos"]
             receipt = evidence.assemble_receipt(
@@ -209,11 +226,12 @@ class MigrationEvidenceTests(unittest.TestCase):
             self.reports["windows_portable"]["candidate_sha256"] = self.hashes["windows_portable"]
             self.reports["windows_startup"]["candidate_sha256"] = self.hashes["windows_portable"]
             self.reports["windows_onefile"]["candidate_sha256"] = self.hashes["windows_onefile"]
+            self.bind_setup()
             self.reports["macos"]["package_sha256"]["candidate"] = self.hashes["macos"]
             self.reports["mac_native"]["candidate_sha256"] = self.hashes["macos"]
             for kind, filename in (
                 ("windows_portable", "windows-portable.json"), ("windows_onefile", "windows-onefile.json"),
-                ("windows_startup", "windows-startup.json"),
+                ("windows_startup", "windows-startup.json"), ("windows_setup", "windows-setup.json"),
                 ("macos", "macos-migration.json"), ("mac_native", "macos-native.json"),
             ):
                 (reports / filename).write_text(json.dumps(self.reports[kind]), encoding="utf-8")
@@ -240,7 +258,7 @@ class MigrationEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             names = evidence.package_names("2.5.55", platforms="windows")
-            self.assertEqual(set(names), {"windows_portable", "windows_onefile"})
+            self.assertEqual(set(names), {"windows_portable", "windows_onefile", "windows_setup"})
             paths = {kind: root / name for kind, name in names.items()}
             for kind, path in paths.items():
                 path.write_bytes(("signed win fixture " + kind).encode())
@@ -248,7 +266,8 @@ class MigrationEvidenceTests(unittest.TestCase):
             self.reports["windows_portable"]["candidate_sha256"] = self.hashes["windows_portable"]
             self.reports["windows_startup"]["candidate_sha256"] = self.hashes["windows_portable"]
             self.reports["windows_onefile"]["candidate_sha256"] = self.hashes["windows_onefile"]
-            win_reports = {k: self.reports[k] for k in ("windows_portable", "windows_onefile", "windows_startup")}
+            self.bind_setup()
+            win_reports = {k: self.reports[k] for k in ("windows_portable", "windows_onefile", "windows_startup", "windows_setup")}
             receipt = evidence.assemble_receipt(
                 paths=paths, reports=win_reports, run_id=7, commit=self.commit, version="2.5.55",
                 previous_commit=self.old, previous_version="2.5.54", platforms="windows",
