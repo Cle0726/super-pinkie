@@ -1,4 +1,4 @@
-﻿if ($env:GITHUB_REF -ne 'refs/heads/feat/pc-parallel-io' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'hosted only' }
+﻿if ((@('refs/heads/feat/pc-parallel-io','refs/heads/feat/pc-window-card') -notcontains $env:GITHUB_REF) -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'hosted only' }
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition @"
 using System;
