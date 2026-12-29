@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createBrowserShot} from '../services/mode-architecture/official-service.mjs';
 import {createLiveScreen, parseInput, registerLiveScreen, startWorker} from '../services/mode-architecture/live-screen.mjs';
-import {createWorker} from '../services/mode-architecture/live-worker.mjs';
+import {cliDriver, createWorker} from '../services/mode-architecture/live-worker.mjs';
 
 const phone = {who: 'phone-1', name: '我的手机'}, other = {who: 'phone-2', name: '平板'};
 function rig(options = {}) {
@@ -298,6 +298,34 @@ test('taking over discards a focused frame still arriving from the window', asyn
   live.control({action:'take'}, phone);
   finish();
   assert.equal((await picture).source,'desktop');
+});
+
+test('Mac: the older driver gets only arguments it knows, the picture is shrunk here, and taps use native pixels', async () => {
+  // CuaDriver 0.22.0 on macOS: additionalProperties is false for every tool.
+  const known = {get_desktop_state: ['screenshot_out_file', 'session'], click: ['action', 'button', 'count', 'delivery_mode', 'session', 'target', 'x', 'y']};
+  const calls = [];
+  const exec = (file, argv, options, done) => {
+    const [, tool, json] = argv, args = JSON.parse(json);
+    calls.push([tool, args]);
+    const extra = Object.keys(args).find(key => !known[tool].includes(key));
+    // Both replies copied from the real driver on macOS 26: a refusal also exits 0.
+    if (extra) return done(null, JSON.stringify({code: 'invalid_arguments', detail: `unknown field \`${extra}\``, tool}), '');
+    done(null, JSON.stringify({screen_width: 1440, screen_height: 900, screenshot_width: 2880, screenshot_height: 1800, screenshot_png_b64: 'cG5n'}), '');
+  };
+  const image = (w, h) => ({get_width: () => w, get_height: () => h, get_bytes_jpeg: () => Buffer.from('j'), free() {}});
+  const photon = {resize: (_, w, h) => image(w, h), PhotonImage: {new_from_byteslice: () => image(2880, 1800)}};
+  const run = createWorker({call: cliDriver({binaryPath: '/d', socketPath: '/s'}, exec), photon});
+  const got = await run({op: 'frame', maxEdge: 640, quality: 50});
+  assert.deepEqual([got.width, got.height], [640, 400]);
+  await run({op: 'input', kind: 'click', x: 0.5, y: 0.5});
+  assert.deepEqual([calls[1][1].x, calls[1][1].y], [1440, 900]);
+});
+
+test('Mac: a missing screen recording permission is said in plain words', async () => {
+  const exec = (file, argv, options, done) => done(new Error('exit 1'), '', 'Screen Recording permission is not granted');
+  await assert.rejects(cliDriver({binaryPath: '/d', socketPath: '/s'}, exec)('get_desktop_state', {}), /没有允许录屏/);
+  const refused = (file, argv, options, done) => done(null, JSON.stringify({code: 'invalid_arguments', detail: 'unknown field', tool: 'click'}), '');
+  await assert.rejects(cliDriver({binaryPath: '/d', socketPath: '/s'}, refused)('click', {}), /unknown field/);
 });
 
 test('layered Windows desktop capture skips duplicate pointer and calibrates touch space once per resolution', async () => {
