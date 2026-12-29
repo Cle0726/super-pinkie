@@ -4,14 +4,14 @@ const assert=require('node:assert/strict');
 // Exercise the actual compiled skin, native rail mount, and renderer with
 // the official Control UI package. The old source-VM fixture could not
 // exercise the native ref/mode-event lifecycle or the real asset.
-test('entry mounts in the native rail with real princess asset and survives rail replacement', {timeout:180000}, async t=>{
+test('entry mounts in the native rail with its line icon and survives rail replacement', {timeout:180000}, async t=>{
   const {withNativeRail,ENTRY_ORDER,ENTRY_NOTICE}=await import('./helpers/native-rail-entry-check.mjs');
   await withNativeRail(async({page,context,pageErrors})=>{
     const party=page.locator('#pinkie-party-entry');
     const rail=page.locator('.chat-workspace-rail');
-    const shape=await party.evaluate(el=>({parent:el.parentElement.classList.contains('chat-workspace-rail'),tag:el.tagName,type:el.type,title:el.title,href:el.getAttribute('href'),text:el.textContent,asset:new URL(el.querySelector('img').src).pathname}));
-    assert.deepEqual(shape,{parent:true,tag:'BUTTON',type:'button',title:'派对空间（开发中）',href:null,text:'派对空间',asset:'/laolao-party-avatar-v1.png'});
-    await page.waitForFunction(()=>document.querySelector('#pinkie-party-entry img')?.naturalWidth>0);
+    const shape=await party.evaluate(el=>({parent:el.parentElement.classList.contains('chat-workspace-rail'),tag:el.tagName,type:el.type,title:el.title,href:el.getAttribute('href'),text:el.textContent,icon:el.querySelector('svg.pinkie-ic')?.getAttribute('data-pinkie-ic'),images:el.querySelectorAll('img').length}));
+    assert.deepEqual(shape,{parent:true,tag:'BUTTON',type:'button',title:'派对空间（开发中）',href:null,text:'派对空间',icon:'party-space',images:0});
+    await page.waitForFunction(()=>document.querySelector('#pinkie-party-entry svg.pinkie-ic')?.getBoundingClientRect().width===17);
     assert.deepEqual(await rail.evaluate((node,ids)=>[...node.children].map(el=>el.id).filter(id=>ids.includes(id)),ENTRY_ORDER),ENTRY_ORDER);
     assert.equal(await page.locator('script[src*="laolao-party-entry.js"]').count(),0);
     assert.equal(await page.locator('#pinkie-party-entry-style').count(),1);
