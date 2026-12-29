@@ -494,7 +494,7 @@ class WindowsUpdateTests(unittest.TestCase):
         payload = b"pinkie-proxy" * 90000
         digest = hashlib.sha256(payload).hexdigest()
         version, name = "9.8.7", "super-pinkie-windows-9.8.7.exe"
-        proxy = "https://ghfast.top/"
+        proxy = "https://gh-proxy.org/"
         releases = "https://github.com/Cle0726/super-pinkie/releases"
         bodies = {f"{proxy}{releases}/latest/download/latest.json": self._manifest(version, name, digest),
                   f"{proxy}{releases}/download/v{version}/{name}": payload}
@@ -523,7 +523,7 @@ class WindowsUpdateTests(unittest.TestCase):
             self.assertFalse(result.get("temporaryError", False))
             self.assertEqual(result["currentVersion"], "2.5.27")
             self.assertIn(api, seen)
-            self.assertFalse(any(url.startswith('https://ghfast.top/https://api.github.com') for url in seen))
+            self.assertFalse(any(url.startswith('https://gh-proxy.org/https://api.github.com') for url in seen))
 
     def test_missing_legacy_manifest_can_prepare_a_newer_verified_mirror_package(self):
         version, name = "9.8.7", "super-pinkie-windows-9.8.7.exe"
@@ -558,7 +558,7 @@ class WindowsUpdateTests(unittest.TestCase):
             self.assertTrue(updater.prepare(route="mirror")["ready"])
 
     def test_incomplete_newer_mirror_manifest_is_not_reported_as_up_to_date(self):
-        manifest = "https://ghfast.top/https://github.com/Cle0726/super-pinkie/releases/latest/download/latest.json"
+        manifest = "https://gh-proxy.org/https://github.com/Cle0726/super-pinkie/releases/latest/download/latest.json"
         bodies = {manifest: json.dumps({"version": "9.8.7", "assets": {}}).encode()}
         with tempfile.TemporaryDirectory() as temporary:
             updater, _ = self._mirror_case(Path(temporary), bodies)
@@ -595,7 +595,7 @@ class WindowsUpdateTests(unittest.TestCase):
 
     def test_mirror_package_that_does_not_match_is_rejected(self):
         version, name = "9.8.7", "super-pinkie-windows-9.8.7.exe"
-        proxy = "https://ghfast.top/"
+        proxy = "https://gh-proxy.org/"
         releases = "https://github.com/Cle0726/super-pinkie/releases"
         bodies = {f"{proxy}{releases}/latest/download/latest.json": self._manifest(version, name, "0" * 64),
                   f"{proxy}{releases}/download/v{version}/{name}": b"tampered" * 200000}

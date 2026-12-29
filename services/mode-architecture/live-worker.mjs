@@ -65,13 +65,24 @@ async function sdkDriver(require) {
   return call;
 }
 
-function cliDriver({binaryPath, socketPath}) {
-  return (tool, args) => new Promise((resolve, reject) => {
-    execFile(binaryPath, ['call', tool, JSON.stringify(args), '--socket', socketPath, '--json'], {maxBuffer: 64 * 1024 * 1024, timeout: 20_000}, (error, stdout, stderr) => {
-      if (error) return reject(failed('DRIVER', String(stderr || error.message).trim().slice(0, 300)));
+// Mac 自带的 CuaDriver 是 0.22，比 Windows 的旧：多一个不认识的参数就整条拒绝，手机上只剩黑屏。
+// 它总是给原尺寸的图，缩小由 encode 做。
+const MAC_UNKNOWN = ['max_image_dimension', 'timeout_ms'];
+export const macArgs = args => Object.fromEntries(Object.entries(args).filter(([key]) => !MAC_UNKNOWN.includes(key)));
+export const macProblem = text => /screen.?(?:recording|capture)|not (?:authorized|permitted)|permission|tcc/i.test(text)
+  ? '这台 Mac 没有允许录屏。请在 Mac 的「系统设置 → 隐私与安全性 → 录屏与系统录音」里打开 CuaDriver。'
+  : text;
+
+export function cliDriver({binaryPath, socketPath}, exec = execFile) {
+  return (tool, given) => new Promise((resolve, reject) => {
+    const args = macArgs(given);
+    exec(binaryPath, ['call', tool, JSON.stringify(args), '--socket', socketPath, '--json'], {maxBuffer: 64 * 1024 * 1024, timeout: 20_000}, (error, stdout, stderr) => {
+      if (error) return reject(failed('DRIVER', macProblem(String(stderr || error.message).trim().slice(0, 300))));
       let json; try { json = JSON.parse(stdout); } catch { return reject(failed('DRIVER', '桌面执行器返回的内容读不懂')); }
       const content = Array.isArray(json.content) ? json.content : [];
-      if (json.isError) return reject(failed('DRIVER', String(content.find(item => item.type === 'text')?.text || '桌面执行器没有完成').slice(0, 300)));
+      // 0.22 出错也正常退出，只回 {code, detail, tool}。
+      if (typeof json.code === 'string' && typeof json.detail === 'string') return reject(failed('DRIVER', macProblem(json.detail.slice(0, 300))));
+      if (json.isError) return reject(failed('DRIVER', macProblem(String(content.find(item => item.type === 'text')?.text || '桌面执行器没有完成').slice(0, 300))));
       const data = json.structuredContent || json;
       resolve({data, image: content.find(item => item.type === 'image')?.data || data.screenshot_png_b64 || data.screenshot});
     });
@@ -248,6 +259,8 @@ export function createWorker({call, photon, desktopCapture}) {
     try {
       let width = raw.get_width(), height = raw.get_height();
       const origW = screenWidth || width, origH = screenHeight || height;
+      // 点按的坐标按组件给的那张图算，不按缩小后发给手机的图算。
+      if (recordShot) shot = driverShot = {width, height, screenWidth: origW, screenHeight: origH};
       if (maxEdge && Math.max(width, height) > maxEdge && typeof photon.resize === 'function') {
         const scale = maxEdge / Math.max(width, height);
         const tw = Math.max(1, Math.round(width * scale)), th = Math.max(1, Math.round(height * scale));
@@ -255,7 +268,6 @@ export function createWorker({call, photon, desktopCapture}) {
         resized = true;
         width = tw; height = th;
       }
-      if (recordShot) shot = driverShot = {width, height, screenWidth: origW, screenHeight: origH};
       const spot = pointer && Number.isFinite(pointer.x) && Number.isFinite(pointer.y) &&
         pointer.x >= 0 && pointer.y >= 0 && pointer.x < origW && pointer.y < origH
         ? {x:Math.min(width-1,Math.round(pointer.x*width/origW)),y:Math.min(height-1,Math.round(pointer.y*height/origH))}

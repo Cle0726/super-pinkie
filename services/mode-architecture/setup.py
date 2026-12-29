@@ -564,6 +564,14 @@ def _configure_plugin(data: dict, target: Path, disabled_vision: set[str] | None
         session_cfg = data["session"] = {}
     if isinstance(session_cfg, dict) and not any(key in session_cfg for key in ("reset", "resetByType", "idleMinutes")):
         session_cfg["reset"] = {"mode": "idle"}
+    # 内核默认会删掉 30 天没动过的对话，每个模式也只留 500 条；电脑时钟跳一下，全部对话都会被当成过期。
+    # 对话只能由用户自己删：把两条线抬到够不着的地方，用户自己配过的不动。
+    if isinstance(session_cfg, dict):
+        keep = session_cfg.setdefault("maintenance", {})
+        if isinstance(keep, dict):
+            if "pruneAfter" not in keep and "pruneDays" not in keep:
+                keep["pruneAfter"] = "36500d"
+            keep.setdefault("maxEntries", 100_000)
     # 手册单个文件默认超过 2 万字就被 OpenClaw 悄悄截掉中间一段（项目手册已经 1.9 万字），
     # 模型拿到的是缺了几节的手册，没有任何提示。把上限抬到手册够不着的地方；只抬不降。
     for key, floor in (("bootstrapMaxChars", 60_000), ("bootstrapTotalMaxChars", 200_000)):

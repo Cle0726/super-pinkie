@@ -194,7 +194,12 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   }
   const emailOf = value => String(value ?? '').trim().toLowerCase().slice(0, 50);
   const inviteOf = value => String(value ?? '').trim().slice(0, 40);
-  const signupStatus = async () => ({open: (await signupApi('/signup')).open === true});
+  // 没问到（断网、服务器出错）要说没问到，不能报成「没开放注册」。
+  const signupStatus = async () => {
+    const reply = await signupApi('/signup');
+    if (typeof reply.open !== 'boolean') throw fail(reply.error?.message || NETWORK);
+    return {open: reply.open};
+  };
   const signupCode = ({email, invite} = {}) => signupApi('/signup/code', {email: emailOf(email), invite: inviteOf(invite)});
   const passwordCode = ({email} = {}) => signupApi('/password/code', {email: emailOf(email)});
   async function signup({email, code, password, name, invite} = {}) {
