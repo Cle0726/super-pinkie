@@ -103,6 +103,9 @@ def interrupt_files():
             win32api.SetCursorPos((960,650))
             edit=gui.FindWindowEx(h,0,"Edit",None)
             assert edit, "plain text editor missing"
+            # A real selection hides the blinking caret. Never mask screenshot
+            # differences or retry a drag rejected by the product.
+            gui.SendMessage(edit,0xb1,0,9)
             x,y=gui.ScreenToClient(h,gui.ClientToScreen(edit,(32,60)))
             command=about(h) if case=="dialog" else None
             time.sleep(.8)
@@ -140,7 +143,8 @@ def interrupt_files():
             modal=bool(case=="dialog" and gui.IsWindow(h) and not gui.IsWindowEnabled(h))
             idle=win32api.GetAsyncKeyState(1)>=0
             ok=bool(event.get('held') and r.get('released') and r.get('reason')==expected
-                    and r.get('step')==2 and idle and digest==before and (case!='dialog' or modal))
+                    and not r.get('restored') and r.get('step')==2 and idle and digest==before
+                    and (case!='dialog' or modal))
             rows.append(dict(case=case,ok=ok,receipt=r,event=event,before=before,after=digest,
                              buttonUp=idle,realModal=modal))
             (proof/'files.json').write_text(json.dumps(rows,ensure_ascii=False,indent=1),encoding='utf8')

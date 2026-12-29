@@ -332,8 +332,10 @@ public sealed class PathDrag {
                 Guard(true); Hit(a,end); Guard(true); finishReady=true;
             } finally {
                 if(held) {
-                    // Cancel a pending OLE drop where possible. Never type in a new foreground window.
-                    if((external || cancelled || step!=path.Length || !finishReady) && GetForegroundWindow()==source.Handle){
+                    // A modal owner may still be foreground while its popup opens.
+                    // Escape in that interval can dismiss someone else's dialog.
+                    if(!finishReady && IsWindowEnabled(source.Handle) &&
+                       GetLastActivePopup(source.Handle)==source.Handle && GetForegroundWindow()==source.Handle){
                         Key(27,false);Key(27,true);
                     }
                     mouse_event(right?16U:4U,0,0,0,tag);
@@ -351,7 +353,7 @@ public sealed class PathDrag {
                 released=true;
                 Application.DoEvents();
                 IntPtr active=GetForegroundWindow();
-                if(!external && !cancelled && (active==source.Handle ||
+                if(!external && !cancelled && (finishReady || (undo && sent)) && (active==source.Handle ||
                     (finishReady && destination!=null && active==destination.Handle))) {
                     if(!undo)Move(cursor);
                     restored=active==old || SetForegroundWindow(old);
