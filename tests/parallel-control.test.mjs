@@ -74,6 +74,25 @@ test('no desktop halo for browser only and no stationary driver hold after last 
   assert.deepEqual(lines,['hold','stage reading']);
   live.turnEnded('b');assert.deepEqual(lines,['hold','stage reading','release']);
 });
+test('after pause a path across windows requires both current path captures',async t=>{
+  const {live,halo,say}=fixture();
+  t.after(()=>halo.close());
+  await live.gate('computer',read,'s','init');
+  say('visible');say('pause');say('resume');
+  const execute=()=>live.gate('computer',{action:'window_path',arguments:{capture_id:'src',destination_id:'dst'}},'s','drag');
+  const refresh=async(args,capture)=>{
+    const params={action:'window_path_view',arguments:args};
+    assert.equal(await live.gate('computer',params,'s',capture),undefined);
+    live.finished('computer','s',params,true,{observed:{...args,capture,pathView:true}},capture);
+  };
+  assert.match(await execute(),/重新查看/);
+  await refresh(target,'src');
+  assert.match(await execute(),/重新查看/);
+  await refresh(other,'dst');
+  assert.equal(await execute(),undefined);
+  say('pause');say('resume');
+  assert.match(await execute(),/重新查看/);
+});
 test('after pause a transfer needs fresh reads of BOTH windows, not only its destination',async t=>{
   const {live,halo,say}=fixture();
   t.after(()=>halo.close());

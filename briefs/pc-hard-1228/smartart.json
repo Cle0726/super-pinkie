@@ -1,0 +1,17 @@
+{
+ "error": "smartart_layout_unavailable",
+ "step": 2,
+ "ok": false,
+ "line": 201,
+ "steps": [
+  {
+   "step": 1,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 0,
+   "op": "slide"
+  }
+ ],
+ "engine": "PowerPoint"
+}

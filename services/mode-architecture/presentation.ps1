@@ -155,7 +155,7 @@ function Apply-Step($op) {
         'layer' {$sh.ZOrder([int]$op.mode)}
         'group' {$sh=$range.Group();if($op.name){$sh.Name=$op.name}}
         'ungroup' {$null=$sh.Ungroup()}
-        'merge' {$range.MergeShapes([int]$op.mode)}
+        'merge' {$range.MergeShapes([int]$op.mode,$range.Item(1))}
         'connector' {
             $sh=$slide.Shapes.AddConnector(1,$x,$y,[single]($x+$w),[single]($y+$h))
             if($op.from){$sh.ConnectorFormat.BeginConnect((Shape $slide $op.from),1)}
@@ -194,7 +194,13 @@ function Apply-Step($op) {
             if((Shape $slide $spec.id).HasChart -ne -1){throw 'chart_readback'}
         }
         'smartart' {
-            $sh=$slide.Shapes.AddSmartArt($app.SmartArtLayouts.Item([int]$op.layout),$x,$y,$w,$h)
+            if($sh){
+                if($sh.HasSmartArt -ne -1){throw 'not_smartart'}
+            }else{
+                $layouts=$app.SmartArtLayouts
+                if(!$layouts){throw 'smartart_layout_unavailable'}
+                $sh=$slide.Shapes.AddSmartArt($layouts.Item([int]$op.layout),$x,$y,$w,$h)
+            }
             if($op.name){$sh.Name=$op.name}
             $nodes=$sh.SmartArt.AllNodes
             $i=0

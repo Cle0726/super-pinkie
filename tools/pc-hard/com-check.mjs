@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {createCuaComputerTool} from '../../services/mode-architecture/computer-tool.mjs';
+
+if(process.platform!=='win32'||process.env.PINKIE_PC_DUET!=='1')throw Error('Windows COM required');
+const workspaceDir=fs.mkdtempSync(path.join(os.tmpdir(),'pc-hard-geometry-'));
+const proof='briefs/pc-hard-1228/';
+const tool=createCuaComputerTool({workspaceDir},undefined,{},null);
+const slide={op:'slide'};
+const shape=(name,x)=>({op:'shape',type:1,name,x,y:130,w:70,h:60,fill:'#1B746A'});
+const inspect={op:'inspect'};
+async function run(name,steps){
+  const res=await tool.execute(name,{action:'ppt',outputFile:name+'.pptx',arguments:{steps},timeout_ms:270000});
+  const r=res.details;
+  if(!r.ok)console.log(name,r.step,steps[r.step-1],r.error,r.line);
+  return r;
+}
+async function geometry(){
+  const steps=[slide,shape('anchor',100),shape('block',200)];
+  for(let i=0;i<10;i++){
+    const id='block';
+    steps.push({op:'set',id,x:300+i*12,y:140+i*3},inspect,
+      {op:'set',id,w:80+i*5,h:65+i*2},inspect,
+      {op:'set',id,rotation:12+i*7},inspect,
+      {op:'layer',id,mode:i%2?0:1},inspect);
+  }
+  const r=await run('geometry',steps);
+  assert.equal(r.engine,'PowerPoint');assert.equal(r.ok,true);
+  const checks=r.steps.filter(s=>s.read).map(s=>s.read.objects.find(o=>o.name==='block'));
+  const rows=Array.from({length:10},(_,i)=>{
+    const [move,size,rotate,layer]=checks.slice(i*4,i*4+4);
+    const errors=[move.x-300-i*12,move.y-140-i*3,size.w-80-i*5,size.h-65-i*2,rotate.rotation-12-i*7,layer.z-(i%2?2:1)];
+    assert.ok(errors.every(d=>Math.abs(d)<.01),JSON.stringify(errors));
+    return {round:i+1,x:move.x,y:move.y,w:size.w,h:size.h,rotation:rotate.rotation,z:layer.z,errors};
+  });
+  fs.writeFileSync(proof+'geometry.json',JSON.stringify({engine:r.engine,mode:'COM',rows},null,2)+'\n');
+  console.log('40 COM changes read back');
+}
+async function features(){
+  const ids=['a','b','c'];
+  const r=await run('features',[{op:'slide',layout:1},{op:'master',design:1},{op:'layout',layout:1},
+    {op:'placeholder',index:1,text:'示例',size:36},{op:'duplicate'},{op:'delete',page:2},
+    slide,...ids.map((id,i)=>shape(id,80+i*140)),{op:'align',ids,mode:1},{op:'distribute',ids,mode:0},
+    {op:'group',ids,name:'group'},{op:'ungroup',id:'group'},{op:'connector',from:'a',to:'c',name:'link',x:80,y:60,w:250,h:40},
+    {op:'link',id:'a',url:'https://example.org/'},{op:'remove',id:'link'},
+    {op:'picture',name:'image',file:'a.png',x:30,y:210,w:300,h:169},
+    {op:'replace',id:'image',file:'b.png'},{op:'crop',id:'image',left:4,right:4},
+    {op:'merge',ids:['a','b'],mode:1},
+    slide,{op:'chart',name:'chart',x:50,y:40,w:590,h:298,type:51,categories:['A','B'],series:[{name:'value',values:[2,4]}]},
+    {op:'data',id:'chart',type:4,categories:['C','D'],series:[{name:'updated',values:[7,9]}]}]);
+  assert.equal(r.ok,true);
+  assert.deepEqual(r.pages.at(-1).objects[0].series[0].values,[7,9]);
+  fs.writeFileSync(proof+'features.json',JSON.stringify(r,null,1)+'\n');
+  console.log('COM batch',r.steps.length);
+}
+async function smartart(){
+  const r=await run('smartart',[slide,{op:'smartart',name:'流程',layout:1,labels:['A','B','C'],x:100,y:100,w:650,h:280}]);
+  fs.writeFileSync(proof+'smartart.json',JSON.stringify(r,null,1)+'\n');
+  if(!r.ok)assert.equal(r.error,'smartart_layout_unavailable');
+}
+async function failure(){
+  const r=await run('failure',[slide,shape('x',50),{op:'set',id:'absent',x:100},{op:'delete'}]);
+  assert.equal(r.ok,false);assert.equal(r.step,3);assert.equal(r.steps.length,2);
+  assert.equal(fs.existsSync(path.join(workspaceDir,'failure.pptx')),false);
+  fs.writeFileSync(proof+'failure.json',JSON.stringify(r,null,1)+'\n');
+}
+try{
+  for(const [i,name] of ['a.png','b.png'].entries())fs.copyFileSync(proof+'decks/course.pages/slide-'+(i+1)+'.png',path.join(workspaceDir,name));
+  for(const check of [geometry,failure,features,smartart]){
+    if(!process.argv[2]||process.argv[2]===check.name){
+      await check();
+      await new Promise(resolve=>setTimeout(resolve,1600));
+    }
+  }
+}finally{fs.rmSync(workspaceDir,{recursive:true,force:true,maxRetries:3});}
