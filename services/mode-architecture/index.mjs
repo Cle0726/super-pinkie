@@ -539,7 +539,6 @@ export default {
     const webGptConnection = new WebGptConnectionManager();
     architecture = new ModeArchitecture(new FileRunStore(), memory, null, learning);
     architecture.settingsGuard = settingsGuard;
-    api.on('gateway_start', () => { architecture.controlProfile = startupControlProfile(); });
     // 门禁里解析相对路径的那个工作区解析器，也优先用 API 配置，不再只读 ~/.openclaw/openclaw.json。
     setAgentWorkspaceConfig(pluginConfig());
     const integrity = new CompletionIntegrityGuard();
@@ -624,6 +623,7 @@ export default {
     // 飞书 / 微信会话不显示实时思考（用户 11-16）；网页保持。网关起来后补一遍，之后每条聊天软件消息再补。
     const channelReasoning = createChannelReasoningGuard(api);
     api.on('gateway_start', () => { setTimeout(() => { channelReasoning.sweep().catch(() => {}); }, 8000).unref?.(); });
+    api.on('gateway_start', () => { architecture.controlProfile = startupControlProfile(); });
     const appBrowserTool = registerAppBrowserLifecycle(api);
     toolApi.registerTool?.(ctx => (isMetreTurnLocked(null, ctx) ? null : appBrowserTool(ctx)), {name: 'app_browser'});
     toolApi.registerTool?.(ctx => (isMetreTurnLocked(null, ctx) ? null : metreWording(createPinkieSearchTool(), ctx?.sessionKey)), {name: 'pinkie_search'});
