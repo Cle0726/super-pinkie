@@ -38,7 +38,6 @@
     node.onclick = event => { event.stopPropagation(); onClick?.(event); };
     return node;
   }
-
   let toastTimer = 0;
   function toast(text) {
     if (typeof window.__laolaoToast === 'function') { window.__laolaoToast(text); return; }
@@ -49,7 +48,6 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { delete node.dataset.show; }, 2600);
   }
-
   function activePane() {
     const panes = [...document.querySelectorAll('openclaw-chat-pane')];
     return panes.find(pane => pane.active === true) || panes[0] || null;
@@ -67,7 +65,6 @@
     const row = [...document.querySelectorAll('.session-row-host')].find(item => item.dataset.sessionKey === key);
     return Boolean(row?.querySelector('.pinkie-session-channel'));
   }
-
   // The renderer numbers a paged window, so the DOM id is matched to a history
   // item by its own id, or by role+timestamp when that identifies one item.
   function historyItem(messageId, history) {
@@ -96,6 +93,15 @@
     if (!Array.isArray(content)) return typeof item?.text === 'string' ? item.text : '';
     return content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n');
   }
+  // @ 提及附带的摘录只给模型：复制和编辑框只放自己打的字，发送时接回还提到的那几段（格式同内核 chat-mention-refs）。
+  const MENTION = /(?:^|\n+)(?:(【引用的会话：[^\n]*】\n以下是另一个会话的摘录[^\n]*\n[^\n]*\n【引用结束】|【引用的会话：(?![\s\S]*【引用结束】)[\s\S]*?\n\.\.\.\(truncated\)\.\.\.$)|(（提到的文件：[^\n]+）)(?=\n|$))/g;
+  const mentionCut = block => block[0] === '【' && !block.endsWith('【引用结束】');
+  const mentionLabel = block => { if (block[0] === '（') return '@' + block.slice(7, -1); try { return JSON.parse(/"mention":("(?:[^"\\\n]|\\.)*")/.exec(block)[1]); } catch { return '@「' + block.slice(7, block.indexOf('】')).slice(0, 8); } };
+  function splitMentions(value) {
+    const blocks = [];
+    const rest = value.replace(MENTION, (match, session, file) => file && !value.includes(mentionLabel(file)) ? match : (blocks.push(session || file), ''));
+    return {typed: blocks.length ? rest.replace(/^\n+/, '').trimEnd() : value, blocks};
+  }
   // Plain copy: drop Markdown marks, keep the words and line breaks.
   function plainText(markdown) {
     return String(markdown || '')
@@ -121,7 +127,6 @@
       const restore = document.activeElement === area; area.remove(); if (restore && anchor?.isConnected) anchor.focus?.({preventScroll: true});
     }
   }
-
   // ── per-session data ──
   let session = '', variants = new Map(), ratings = {}, loadSeq = 0, lastLength = -1;
   const pendingRatings = new Map();
@@ -137,7 +142,6 @@
     for (const [id, value] of pendingRatings) { if (value) ratings[id] = value; else delete ratings[id]; }
     schedule();
   }
-
   async function reloadHistory(pane, key, focusId = '', current = () => true) {
     try {
       const result = await request('chat.history', {sessionKey: key, limit: 200}, 20_000);
@@ -153,7 +157,6 @@
       target?.scrollIntoView({block: 'center', behavior: window.__pinkieMotion?.reduce ? 'auto' : 'smooth'});
     }));
   }
-
   async function act(pane, key, method, params, {focus = '', reload = true, current = () => true} = {}) {
     if (running(pane)) { toast(BUSY); return false; }
     let result;
@@ -164,7 +167,6 @@
     if (reload) await reloadHistory(pane, key, focus, current);
     return result;
   }
-
   // ── menus ──
   let openMenu = null;
   function closeMenu() { openMenu?.remove(); openMenu = null; }
@@ -191,7 +193,6 @@
     openMenu = box;
     box.querySelector('button')?.focus();
   }
-
   async function modelMenu(anchor, pane, key, userId) {
     const catalog = window.__laolaoModelPickerCatalog;
     const agentId = (key.match(/^agent:([^:]+):/) || [])[1] || 'main';
@@ -202,7 +203,6 @@
       ...models.slice(0, 40).map(model => ({label: model.name || model.id, detail: model.provider,
         run: () => void act(pane, key, 'pinkie.chat.regenerate', {entryId: userId, model: model.provider + '/' + model.id}, {focus: userId})}))]);
   }
-
   // ── inline edit (M1) ──
   // The same entry stays locked across reopen; only this editor node owns its reply.
   const pendingEdits = new Set();
@@ -211,7 +211,7 @@
     if (bubble.querySelector('.pinkie-msg-edit')) return;
     const entryId = entryIdOf(item), lock = JSON.stringify([key, entryId]);
     const box = el('div', 'pinkie-msg-edit'), area = el('textarea', 'pinkie-msg-edit__input');
-    area.value = textOf(item); area.rows = Math.min(12, Math.max(2, area.value.split('\n').length));
+    const {typed, blocks} = splitMentions(textOf(item)); area.value = typed; area.rows = Math.min(12, Math.max(2, area.value.split('\n').length));
     area.setAttribute('aria-label', '修改这条消息');
     const row = el('div', 'pinkie-msg-edit__row');
     const hint = el('span', 'pinkie-msg-edit__hint', '旧的那一版会保留，可以切回去');
@@ -229,7 +229,13 @@
       const text = area.value;
       if (!text.trim()) { toast('请写点内容再发送'); return; }
       pendingEdits.add(lock); area.readOnly = send.disabled = true; send.textContent = '发送中…';
-      try { if (await act(pane, key, 'pinkie.chat.edit', {entryId, text}, {current}) && current()) close(); }
+      try {
+        let refs = blocks; // 历史列表把长消息截断过：先取整条，取不全就不发，免得丢掉引用。
+        if (refs.some(mentionCut)) refs = splitMentions(textOf((await request('chat.message.get', {sessionKey: key, messageId: entryId, maxChars: 500_000}).catch(() => null))?.message)).blocks;
+        if (blocks.length && (!refs.length || refs.some(mentionCut))) { toast('原消息没取全，稍后再发'); return; }
+        const kept = refs.filter(block => text.includes(mentionLabel(block)));
+        if (await act(pane, key, 'pinkie.chat.edit', {entryId, text: kept.length ? [text.trim(), ...kept].join('\n\n') : text}, {current}) && current()) close();
+      }
       finally { pendingEdits.delete(lock); area.readOnly = send.disabled = false; send.textContent = '发送'; }
     };
     send.onclick = () => void submit();
@@ -238,7 +244,6 @@
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
     });
   }
-
   // ── thumbs (M5) ──
   function feedbackNote(anchor, onSave) {
     closeMenu();
@@ -278,7 +283,6 @@
       toast('没记上，请稍后再试');
     }
   }
-
   // ── decorate ──
   function userGroupBefore(group) {
     for (let node = group.previousElementSibling; node; node = node.previousElementSibling) {
@@ -295,7 +299,6 @@
     }
     return '';
   }
-
   function decorateUser(pane, key, bubble, history, editable, busy) {
     const item = lookup(bubble.dataset.messageId, history);
     const entryId = entryIdOf(item);
@@ -305,7 +308,7 @@
     bubble.querySelector(':scope > .pinkie-msg-row')?.remove();
     if (!item) return;
     const row = el('div', 'pinkie-msg-row pinkie-msg-row--user');
-    row.append(button('复制', 'copy', () => void copyText(textOf(item))));
+    row.append(button('复制', 'copy', () => void copyText(splitMentions(textOf(item)).typed)));
     if (editable && entryId) {
       const edit = button('编辑', 'edit', () => startEdit(pane, key, bubble, item));
       edit.disabled = busy; if (busy) edit.title = BUSY;
@@ -326,7 +329,6 @@
     }
     bubble.append(row);
   }
-
   function decorateAssistant(pane, key, group, history, editable, busy) {
     const userGroup = userGroupBefore(group);
     const userId = userGroup ? lastEntryIn(userGroup, history) : '';
@@ -464,7 +466,6 @@
     }
     bubble.append(box);
   }
-
   function paint() {
     frame = 0;
     const pane = activePane();
@@ -502,6 +503,5 @@
   };
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start, {once: true});
   window.Pinkie?.domWatch?.poll(schedule, 1500);
-
   window.__pinkieMessageActions = Object.freeze({plainText, historyItem, reloadHistory, paint: schedule, failureSay: FAILURE_SAY});
 })();

@@ -96,7 +96,8 @@ jobs:
 
   macos-check:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true || startsWith(github.event.pull_request.title, '[full-ci]')
-    runs-on: macos-15
+    runs-on: ${{ vars.PINKIE_MAC_RUNS_ON || 'macos-15' }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -141,7 +142,7 @@ jobs:
         run: |
           deps="$RUNNER_TEMP/pinkie-ci-deps"
           mkdir -p "$deps/bin"
-          ln -s "$(command -v node)" "$deps/bin/node"
+          ln -sf "$(command -v node)" "$deps/bin/node"
           PINKIE_TEST_MAC_RUNTIME="$deps" node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=1 tests/mac-browser-*.test.mjs tests/chat-model-catalog.test.mjs tests/openui-replies.test.mjs
       - name: Verify tool image trace and Metre sidebar in WebKit on macOS
         timeout-minutes: 5

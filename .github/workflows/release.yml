@@ -129,6 +129,15 @@ jobs:
             --run-id "$run_id" --commit "$GITHUB_SHA" --version "$version" --previous-commit "$old_commit" --previous-version "$previous" \
             --platforms "$platforms"
           (cd dist && sha256sum "$winzip" > "$winzip.sha256" && sha256sum "$winexe" > "$winexe.sha256")
+      # Phone packages built for this commit, kept out of dist/ so latest.json never lists them.
+      - name: Bring the phone packages built for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/release/phone_packages.py fetch --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" \
+            --version "$(tr -d '[:space:]' < VERSION)" --dest phone
       - name: Describe every release file in latest.json
         run: |
           python3 tools/release/release_notes.py body "$GITHUB_REF_NAME" > release-body.md
