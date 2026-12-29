@@ -4,6 +4,24 @@
 
 ## 当前状态
 
+已逐项复核 52432712661（181ea1841）的 drag/r11-transform.json。两扇记事本，后台交替移动 5/5、缩放 5/5，每次 requested 与 actual 四边相等，stable、confirmed 均为真。UIA 负责能力和回读，交付走 SetWindowPos。52431225627 的三个网页组及失败的第一版整窗测试均归档到 drag/r10-*。本机补测见 final-regression.txt。
+
+### 与 Duet 产品批 #1363 的冲突解法（只预演，未合并）
+
+用 `git merge-tree --write-tree --name-only HEAD origin/rel/v2.5.61-duet` 核对本分支 75b91f6cb 与 #1363 的 2a0b6af0f。冲突限于以下两处安装清单。#1367 的 base 仍为 feat/pc-duet-1227，不在这里改 #1363 或合 main。
+
+1. `installer/macos/apply-theme.sh` 的 `for service_file in …` 用本分支清单为底，在 `turn-checkpoints.mjs` 后加 `task-copies.mjs`，在 `official-service.mjs` 后加 `about-you.mjs about-you-sync.mjs`。保留两侧原有复制逻辑。
+2. `services/mode-architecture/setup.py` 的同名文件列表按上述位置加同样三项，保留 Python 字符串引号和逗号。若从 #1363 一侧解，两个文件都在 `desk-win.mjs` 与 `config-floor.mjs` 之间保留下面 12 项，注意大小写。
+
+```text
+pc-duet.mjs parallel-control.mjs relay-checkpoints.mjs office-bridge.mjs office-sheet.ps1
+path-drag.mjs PathDrag.cs path-drag.ps1 presentation.mjs presentation.ps1 pptx-file.ps1 presentation-chart.ps1
+```
+
+实际集成时重新对比最新两端，检查上述 15 项在两份清单中各一次、源文件齐全，跑 `git diff --check`、安装清单检查与 pc-duet-release、pc-hard 测试。不能整段取一边，否则另一批在安装后会缺文件。
+
+### 续测记录（新到旧）
+
 52433696830 的原始回执在 drag/r13-files.json。mouse、key、switch 在三处不同的校验点拦下，均为 step 0、sent=false，close 和 dialog 通过。下一轮仅改托管 Windows 的 files 测试，采集同参数 PrintWindow 连续帧，滚出插入符所在行，旧画面必须仍被拦下。每类 5 次，按下后用 EM_GETSEL 查选区，保留逐次记录。产品全图哈希和三处检查均未改。
 
 52432712661 后台整窗移动和缩放交替 10/10，外框误差 0，另一个前台窗口和指针保持。52433310710 记事本 1/5，三次在按下前图变拦截，弹窗识别后未保持打开。见 drag/r12-files.json。取消时排除模态窗口，不再向被禁用的所有者发 Esc，未完成的拖动不恢复光标。测试开始前先选首行九个字，避开插入符闪烁，继续只跑 files。

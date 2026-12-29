@@ -1,0 +1,72 @@
+[
+ {
+  "ok": false,
+  "error": 0,
+  "requested": [
+   73,
+   123,
+   528,
+   463
+  ],
+  "actual": [
+   73,
+   123,
+   528,
+   463
+  ],
+  "stable": false,
+  "receipt": {
+   "route": "Transform.Move",
+   "dragProvider": false,
+   "sent": true,
+   "step": 0,
+   "released": false,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "window_changed",
+   "reading": 0,
+   "before": "68D1HLPqMFQ29e07GlZM3FBt434unUercUYACZnhziw=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  }
+ },
+ {
+  "ok": false,
+  "error": ""
+ },
+ {
+  "ok": false,
+  "error": ""
+ },
+ {
+  "ok": false,
+  "error": ""
+ },
+ {
+  "ok": false,
+  "error": ""
+ },
+ {
+  "ok": false,
+  "error": ""
+ },
+ {
+  "ok": false,
+  "error": ""
+ },
+ {
+  "ok": false,
+  "error": ""
+ },
+ {
+  "ok": false,
+  "error": ""
+ },
+ {
+  "ok": false,
+  "error": ""
+ }
+]
