@@ -22,7 +22,8 @@ class ReleaseAssetsTest(unittest.TestCase):
         self.mac = f"super-pinkie-macos-{version}.zip"
         self.portable = f"super-pinkie-windows-{version}-portable.zip"
         manifest = {"version": version, "commit": self.commit, "assets": {}}
-        for name in (self.mac, self.portable, f"super-pinkie-windows-{version}.exe"):
+        for name in (self.mac, self.portable, f"super-pinkie-windows-{version}.exe",
+                     f"SuperPinkie-Setup-{version}-win64.zip"):
             data = name.encode()
             (self.dist / name).write_bytes(data)
             checksum = hashlib.sha256(data).hexdigest()
@@ -34,9 +35,9 @@ class ReleaseAssetsTest(unittest.TestCase):
     def plan(self):
         return local_assets(self.tag, self.commit, self.dist, self.latest)
 
-    def test_all_six_files_agree_with_signed_index_and_github(self):
+    def test_all_seven_files_agree_with_signed_index_and_github(self):
         plan = self.plan()
-        self.assertEqual(len(plan), 6)
+        self.assertEqual(len(plan), 7)
         rows = [dict(expected, name=name, state="uploaded") for name, expected in plan.items()]
         draft = {"tagName": self.tag, "isDraft": True, "isPrerelease": False, "assets": rows}
         verify_uploaded(self.tag, plan, draft)
@@ -63,7 +64,7 @@ class ReleaseAssetsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already public"):
             require_not_older(self.tag, [{"tagName": "v2.5.100"}])
 
-    def test_windows_only_plan_requires_exact_five_assets_without_mac_zip(self):
+    def test_windows_only_plan_requires_exact_six_assets_without_mac_zip(self):
         (self.dist / self.mac).unlink()
         manifest = json.loads(self.latest.read_text(encoding="utf-8"))
         manifest["assets"].pop(self.mac)
@@ -71,7 +72,7 @@ class ReleaseAssetsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exact expected packages"):
             local_assets(self.tag, self.commit, self.dist, self.latest, platforms="all")
         plan = local_assets(self.tag, self.commit, self.dist, self.latest, platforms="windows")
-        self.assertEqual(len(plan), 5)
+        self.assertEqual(len(plan), 6)
         self.assertNotIn(self.mac, plan)
 
 

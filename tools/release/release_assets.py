@@ -27,6 +27,7 @@ def local_assets(tag, commit, dist, latest, platforms="all"):
         *([] if platforms == "windows" else [f"super-pinkie-macos-{version}.zip"]),
         f"super-pinkie-windows-{version}.exe",
         f"super-pinkie-windows-{version}-portable.zip",
+        f"SuperPinkie-Setup-{version}-win64.zip",
     )
     records = manifest.get("assets")
     if not isinstance(records, dict) or set(records) != set(packages):

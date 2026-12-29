@@ -39,6 +39,7 @@ def package_names(version, platforms="all"):
     names = {
         "windows_portable": f"super-pinkie-windows-{version}-portable.zip",
         "windows_onefile": f"super-pinkie-windows-{version}.exe",
+        "windows_setup": f"SuperPinkie-Setup-{version}-win64.zip",
     }
     if platforms == "all":
         names["macos"] = f"super-pinkie-macos-{version}.zip"
@@ -117,6 +118,22 @@ def validate_startup(report, digest, commit):
         raise ValueError("Windows startup window did not retain the drag at handoff")
 
 
+SETUP_CHECKS = frozenset({
+    "fresh_install", "reinstall_over_older_running_copy", "changed_persona_blocked", "missing_signature_blocked",
+    "changed_checker_blocked", "reinstall_after_block", "user_data_kept", "uninstall",
+})
+
+
+def validate_setup(report, digest, portable, commit):
+    """The downloadable setup carries the tested portable ZIP and was clicked through on Windows."""
+    if (not isinstance(report, dict) or report.get("status") != "passed" or report.get("commit") != commit
+            or report.get("candidate_sha256") != digest or report.get("portable_sha256") != portable):
+        raise ValueError("Windows setup test did not exercise this exact installer and portable ZIP")
+    checks = report.get("checks")
+    if not isinstance(checks, dict) or set(checks) != SETUP_CHECKS or any(value is not True for value in checks.values()):
+        raise ValueError("Windows setup test is missing a passing install, block, reinstall or uninstall check")
+
+
 def validate_mac_native(report, digest):
     if not isinstance(report, dict) or report.get("status") != "passed":
         raise ValueError("Mac native smoke did not pass")
@@ -138,20 +155,21 @@ def validate_reports(reports, asset_hashes, commit, previous_commit, platforms="
     if platforms not in PLATFORMS:
         raise ValueError("Invalid release platforms")
     kinds = ("windows_portable", "windows_onefile", "macos") if platforms == "all" else ("windows_portable", "windows_onefile")
-    required = set(kinds) | {"windows_startup"} | ({"mac_native"} if platforms == "all" else set())
+    required = set(kinds) | {"windows_startup", "windows_setup"} | ({"mac_native"} if platforms == "all" else set())
     if not isinstance(reports, dict) or set(reports) != required:
         raise ValueError("Acceptance requires all platform migrations and native smoke reports")
     if (not re.fullmatch(r"[0-9a-f]{40}", commit)
             or not re.fullmatch(r"[0-9a-f]{40}", previous_commit) or commit == previous_commit):
         raise ValueError("Candidate and baseline commits must be distinct full hashes")
-    if not isinstance(asset_hashes, dict) or set(asset_hashes) != set(kinds):
+    if not isinstance(asset_hashes, dict) or set(asset_hashes) != {*kinds, "windows_setup"}:
         raise ValueError("Expected exact release-package hashes for target platforms")
-    for kind in kinds:
-        sha = asset_hashes[kind]
+    for kind, sha in asset_hashes.items():
         if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
             raise ValueError(f"Invalid {kind} package digest")
-        validate_migration(reports[kind], kind, sha, commit, previous_commit)
+    for kind in kinds:
+        validate_migration(reports[kind], kind, asset_hashes[kind], commit, previous_commit)
     validate_startup(reports["windows_startup"], asset_hashes["windows_portable"], commit)
+    validate_setup(reports["windows_setup"], asset_hashes["windows_setup"], asset_hashes["windows_portable"], commit)
     if platforms == "all":
         validate_mac_native(reports["mac_native"], asset_hashes["macos"])
 
@@ -226,6 +244,7 @@ def main():
             "windows_portable": read("windows-portable.json"),
             "windows_onefile": read("windows-onefile.json"),
             "windows_startup": read("windows-startup.json"),
+            "windows_setup": read("windows-setup.json"),
         }
         if args.platforms == "all":
             reports["macos"] = read("macos-migration.json")
