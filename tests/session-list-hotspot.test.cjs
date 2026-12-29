@@ -234,3 +234,20 @@ test('读列表期间来了新消息，也先把读到的记录显示出来', as
   assert.ok(h.section.querySelector(`[data-session-key="${h.key}"]`), '不能因为标旧就把整份列表扔掉');
   assert.equal(reads, 2, '接着读新的');
 });
+
+test('回答结束后，预览和元数据都没读到，对话也不会从列表里消失', async () => {
+  const h = mountSidebar(), blank = 'agent:main:dashboard:blank';
+  let run = {hasActiveRun: true, status: 'running', startedAt: 1000};
+  h.api.gwRequest = async method => {
+    if (method === 'sessions.list') return {sessions: [{key: h.key, updatedAt: Date.now(), ...run}, {key: blank, updatedAt: Date.now()}]};
+    if (method === 'pinkie.session.title.metadata') throw new Error('gateway timeout');
+    return {children: {}, states: {}};
+  };
+  const shown = key => Boolean(h.section.querySelector(`[data-session-key="${key}"]`));
+  h.render(); await settle(); await settle();
+  assert.ok(shown(h.key), '进行中看得见');
+  run = {hasActiveRun: false, status: 'done', startedAt: 1000, endedAt: 2000};
+  h.invalidate(); await settle(); await settle();
+  assert.ok(shown(h.key), '结束后还在');
+  assert.ok(!shown(blank), '从没发过话的空白对话仍不进列表');
+});

@@ -18,7 +18,7 @@
     const parent = s.lineage?.parentKey || s.parentSessionKey || s.spawnedBy;
     return parent && parent !== s.key && parent.split(':')[1] === s.key.split(':')[1] ? parent : '';
   };
-  const hasMessages = s => Boolean(s.lastMessagePreview || s.meta?.hasMessages);
+  const hasMessages = s => Boolean(s.lastMessagePreview || s.meta?.hasMessages || s.startedAt || s.endedAt); // 跑过一轮就有消息：预览和元数据没读到时，不能当空白对话藏掉
   // Mirror the title rules in session-titles.mjs. Tests compare both sides.
   const segmenter = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
   const lowInformation = /^(?:(?:hi|hey|hello)(?:there|pinkie|碧琪)?|ping|test(?:ing)?\d*|ok(?:ay)?|thanks|thankyou|gotit|yes|yep|sure|continue|goon|你好(?:呀|啊|吗|么|碧琪)?|您好|在(?:吗|不在|不)|嗨|哈[喽啰]|[嗯哦啊]+|测试(?:一下|哈)?\d*|好的?|收到|知道了|可以|对|继续(?:吧|啊|呀)?|接着|明白了|谢谢|早上好|晚安)$/iu;
