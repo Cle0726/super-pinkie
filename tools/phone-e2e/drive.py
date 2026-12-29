@@ -337,7 +337,7 @@ def letter_tour():
     press('返回'); time.sleep(1)
     menu(); press('资料 ›'); wait('^(?:我的资料|资料|个人资料)$', '资料页')
     time.sleep(2); shot('35-profile')
-    if COMPACT and has('简洁'):
+    if has('简洁'):
         press('简洁'); time.sleep(.6); shot('35b-profile-edit')
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
     menu(); press('电脑', scroll=True); wait('^(?:已连接|连接|我的电脑|电脑)$', '电脑页')
@@ -780,7 +780,7 @@ def gesture_tour():
         shot('32-desktop-failed')
         press('手机直连 ›')
         wait('^手机直连$', '转到直连')
-        time.sleep(1.5); shot('39e-direct-empty')
+        time.sleep(5); shot('39e-direct-empty')  # 动画放慢了 4 倍，等页面进完再拍
         (work / 'direct-down').touch()
         send('retry direct', '和 Pinkie 聊聊…')
         wait('^这条没有完成$', '直连回复中断的信笺')
