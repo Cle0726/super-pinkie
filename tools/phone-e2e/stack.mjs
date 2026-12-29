@@ -197,10 +197,14 @@ for await (const line of readline.createInterface({input: process.stdin})) {
       const pause = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000));
       service = 'down'; for (const socket of open) socket.destroy();
       await pause(Number(line.split(' ')[1])); service = 'starting'; await pause(10); service = 'up'; reply = {ok: true};
-    } else if (/^abort /.test(line)) {
-      // 停掉某个子聊天正在跑的那一轮。
-      const room = (await call('pinkie.rooms.list')).rooms.find(item => item.title === line.slice(6));
-      reply = await call('chat.abort', {sessionKey: room.key});
+    } else if (/^fail /.test(line)) {
+      // 只给走查出图用：把某个子聊天在电脑端的记录改成「没做成」。
+      const room = (await call('pinkie.rooms.list')).rooms.find(item => item.title === line.slice(5));
+      const file = fs.readdirSync(work, {recursive: true}).map(name => path.join(work, String(name))).find(name => path.basename(name) === 'pinkie-rooms.json');
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      saved[room.key] = {...saved[room.key], failed: true, unread: false, updatedAt: Date.now()};
+      fs.writeFileSync(file, JSON.stringify(saved));
+      reply = {ok: true};
     } else reply = {error: 'unknown'};
   } catch (error) { reply = {error: String(error.message).slice(0, 500)}; }
   fs.writeFileSync(path.join(work, 'reply.tmp'), JSON.stringify(reply)); fs.renameSync(path.join(work, 'reply.tmp'), path.join(work, 'reply.json'));

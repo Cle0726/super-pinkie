@@ -366,12 +366,12 @@ drawer(); time.sleep(1); shot('s7-direct-panel'); print('✓ 手机直连')
 adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
 # 回来时还停在刚才那个子聊天，先退回主对话。
 wait('^‹ 主对话(?: · .*)?$', '服务器恢复后自己连回', 200); time.sleep(2); to_main()
-# 没做成：让它开工、退出来，再从电脑那头停掉这一轮，名单上要看得到。没出现只记一笔，不让整轮红。
-drawer(); tap(row('港赛')); wait('^‹ 主对话', '进港赛'); say_in_room('work slowly'); to_main()
-time.sleep(4)
+# 名单上三种状态凑齐（样张①）：等确认已经有了，再让作业开工。
+# 「没做成」走查里弄不出来（模型报错时电脑端不记失败），直接改电脑端的子聊天记录：只为看这一行长什么样。
+drawer(); tap(row('作业')); wait('^‹ 主对话', '进作业'); say_in_room('work slowly'); to_main()
 with open(work / 'in', 'w') as pipe:
-    pipe.write('abort 港赛\n')
-drawer(); end = time.time() + 60
+    pipe.write('fail 港赛\n')
+drawer(); end = time.time() + 30
 while time.time() < end and not has('没做成'):
     time.sleep(3)
 time.sleep(1); shot('s8-failed-row'); print('✓ 没做成' if has('没做成') else '· 没做成没有出现')
