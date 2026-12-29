@@ -614,7 +614,7 @@
     document.body.appendChild(mask);
   }
 
-  let toastTimer = null;
+  let toastTimer = null, toastFrame = 0;
   function toast(text) {
     let el = document.querySelector(".laolao-toast");
     if (!el) {
@@ -625,9 +625,9 @@
       document.body.appendChild(el);
     }
     el.textContent = text;
-    requestAnimationFrame(() => el.classList.add("laolao-toast--show"));
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("laolao-toast--show"), 2600);
+    cancelAnimationFrame(toastFrame); clearTimeout(toastTimer);
+    toastFrame = requestAnimationFrame(() => el.classList.add("laolao-toast--show"));
+    toastTimer = setTimeout(() => { cancelAnimationFrame(toastFrame); el.classList.remove("laolao-toast--show"); }, 2600); // 窗口被挡住时那一帧等回来才画，到点要取消，否则一直挂着
   }
   // 全部注入功能共用一个通知出口，避免同一操作同时叠出多枚 toast。
   window.__laolaoToast = toast;
