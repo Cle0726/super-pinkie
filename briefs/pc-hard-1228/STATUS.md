@@ -1,6 +1,6 @@
 # 接力｜feat/pc-hard-ops → feat/pc-duet-1227
 
-草稿 [#1367](https://github.com/Cle0726/super-pinkie/pull/1367)，基于 fa04d89c7。沿用 PINKIE_PC_DUET，默认关闭。不合并、不发布、不打标签。保留未跟踪 Microsoft/。GH_CONFIG_DIR 用 C:\Users\34786\.gh-bot。
+草稿 [#1367](https://github.com/Cle0726/super-pinkie/pull/1367)，基于 fa04d89c7。沿用 PINKIE_PC_DUET，默认关闭。不合并、不发布、不打标签。保留未跟踪 Microsoft/。GH_CONFIG_DIR 用 机器号配置目录。
 
 ## 当前状态
 
