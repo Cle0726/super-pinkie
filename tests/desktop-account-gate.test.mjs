@@ -417,3 +417,42 @@ test('account gate does not sneak open before a slow release feedback prompt and
   assert.equal(root.hasAttribute('data-paused'), false, 'focused visible window resumes animations');
   assert.match(GATE_CSS, /\[data-paused\]/);
 });
+
+test('slow first start: unanswered checks are asked again, and sign-up still shows up', async () => {
+  let slow = true;
+  const env = loadGate({rpc: async (m) => {
+    if (slow) throw new Error('gateway timeout');
+    if (m === 'pinkie.official.status') return {loggedIn: false};
+    if (m === 'pinkie.modelSetup.list') return {needsSetup: true};
+    if (m === 'pinkie.official.signupStatus') return {open: true};
+    return {ok: true, isRelease: false, asked: true};
+  }});
+  const settle = async () => { for (let i = 0; i < 6; i += 1) await new Promise((r) => setImmediate(r)); };
+  assert.equal(await env.gate.checkAutoOpen(), false);
+  env.flushTimers(); await settle();   // the check made at page load also goes unanswered
+  assert.equal(env.gate.isOpen(), false);
+  slow = false;
+  env.flushTimers(); await settle(); env.flushTimers(); await settle();
+  assert.equal(env.gate.isOpen(), true, 'the gate must open once the gateway answers');
+  assert.equal(env.document.getElementById('pinkie-account-gate').dataset.view, 'signup');
+});
+
+test('an unanswered sign-up check is never shown as closed registration', async () => {
+  let reply = null;
+  const env = loadGate({rpc: async (m) => {
+    if (m !== 'pinkie.official.signupStatus') return {};
+    if (!reply) throw new Error('gateway timeout');
+    return reply;
+  }});
+  const settle = async () => { for (let i = 0; i < 6; i += 1) await new Promise((r) => setImmediate(r)); };
+  const root = env.gate.openLogin(); await settle();
+  const note = () => root.querySelector('[data-slot="subtitle"]').textContent;
+  const join = () => root.querySelector('[data-slot="content"]').querySelector('.pinkie-gate__join');
+  assert.doesNotMatch(note(), /暂未开放/);
+  reply = {open: true};
+  env.flushTimers(); await settle();
+  assert.ok(join(), 'the sign-up entry appears after the retry');
+  const closed = loadGate({rpc: async () => ({open: false})});
+  const shut = closed.gate.openLogin(); await settle();
+  assert.match(shut.querySelector('[data-slot="subtitle"]').textContent, /暂未开放/);
+});

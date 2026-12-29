@@ -1,7 +1,7 @@
 /* Independent sidebar DOM: never move Lit-owned native session nodes. */
 (() => {
   'use strict';
-  const cache=new Map(),loading=new Map(),homeDrafts=new Set();
+  const cache=new Map(),loading=new Map(),homeDrafts=new Set(),failures=new Map();
   let current=null,revision=0,archived=false,query='',limit=30,signature='',lastMode='',dataVersion=0;
   const el=(tag,cls='',text='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=text;return n;};
   function button(text,label,action){const b=el('button','laolao-managed-button',text);b.type='button';b.setAttribute('aria-label',label);b.dataset.pinkieTooltip=label;b.onclick=action;return b;}
@@ -48,7 +48,7 @@
     const key = api.mode + '|' + archived;
     if (loading.has(key) || cache.has(key) && !cache.get(key).stale) return;
     const version = revision, archiveView = archived;
-    const list = archived => api.gwRequest('sessions.list', {agentId: api.agentId, archived, includeLastMessage: true, limit: 1000});
+    const list = archived => api.gwRequest('sessions.list', {agentId: api.agentId, archived, includeLastMessage: true, limit: 1000}, 60_000);
     const job = Promise.all([
       list(archiveView), archiveView ? list(false) : null,
       api.gwRequest('pinkie.session.lineage', {agentId: api.agentId}).catch(() => null),
@@ -57,8 +57,7 @@
     try {
       const [data, active, lineage] = await job;
       const owned = s => s.key?.startsWith('agent:' + api.agentId + ':');
-      const rows = (data.sessions || []).filter(owned);
-      const activeRows = (active?.sessions || []).filter(owned);
+      const rows = (data.sessions || []).filter(owned), activeRows = (active?.sessions || []).filter(owned);
       const allRows = [...rows, ...activeRows];
       const awayBy = {};
       const away = Object.entries(lineage?.away || {}).map(([key, child]) => ({...child, key}));
@@ -70,7 +69,7 @@
       }
       const keys = [...new Set(allRows.flatMap(s => [s.key, parentOf(s)]).filter(Boolean))];
       const metadata = await api.gwRequest('pinkie.session.title.metadata', {keys}).catch(() => null);
-      if (version !== revision) return;
+      const outdated = version !== revision; if (outdated && cache.get(key)?.rows.length) return; // 读得慢、期间被标旧：手上没列表就先用这份，再读新的
       for (const s of allRows) {
         s.meta = metadata?.rows?.[s.key];
         s.parentArchived = metadata?.rows?.[parentOf(s)]?.archived === true;
@@ -81,14 +80,15 @@
       cache.set(key, {rows: archiveView ? [...rows, ...activeRows.filter(s => internalRow(s) || s.parentArchived)] : rows,
         dispatched: !archiveView && api.mode === 'metre'
           ? lineage ? away.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)) : cache.get(key)?.dispatched : [],
-        archivedRunning, version: ++dataVersion});
+        archivedRunning, stale: outdated, version: ++dataVersion}); failures.delete(key);
     } catch (error) {
       if (version !== revision) return;
+      const failed = (failures.get(key) || 0) + 1; failures.set(key, failed); // 没读到不等于没有会话：留着旧列表，隔几秒再读，读到为止
       cache.set(key, {rows: [], ...cache.get(key), stale: false, version: ++dataVersion});
-      if (current?.api.mode === api.mode) api.toast('会话列表暂未刷新：' + (/^gateway timeout$/i.test(error.message) ? '网关超时' : error.message));
+      setTimeout(() => { if (failures.has(key)) { cache.get(key).stale = true; if (current && current.api.mode + '|' + archived === key) void load(current.api); } }, Math.min(30_000, 3000 * 2 ** (failed - 1)));
+      if (failed === 1 && current?.api.mode === api.mode) api.toast('会话列表暂未刷新：' + (/^gateway timeout$/i.test(error.message) ? '网关超时' : error.message));
     } finally {
-      if (loading.get(key) === job) loading.delete(key);
-      signature = '';
+      if (loading.get(key) === job) loading.delete(key); signature = '';
       if (current) render(current.section, current.api);
     }
   }
@@ -778,7 +778,7 @@
           for(const node of matching)addTree(list,node,api);
         }
       } else for(const node of rows)addTree(list,node,api);
-      if(!rows.length)list.append(el('div','laolao-group__empty',loading.size?'正在读取…':project?'点 ＋ 开始一个会话':'暂无会话'));
+      if(!rows.length)list.append(el('div','laolao-group__empty',loading.size||failures.has(current?.api.mode+'|'+archived)?'正在读取…':project?'点 ＋ 开始一个会话':'暂无会话'));
       if(project&&api.state.projectFolders[name]){const p=el('div','laolao-project__path',api.state.projectFolders[name].replace(/^\/Users\/[^/]+/,'~'));p.dataset.pinkieTooltip=api.state.projectFolders[name];n.append(p);}
       n.append(list);
     }

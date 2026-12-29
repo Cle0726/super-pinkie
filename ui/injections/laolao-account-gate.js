@@ -396,6 +396,7 @@
     let cooldown = 0;
     let busy = false;
     let signupOpen = false;
+    let signupKnown = false;
     let openToken = 0;
 
     const syncThemeButton = () => {
@@ -659,7 +660,7 @@
     function showLogin() {
       invite = "";
       setFrame("login", "账号登录", "欢迎回来",
-        signupOpen ? "输入你的账号或邮箱，继续使用碧琪。" : "输入你的账号或邮箱继续使用；暂未开放新注册。");
+        signupOpen || !signupKnown ? "输入你的账号或邮箱，继续使用碧琪。" : "输入你的账号或邮箱继续使用；暂未开放新注册。");
       const formEl = mountForm(
         fieldMarkup("username", "账号或邮箱", "person", "账号或邮箱", "text", "username", 80) + passwordMarkup(false),
         "登录",
@@ -710,9 +711,17 @@
 
     const token = ++openToken;
     showLogin();
-    void call("signupStatus", {}, 15000).then((reply) => {
-      if (!root.isConnected || token !== openToken || busy) return;
-      signupOpen = reply?.open === true;
+    // 没问到不等于没开放注册：网络或电脑慢时隔几秒再问，问到为止。
+    const askSignup = (attempt = 0) => void call("signupStatus", {}, 15000).then((reply) => {
+      if (!root.isConnected || token !== openToken) return;
+      if (typeof reply?.open !== "boolean") throw new Error("signup status unavailable");
+      signupKnown = true;
+      signupOpen = reply.open;
+      if (busy) return;
+      if (!signupOpen && root.dataset.view === "login") {
+        const note = root.querySelector('[data-slot="subtitle"]');
+        if (note) note.textContent = "输入你的账号或邮箱继续使用；暂未开放新注册。";
+      }
       if (initialView === "signup" || (initialView === "auto" && signupOpen)) {
         if (root.dataset.view === "login" && !byId("username")?.value && !byId("password")?.value) {
           showSignup();
@@ -726,7 +735,10 @@
         mkBtn(join, "用邀请码注册", showSignup);
         content.append(join);
       }
-    }).catch(() => {});
+    }).catch(() => {
+      if (root.isConnected && token === openToken) setTimeout(() => askSignup(attempt + 1), Math.min(30000, 3000 * 2 ** attempt));
+    });
+    askSignup();
 
     return root;
   }
@@ -789,7 +801,12 @@
         gw("pinkie.feedback.status", {}, 6000).catch(() => null),
       ]);
       if (skipContext()) return false;
-      if (status?.loggedIn !== false || setup?.needsSetup !== true) return false;
+      // 第一次启动时网关常常忙不过来：没回话就再问，别当成「不用登录」。
+      if (!status || !setup) {
+        if (attempt < 120) setTimeout(() => void checkAutoOpen(attempt + 10), 5000);
+        return false;
+      }
+      if (status.loggedIn !== false || setup.needsSetup !== true) return false;
       const expectFeedback = Boolean(fb?.ok && fb?.isRelease === true && fb?.asked !== true);
       waitForClearStage(() => {
         if (skipContext()) return;
