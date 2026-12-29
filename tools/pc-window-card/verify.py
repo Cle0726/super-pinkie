@@ -522,6 +522,8 @@ def run_pass1_production():
         # Step C: Switch to occluded WinForms canvas, update repeatedly & measure CPU/memory
         cap_board = pipe.req({"cmd": "tool", "params": {"action": "window_capture", "arguments": board_target}})
         assert cap_board["ok"] and cap_board["details"]["status"] in ("wgc", "print"), f"cap_board failed: {cap_board}"
+        card_hwnd = wait_for(lambda: find_halo_windows(halo_pid)[0], timeout=6.0)
+        assert card_hwnd, "card window missing after retarget to Drawing pad"
 
         stats_before = proc_stats(halo_pid)
         t_perf0 = time.monotonic()
@@ -801,6 +803,8 @@ def run_pass2_visual_and_fps():
         # 3. Occluded Drawing Pad live updates + true capture FPS & pixel-change check!
         c_board = pipe.req({"cmd": "tool", "params": {"action": "window_capture", "arguments": board_target}})
         assert c_board["ok"], c_board
+        card_hwnd = wait_for(lambda: find_halo_windows(halo_pid)[0], timeout=6.0)
+        assert card_hwnd, "visual card window missing after retarget to Drawing pad"
         time.sleep(0.35)
         ImageGrab.grab().save(SHOTS / "03-card-canvas-before.png")
         crop_before = ImageGrab.grab(bbox=gui.GetWindowRect(card_hwnd))
