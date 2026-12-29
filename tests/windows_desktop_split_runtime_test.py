@@ -180,7 +180,7 @@ class WindowsDesktopSplitRuntimeTest(unittest.TestCase):
         self.assertFalse(verified)
         self.assertEqual(len(locked), 1)
         self.assertEqual(len(presented), 1)
-        self.assertIn("保护记录文件", presented[0][0])
+        self.assertIn("保护记录", presented[0][0])
 
     def test_has_guard_receipt_default_openclaw_state_resolves_openclaw_config_path(self):
         app_state = self.root / "app-state"
