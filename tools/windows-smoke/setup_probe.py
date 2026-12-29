@@ -114,7 +114,8 @@ def press(handle, control=1):
     import win32con
     import win32gui
 
-    win32gui.PostMessage(handle, win32con.WM_COMMAND, control, 0)
+    # A message box with only OK ignores WM_COMMAND 1, so click the button itself.
+    win32gui.PostMessage(win32gui.GetDlgItem(handle, control), win32con.BM_CLICK, 0, 0)
 
 
 def app_processes(app):

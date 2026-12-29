@@ -96,7 +96,7 @@ def _long(path):
 def _loadable(rel):
     """rel 是小写、斜杠分隔。exe 旁边只管 exe 会自动加载的 dll；用户自己放的别的文件不算。"""
     name = rel.rsplit("/", 1)[-1]
-    if rel in IGNORED or "/__pycache__/" in rel:  # __pycache__ 由 redirect_bytecode 停用，不会被加载
+    if rel in IGNORED or "/__pycache__/" in rel or name.startswith(".git"):  # __pycache__ 由 redirect_bytecode 停用，不会被加载
         return False
     if "/" not in rel:
         return name.endswith((".dll", ".local", ".manifest", ".config", ".pth", "._pth"))
