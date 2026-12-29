@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [web, canvas, explorer, interrupt]
+        group: [web, canvas, explorer, interrupt, native]
     steps:
       - uses: actions/checkout@v4
         with:

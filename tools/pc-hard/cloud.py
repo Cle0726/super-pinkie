@@ -61,14 +61,14 @@ def stable_view(h):
         prev=curr
     raise RuntimeError("no stable initial frame")
 
-def drag(s,a,b,target=None,mods=(),interrupt=None,probe=None):
+def drag(s,a,b,target=None,mods=(),interrupt=None,probe=None,highlight=None):
     def point(pt,ms,pause,dest):
         return dict(x=round(pt[0]),y=round(pt[1]),ms=ms,pause=pause,target=dest)
     steps=[point(a,0,120,False)]
     if probe:
         steps.append(point(((a[0]+b[0])/2,(a[1]+b[1])/2),450,120,False))
     steps.append(point(b,1250 if interrupt else 600,200,bool(target)))
-    return invoke(dict(source=s,destination=target,borrow=True,keys=list(mods),expect=probe,
+    return invoke(dict(source=s,destination=target,borrow=True,keys=list(mods),expect=probe,highlight=highlight,
         deadline=int(time.time()*1000)+12000,path=steps),interrupt)
 
 def run(name,fn,n=10):
@@ -112,7 +112,11 @@ def web(group):
         def scenario(name,url,selector):
             def trial(i):
                 if i and name=="paint":
-                    page.keyboard.press("Control+z")
+                    # Undo the test stroke through the same product, then check the ink is gone.
+                    undo_frame,_=view(locate())
+                    undo=invoke(dict(source=undo_frame,borrow=True,keys=[],path=[],undo=True,
+                        deadline=int(time.time()*1000)+12000))
+                    assert undo["sent"] and undo["released"] and undo["changed"], undo
                 elif i and name=="signature":
                     page.get_by_text("Clear",exact=True).first.click()
                 elif i==0 or not page.url.startswith(url):
@@ -137,6 +141,12 @@ def web(group):
                 page.wait_for_timeout(3500 if name in ("paint","signature","divider") else 950)
                 h=locate()
                 if i==0:
+                    # Resolve UIA before choosing pixels. Chrome's first accessibility
+                    # query can repaint the window even after the page has loaded.
+                    from pywinauto import Desktop
+                    Desktop(backend="uia").window(handle=h).wrapper_object().children()
+                    page.evaluate("document.fonts.ready.then(() => true)")
+                    win32api.SetCursorPos((940,465))
                     page.wait_for_timeout(4000)
                     s,img=stable_view(h)
                 else: s,img=view(h)
@@ -163,7 +173,7 @@ def web(group):
                 # The previous five trials showed ink trailing the cursor by 0–4 px.
                 # Aim 2 px farther along the stroke. Still score the original goal.
                 aim=(b[0]+2,b[1]+1) if name=="signature" else b
-                receipt=drag(s,a,aim,probe=probe)
+                receipt=drag(s,a,aim,probe=probe,highlight=probe if name=="signature" else None)
                 page.wait_for_timeout(250)
                 if name=="sort":
                     error=abs(page.locator("#sortable li").all_text_contents().index('Item 1')-3)
@@ -175,8 +185,10 @@ def web(group):
                 else:
                     actual=center(selector)
                     error=round(max(abs(actual[j]-b[j]) for j in range(2)),2)
-                return dict(ok=receipt['sent'] and receipt['released'] and error<=(15 if name=="timeline" else 3 if name!="sort" else 0),
-                            error=error,receipt=receipt,start=a,end=b,aim=aim)
+                ok=receipt['sent'] and receipt['released'] and error<=(15 if name=="timeline" else 3 if name!="sort" else 0)
+                if name=="signature": ok=ok and receipt['confirmed'] and not receipt['reason']
+                return dict(ok=ok,error=error,receipt=receipt,start=a,end=b,aim=aim,
+                            undo=undo if i and name=="paint" else None)
             results.append(run(name,trial))
         jquery="https://jqueryui.com/resources/demos/"
         if group=="web":
@@ -291,5 +303,35 @@ def explorer():
     copied=run("file",lambda i:trial(i,True))
     return selected and copied
 
+def native():
+    # Hosted runner's real Mouse Properties dialog. Never apply settings.
+    from pywinauto import Desktop
+    subprocess.Popen(["control.exe","main.cpl"])
+    dialog=Desktop(backend="uia").window(title="Mouse Properties")
+    dialog.wait("visible",timeout=15)
+    h=dialog.handle
+    try:
+        slider=dialog.child_window(control_type="Slider",found_index=0).wrapper_object()
+        ctl=slider.handle
+        assert gui.GetClassName(ctl)=="msctls_trackbar32"
+        def read(msg): return gui.SendMessage(ctl,0x400+msg,0,0)
+        def trial(i,pattern):
+            prev=read(0)
+            value=read(1) if prev!=read(1) else read(2)
+            s,_=stable_view(h) if i==0 else view(h)
+            rect=slider.rectangle()
+            pt=dict(x=rect.mid_point().x-s["left"],y=rect.mid_point().y-s["top"],ms=200,pause=0,target=False)
+            pos=win32api.GetCursorPos()
+            active=gui.GetForegroundWindow()
+            r=invoke(dict(source=s,borrow=False,keys=[],pattern=pattern,value=value,
+                automationId=slider.automation_id(),deadline=int(time.time()*1000)+12000,path=[pt,pt]))
+            error=abs(read(0)-value)
+            untouched=pos==win32api.GetCursorPos() and active==gui.GetForegroundWindow()
+            return dict(ok=untouched and r["confirmed"] and error==0,error=error,receipt=r,untouched=untouched)
+        checks=[run(pattern,lambda i:trial(i,pattern)) for pattern in ("range","message")]
+        return all(checks)
+    finally:
+        gui.PostMessage(h,win32con.WM_COMMAND,2,0)
+
 group=sys.argv[1]
-sys.exit(0 if (explorer() if group=="explorer" else web(group)) else 1)
+sys.exit(0 if (native() if group=="native" else explorer() if group=="explorer" else web(group)) else 1)
