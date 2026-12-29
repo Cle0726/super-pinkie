@@ -1,3 +1,4 @@
+import {PREVIEW_FILES, PREVIEW_TEXT} from './artifact-inspect.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +15,7 @@ const MAX_FILES = 6;
 const MAX_EVIDENCE_PATHS = 4096;
 const FINAL_TTL_MS = 120_000;
 const DELIVERY_TYPES = new Set([
+  ...PREVIEW_FILES, ...PREVIEW_TEXT,
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp', 'heic', 'heif', 'tif', 'tiff',
   'mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg',
   'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'epub', 'key', 'pages', 'numbers',

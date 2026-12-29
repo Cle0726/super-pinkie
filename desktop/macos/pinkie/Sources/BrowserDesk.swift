@@ -207,6 +207,7 @@ final class BrowserDesk {
     let chromium = BrowserChromium()
     init(host:AppDelegate) { self.host = host }
     func show() { panel.show() }
+    func hideWorkTab() { panel.hideWorkTab() }
     private func refresh() { panel.refresh() }
 
     // Native user pages are not gateway sessions. In particular, the connector must
