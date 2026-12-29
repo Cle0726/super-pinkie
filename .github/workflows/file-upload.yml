@@ -47,5 +47,7 @@ jobs:
       - run: node --test tests/file-transfer.test.mjs
       - run: node --test tests/file-upload-plan.test.mjs
       - run: node --test tests/desktop-files.test.mjs
+      - run: node --test tests/file-submit.test.mjs
+      - run: python -B -m unittest discover -s tests -p file_download_test.py
       - if: ${{ !cancelled() }}
         run: python tools/file-upload/cloud.py

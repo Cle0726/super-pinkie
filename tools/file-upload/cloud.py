@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "app"))
 received = []
 payload = """
 <meta charset=utf-8>
+<title>Pinkie File Window Fixture</title>
 <input type=file id=plain aria-label="普通">
 <input type=file hidden id=hidden>
 <button id=choose onclick="document.querySelector('#popup').click()">添加附件</button>
@@ -24,6 +25,17 @@ payload = """
 <input type=file multiple id=multi>
 <input type=file id=limited accept=".txt,image/*">
 <input type=file id=large>
+<input type=file id=folder webkitdirectory multiple>
+<input type=file id=cover>
+<input type=file id=gallery multiple>
+<input type=email aria-label="收件人" value="student@example.org">
+<button id=send onclick="this.textContent='已发送'">发送</button>
+<input type=file id=slow><progress hidden max="100" value="35"></progress>
+<button onclick="document.querySelector('progress').hidden=true;document.querySelector('output').innerText='已取消'">取消上传</button>
+<button id=expired onclick="document.querySelector('output').innerText='登录已过期'">模拟过期</button>
+<button id=conflict onclick="document.querySelector('output').innerText='文件已存在'">模拟冲突</button>
+<button id=offline onclick="document.querySelector('output').innerText='网络错误'">模拟断网</button>
+<button id=resume onclick="document.querySelector('output').innerText='已上传'">恢复</button>
 <iframe src="/frame"></iframe>
 <output role=status></output>
 <a id=direct href="/get" download>下载</a>
@@ -39,6 +51,7 @@ async function receive(e){
  e.preventDefault();
  const status=document.querySelector('output');
  status.innerText='正在上传';
+ if(e.target.id==='slow'){document.querySelector('progress').hidden=false;return;}
  for(const file of e.dataTransfer?.files||e.target.files){
    const response=await fetch('/upload/'+encodeURIComponent(file.name),{method:'POST',body:file});
    if(!response.ok)throw Error('failed');

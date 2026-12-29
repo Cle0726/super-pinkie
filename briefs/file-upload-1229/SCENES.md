@@ -7,12 +7,12 @@
 | 1 浏览器下载到本机 | 不能。inapp_browser_host.py:734 取消，BrowserChromium.mjs:26 禁用 | 已接 download 和取消，云端案例见 engines.mjs。没验 |
 | 2 保存窗口 | FileDialog.cs:94 有保存判断，无入口 | 已接 save_as，自动编号并核实大小。隔离测试见 desktop-files。真实窗口没验 |
 | 3 收到的附件另存 | FileDialog.cs:169 仅选择和发送 | SaveReceived 按会话全名、收件区、文件名和同一行另存为核对。真客户端没验 |
-| 4 网页邮箱 | upload 已支持。52495187602 多选通过 | 补收件人和完成核对。真站没验 |
-| 5 作业报名多框 | app-browser.mjs:1146 batch 可重复定位 | 补逐框回读。没验 |
-| 6 云盘文件夹 | BrowserControl.js:290 检查目录属性，未开放目录 | 补目录清单和冲突停手。没验 |
-| 7 图片顺序、封面、视频 | 52495187602 多文件顺序已核 | 补进度与多控件。没验 |
-| 8 其他聊天软件 | FileDialog.cs:120 通用会话与 UIA | 补仿真覆盖。真客户端没验 |
-| 9 多人多文件 | desktop-files.mjs:46 按会话摘要去重 | 补中断恢复测试。没验 |
+| 4 网页邮箱 | upload 已支持。52495187602 多选通过 | auditFiles 核对收件人、额外附件和网页完成证据。隔离测试 file-submit 通过，真站没验 |
+| 5 作业报名多框 | app-browser.mjs:1146 batch 可重复定位 | upload_status 按 field 回读，每个框核对顺序。隔离测试 file-submit 通过，真站没验 |
+| 6 云盘文件夹 | BrowserControl.js:290 检查目录属性，未开放目录 | directory 核对整目录，遇同名冲突暂停。隔离测试 file-submit 通过，真站没验 |
+| 7 图片顺序、封面、视频 | 52495187602 多文件顺序已核 | 按 field、数量、顺序和进度核对。隔离测试 file-submit 通过，真站没验 |
+| 8 其他聊天软件 | FileDialog.cs:120 通用会话与 UIA | 已加四种同结构仿真。真客户端没验 |
+| 9 多人多文件 | desktop-files.mjs:46 按会话摘要去重 | desktop-files 隔离测试确认更换轮次不重复。真机没验 |
 | 10 模糊指代、多选 | file-transfer.mjs:137 本机候选 | probe2 29/29，另加 20 句通过。点选在测试替身通过，真卡没验 |
 | 11 拖入或粘贴到聊天 | file-delivery.mjs:205 附件元数据 | 支持 attachments、mediaPaths、MediaPaths 元数据。跨轮附件通过，真实输入没验 |
 | 12 剪贴板图片 | desk.mjs:186 仅文字 | clipboard_image 保存 PNG，剪贴板只读。真机没验 |
@@ -20,9 +20,9 @@
 | 14 转格式 | BrowserControl.js:290 只校验 accept | file-copy.ps1 使用 WIC 和只读 Office，缺组件停下。没验 |
 | 15 报名照 | 无。依据同 14 | JPG 居中裁切并回读像素和大小。没验 |
 | 16 占用、云端、特殊名 | file-transfer.mjs:10 拦截链接、未完成和长路径 | 中文空格 emoji、零字节、50 MB 已过 52495187602。占用和 OneDrive 没验 |
-| 17 网络中断与刷新 | app-browser.mjs:1146 失败停止 | 补网站状态与防重试。没验 |
-| 18 扫码、验证 | app-browser.mjs:97 接管 | 同会话授权续用通过，登录真站没验 |
-| 19 进度与取消 | BrowserControl.js:313 只回读一次 | 补等待、停止和残留说明。没验 |
+| 17 网络中断与刷新 | app-browser.mjs:1146 失败停止 | 按上传记录及页面标识核验并阻止重复提交，file-submit 通过。真站没验 |
+| 18 扫码、验证 | app-browser.mjs:97 接管 | 同会话授权续用通过，登录隔离测试 file-submit 通过，真站没验 |
+| 19 进度与取消 | BrowserControl.js:313 只回读一次 | upload_status 和 cancel_upload，file-submit 通过。真站没验 |
 | 20 手机发起 | session-manage.mjs:535 复用卡，thread-runtime.mjs:115 接入 | 补后端字段验证。手机真机没验 |
 | 21 把下载的回执再作为附件 | 现有下载被取消 | 补下载完成后用户选定，没验 |
 | 22 同一份文件改名重发或用户中途改主意 | file-transfer.mjs:60 撤销、:250 哈希 | 取消、改内容复核隔离测试通过 |

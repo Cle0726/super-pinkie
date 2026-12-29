@@ -165,6 +165,7 @@ async function saveDownload(slot,file){
 async function download(slot,p){
   const start=p.ref||p.name||p.selector;
   let job=slot.download;
+  if(job?.state==='waiting'&&Date.now()>job.until)job.state='failed';
   if(p.cancelDownload&&job){
     job.cancel=true;
     if(job.file)await job.file.cancel().catch(()=>{});
@@ -243,7 +244,7 @@ async function interact(slot,p) {
     return {waitedMs};
   }
   const until=Date.now()+(op==='wait' ? Math.min(15000,p.timeoutMs||15000) : Math.min(5000,p.targetTimeoutMs??1200));
-  const pointer=['move','hover','drag','click','set_slider'].includes(op);
+  const pointer=!p.fileSubmit&&['move','hover','drag','click','set_slider'].includes(op);
   let result;
   do {
     result=await dom(slot,pointer ? {...p,action:'pointer-plan',operation:op} : p);

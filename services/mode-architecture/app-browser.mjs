@@ -1,4 +1,4 @@
-import {fileFields,uploadGuide,uploadRequest} from './file-transfer.mjs';
+import {fileFields,uploadGuide,uploadRequest,uploadStatus} from './file-transfer.mjs';
 import {pcDuetEnabled, requireDuet} from './pc-duet.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -12,7 +12,7 @@ import {runtimeConfig} from './openclaw-paths.mjs';
 import {drainThen} from './engines-upstream.mjs';
 
 export const APP_BROWSER_ACTIONS = Object.freeze([
-  'download', 'upload', 'open', 'status', 'snapshot', 'screenshot', 'click', 'type', 'press', 'scroll',
+  'upload_status','submit_files','cancel_upload','download', 'upload', 'open', 'status', 'snapshot', 'screenshot', 'click', 'type', 'press', 'scroll',
   'wait', 'back', 'forward', 'reload', 'eval', 'show_file', 'close', 'locate', 'read', 'select', 'batch',
   'serve', 'stop_serve', 'serve_logs', 'move', 'hover', 'drag', 'set_slider',
   'fill', 'replay', 'remember', 'recipes', 'forget', 'tab', 'window', 'vpn',
@@ -20,7 +20,7 @@ export const APP_BROWSER_ACTIONS = Object.freeze([
 const NODE_ACTIONS = new Set(['serve','stop_serve','serve_logs','batch','fill','replay','remember','recipes','forget']);
 const NATIVE_ACTIONS = new Set(APP_BROWSER_ACTIONS.filter(action => !NODE_ACTIONS.has(action)));
 const BATCH_ACTIONS = new Set(['upload','click','type','select','press','scroll','wait','move','hover','drag','set_slider']);
-const WRITE_ACTIONS = new Set(['download','upload','serve','stop_serve','open','back','forward','reload','eval','show_file','close','click','type','select','press','scroll','move','hover','drag','set_slider','tab','window','vpn']);
+const WRITE_ACTIONS = new Set(['submit_files','cancel_upload','download','upload','serve','stop_serve','open','back','forward','reload','eval','show_file','close','click','type','select','press','scroll','move','hover','drag','set_slider','tab','window','vpn']);
 // Mac background sessions opt into tab operations, window and VPN remain Windows-only.
 const WINDOWS_ONLY_ACTIONS = new Set(['tab','window','vpn']);
 export const VPN_OPS = Object.freeze(['status','test','best','select','enable','auto','ip','refresh','add']);
@@ -1090,8 +1090,12 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
       const ownerKey = sessionOwner(activeContext);
       let owner = ownerKey;
       let tabId = params.tabId;
-      const request = (action,fields,options) => action==='upload'
-        ? uploadRequest(activeContext,fields,nativeRequest,options) : nativeRequest(action,fields,options);
+      const request = (action,fields,options) => {
+        const {fileSubmit:_submit,fileAudit:_audit,...safe}=fields;
+        if(action==='upload')return uploadRequest(activeContext,safe,nativeRequest,options);
+        if(['upload_status','submit_files','cancel_upload'].includes(action))return uploadStatus(activeContext,safe,nativeRequest,options);
+        return nativeRequest(action,safe,options);
+      };
       const nativeRequest = async (action, fields, options) => {
         const {deskOwner:_owner, deskMode:_mode, deskGuard:_guard, ...safe} = fields;
         if (!route) return servers.request(action, servers.backgroundOnly ? {...safe,focus:false} : safe, options);

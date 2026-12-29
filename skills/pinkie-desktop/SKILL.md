@@ -13,6 +13,8 @@ description: 在 Windows 用 computer 批量编辑演示文稿副本，或完成
 
 窗口身份先用 computer list_windows 核对。网站有限制就给 maxBytes。压缩或转格式用 computer_flow prepare_files，format 取 jpg、zip 或 pdf。报名照加 width、height，居中裁切。保留原件，告诉用户改用哪个副本。
 剪贴板里或刚截的图片先用 computer_flow clipboard_image。用户拖进来的附件直接给文件名。
+邮箱、作业表单和发布页先用 upload_status 看各框文件名、顺序、进度和收件人。看到完成证据后用 submit_files 带准确按钮，邮件还要给 recipient。已提交只读核实。网盘整目录加 directory:true，必须由用户点名绝对路径。遇到覆盖提示请用户决定。
+上传中用 upload_status 加 ms 等待。用户取消用 cancel_upload。断网、登录或验证码请用户接管，在原 tabId 重新查进度。不能确认服务器残留就说未知。
 网站下载用 app_browser download 加 ref、name 或 selector。查状态只传 tabId。取消加 cancelDownload:true。可执行文件只保存。
 
 微信、QQ、钉钉接收附件用 save_attachment，给窗口、recipient、filename 和 folder。看不到另存为按钮请用户在对应附件旁打开保存框。禁止读聊天数据库。

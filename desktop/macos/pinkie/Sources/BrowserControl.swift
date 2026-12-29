@@ -2,16 +2,13 @@ import AppKit
 import Darwin
 import Foundation
 import WebKit
-
 enum BrowserControlPolicy {
     static let writes: Set<String> = ["upload", "open", "click", "type", "select", "press", "scroll", "back", "forward", "reload", "eval", "show_file", "close", "move", "hover", "drag", "set_slider"]
-
     static func timeout(for action: String, requestedMilliseconds: Double?) -> TimeInterval {
         let maximum: TimeInterval = ["open", "back", "forward", "reload", "show_file", "gpt_web_account"].contains(action) ? 30 : 15
         guard let requestedMilliseconds, requestedMilliseconds.isFinite else { return maximum }
         return min(maximum, max(0.1, requestedMilliseconds / 1000))
     }
-
     static func validatedURL(_ text: String, access: MaterialPreviewFileAccess) throws -> URL {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let local = clean.hasPrefix("localhost:") || clean.hasPrefix("127.0.0.1:") || clean == "localhost" || clean == "127.0.0.1"
@@ -23,29 +20,24 @@ enum BrowserControlPolicy {
         guard url.host != nil, url.user == nil, url.password == nil else { throw error("网页地址无效。") }
         return url
     }
-
     static func allowsEvaluation(on url: URL?, access: MaterialPreviewFileAccess) -> Bool {
         guard let url else { return false }
         if url.isFileURL { return (try? access.validatedFile(path: url.path)) != nil }
         return ["http", "https"].contains(url.scheme?.lowercased() ?? "")
             && ["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host?.lowercased() ?? "")
     }
-
     static func isChatGPT(_ url: URL?) -> Bool {
         guard let host = url?.host?.lowercased() else { return false }
         return host == "chatgpt.com" || host.hasSuffix(".chatgpt.com")
     }
-
     static func error(_ message: String) -> NSError {
         NSError(domain: "PinkieBrowserControl", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 }
-
 /// Shared by the App toolbar and the separate WebKit test host. It does not blink.
 final class BrowserActivityIndicator: NSStackView {
     private let dot = NSView(frame: .zero)
     private let label = NSTextField(labelWithString: "碧琪正在使用浏览器")
-
     init() {
         super.init(frame: .zero)
         orientation = .horizontal
@@ -63,9 +55,7 @@ final class BrowserActivityIndicator: NSStackView {
         setNight(false)
         isHidden = true
     }
-
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
     func setNight(_ dark: Bool) {
         let accent = dark ? NSColor(srgbRed: 1, green: 0.61, blue: 0.77, alpha: 1)
             : NSColor(srgbRed: 0.82, green: 0.33, blue: 0.57, alpha: 1)
@@ -73,11 +63,9 @@ final class BrowserActivityIndicator: NSStackView {
         label.textColor = accent
     }
 }
-
 private final class BrowserFeedbackView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
-
 enum BrowserClickFeedback {
     static func show(in browser: WKWebView, x: Double, y: Double) {
         guard !browser.subviews.contains(where: { $0 is BrowserAgentPointer && !$0.isHidden }) else { return }
@@ -93,7 +81,6 @@ enum BrowserClickFeedback {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { spot.removeFromSuperview() }
     }
 }
-
 /// A browser-local pointer. It never moves the macOS cursor or intercepts input.
 private final class BrowserAgentPointer: NSView {
     override var isFlipped: Bool { true }
@@ -104,7 +91,6 @@ private final class BrowserAgentPointer: NSView {
     private var last: CGPoint?
     private var recent: [CGPoint] = []
     private var generation = 0
-
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
@@ -124,7 +110,6 @@ private final class BrowserAgentPointer: NSView {
         isHidden = true
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
     func show(in browser: WKWebView, info: [String: Any], phase: String) {
         guard let x = info["x"] as? Double, let y = info["y"] as? Double,
               let viewport = info["viewport"] as? [String: Any],
@@ -174,7 +159,6 @@ private final class BrowserAgentPointer: NSView {
     }
     func hide() { generation += 1; isHidden = true; last = nil; recent.removeAll(keepingCapacity:true); trail.path = nil }
 }
-
 /// WebKit hands simulated pointer input to a page only while it considers the
 /// page's window active, and it reads that from `isKeyWindow`. When the user is
 /// working in another app the floating browser's window is not key, so an agent
@@ -187,7 +171,6 @@ enum BrowserAgentActivation {
     private static var forced = Set<ObjectIdentifier>()
     private static var releases: [ObjectIdentifier: DispatchWorkItem] = [:]
     private static var original: KeyGetter?
-
     private static func install() -> Bool {
         if original != nil { return true }
         let selector = #selector(getter: NSWindow.isKeyWindow)
@@ -200,7 +183,6 @@ enum BrowserAgentActivation {
         method_setImplementation(method, imp_implementationWithBlock(replacement))
         return true
     }
-
     /// Keeps `window` active for WebKit until `linger` after the latest call,
     /// so a hover still holds when the next step of a batch arrives.
     static func hold(_ window: NSWindow, linger: TimeInterval = 1.5) {
@@ -221,15 +203,12 @@ enum BrowserAgentActivation {
         releases[id] = release
         DispatchQueue.main.asyncAfter(deadline: .now() + linger, execute: release)
     }
-
     /// The user took over: give the window its real state back at once.
     static func releaseAll() {
         for (_, release) in releases { release.cancel(); release.perform() }
     }
-
     static var isHolding: Bool { !forced.isEmpty }
 }
-
 /// All WebKit work stays on the main thread. The caller's deadline owns every
 /// continuation, so late navigation/JS callbacks cannot complete or mutate twice.
 final class BrowserControlController {
@@ -253,7 +232,6 @@ final class BrowserControlController {
         var dialogs: [[String: Any]] = []
         let dialogAccept: Bool
         let promptText: String?
-
         init(body: [String: Any], timeout: TimeInterval, completion: @escaping ([String: Any]) -> Void) {
             id = body["id"] ?? ""
             dialogAccept = (body["dialog"] as? String ?? "accept").lowercased() != "dismiss"
@@ -264,7 +242,6 @@ final class BrowserControlController {
             observeNavigation = body["observe"] as? Bool != false && ["open","back","forward","reload"].contains(body["action"] as? String ?? "")
         }
     }
-
     var webView: () -> WKWebView? = { nil }
     var isOpen: () -> Bool = { false }
     var openWorkspace: (_ focus: Bool) -> WKWebView? = { _ in nil }
@@ -273,7 +250,6 @@ final class BrowserControlController {
     var collaborationActive: (@escaping (Bool) -> Void) -> Void = { done in done(false) }
     var activityChanged: (Bool) -> Void = { _ in }
     var clicked: (WKWebView, Double, Double) -> Void = { BrowserClickFeedback.show(in: $0, x: $1, y: $2) }
-
     private let access: MaterialPreviewFileAccess
     private let world = WKContentWorld.world(name: "com.openclaw.super-pinkie.browser-control")
     private var requests: [UUID: Request] = [:]
@@ -286,7 +262,6 @@ final class BrowserControlController {
     // commit must not replace the failed network destination for either caller.
     private var errorPageNavigation: WKNavigation?
     private(set) var failedPageURL: URL?
-
     private var navigationGeneration = 0
     private var mutatingRequest: UUID?
     private let agentPointer = BrowserAgentPointer(frame: .zero)
@@ -297,7 +272,6 @@ final class BrowserControlController {
     private var agentUntil = Date.distantPast
     private var lateDialogs: [[String: Any]] = []
     private var lastDialogAccept = true
-
     /// nil：不是碧琪的操作引起的，交给界面弹给用户。
     func answerDialog(kind: String, message: String, defaultText: String?) -> (accept: Bool, text: String?)? {
         let active = requests.values.filter { $0.agent && !$0.finished }.max { $0.createdAt < $1.createdAt }
@@ -309,18 +283,14 @@ final class BrowserControlController {
         if let active { active.dialogs.append(entry) } else { lateDialogs.append(entry); if lateDialogs.count > 10 { lateDialogs.removeFirst() } }
         return (accept, text)
     }
-
     init(access: MaterialPreviewFileAccess = MaterialPreviewFileAccess()) { self.access = access }
-
     // The user touching the browser no longer locks 碧琪 out or cancels its
     // running operation: accidental clicks were stopping real work. Both can
     // operate the page at the same time; userUntil stays in the past.
     func userDidInteract(now: Date = Date()) {}
-
     func stopTask() {
         for request in Array(requests.values) { finish(request, reason: "网页任务已暂停，请交还后重新观察。") }
     }
-
     func showErrorPage(_ html: String, error: NSError, in browser: WKWebView) {
         let failed = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL
         failedPageURL = nil
@@ -329,18 +299,15 @@ final class BrowserControlController {
         }
         errorPageNavigation = browser.loadHTMLString(html, baseURL: nil)
     }
-
     func reload(_ browser: WKWebView) -> WKNavigation? {
         if let failedPageURL { return browser.load(URLRequest(url: failedPageURL)) }
         return browser.reload()
     }
-
     func didStart(_ navigation: WKNavigation?) {
         navigationGeneration += 1
         currentNavigation = navigation.map(ObjectIdentifier.init)
         agentPointer.hide()
     }
-
     func didCommit(_ navigation: WKNavigation?) {
         if navigation !== errorPageNavigation {
             errorPageNavigation = nil
@@ -350,7 +317,6 @@ final class BrowserControlController {
         if request.waitsForDOM, let browser = webView() { waitForDOM(browser, request: request, done: done) }
         else { done(pageStatus()) }
     }
-
     private func waitForDOM(_ browser: WKWebView, request: Request, done: @escaping ([String: Any]) -> Void) {
         guard live(request) else { return }
         evaluate("document.readyState !== 'loading' && Boolean(document.body)", browser: browser, request: request) { [weak self, weak request] value in
@@ -362,7 +328,6 @@ final class BrowserControlController {
             }
         }
     }
-
     func didFinish(_ navigation: WKNavigation?, error: Error? = nil) {
         if error == nil { BrowserLogins.keepSoon() }
         if let navigation, currentNavigation == ObjectIdentifier(navigation) { currentNavigation = nil }
@@ -370,7 +335,6 @@ final class BrowserControlController {
         if let error { finish(request, reason: "页面没有加载成功：" + error.localizedDescription) }
         else { done(pageStatus()) }
     }
-
     func handle(_ body: [String: Any], userInitiated: Bool = false, completion: @escaping ([String: Any]) -> Void) {
         precondition(Thread.isMainThread)
         let action = body["action"] as? String ?? ""
@@ -430,9 +394,7 @@ final class BrowserControlController {
             }
         } else { perform() }
     }
-
     private func live(_ request: Request) -> Bool { !request.finished && requests[request.key] != nil && Date() < request.deadline }
-
     private var panel: UploadPanel?
     private final class UploadPanel: NSObject, WKUIDelegate {
         weak var view: WKWebView?
@@ -451,7 +413,6 @@ final class BrowserControlController {
             completionHandler(result)
         }
     }
-
     private func finish(_ request: Request, result: [String: Any] = [:], reason: String? = nil) {
         guard !request.finished else { return }
         if request.key == mutatingRequest { panel?.clear(); panel = nil }
@@ -478,7 +439,6 @@ final class BrowserControlController {
             request.completion(["id": request.id, "ok": true, "result": output])
         }
     }
-
     private func markActivity() {
         activityGeneration += 1
         let generation = activityGeneration
@@ -489,7 +449,6 @@ final class BrowserControlController {
             else { self.markActivity() }
         }
     }
-
     private func pageStatus() -> [String: Any] {
         let browser = webView()
         let url = failedPageURL ?? browser?.url
@@ -499,7 +458,6 @@ final class BrowserControlController {
                 "canGoBack": browser?.canGoBack ?? false, "canGoForward": browser?.canGoForward ?? false,
                 "capabilities":["nativePointer":browser?.responds(to:NSSelectorFromString("_simulateMouseMove:")) == true,"setSlider":"native-range"]]
     }
-
     private func navigation(_ navigation: WKNavigation?, browser: WKWebView, request: Request) {
         guard let navigation else { finish(request, reason: "浏览器没有开始导航，请再试一次。"); return }
         let key = ObjectIdentifier(navigation)
@@ -1217,8 +1175,47 @@ final class BrowserControlController {
         el.dispatchEvent(new InputEvent('input',{bubbles:true,composed:true,inputType:'insertText',data:d.value}));
         return {draftWritten:true};
       }
+      function auditFiles(p) {
+        const groups=[],status=[],progress=[],recipients=[],extra=[];
+        const visible=el=>!!geometry(el);
+        const picked=state.attachments||new Map();
+        const meta=list=>Array.from(list||[],f=>({name:f.name,size:f.size}));
+        const controls=walk(document,el=>{
+          if(el.matches('input[type=file]')&&el.files.length&&!picked.has(el))extra.push(true);
+          if(!visible(el))return;
+          if(el.matches('[role=status],[role=alert],[aria-live],output,[role=dialog],.error'))status.push(clean(el.innerText,300));
+          if(el.matches('progress,[role=progressbar]'))progress.push(Math.round(100*(el.value??el.getAttribute('aria-valuenow'))/(el.max||el.getAttribute('aria-valuemax')||100)));
+          if(el.matches('[contenteditable],input,textarea,[data-email],[role=option]')&&
+            /收件人|抄送|密送|recipient|\b(to|cc|bcc)\b|e-?mail/i.test([name(el),el.name,el.type,el.getAttribute('aria-label')].join(' ').trim()))
+            recipients.push(clean(el.getAttribute('data-email')||el.value||el.innerText,300));
+        });
+        const text=status.join(' '),body=document.body?.innerText||'';
+        for(const [el,row] of picked){
+          const actual=el.isConnected&&el.files?.length?meta(el.files):row.files.every(f=>body.includes(f.name))?row.files:[];
+          groups.push({field:row.field,files:actual});
+        }
+        const blocked=/登录已过期|重新登录|请登录|扫码登录|验证码|滑块验证|sign in again|captcha/i.test(body)||!!document.querySelector('input[type=password]:not([hidden])');
+        const conflict=/同名|已存在|覆盖|替换文件|already exists|overwrite/i.test(text);
+        const failed=!navigator.onLine||/失败|格式不符|文件过大|已取消|网络错误|failed|too large|cancelled/i.test(text);
+        const busy=progress.some(n=>n<100)||/正在上传|上传中|uploading/i.test(text);
+        const done=/已上传|上传(成功|完成)|附件已添加|uploaded|upload complete/i.test(text);
+        const stage=blocked?'handoff':conflict?'conflict':failed?'failed':busy?'uploading':done?'complete':'unknown';
+        const addresses=recipients.filter(Boolean).flatMap(s=>s.split(/[;；,，\n]+/)).map(s=>s.trim()).filter(Boolean);
+        return {stage,progress,documentToken:page,origin:location.origin,groups,extra:!!extra.length||controls.truncated,
+          recipientOK:p.recipient?addresses.length===1&&addresses[0]===p.recipient:!addresses.length};
+      }
       function action(p) {
-        if (p.deskGuard && sensitive(p)) return {reason:'这一步需要本人确认，请在「网页」点接管并手动完成，交还后重新观察。',code:'handoff'};
+        if(p.action==='snapshot'&&p.fileAudit)return auditFiles(p);
+        if(p.fileSubmit&&p.action==='click'){
+          const proof=auditFiles(p);
+          if(proof.stage!=='complete'||!proof.recipientOK||proof.extra||JSON.stringify(proof)!==p.fileSubmit||state.submitted)
+            return {reason:'网页、收件人或附件已变化，请重新核对，未提交。'};
+        }
+        if(state.attachments?.size&&['click','press'].includes(p.operation||p.action)){
+          const target=resolve(p).el,final=target&&/^(发送|发送邮件|提交|交作业|提交作业|发布|Send|Submit|Publish|Post)$/i.test(name(target));
+          if(p.fileSubmit&&!final||!p.fileSubmit&&(final||p.key==='Enter'||target?.type==='submit'&&target.form))return {reason:'请先核对收件人、附件和上传结果，用 submit_files 提交。'};
+        }
+        if (p.deskGuard && sensitive(p) && !p.fileSubmit) return {reason:'这一步需要本人确认，请在「网页」点接管并手动完成，交还后重新观察。',code:'handoff'};
         if(p.action==='type' && p.draftWrite)return applyDraft(p);
         if(p.action==='pointer-plan')return pointerPlan(p);
         if(p.action==='drag-check')return dragCheck(p);
@@ -1249,6 +1246,10 @@ final class BrowserControlController {
           if(p.stable!==false&&(!old||old.el!==el||Math.abs(old.x-x)>1||Math.abs(old.y-y)>1||Math.abs(old.w-r.width)>1||Math.abs(old.h-r.height)>1)){state.stable.set(id,{el,x,y,w:r.width,h:r.height,time:now});return {reason:'目标位置还在变化，等待稳定。',retryable:true};}
           state.stable.delete(id);el.focus?.({preventScroll:true});const win=el.ownerDocument.defaultView;
           for(const type of ['pointerdown','mousedown','pointerup','mouseup']){el.dispatchEvent(new (type.startsWith('pointer')?win.PointerEvent:win.MouseEvent)(type,{bubbles:true,cancelable:true,composed:true,clientX:x,clientY:y,button:0}));if(!el.isConnected)return {reason:'控件在按下时被页面替换，请先重新观察页面；操作可能已生效。',mayHaveExecuted:true};}
+          if(p.fileSubmit){
+            if(!/^(发送|发送邮件|提交|交作业|提交作业|发布|Send|Submit|Publish|Post)$/i.test(name(el))||JSON.stringify(auditFiles(p))!==p.fileSubmit)return {reason:'提交入口或附件已变化。'};
+            state.submitted=true;
+          }
           const pointer=pointerInfo(el,p);el.click();return {clicked:true,ref:refFor(el),x:globalPoint.x,y:globalPoint.y,pointer};
         }
         if(p.action==='select'){
@@ -1303,7 +1304,10 @@ final class BrowserControlController {
         const capture=e=>{
           if(event==='drop'?!includes(el,e.target):input&&e.target!==el)return;
           const files=e.dataTransfer?.files||e.target?.files;
-          if(files)state.picked=Array.from(files,f=>({name:f.name,size:f.size}));
+          if(files){
+            state.picked=Array.from(files,f=>({name:f.name,size:f.size}));
+            (state.attachments||=new Map()).set(event==='drop'?el:e.target,{field:p.ref||p.selector||p.name,files:state.picked});
+          }
         };
         el.ownerDocument.addEventListener(event,capture,true);
         const end=()=>el.ownerDocument.removeEventListener(event,capture,true);
@@ -1315,7 +1319,7 @@ final class BrowserControlController {
         const page=el?.ownerDocument||document;
         const result=Array.from(page.querySelectorAll('[role=status],[role=alert],progress,[aria-live],output'))
           .filter(e=>geometry(e)).slice(0,6).map(e=>clean(e.innerText||e.getAttribute('aria-valuetext')||e.value,120));
-        return {selected,count:selected.length,visibleResult:result,uploadComplete:null};
+        return {selected,count:selected.length,visibleResult:result,uploadComplete:null,documentToken:globalThis.__pinkieBrowserControl.documentToken};
       }
       globalThis.__pinkieBrowserControl={fileTarget,filePlan,fileReceipt,version:3,documentToken:page,run(p){try{return action(p||{});}catch{return {reason:'网页控件已变化或参数无效，请重新获取快照。'};}}};
     })();

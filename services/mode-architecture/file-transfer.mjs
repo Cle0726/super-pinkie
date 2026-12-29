@@ -242,11 +242,15 @@ export const transfers = {
     const key=ctx.sessionKey;
     const {id}=this.manager.propose({key},'transfer',key,{},summary);
     const end=Date.now()+110000;
-    while (Date.now()<end) {
-      await wait(350,null,{signal});
-      const card=this.manager.cards(key).cards.find(c=>c.id===id);
-      if (card?.state==='done') return;
-      if (card?.state!=='pending') break;
+    try {
+      while (Date.now()<end) {
+        await wait(350,null,{signal});
+        const card=this.manager.cards(key).cards.find(c=>c.id===id);
+        if (card?.state==='done') return;
+        if (card?.state!=='pending') break;
+      }
+    } finally {
+      await this.manager.confirm?.(key,id,'dismiss').catch(()=>{});
     }
     stop('没有取得本次传文件确认，已停止。');
   },
@@ -279,8 +283,8 @@ export const transfers = {
     return items;
   }
 };
-export const fileFields={maxBytes:{type:'integer',minimum:1},files:{type:'array',items:{type:'string'},minItems:1,maxItems:100},drop:{type:'boolean'}};
-export const uploadGuide='下载用 download 加控件，保存到下载目录。不带控件查状态，cancelDownload:true 取消。只存不运行。Mac 下载用 Chromium。本机文件传网站用 upload，给 ref、name 或 selector 和 files 数组，填绝对路径、用户说的文件名或“最新下载的 PDF”等原话。重名让用户选编号。拖放区加 drop:true。可放入 batch。选中后先核对网页进度和附件，再提交。';
+export const fileFields={recipient:{type:'string'},directory:{type:'boolean'},maxBytes:{type:'integer',minimum:1},files:{type:'array',items:{type:'string'},minItems:1,maxItems:100},drop:{type:'boolean'}};
+export const uploadGuide='下载用 download 加控件，保存到下载目录。不带控件查状态，cancelDownload:true 取消。只存不运行。Mac 下载用 Chromium。本机文件传网站用 upload，给 ref、name 或 selector 和 files 数组，填绝对路径、用户说的文件名或“最新下载的 PDF”等原话。重名让用户选编号。拖放区加 drop:true。文件夹加 directory:true。可放入 batch。upload_status 查进度、字段和附件，可给 recipient 和 ms。cancel_upload 只点取消。完成后 submit_files 带提交入口，邮件附 recipient。需登录或冲突时交还用户。提交后只读核实，不重试。';
 
 const mime={txt:'text/plain',csv:'text/csv',pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',
   png:'image/png',webp:'image/webp',gif:'image/gif',heic:'image/heic',svg:'image/svg+xml',zip:'application/zip',
@@ -294,19 +298,130 @@ export async function uploadRequest(ctx,p,request,options){
   const page=status.result?.url||status.result?.page?.url;
   if(!status.ok||!/^https?:\/\//i.test(page))stop('请先打开要上传的网站。');
   const origin=new URL(page).origin;
-  const files=await transfers.authorize(ctx,p.files,origin,options.signal);
+  const record=transfers.source(ctx);
+  if(p.directory&&p.drop)stop('目录请使用网页的文件夹选择框。');
+  const folder=p.directory?await folderGrant(ctx,p,origin,options.signal):null;
+  const files=folder?.files||await transfers.authorize(ctx,p.files,origin,options.signal);
   if(p.maxBytes!=null){
     if(!Number.isSafeInteger(p.maxBytes)||p.maxBytes<1)stop('请提供正整数字节上限。');
     const over=files.find(f=>f.size>p.maxBytes);
     if(over)stop(over.name+' 为 '+over.size+' 字节，网站上限 '+p.maxBytes+' 字节。请先生成副本。');
   }
   const items=files.map(({name,size})=>({name,size,type:mime[path.extname(name).slice(1).toLowerCase()]||'application/octet-stream'}));
-  const reply=await request('upload',{ref,name,selector,drop,tabId,origin,items,files:files.map(f=>f.real),focus:false},options);
+  const key=status.result?.tabId||tabId||'default';
+  const active=pageUploads(record);
+  const field=ref||selector||name;
+  const previous=active.get(key);
+  if(previous?.origin===origin&&previous.token&&previous.groups.get(field)?.files.some(f=>files.some(item=>item.hash===f.hash&&item.name===f.name)))
+    stop('这个控件已经选过相同文件，请先用 upload_status 核对，不要重发。');
+  const reply=await request('upload',{ref,name,selector,drop,tabId,origin,items,directory:!!folder,files:folder?[folder.real]:files.map(f=>f.real),focus:false},options);
   if(!reply.ok)return reply;
   const selected=reply.result?.selected;
-  if(!Array.isArray(selected)||selected.length!==items.length||items.some((f,i)=>selected[i]?.name!==f.name||selected[i]?.size!==f.size))
+  if(!matchesRows(items,selected,!!folder))
     return {ok:false,mayHaveExecuted:true,reason:'没有核实全部文件，请查看网页，不要重发。'};
+  const token=reply.result.documentToken;
+  const entry=token&&token===previous?.token?previous:{token,origin,groups:new Map()};
+  entry.groups.set(field,{files,directory:!!folder});
+  active.set(key,entry);
   const result={selected,count:selected.length,uploadComplete:null,visibleResult:reply.result.visibleResult||[],
     ...(reply.result.tabId?{tabId:reply.result.tabId}:{})};
   return {ok:true,result:JSON.parse(JSON.stringify(result).replace(/([/\\]+Users[/\\]+|\/home\/)[^/\\"]+/gi,'$1…'))};
+}
+
+const pages=new WeakMap();
+function pageUploads(record){
+  const key=record.transferTask||record;
+  if(!pages.has(key))pages.set(key,new Map());
+  return pages.get(key);
+}
+function folderItems(root){
+  if(!path.isAbsolute(root)||!fs.existsSync(root)||fs.lstatSync(root).isSymbolicLink()||!fs.statSync(root).isDirectory())
+    stop('请指定本机文件夹的完整路径，不能使用链接。');
+  const real=fs.realpathSync.native(root);
+  if(sensitive(root)||sensitive(real))stop('不能上传敏感目录。');
+  const files=[];
+  function visit(dir,depth){
+    if(depth>20)stop('目录层数过多，请选择较小的子文件夹。');
+    for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+      const file=path.join(dir,entry.name);
+      if(entry.isSymbolicLink()||sensitive(file)||entry.name.startsWith('.'))stop('目录含隐藏文件、敏感文件或链接，请先整理副本。');
+      if(entry.isDirectory())visit(file,depth+1);
+      else{
+        const item=inspect(file);
+        if(item.sensitive||files.length>=1000)stop('目录含敏感文件或超过 1000 个文件，请分批选择。');
+        files.push(item);
+      }
+    }
+  }
+  visit(real,0);
+  if(!files.length)stop('文件夹为空。');
+  return {real,files};
+}
+async function folderGrant(ctx,p,origin,signal){
+  const record=transfers.source(ctx),root=p.files?.[0];
+  if(p.files?.length!==1||typeof root!=='string'||!(record.transferTask?.inputs||[safeText(record.transferText)]).some(text=>mentioned(text,root))||record.transferDenied||
+      record.transferTask?.revoked||record.transferTask?.expires<=Date.now()||cancelled(record.transferText))
+    stop('整目录上传需要用户明确指定该目录。');
+  let result;
+  try{result=folderItems(root);}catch(e){if(e.code)stop('目录读取失败，请先下载到本机。');throw e;}
+  const {files,real}=result;
+  for(const item of files)item.hash=await fingerprint(item,signal);
+  if(!transfers.trust.full)await transfers.confirm(ctx,'传到 '+origin+' · '+path.basename(real)+' · '+files.length+' 个文件，共 '+
+    files.reduce((n,i)=>n+i.size,0)+' 字节 · '+files.map(i=>i.name).join('、'),signal);
+  let again;
+  try{again=folderItems(root);}catch{stop('确认后目录发生变化。');}
+  if(record.transferTask?.revoked||record.transferTask?.expires<=Date.now()||transfers.source(ctx)!==record||again.real!==real||again.files.length!==files.length||
+      files.some((f,i)=>again.files[i].real!==f.real||again.files[i].stamp!==f.stamp))stop('确认后目录发生变化。');
+  return {files,real};
+}
+function matchesRows(expected,actual,unordered=false){
+  if(!Array.isArray(actual)||actual.length!==expected.length)return false;
+  const toList=a=>a.map(f=>JSON.stringify([f.name,f.size]));
+  const left=toList(expected),right=toList(actual);
+  if(unordered){left.sort();right.sort();}
+  return left.every((f,i)=>f===right[i]);
+}
+export async function uploadStatus(ctx,p,request,options){
+  const {tabId,recipient,ref,selector,name}=p,signal=options.signal;
+  const record=transfers.source(ctx);
+  const status=await request('status',{tabId},options);
+  const key=status.result?.tabId||tabId||'default';
+  const entry=pageUploads(record).get(key);
+  if(!status.ok||!entry)stop('当前任务没有这个标签的选取记录。先核对网页，禁止重发。');
+  const audit=async()=>{
+    const reply=await request('snapshot',{tabId:key==='default'?undefined:key,recipient,fileAudit:true},options);
+    if(!reply.ok||!reply.result?.stage)stop('无法核实网页状态，请接管核对，不重发。');
+    const {stage,groups,extra,progress,documentToken,origin,recipientOK}=reply.result;
+    const matched=!!entry.token&&entry.token===documentToken&&entry.origin===origin&&!extra&&Array.isArray(groups)&&groups.length===entry.groups.size&&new Set(groups.map(g=>g.field)).size===groups.length&&
+      groups.every(g=>entry.groups.has(g.field)&&matchesRows(entry.groups.get(g.field).files,g.files,entry.groups.get(g.field).directory));
+    return {stage,progress,documentToken,origin,groups:groups?.map(g=>({field:g.field,files:g.files.map(({name,size})=>({name,size}))})),extra,recipientOK,matched};
+  };
+  let current=await audit();
+  const until=Date.now()+Math.min(15000,Math.max(0,Number(p.ms)||0));
+  while(current.stage==='uploading'&&Date.now()<until){await wait(400,null,{signal});current=await audit();}
+  const summary=()=>({stage:current.stage,progress:current.progress,filesVerified:current.matched,recipientVerified:current.recipientOK,
+    uploadComplete:current.stage==='complete'&&current.matched?true:null,submission:entry.submission||'not_requested',
+    fields:[...entry.groups].map(([field,v])=>({field,selected:v.files.map(({name,size})=>({name,size}))}))});
+  if(p.action==='cancel_upload'){
+    if(p.name&&!/^(取消上传|停止上传|Cancel upload|Abort upload)$/i.test(p.name))stop('只允许取消上传。');
+    if(!current.matched||current.stage!=='uploading')stop('未确认正在上传，先检查网站是否已留下文件。');
+    const result=await request('click',{tabId:key==='default'?undefined:key,name:p.name||'取消上传',exact:true,observe:false},options);
+    if(!result.ok)stop('站点没有可核对的取消入口，请接管，服务器上是否仍有副本未知。');
+    current=await audit();
+    return {ok:true,result:{...summary(),notice:'已请求取消。请查看站点文件列表，服务器是否保留副本尚未核实。'}};
+  }
+  if(p.action!=='submit_files')return {ok:true,result:summary()};
+  if(entry.submission||current.stage!=='complete'||!current.matched||!current.recipientOK||!(ref||selector||name))
+    stop('尚未核实全部文件、收件人和上传完成状态，或已尝试提交。请只读核对，禁止重发。');
+  if(recipient&&!transfers.userNamed(record,recipient))stop('用户没有指定这个收件人。');
+  const items=[...entry.groups.values()].flatMap(row=>row.files);
+  if(!transfers.trust.full)await transfers.confirm(ctx,'提交给 '+entry.origin+(recipient?' · '+recipient:'')+' · '+items.map(i=>i.name+' ('+i.size+' 字节)').join('、'),signal);
+  for(const item of items)if(await fingerprint(item,signal)!==item.hash)stop('文件改变，需要重新确认。');
+  if(transfers.source(ctx)!==record||record.transferTask?.revoked||record.transferDenied||record.transferTask?.expires<=Date.now()||entry.submission)
+    stop('已取消、会话变化或已尝试提交。');
+  const {matched,...proof}=current;
+  entry.submission='unknown';
+  const result=await request('click',{tabId:key==='default'?undefined:key,ref,selector,name,recipient,fileSubmit:JSON.stringify(proof),observe:false},options);
+  if(!result.ok)return {...result,mayHaveExecuted:true};
+  return {ok:true,result:{...summary(),notice:'已点击一次，先查看网站的提交结果，不重复点击。'}};
 }
