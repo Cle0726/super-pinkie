@@ -1,6 +1,12 @@
 # 接力｜feat/pc-hard-ops → feat/pc-duet-1227
 
-草稿 #1367。勿动 Microsoft/，本机禁前台测试，云端只跑自己的分支，GH_CONFIG_DIR 用 C:\Users\34786\.gh-bot。默认关闭，不合并、不发布。各阶段按时间记录，最新进展在末尾。
+草稿 #1367。勿动 Microsoft/，本机禁前台测试，云端只跑自己的分支，GH_CONFIG_DIR 用 C:\Users\34786\.gh-bot。默认关闭，不合并、不发布。最新收口见下，旧记录在后。
+
+## 当前状态
+
+第六轮 [52424116695](https://github.com/Cle0726/super-pinkie/actions/runs/52424116695) 已结束。真软件 89/90，八项 10/10，签名 9/10 首次画面变化未按下，工作流红。五项模拟打断都停住。证据看 [REPORT.md](REPORT.md)、drag/round-6.jsonl、drag/last-*.png、decks/ 和 regression.txt。三份 PPTX、逐页图与回读已交付。本机 222 过、4 跳、0 失败，无本任务 PowerPoint 进程或长任务。
+
+剩余未过或未验项以 REPORT.md 为准。下一步可在独立装有 PowerPoint 的测试桌面核对鼠标控制柄和放映，调查隐藏实例 SmartArt 布局不可用及签名页首帧变化。现有机器不要抢前台，不连个人账号。WPS、真人接管、真模型、多屏与原生后台模式均不可按已验收处理。未合并、未打包、未发版。
 
 ## 拖动初版｜草稿 #1367
 
