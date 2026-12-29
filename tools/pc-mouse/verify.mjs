@@ -41,7 +41,7 @@ async function act(app,name,action,args,check) {
   const row={app,name}, began=Date.now(), user=desk();
   const r=await call(action,args); row.background=await check()?'ok':r.isError?'refused':r.details.changed===false?'no-effect':'wrong';
   if (row.background!=='ok') row.receipt=text(r).slice(0,300);
-  row.untouched=desk()===user; if(!row.untouched)row.desk=[user,desk()];
+  await sleep(120); row.untouched=desk()===user; if(!row.untouched)row.desk=[user,desk()];
   row.ms=Date.now()-began; row.ok=row.background==='ok'&&row.untouched;
   const image=r.content.find(c=>c.type==='image'); if (image) fs.writeFileSync(`proof/${String(++shots).padStart(2,'0')}-${app}-${name}.jpg`,Buffer.from(image.data,'base64'));
   results.push(row); console.log(JSON.stringify(row));
