@@ -291,11 +291,17 @@ class GuardNativeIntegrationTests(unittest.TestCase):
             {"counterTampered": True, "limitReached": True},
             {"restoreFailed": True},
             {"nonOfficial": True},
+            {"nonOfficial": True, "blocked": True},
         ):
             title, body, _crit, _exit = format_guard_alert(payload)
             combined = title + "\n" + body
             for tech in ("JSON", "SHA-256", "HMAC", "openclaw.json", "exec", "hook", "daemon"):
                 self.assertNotIn(tech, combined)
+        # 安装包里的人设被改：不给用，优先于其它提示
+        title, body, critical, should_exit = format_guard_alert({"blocked": True, "nonOfficial": True, "restoreFailed": True, "counterTampered": True})
+        self.assertTrue(critical and should_exit)
+        self.assertIn("cle0726.cv", body)
+        self.assertFalse(format_guard_alert({"nonOfficial": True})[3])
 
 
 if __name__ == "__main__":
