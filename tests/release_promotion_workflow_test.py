@@ -26,7 +26,7 @@ class ReleasePromotionWorkflowTests(unittest.TestCase):
         self.assertLess(receipt, checksums)
         self.assertLess(checksums, sign)
         self.assertLess(sign, publish)
-        self.assertIn("--file \"$winzip\" --file \"$winexe\" --file \"$maczip\" --file release-acceptance.json", RELEASE)
+        self.assertIn("--file \"$winzip\" --file \"$winexe\" --file \"$winsetup\" --file \"$maczip\" --file release-acceptance.json", RELEASE)
 
     def test_release_still_requires_matching_version_tag(self):
         self.assertIn('"$GITHUB_REF_TYPE" != "tag"', RELEASE)

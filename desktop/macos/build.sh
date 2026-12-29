@@ -220,7 +220,10 @@ PYTHON_VERSION="$("$PYTHON_DRIVER" -c 'import sys; print(".".join(map(str,sys.ve
 rm -rf "$APP_PATH"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
-xcrun swiftc -parse-as-library -O \
+# CI release builds compile the release switch into the launcher itself.
+RELEASE_FLAG=()
+[[ "${PINKIE_RELEASE_BUILD:-0}" != "1" ]] || RELEASE_FLAG=(-D PINKIE_RELEASE_BUILD)
+xcrun swiftc -parse-as-library -O ${RELEASE_FLAG[@]+"${RELEASE_FLAG[@]}"} \
   "$NATIVE_SOURCE_DIR/MaterialPreview.swift" \
   "$NATIVE_SOURCE_DIR/BrowserControl.swift" \
   "$NATIVE_SOURCE_DIR/ChatGPTBackgroundWorker.swift" "$NATIVE_SOURCE_DIR/BrowserDesk.swift" "$NATIVE_SOURCE_DIR/BrowserPanel.swift" \
@@ -246,6 +249,9 @@ cp "$REPO_ROOT/ui/assets/PinkieAppIcon.icns" "$CONTENTS/Resources/PinkieAppIcon.
 mkdir -p "$CONTENTS/Resources/SuperPinkie/desktop/macos/pinkie"
 # Ship only the native sources that produced the Pinkie executable.
 ditto "$NATIVE_SOURCE_DIR" "$CONTENTS/Resources/SuperPinkie/desktop/macos/pinkie/Sources"
+# The updater reads "what's new" with the same parser as Windows and the release page.
+mkdir -p "$CONTENTS/Resources/SuperPinkie/app"
+cp "$REPO_ROOT/app/release_notes.py" "$CONTENTS/Resources/SuperPinkie/app/release_notes.py"
 for bundle_part in VERSION ui personas installer patch; do
   ditto "$REPO_ROOT/$bundle_part" "$CONTENTS/Resources/SuperPinkie/$bundle_part"
 done
