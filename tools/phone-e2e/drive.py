@@ -920,6 +920,13 @@ def desk_history_states():
         press('展开工具栏')
     press('工作台'); wait('做过的', '做过的任务'); time.sleep(2); shot('30d-work-history')
     press('摘录'); time.sleep(1.5); shot('32a-clippings')
+    for _ in range(2):  # 勾两条，出现「分享 / 复制」
+        mark_off = next((node for node in nodes() if label(node).startswith('○')), None)
+        if mark_off is None:
+            break
+        tap(mark_off)
+    wait('^分享 2 条$', '勾两条后的分享键', 10); time.sleep(.8); shot('32c-clippings-picked')
+    press('清空')
     press('任务'); press('聊天'); time.sleep(1.5)
 
 
@@ -947,9 +954,32 @@ def steady(name):
 
 
 # 输入法那一条还挂着时，App 按地方不够处理，点展开会直接进全屏。先收掉。
-if 'mInputShown=true' in adb('shell', 'dumpsys', 'input_method'):
+def ime_state():
+    return [line.strip() for line in adb('shell', 'dumpsys', 'input_method', check=False).splitlines()
+            if re.search(r'mInputShown|mImeWindowVis|mShowRequested', line)][:8]
+
+
+def ime_bar():
+    # 只有硬键盘时 mInputShown 是假的，可底下那一条照样占地方；看它的可见位。
+    return any('mInputShown=true' in line or re.search(r'mImeWindowVis=(?:0x)?[2367]\b', line) for line in ime_state())
+
+
+if ime_bar():
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
 steady('展开电脑')
+for _ in range(8):
+    if has('收起电脑'):
+        break
+    time.sleep(1)
+else:
+    # 还是进了全屏：记下当时的输入法状态，退出来（全屏里没有输入框，那一条会收掉）再展开一次。
+    print('展开直接进了全屏，输入法：', ime_state(), flush=True)
+    shot('6x-full')
+    for _ in range(3):
+        if has('展开电脑'):
+            break
+        adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(2)
+    steady('展开电脑')
 fold = wait('^收起电脑$', '展开后显示收起键')
 time.sleep(1.5); shot('6a-expanded'); tap(fold)
 wait('^展开电脑$', '收起后显示展开键')
