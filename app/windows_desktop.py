@@ -27,12 +27,19 @@ import webbrowser
 
 try:
     import release_notes
-    import windows_rename
-    from package_integrity import startup_check
-    from release_guard import GuardBlocked, blocked_payload
 except ImportError:  # imported as app.windows_desktop (tests, no app/ on sys.path)
-    from app import release_notes, windows_rename
+    from app import release_notes
+try:
+    import windows_rename
+except ImportError:
+    from app import windows_rename
+try:
+    from package_integrity import startup_check
+except ImportError:
     from app.package_integrity import startup_check
+try:
+    from release_guard import GuardBlocked, blocked_payload
+except ImportError:
     from app.release_guard import GuardBlocked, blocked_payload
 
 

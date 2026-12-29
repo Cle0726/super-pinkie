@@ -178,7 +178,7 @@ class GuardNativeIntegrationTests(unittest.TestCase):
         )
         self.assertTrue(should_exit)
         self.assertEqual(len(locked_calls), 1)
-        self.assertIn("删除或改动", shown[0][0])
+        self.assertIn("删掉或改过", shown[0][0])
 
     def test_dev_build_never_triggers_guard_alerts_and_setup_clears_stale_mark(self):
         bundle, home, state, app_state, pub = self._setup_signed_bundle(guard=False)
