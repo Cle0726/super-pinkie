@@ -5,6 +5,7 @@ import {createHash, randomBytes, randomUUID, timingSafeEqual} from 'node:crypto'
 import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
+import {hasLiteProfile, isLitePhone} from './phone-memory.mjs';
 import {getActiveMetreLock} from './metre-lock.mjs';
 import {scanRepo, scanSkillsOnly} from './skill-repo-scan.mjs';
 import {convertSkill} from './skill-convert.mjs';
@@ -21,6 +22,19 @@ const MAX_APP = 512 * 1024;
 export const RICH_RULES = `聊天已支持富回复，按需使用，短答照常说话。三步以上的长任务先调用 plan_update，开始/完成一项时更新同一份清单；完成状态必须有实际结果。
 按钮/表单用 ui JSON 代码块，图表用 chart，流程用 mermaid，公式用 $…$，追问用 followups。要做可运行的计算器、小游戏或交互图解时，用 app 代码块输出完整的自包含 HTML（可有内联 CSS/JS）。小应用在隔离框架里运行，没有文件、账号、网络权限；不引用 CDN，不假装能直接保存文件或调用模型。应用名写在 <title> 里。页面自带碧琪的配色和控件样式，会跟着白天/夜间变：直接用原生 button、input、select、table 和 class="card"、"row"、"stack"、"muted"、"big"，主要按钮加 class="primary"；要颜色就用 var(--pk-accent)、var(--pk-pink)、var(--pk-fg)、var(--pk-mute)、var(--pk-line)、var(--pk-panel)，不写死白底黑字、阴影和字体，不设 body 背景。
 用户让设定时任务时用现有 cron 工具：先查已有任务避免重复，写明时区和投递目标；不替用户新增未请求的周期任务。深度研究使用 pinkie-deep-research 技能，先读来源、核对关键结论，交付带来源的报告。`;
+
+// 模式手册有几万字，「结论先行」埋在中间，聊天模式也没写过长度，回复就又长又绕。
+// 每轮放在说明的最后，模型最听得进。12-28 用 DS4.1 对比十道日常题：中位 357 字 → 207 字，明说要详细的照样写够。
+export const REPLY_SHAPE = `
+
+## 这条怎么回（发出前对一遍，不写出来）
+1. 第一句就是答案、结果，或者替对方定的选择。不复述问题，不铺垫，不说「看情况」「没有标准答案」。
+2. 只留会影响对方判断或下一步的内容。删掉以后对方什么也没少知道的，就删。拿不准的、有风险的、没查证的必须说，不为了短省掉。
+3. 长短跟着问题走：闲聊一两句；普通问题一到四句；要比较、要步骤、问怎么准备的，一句结论加三到五条，每条一句，总共 250 字以内，不分小标题。例：「先看启动项，十有八九是它。Ctrl+Shift+Esc，点「启动应用」，把用不着的关掉，重启再看。」对方说了要详细、要讲透，在学习里讲题讲知识点，或者要一篇成品文字，就写够，不硬压。
+4. 只推荐一个，带一句理由。别的选项除非真的接近，不提。
+5. 做完事按这个顺序说：结果，没验证或没做成的，对方要做的那一件事。不念过程。
+6. 自己的味道放在用词里，最多一句，不单独开一段。说完就停：不再总结一遍，不用「要不要再帮你……」「你是想……」收尾；缺了它就没法往下做的问题才问。
+7. 替对方写的话（消息、邮件、稿子、教他怎么开口）是从对方嘴里说出来的，用「我」：写「我晚上睡不着」，不写「碧琪睡不着」。`;
 
 // Only pay for the component examples on turns where an interactive answer helps.
 export function openUiHint(prompt, key) {
@@ -573,10 +587,14 @@ export function registerRichRuntime(api, options = {}) {
     const key = String(ctx.sessionKey || '');
     if (getActiveMetreLock()?.isLockedSession?.(key)) return undefined;
     const turn = key ? research.take(key, event?.prompt) : '';
+    // The lite profile has neither plan_update nor the desktop research skill.
+    // Consume an explicit research request, but hand the work off via its own tools.
+    if (isLitePhone(key) && hasLiteProfile(api.config))
+      return turn ? {appendContext:'用户已选择深度研究：把目标、范围和引用要求写入独立简报，交给 project 模式核实来源并交付报告。'} : undefined;
     // Metre 与 roles 角色子会话不给富回复说明（固定开销预算）。
     if (key.startsWith('agent:metre:') || key.startsWith('agent:roles:')) return turn ? {appendContext: turn} : undefined;
     return {
-      appendSystemContext: RICH_RULES + openUiHint(event?.prompt, key) + (key.startsWith('agent:unrestricted:') ? '\n无限模式只用组件展示结果，不用 ui 表单或选择按钮让用户确认、挑方案；沿用当前模式规则直接执行。' : ''),
+      appendSystemContext: RICH_RULES + openUiHint(event?.prompt, key) + (key.startsWith('agent:unrestricted:') ? '\n无限模式只用组件展示结果，不用 ui 表单或选择按钮让用户确认、挑方案；沿用当前模式规则直接执行。' : '') + REPLY_SHAPE,
       ...(turn ? {appendContext: turn} : {}),
     };
   }, {priority: -11000});

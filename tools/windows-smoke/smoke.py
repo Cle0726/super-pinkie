@@ -16,6 +16,7 @@ any scenario fails, which is what the release gate uses.
 """
 
 import argparse
+import contextlib
 import json
 import locale
 import os
@@ -139,6 +140,45 @@ def capture_native_ui(exe, env, out, label, pid):
     return {"passed": True, "engine": "packaged WebView2", "views": ["home", "chat", "cards", "sidebar", "learning", "power"]}
 
 
+def app_windows(pid):
+    import win32gui
+    import win32process
+    found = []
+
+    def visit(handle, _):
+        if (win32gui.IsWindowVisible(handle) and not win32gui.GetWindow(handle, 4)
+                and win32process.GetWindowThreadProcessId(handle)[1] == pid):
+            found.append(handle)
+
+    win32gui.EnumWindows(visit, None)
+    return found
+
+
+@contextlib.contextmanager
+def app_window_minimized(pid):
+    """Keep the App's own window down while Edge drives a second copy of the UI.
+
+    The runner has no GPU, so each visible copy paints on the CPU. Two copies took
+    all four cores and left the gateway about a tenth of one, which stalled mode
+    switches for minutes. A real user has one window; it is restored afterwards for
+    the packaged WebView2 capture.
+    """
+    import win32gui
+    handles = app_windows(pid)
+    if not handles:
+        raise RuntimeError("the App window was not found, so it could not be minimized")
+    for handle in handles:
+        win32gui.ShowWindow(handle, 6)  # SW_MINIMIZE
+    log(f"minimized {len(handles)} App window(s) for the Edge pass")
+    try:
+        yield
+    finally:
+        for handle in handles:
+            if win32gui.IsWindow(handle):
+                win32gui.ShowWindow(handle, 9)  # SW_RESTORE
+        time.sleep(3)
+
+
 def http_ready(url=GATEWAY):
     try:
         with urllib.request.urlopen(url, timeout=2) as response:
@@ -199,8 +239,10 @@ def launch(exe, env, out, label, timeout=480):
     seen = len(guard_alerts(env))
     process = subprocess.Popen([str(exe)], env=env, cwd=str(exe.parent))
     started = time.monotonic()
+    ready = False
     while time.monotonic() - started < timeout:
         if http_ready():
+            ready = True
             break
         if process.poll() is not None:
             log(f"[{label}] exe exited early with {process.returncode}")
@@ -210,7 +252,6 @@ def launch(exe, env, out, label, timeout=480):
             log(f"[{label}] guard notice raised: {guard_alert(env, seen)}")
             break
         time.sleep(2)
-    ready = http_ready()
     seconds = round(time.monotonic() - started, 1)
     log(f"[{label}] gateway ready={ready} after {seconds}s")
     # The launcher finishes prepare() before it starts the gateway; give the
@@ -763,7 +804,8 @@ def scenario(label, exe, profile, out, old_exe=None, *, metre_roles=False):
                     if not all(receipt["preservedUserFiles"].values()):
                         raise RuntimeError("the packaged update modified fixture user data")
                 summary["metre_roles"] = receipt
-            summary["ui"] = drive_ui(out, label, release=bool(release))
+            with app_window_minimized(process.pid):
+                summary["ui"] = drive_ui(out, label, release=bool(release))
             summary["service_health"] = service_health()
             summary["native_ui"] = capture_native_ui(exe, env, out, label, process.pid)
     except Exception as error:

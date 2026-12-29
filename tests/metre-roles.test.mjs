@@ -23,6 +23,7 @@ import {sessionHintBlock} from '../services/mode-architecture/session-hints.mjs'
 import {registerMetreMemory} from '../services/mode-architecture/metre-memory.mjs';
 import modeArchitecturePlugin, {CompletionIntegrityGuard, modeForContext} from '../services/mode-architecture/index.mjs';
 import crypto from 'node:crypto';
+import {REPLY_SHAPE} from '../services/mode-architecture/rich-runtime.mjs';
 import {collect, collectBaseline, portableBaselineSample, verifyBaseline} from '../tools/metre/inject-inventory.mjs';
 
 const METRE = 'agent:metre:dashboard:boss';
@@ -1084,16 +1085,16 @@ test('R1-26 / R1-28 ★ / R1-29 ★ / R1-30 / X5 汇报检查、主 MD 字数、
 // R0 artifact. Historical comparison is reported separately during acceptance.
 test('five legacy mode snapshots match the pinned main regression baseline', async t => {
   const baseline = process.env.PINKIE_METRE_MAIN_BASELINE || 'briefs/metre-roles-1118/main-inject-baseline.json';
-  // 固定提交早于产品更名和 PT1。只重放这两项已知改动，其余仍逐项比较。
+  // 固定提交早于产品更名和 PT1、PT2。只重放已知改动，其余仍逐项比较。
   const sha = value => crypto.createHash('sha256').update(value, 'utf8').digest('hex');
   const expected = JSON.parse(fs.readFileSync(path.resolve(baseline), 'utf8'));
   assert.equal(sha(JSON.stringify(expected.modes)), expected.overallSha256, '基线文件自身的校验不对');
-  // PT1 only adds text to these two manuals. Pin the old lengths and the
+  // PT1 extended both manuals; PT2 revised one thinking row. Pin the old lengths and the
   // exact new bytes: deriving expected lengths from the checkout would let
   // later edits pass unnoticed. Leave the historical captures untouched.
   for (const [mode, before, added, digest] of [
     ['project', 23460, 716, '0e72097b0029f16eeedc12fcb9b61a44f19b7eefde66bf7eb29dd6e8c510dbea'],
-    ['thinking', 17690, 428, '98675eaf74574f0cb50cff57e159f13c741ae1cc5f685dadbbc240247e4b1a65'],
+    ['thinking', 17690, 428 + 51, '5d91f5b4332c79eacc023048d99a0eb2e4da3d3c25c6df3ca921d2fa58d11098'],
   ]) {
     const entry = expected.modes[mode];
     const manual = fs.readFileSync(new URL(`../personas/${mode}/AGENTS.md`, import.meta.url), 'utf8');
@@ -1107,9 +1108,13 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
       sample.total += added;
     }
   }
+  // 12-28：五个模式每轮末尾加「这条怎么回」，Metre 不加。正文也钉死，免得以后改动混过去。
+  assert.equal(sha(REPLY_SHAPE), '7730b8faabfa3e27068d8235bfb8c3ff5adf3aa78ce3b0f35771c3a6745a8bdc', 'REPLY_SHAPE changed: compare real replies again, then update this digest');
+  const richEnd = /先读来源、核对关键结论，交付带来源的报告。(?:\n无限模式只用组件展示结果[^\n]*)?/;
   for (const entry of [...Object.values(expected.modes), expected.metre].filter(Boolean)) {
     for (const sample of entry.samples) {
-      const text = sample.text.replaceAll('碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）');
+      const text = sample.text.replaceAll('碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）')
+        .replace(richEnd, end => entry === expected.metre ? end : end + REPLY_SHAPE);
       const longer = text.length - sample.text.length;
       Object.assign(sample, {pluginChars: sample.pluginChars + longer, total: sample.total + longer, sha256: sha(text), text});
     }

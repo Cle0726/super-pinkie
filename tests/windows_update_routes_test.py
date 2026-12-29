@@ -125,6 +125,34 @@ class MirrorRace(unittest.TestCase):
         self.updater.opener = opener
         self.assertEqual(self.updater.check(True, 'mirror')['version'], '9.0.0')
 
+    def test_bridge_does_not_treat_the_inferred_route_as_an_explicit_choice(self):
+        bridge = desktop.NativeBridge(self.updater)
+        for route, saved, expected in [('official', None, None), ('mirror', None, None),
+                                       ('official', 'official', 'official'), ('mirror', 'mirror', 'mirror'),
+                                       ('mirror', 'official', None)]:
+            with self.subTest(route=route, saved=saved), patch.object(self.updater, 'prepare') as prepare:
+                bridge._window = unittest.mock.Mock()
+                bridge._window.evaluate_js.return_value = saved
+                prepare.return_value = {'ready': False}
+                bridge.prepare_update(route)
+                self.assertEqual(prepare.call_args.kwargs['route'], expected)
+
+    def test_wrong_sized_or_misnamed_offers_cannot_reach_the_package(self):
+        for size in [0, True, '1200000', desktop.update_routes.MAX_PACKAGE + 1]:
+            doc = manifest()
+            doc['assets'][next(iter(doc['assets']))]['size'] = size
+            self.docs = {'slow.example': doc, 'fast.example': {**manifest(), 'version': '10.0.0'}}
+            self.assertFalse(self.updater.prepare()['ready'])
+            self.assertFalse(self.downloads)
+
+    def test_unusable_resume_probe_does_not_interrupt_a_slow_source(self):
+        # The default answer returns 200 with the whole file, even for Range requests.
+        with patch.object(desktop.update_routes, 'SLOW_WINDOW', 0), \
+                patch.object(desktop.update_routes, 'SLOW_RATE', 10**15):
+            self.assertTrue(self.updater.prepare(route='mirror')['ready'])
+        self.assertEqual([(host, offset) for host, offset in self.downloads if not offset], [('fast.example', None)])
+        self.assertTrue(any(offset for _, offset in self.downloads))
+
     def test_shipped_routes_are_unique_and_https_and_preserve_old_package_formats(self):
         routes = desktop.update_mirrors(Path(__file__).resolve().parents[1])
         self.assertGreaterEqual(len(routes), 6)

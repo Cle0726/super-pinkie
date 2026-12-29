@@ -27,9 +27,20 @@ import webbrowser
 
 try:
     import release_notes
-    import windows_rename
 except ImportError:  # imported as app.windows_desktop (tests, no app/ on sys.path)
-    from app import release_notes, windows_rename
+    from app import release_notes
+try:
+    import windows_rename
+except ImportError:
+    from app import windows_rename
+try:
+    from package_integrity import startup_check
+except ImportError:
+    from app.package_integrity import startup_check
+try:
+    from release_guard import GuardBlocked, blocked_payload
+except ImportError:
+    from app.release_guard import GuardBlocked, blocked_payload
 
 
 DEFAULT_GATEWAY_PORT = 18789
@@ -83,7 +94,7 @@ UPDATE_RELEASES_URL = "https://github.com/Cle0726/super-pinkie/releases"
 # 国内线路：每个版本都附一份 latest.json（版本、说明、每个文件的 SHA-256 和大小），
 # 经 GitHub 加速代理或国内存储桶读它，再从同一条线路下载安装包。
 UPDATE_MANIFEST_NAME = "latest.json"
-DEFAULT_UPDATE_PROXIES = ("https://ghfast.top/", "https://gh-proxy.com/", "https://ghproxy.net/")
+DEFAULT_UPDATE_PROXIES = ("https://gh-proxy.com/", "https://ghproxy.net/", "https://gh-proxy.org/")
 # Only this configured proxy was verified to carry GitHub's public release API.
 # Do not spray API requests at other hosts or silently invent a release version.
 UPDATE_RELEASE_API_PROXY_HOSTS = frozenset({"gh-proxy.com"})
@@ -695,7 +706,9 @@ def install_native_bridge(window, updater, update_health_token=None, installed_n
                 append_log("launcher", f"update health marker not written: {error}")
 
     try:
-        window.evaluate_js(NATIVE_READING_SCRIPT + BRIDGE_SCRIPT)
+        development = getattr(updater, "release_build", None) is False
+        options = "(window.Pinkie ||= {}).releaseChecks = false;\n" if development else ""
+        window.evaluate_js(NATIVE_READING_SCRIPT + options + BRIDGE_SCRIPT)
     except Exception as error:
         append_log("launcher", f"native bridge setup skipped: {error}")
 
@@ -735,7 +748,7 @@ def install_native_bridge(window, updater, update_health_token=None, installed_n
             updater._suppress_auto_update = True
             return
         info = updater.check()
-        if info.get("temporaryError") and getattr(updater, "mirrors", None):
+        if info.get("temporaryError") and getattr(updater, "mirrors", None) and not info.get("allRoutes"):
             info = updater.check(route="mirror")
         if not info.get("available"):
             return
@@ -1107,7 +1120,27 @@ def run_desktop(resource_root, prepare, update_health_token=None):
             except Exception as error:
                 append_log("guard", f"runtime guard check failed: {error}")
 
+    def block(error):
+        """正式版这次不给用：说清楚，关掉网关和窗口。"""
+        append_log("guard", f"blocked: {error}")
+        (state_root() / "guard" / "pending-alert.json").unlink(missing_ok=True)
+        title, body, is_critical, _ = format_guard_alert(blocked_payload(error))
+        show_guard_dialog(title, body, is_critical)
+        leave = threading.Timer(20, os._exit, (3,))  # 哪一步收尾卡住也要退出
+        leave.daemon = True
+        leave.start()
+        enforce_guard_exit()
+
+    package = startup_check(block, lambda message: append_log("guard", message))
+
     def bootstrap():
+        if package:
+            try:
+                package.before()
+            except Exception as error:
+                block(error)
+                return
+            package.start(guard_stop)
         # Party, roundtable, TTS and the relay do not feed the gateway's
         # startup. They used to run (with their port probes) between setup and
         # the gateway, adding ~5 s to every start on Windows. Run them beside
@@ -1121,6 +1154,9 @@ def run_desktop(resource_root, prepare, update_health_token=None):
         config_changed = False
         try:
             config_changed = bool(prepare(lambda message: append_log("setup", message)))
+        except GuardBlocked as error:
+            block(error)
+            return
         except Exception as error:
             append_log("launcher", f"startup setup failed: {error}")
         startup_timing("setup", started)
@@ -1135,6 +1171,8 @@ def run_desktop(resource_root, prepare, update_health_token=None):
             append_log("guard", f"startup guard alert check failed: {error}")
         if guard_release_build(resource_root):
             threading.Thread(target=monitor_guard, name="pinkie-guard-monitor", daemon=True).start()
+        if package and not package.wait_kernel():
+            return
         if config_changed and http_ready(GATEWAY_URL):
             # A gateway that was already running (kept alive after the last
             # window closed) holds the plugin set it started with. Setup just

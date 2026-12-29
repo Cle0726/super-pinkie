@@ -317,7 +317,7 @@
 
   function repairModelName(name) { return String(name || "").replace(/\u00c2\u00b7/g, "\u00b7"); }
   function presentationModels(models, selectedModel = "") {
-    models = models.map((model) => {
+    models = models.filter(window.Pinkie?.modelKinds?.chat || Boolean).map((model) => {
       // 先摘掉上游渠道后缀，避免「· kiro · K」重复。
       const name = repairModelName(model.name || model.id)
         .replace(/\s*[·•]\s*Work\s*Buddy\s*$/i, "")
@@ -341,7 +341,7 @@
     for (const model of folded) {
       // Provider names are routing details. The same model ID is one choice,
       // but keep every backing route so an existing session stays selected.
-      const key = model.id.toLowerCase() + "|" + modelOrigin(model);
+      const key = model.id.toLowerCase() + "|" + modelOrigin(model) + (model.provider === "official" ? "|official" : ""); // 官方和自己的不合并
       const previous = byId.get(key);
       if (!previous) { byId.set(key, model); continue; }
       const sources = [...new Set([...previous.sources, ...model.sources])];
@@ -358,12 +358,14 @@
       const key = baseModelKey(model.id);
       modelKeys.set(key, (modelKeys.get(key) || 0) + 1);
     }
+    const sameName = (model) => [baseModelKey(model.id), baseModelKey(model.name)], mine = new Set(finalModels.filter((model) => model.provider !== "official" && model.available !== false).flatMap(sameName));
     return finalModels.map((model) => {
       const channel = model._channel || channelTag(model.id);
       const key = baseModelKey(model.id);
-      // 仅多渠道模型需要加「· 首字母」区别来源。
-      if (!channel || (modelKeys.get(key) || 0) < 2) return model;
-      return {...model, name: `${model.name} · ${channel}`};
+      // 仅多渠道模型加「· 首字母」区别来源；和自己的模型同名时，官方那行再加「· 官方」。
+      const tagged = !channel || (modelKeys.get(key) || 0) < 2 ? model.name : `${model.name} · ${channel}`;
+      const name = model.provider === "official" && sameName(model).some((value) => mine.has(value)) ? `${tagged} · 官方` : tagged;
+      return name === model.name ? model : {...model, name};
     });
   }
 
@@ -1178,14 +1180,12 @@
   function fallbackModelName(state) {
     const session = state.session;
     if (!session?.model) return "";
+    const selected = `${session.modelProvider || ""}/${session.model}`;
+    const presentation = presentationModels(state.models, selected).find((item) => item.sources.includes(selected));
+    if (presentation) return presentation.name || presentation.id;
     const family = familyForSession(state);
     if (family) return family.label;
-    const selected = `${session.modelProvider || ""}/${session.model}`;
-    const presentation = presentationModels(state.models, selected)
-      .find((item) => item.sources.includes(selected));
-    if (presentation) return presentation.name || presentation.id;
-    const model = state.models.find((item) => item.id === session.model && item.provider === session.modelProvider)
-      || state.models.find((item) => item.id === session.model);
+    const model = state.models.find((item) => item.id === session.model && item.provider === session.modelProvider) || state.models.find((item) => item.id === session.model);
     return model?.name || session.model;
   }
 
@@ -1499,9 +1499,13 @@
       const context = meta.match(/(?:^|\s|·)(\d+(?:\.\d+)?\s*[kmb])(?:\b|$)/i)?.[1]?.replace(/\s/g, "") || formatModelContext(row.dataset.pinkieCatalogContext);
       if (row.dataset.pinkieContext !== context) row.dataset.pinkieContext = context;
     }
-    const named = rows.filter(row => row.getAttribute("aria-selected") === "true" || !unnamedModel(row.getAttribute("data-chat-model-option") || "")).length;
-    const brands = SURFACE_BRANDS.filter((brand) => rows.some((row) => row.dataset.pinkieBrand === brand));
-    if (!["all", "common"].includes(state.brand) && !brands.includes(state.brand)) state.brand = "common";
+    const query = search.value.trim().toLocaleLowerCase();
+    const scope = rows.filter(window.Pinkie?.modelKinds?.chatRow || Boolean), allowed = new Set(scope);
+    const named = scope.filter(row => row.getAttribute("aria-selected") === "true" || !unnamedModel(row.getAttribute("data-chat-model-option") || "")).length;
+    const official = (row) => String(row.getAttribute("data-chat-model-option")).startsWith("official/"), officialCount = scope.filter(official).length; // 官方单独一个标签，两边都有时品牌标签只放自己的
+    const split = officialCount > 0 && named > officialCount, fixed = officialCount ? ["common", "official", "all"] : ["common", "all"];
+    const inBrand = (row, brand) => row.dataset.pinkieBrand === brand && !(split && official(row)), brands = SURFACE_BRANDS.filter((brand) => scope.some((row) => inBrand(row, brand)));
+    if (!fixed.includes(state.brand) && !brands.includes(state.brand)) state.brand = "common";
     if (!state.bar?.isConnected) {
       state.bar = document.createElement("div");
       state.bar.className = "pinkie-model-filters";
@@ -1509,28 +1513,27 @@
       state.bar.setAttribute("aria-label", "按模型品牌筛选，左右方向键切换");
       menu.insertBefore(state.bar, browser);
     }
-    const signature = ["common", "all", ...brands].join("|") + rows.length + ":" + named;
+    const signature = [...fixed, ...brands].join("|") + rows.length + ":" + named + ":" + officialCount;
     if (state.signature !== signature) {
       state.signature = signature;
       const fragment = document.createDocumentFragment();
-      for (const brand of ["common", "all", ...brands]) {
+      for (const brand of [...fixed, ...brands]) {
         const tab = document.createElement("button");
         tab.type = "button";
         tab.className = "pinkie-model-filter";
         tab.dataset.pinkieModelFilter = brand;
-        const label = brand === "all" ? `全部 ${named}` : brand === "common" ? "常用模型" : BRAND_NAMES[brand] || "其他";
-        if (!["all", "common", "crossmodel"].includes(brand)) surfaceBrand(tab, brand);
+        const label = brand === "all" ? `全部 ${named}` : brand === "common" ? "常用模型" : brand === "official" ? "官方模型" : BRAND_NAMES[brand] || "其他";
+        if (!["all", "common", "official", "crossmodel"].includes(brand)) surfaceBrand(tab, brand);
         tab.textContent = label;
-        tab.title = brand === "all" ? `全部 ${named} 个可选项` : brand === "common" ? "最近使用的6个模型" : label;
+        tab.title = brand === "all" ? `全部 ${named} 个可选项` : brand === "common" ? "最近使用的6个模型" : brand === "official" ? `官方服务的 ${officialCount} 个模型` : label;
         tab.setAttribute("aria-label", label);
         fragment.append(tab);
       }
       state.bar.replaceChildren(fragment);
     }
-    const query = search.value.trim().toLocaleLowerCase();
-    const selected = rows.find(row => row.getAttribute("aria-selected") === "true");
+    const selected = scope.find(row => row.getAttribute("aria-selected") === "true");
     const selectedValue = selected?.getAttribute("data-chat-model-option");
-    const normalize = value => rows.find(row => row.getAttribute("data-chat-model-option") === value
+    const normalize = value => scope.find(row => row.getAttribute("data-chat-model-option") === value
       || (() => { try { return JSON.parse(row.dataset.pinkieSources || "[]").includes(value); } catch { return false; } })())?.getAttribute("data-chat-model-option");
     const fallback = fallbackStates.get(details);
     const confirmed = !fallback?.switchingModel && !activeSaves.has(details) && !pendingPatches.has(details);
@@ -1552,11 +1555,10 @@
       if (row.style.getPropertyValue("--pinkie-model-order") !== String(order)) row.style.setProperty("--pinkie-model-order", String(order));
       const haystack = [row.dataset.chatModelName, row.dataset.chatModelKeywords, row.dataset.chatModelProviderLabel,
         row.getAttribute("data-chat-model-option"), row.dataset.pinkieSources, row.querySelector(".chat-controls__model-option-name")?.textContent || row.textContent].join(" ").toLocaleLowerCase();
-      // The default All tab always searches the authoritative complete catalog.
       const included = state.brand === "all" || (state.brand === "common"
-        ? Boolean(query) || common.has(row.getAttribute("data-chat-model-option")) : row.dataset.pinkieBrand === state.brand);
+        ? Boolean(query) || common.has(row.getAttribute("data-chat-model-option")) : state.brand === "official" ? official(row) : inBrand(row, state.brand));
       const unnamed = row !== selected && unnamedModel(value);
-      const hidden = unnamed || !included || Boolean(query && !haystack.includes(query));
+      const hidden = unnamed || !included || !allowed.has(row) || Boolean(query && !haystack.includes(query));
       if (row.hidden !== hidden) row.hidden = hidden;
       if (row.hasAttribute("data-pinkie-filter-hidden") !== hidden) row.toggleAttribute("data-pinkie-filter-hidden", hidden);
       if (!hidden) visible += 1;
@@ -1815,6 +1817,7 @@
     }
     const modelOption = event.target.closest?.("[data-chat-model-option]");
     if (modelOption) {
+      if (window.Pinkie?.modelKinds?.chatRow(modelOption) === false) { event.preventDefault(); event.stopImmediatePropagation(); return; }
       const fallbackOption = modelOption.classList?.contains?.("pinkie-fallback-option");
       if (fallbackOption) {
         event.preventDefault?.();
@@ -1841,10 +1844,7 @@
             }
             fallback.selectedModel = patch.model || value;
             fallback.switchingModel = true;
-            const family = presentationModels(fallback.models).find((entry) =>
-              `${entry.family?.provider}/${entry.family?.canonical}` === modelOption.dataset?.pinkieFamily)?.family;
-            const selected = fallback.models.find((model) => `${model.provider}/${model.id}` === value);
-            fallback.modelName = family?.label || selected?.name || selected?.id || value;
+            fallback.modelName = fallbackModelName(fallback) || modelOption.textContent?.trim() || value;
           }
         }
         scheduleAutoSave(details, patch);

@@ -564,6 +564,14 @@ def _configure_plugin(data: dict, target: Path, disabled_vision: set[str] | None
         session_cfg = data["session"] = {}
     if isinstance(session_cfg, dict) and not any(key in session_cfg for key in ("reset", "resetByType", "idleMinutes")):
         session_cfg["reset"] = {"mode": "idle"}
+    # 内核默认会删掉 30 天没动过的对话，每个模式也只留 500 条；电脑时钟跳一下，全部对话都会被当成过期。
+    # 对话只能由用户自己删：把两条线抬到够不着的地方，用户自己配过的不动。
+    if isinstance(session_cfg, dict):
+        keep = session_cfg.setdefault("maintenance", {})
+        if isinstance(keep, dict):
+            if "pruneAfter" not in keep and "pruneDays" not in keep:
+                keep["pruneAfter"] = "36500d"
+            keep.setdefault("maxEntries", 100_000)
     # 手册单个文件默认超过 2 万字就被 OpenClaw 悄悄截掉中间一段（项目手册已经 1.9 万字），
     # 模型拿到的是缺了几节的手册，没有任何提示。把上限抬到手册够不着的地方；只抬不降。
     for key, floor in (("bootstrapMaxChars", 60_000), ("bootstrapTotalMaxChars", 200_000)):
@@ -689,7 +697,7 @@ def install(home=None) -> bool:
             "learning-zsb-gen.mjs", "learning-zsb-data.json",
             "learning-zsb-items.json", "learning-library.mjs",
             "openclaw-paths.mjs", "companion.mjs", "session-titles.mjs", "session-lineage.mjs", "session-search.mjs", "session-branch.mjs", "turn-checkpoints.mjs", "reply-styles.json", "session-prefs.mjs", "whiteboard-store.mjs", "whiteboard-tools.mjs", "session-temp.mjs", "session-export.mjs", "session-manage.mjs", "metre-models.mjs", "metre-roles.mjs", "metre-baton.mjs", "model-tiers.json", "tool-trace.mjs", "metre-memory.mjs", "metre-board.mjs", "child-requests.mjs", "engines.mjs", "engines-rpc.mjs", "engines-bridge.mjs", "engine-routes.mjs", "engine-history.mjs", "provider-adapter.mjs", "adapters/codex.mjs", "adapters/claude.mjs", "adapters/antigravity.mjs", "engines-upstream.mjs", "engines-task.mjs", "engines-players.mjs", "engines-registry.mjs", "engines-dispatch.mjs", "metre-plan-mode.mjs", "engines-dispatch-cli.mjs", "quiet-mode.mjs", "home-lines.mjs", "artifacts.mjs", "desktop-apps.mjs", "project-settings.mjs", "first-person.mjs", "reasoning.mjs", "channel-reasoning.mjs", "work-kinds.mjs", "run-contract.mjs", "skill-routes.mjs", "work-cards.mjs", "project-brief.mjs", "code-tools.mjs", "code-work.mjs", "session-hints.mjs", "design-directions.mjs", "desk.mjs", "desk-win.mjs", "config-floor.mjs",
-            "background-jobs.mjs", "work-status.mjs", "model-sync.mjs", "model-setup.mjs", "official-service.mjs", "phone-service.mjs", "phone-cards.mjs", "phone-briefing.mjs", "phone-timetable.mjs", "phone-todos.mjs", "phone-memory.mjs", "phone-profile.mjs", "phone-meter.mjs", "windows-halo.mjs", "PinkieHalo.cs", "pinkie-signature.svg", "pinkie-plate.png", "pinkie-pointer.png", "phone-playbooks.mjs", "phone-store.mjs", "phone-work.mjs", "trust.mjs", "run-ledger.mjs", "watch-changes.mjs", "phone-link.mjs", "phone-link-protocol.mjs", "phone-e2e-crypto.mjs", "live-screen.mjs", "live-worker.mjs", "computer-tool.mjs", "settings-guard.mjs", "metre-lock.mjs", "metre-lock-hash.json", "metre-web-flag.mjs",
+            "background-jobs.mjs", "work-status.mjs", "model-sync.mjs", "model-setup.mjs", "official-service.mjs", "phone-service.mjs", "phone-cards.mjs", "phone-briefing.mjs", "phone-timetable.mjs", "phone-todos.mjs", "phone-rooms.mjs", "phone-memory.mjs", "phone-profile.mjs", "phone-meter.mjs", "windows-halo.mjs", "PinkieHalo.cs", "pinkie-signature.svg", "pinkie-plate.png", "pinkie-pointer.png", "phone-playbooks.mjs", "phone-store.mjs", "phone-work.mjs", "trust.mjs", "run-ledger.mjs", "watch-changes.mjs", "phone-link.mjs", "phone-link-protocol.mjs", "phone-e2e-crypto.mjs", "live-screen.mjs", "live-worker.mjs", "computer-tool.mjs", "settings-guard.mjs", "metre-lock.mjs", "metre-lock-hash.json", "metre-web-flag.mjs",
             "feedback.mjs", "feedback-crypto.mjs", "feedback-sanitize.mjs", "feedback-transport.mjs", "feedback-public.json",
             "web-gpt-activity.mjs", "web-gpt-connection.mjs", "web-gpt.mjs",
             "web-gpt-project-context.mjs", "ask.mjs", "reply-hygiene.mjs",

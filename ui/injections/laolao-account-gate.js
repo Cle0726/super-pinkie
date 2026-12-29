@@ -7,7 +7,12 @@
   if (Pinkie.accountGate) return;
 
   const DISMISSED_KEY = "pinkie:account-gate-dismissed";
-  const asset = (p) => (typeof window.__pinkieAsset === "function" ? window.__pinkieAsset(p) : p);
+  const preloadArt = (path) => {
+    const url = typeof window.__pinkieAsset === "function" ? window.__pinkieAsset(path) : path;
+    // 提前加载另一场景，切换时不用等请求。预载节点不挂进页面。
+    document.createElement("img").src = url;
+    return url;
+  };
   const ready = () => typeof window.__laolaoSidebar?.gwRequest === "function";
   const gw = (method, params = {}, timeout = 20000) => {
     if (!ready()) return Promise.reject(new Error("还没连上碧琪，请稍等几秒再试。"));
@@ -333,7 +338,7 @@
       <svg class="pinkie-gate__symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">${SYMBOLS}</svg>
       <div class="pinkie-gate__frame">
         <header class="pinkie-gate__mast">
-          <div class="pinkie-gate__brand">${icon("balloons")}超級碧琪</div>
+          <div class="pinkie-gate__brand">${icon("balloons")}Super Pinkie</div>
           <nav class="pinkie-gate__nav">
             <span class="pinkie-gate__switch" data-slot="switch"></span>
             <button type="button" class="pinkie-gate__icon pinkie-gate__theme" data-action="theme" aria-label="切换日夜模式"></button>
@@ -344,9 +349,11 @@
           <section class="pinkie-gate__grid">
             <div class="pinkie-gate__cover" aria-hidden="true">
               <div class="pinkie-gate__wordmark" lang="en">Super <i>Pinkie</i></div>
-              <div class="pinkie-gate__art">
-                <img src="${asset("/pinkie-account-letter.webp")}" class="pinkie-gate__letter" alt="" width="900" height="900">
-                <img src="${asset("/pinkie-account-desk.webp")}" class="pinkie-gate__desk" alt="" width="900" height="900">
+              <div class="pinkie-gate__art" style="
+                --desk-day: url('${preloadArt("/pinkie-account-desk.webp")}');
+                --desk-night: url('${preloadArt("/pinkie-account-desk-night.webp")}');
+                --letter-day: url('${preloadArt("/pinkie-account-letter.webp")}');
+                --letter-night: url('${preloadArt("/pinkie-account-letter-night.webp")}')">
                 <div class="pinkie-gate__glow"></div>
                 <div class="pinkie-gate__dust"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
               </div>
@@ -374,6 +381,7 @@
     const q = (sel) => root.querySelector(sel);
     const byId = (id) => root.querySelector(`[data-field="${id}"]`);
     const content = q('[data-slot="content"]');
+    const art = q(".pinkie-gate__art");
     const statusNode = q('[data-slot="status"]');
     const navSlot = q('[data-slot="switch"]');
     const toolsSlot = q('[data-slot="tools"]');
@@ -388,6 +396,7 @@
     let cooldown = 0;
     let busy = false;
     let signupOpen = false;
+    let signupKnown = false;
     let openToken = 0;
 
     const syncThemeButton = () => {
@@ -483,6 +492,7 @@
     const setFrame = (view, step, title, sub) => {
       clearTimeout(resendTimer);
       root.dataset.view = view;
+      art.dataset.scene = view === "login" || view === "done" ? "desk" : "letter";
       stepSlot.textContent = step;
       titleSlot.textContent = title;
       subtitleSlot.textContent = sub;
@@ -650,7 +660,7 @@
     function showLogin() {
       invite = "";
       setFrame("login", "账号登录", "欢迎回来",
-        signupOpen ? "输入你的账号或邮箱，继续使用碧琪。" : "输入你的账号或邮箱继续使用；暂未开放新注册。");
+        signupOpen || !signupKnown ? "输入你的账号或邮箱，继续使用碧琪。" : "输入你的账号或邮箱继续使用；暂未开放新注册。");
       const formEl = mountForm(
         fieldMarkup("username", "账号或邮箱", "person", "账号或邮箱", "text", "username", 80) + passwordMarkup(false),
         "登录",
@@ -701,9 +711,17 @@
 
     const token = ++openToken;
     showLogin();
-    void call("signupStatus", {}, 15000).then((reply) => {
-      if (!root.isConnected || token !== openToken || busy) return;
-      signupOpen = reply?.open === true;
+    // 没问到不等于没开放注册：网络或电脑慢时隔几秒再问，问到为止。
+    const askSignup = (attempt = 0) => void call("signupStatus", {}, 15000).then((reply) => {
+      if (!root.isConnected || token !== openToken) return;
+      if (typeof reply?.open !== "boolean") throw new Error("signup status unavailable");
+      signupKnown = true;
+      signupOpen = reply.open;
+      if (busy) return;
+      if (!signupOpen && root.dataset.view === "login") {
+        const note = root.querySelector('[data-slot="subtitle"]');
+        if (note) note.textContent = "输入你的账号或邮箱继续使用；暂未开放新注册。";
+      }
       if (initialView === "signup" || (initialView === "auto" && signupOpen)) {
         if (root.dataset.view === "login" && !byId("username")?.value && !byId("password")?.value) {
           showSignup();
@@ -717,7 +735,10 @@
         mkBtn(join, "用邀请码注册", showSignup);
         content.append(join);
       }
-    }).catch(() => {});
+    }).catch(() => {
+      if (root.isConnected && token === openToken) setTimeout(() => askSignup(attempt + 1), Math.min(30000, 3000 * 2 ** attempt));
+    });
+    askSignup();
 
     return root;
   }
@@ -780,7 +801,12 @@
         gw("pinkie.feedback.status", {}, 6000).catch(() => null),
       ]);
       if (skipContext()) return false;
-      if (status?.loggedIn !== false || setup?.needsSetup !== true) return false;
+      // 第一次启动时网关常常忙不过来：没回话就再问，别当成「不用登录」。
+      if (!status || !setup) {
+        if (attempt < 120) setTimeout(() => void checkAutoOpen(attempt + 10), 5000);
+        return false;
+      }
+      if (status.loggedIn !== false || setup.needsSetup !== true) return false;
       const expectFeedback = Boolean(fb?.ok && fb?.isRelease === true && fb?.asked !== true);
       waitForClearStage(() => {
         if (skipContext()) return;

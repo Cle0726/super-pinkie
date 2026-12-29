@@ -1331,6 +1331,7 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
     const where = describeRequest(origin, req.url());
     const errorText = req.failure()?.errorText || 'failed';
     noteRequestFailure(errorText); // B55: log the TCP table once, only on ERR_NO_BUFFER_SPACE
+    if (errorText === 'net::ERR_ABORTED' && req.resourceType() === 'image') return; // avatar src swap cancels prior load
     if (where) failedRequests.push(`${req.method()} ${where}: ${errorText}`);
   });
   page.on('response', (res) => {
@@ -1339,7 +1340,6 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
       if (where) failedRequests.push(`${res.status()} ${where}`);
     }
   });
-
   const targetUrl = `${origin}/chat?harnessSession=active&session=${encodeURIComponent(meta.sessionKey)}`;
   await page.goto(targetUrl, {waitUntil: 'load', timeout: 60_000});
 

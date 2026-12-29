@@ -17,6 +17,10 @@ import time
 import urllib.parse
 
 try:
+    from release_guard import compiled_release
+except ImportError:
+    from app.release_guard import compiled_release
+try:
     import release_notes
 except ImportError:  # imported as app.windows_update_guard (tests, no app/ on sys.path)
     from app import release_notes
@@ -32,7 +36,7 @@ if "_PINKIE_DESKTOP_PART" not in globals():
     }
     UPDATE_RELEASES_URL = "https://github.com/Cle0726/super-pinkie/releases"
     UPDATE_MANIFEST_NAME = "latest.json"
-    DEFAULT_UPDATE_PROXIES = ("https://ghfast.top/", "https://gh-proxy.com/", "https://ghproxy.net/")
+    DEFAULT_UPDATE_PROXIES = ("https://gh-proxy.com/", "https://ghproxy.net/", "https://gh-proxy.org/")
     UPDATE_RELEASE_API_PROXY_HOSTS = frozenset({"gh-proxy.com"})
 
     def _desktop():
@@ -102,8 +106,8 @@ def update_mirrors(resource_root):
         if urllib.parse.urlparse(base).hostname.lower() in UPDATE_RELEASE_API_PROXY_HOSTS:
             route["release_api"] = base + UPDATE_API_URL
         routes.append(route)
-    if settings.get("includeOfficial") is True:
-        routes.append({"label": "官方直连", "manifest": f"{UPDATE_RELEASES_URL}/latest/download/{UPDATE_MANIFEST_NAME}",
+    if settings.get("includeOfficial") is True or guard_release_build(resource_root):
+        routes.append({"label": "官方直连", "official": True, "manifest": f"{UPDATE_RELEASES_URL}/latest/download/{UPDATE_MANIFEST_NAME}",
                        "asset": lambda version, name: f"{UPDATE_RELEASES_URL}/download/v{version}/{name}"})
     return routes
 
@@ -227,9 +231,28 @@ GUARD_UPDATE_REFUSED = "更新包的签名不对，没有安装，旧版没有�
 def guard_release_build(resource_root):
     """现装 App 是不是正式版（设定防护开）：只认包里写死的 build-info.json，不看环境变量。"""
     try:
-        return json.loads((Path(resource_root) / "build-info.json").read_text(encoding="utf-8-sig")).get("guard") is True
+        if json.loads((Path(resource_root) / "build-info.json").read_text(encoding="utf-8-sig")).get("guard") is True:
+            return True
+    except (OSError, ValueError, AttributeError):
+        pass
+    return compiled_release() is not None or release_switch_changed(resource_root)
+
+
+def release_switch_changed(resource_root):
+    """正式包带签名清单，build-info.json 的哈希也在里面：开关被改掉或删掉时和清单对不上，仍按正式版管。
+    签名真假由 guard.mjs 验；开发版盖在正式版上时清单是新的，哈希对得上，不会算成正式版。"""
+    root = Path(resource_root)
+    if not (root / "guard-manifest.sig").is_file():
+        return False
+    try:
+        official = json.loads((root / "guard-manifest.json").read_text(encoding="utf-8")).get("files", {}).get("build-info.json")
     except (OSError, ValueError, AttributeError):
         return False
+    try:
+        current = hashlib.sha256((root / "build-info.json").read_bytes()).hexdigest()
+    except OSError:
+        current = ""
+    return bool(official) and current != official
 
 
 def verify_signed_latest(resource_root, latest, asset, sha256, public_key=None):
@@ -409,39 +432,42 @@ def format_guard_alert(payload):
     count = int(payload.get("count") or GUARD_STRIKE_LIMIT)
     limit = int(payload.get("limit") or GUARD_STRIKE_LIMIT)
 
+    if payload.get("blocked") is True and payload.get("incomplete") is True:
+        title = "碧琪的安全检查卡住了，这次先不打开"
+        body = "可能是磁盘或安全软件正占着文件。\n\n过一会儿再打开碧琪试试；还是不行，再去官网 cle0726.cv 重新下载安装。你的记忆、设置和项目，碧琪都好好收着呢。"
+        return title, body, True, True
+    if payload.get("package") is True:
+        title = "等等，碧琪的安装文件少了一块或被改动过，不能继续使用"
+        body = "碧琪怕带着坏掉的零件给你添乱，所以先停在这儿。\n\n去官网 cle0726.cv 重新下载安装就好。你的记忆、设置和项目，碧琪都好好收着呢。"
+        return title, body, True, True
+    if payload.get("blocked") is True:
+        title = "等等，碧琪的安装包被改动过，不能继续使用"
+        body = "里面的人设或签名和官方版本不一样，再开下去就不是碧琪了。\n\n去官网 cle0726.cv 重新下载安装就好。你的记忆、设置和项目，碧琪都好好收着呢。"
+        return title, body, True, True
     if counter_tampered:
-        title = "保护记录文件被删除或改动，应用即将退出"
-        body = (
-            "正式版的设定保护记录不完整或被修改，按保护规则这次会先退出应用。\n\n"
-            "下次可以正常打开，并会先检查恢复官方设定；24 小时内再改动仍会直接退出。你的记忆和设置都还在。"
-        )
+        title = "碧琪的保护记录被删掉或改过，应用即将退出"
+        body = "碧琪得先回去对一遍自己，所以这次先退出。\n\n下次能正常打开，碧琪会先换回官方设定；24 小时内再改，还是会直接退出。你的记忆、设置和项目，碧琪都好好收着呢。"
         return title, body, True, True
     if restore_failed:
-        title = "部分碧琪设定文件没能自动恢复"
-        body = (
-            "检查时发现有设定文件需要恢复，但写入没有成功（可能是磁盘空间不足、文件夹权限不够，或者被安全软件拦住了）。\n\n"
-            "这次没有计入异常次数。请检查磁盘空间或安全软件后重试，你的记忆和设置没有改动。"
-        )
+        title = "碧琪有几份设定没能换回来"
+        body = "碧琪试着恢复了，但没写进去：可能是磁盘满了、文件夹没有权限，或者被安全软件拦住了。\n\n这次不算改动次数。看一眼磁盘和安全软件再重试就好。你的记忆、设置和项目，碧琪都好好收着呢。"
         return title, body, False, False
     if non_official:
-        title = "当前安装包不是官方完整版本"
-        body = "这个安装包缺少官方校验签名，或者安装包里的文件被改动过，无法用来恢复设定。建议到官方渠道重新下载安装，你的记忆和设置都在。"
+        title = "这个安装包不是完整的官方版本"
+        body = "它缺少官方签名，或者里面的文件被改动过，碧琪没法用它恢复自己。\n\n去官网 cle0726.cv 重新下载安装就好。你的记忆、设置和项目，碧琪都好好收着呢。"
         return title, body, False, False
     if limit_reached:
-        title = f"24 小时内已有 {count} 次改动碧琪的设定，应用即将退出"
-        body = f"刚才发现的{cat_text}改动已经换回官方版本。"
+        title = f"碧琪的设定 24 小时内被改了 {count} 次，应用即将退出"
+        body = f"碧琪已经把{cat_text}换回官方版本了。"
         if backup:
             body += f"\n\n原文件备份在：\n{backup}"
-        body += (
-            "\n\n24 小时内多次改动产品设定会触发保护退出。下次可以正常打开使用；"
-            "如果 24 小时内再次改动，仍会直接退出。你的记忆、偏好设置和项目文件都没有受影响。"
-        )
+        body += "\n\n一天里改了太多次，碧琪要先退出歇一下。下次能正常打开；24 小时内再改，还是会直接退出。你的记忆、设置和项目，碧琪都好好收着呢。"
         return title, body, True, True
     title = f"碧琪发现自己的{cat_text}被改动了，已经换回官方版本"
-    body = "为了保证碧琪正常说话和做事，正式版不允许修改这些设定。你的记忆、偏好设置和项目文件都没有动。"
+    body = "这些是碧琪之所以是碧琪的部分，正式版不能改。你的记忆、设置和项目，碧琪都好好收着呢。"
     if backup:
         body += f"\n\n被改过的文件已备份到：\n{backup}"
-    body += f"\n\n（24 小时内第 {count} 次恢复；达到 {limit} 次后应用会自动退出）"
+    body += f"\n\n（24 小时内第 {count} 次换回；到第 {limit} 次碧琪会自动退出）"
     return title, body, False, False
 
 
@@ -493,7 +519,7 @@ def process_guard_alerts(
         if isinstance(obj, dict):
             alert_id = str(obj.get("id") or "")
             already_seen = seen_ids is not None and alert_id and alert_id in seen_ids
-            if not already_seen or obj.get("limitReached") is True:
+            if not already_seen or obj.get("limitReached") is True or obj.get("blocked") is True:
                 if seen_ids is not None and alert_id:
                     seen_ids.add(alert_id)
                 pending_payload = obj
