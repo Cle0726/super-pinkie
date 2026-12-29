@@ -1110,11 +1110,14 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
   }
   // 12-28：五个模式每轮末尾加「这条怎么回」，Metre 不加。正文也钉死，免得以后改动混过去。
   assert.equal(sha(REPLY_SHAPE), '7730b8faabfa3e27068d8235bfb8c3ff5adf3aa78ce3b0f35771c3a6745a8bdc', 'REPLY_SHAPE changed: compare real replies again, then update this digest');
+  // 12-29：长期记忆规则加一条「纠正过的事也要记、回答前先看」。只在有这段规则的样本里出现。
+  const correctionRule = '- 用户纠正过的事也要记：以后还用得上的，当轮存一句改正后的结论。回答前先看上面的长期记忆，用得上就直接照着做，不等用户再说一遍；这一轮没带出来、但用户像是说过的，先 search 再回答。\n';
   const richEnd = /先读来源、核对关键结论，交付带来源的报告。(?:\n无限模式只用组件展示结果[^\n]*)?/;
   for (const entry of [...Object.values(expected.modes), expected.metre].filter(Boolean)) {
     for (const sample of entry.samples) {
       const text = sample.text.replaceAll('碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）')
-        .replace(richEnd, end => entry === expected.metre ? end : end + REPLY_SHAPE);
+        .replace(richEnd, end => entry === expected.metre ? end : end + REPLY_SHAPE)
+        .replace('- 用户明确要求“记住”时，', start => correctionRule + start);
       const longer = text.length - sample.text.length;
       Object.assign(sample, {pluginChars: sample.pluginChars + longer, total: sample.total + longer, sha256: sha(text), text});
     }

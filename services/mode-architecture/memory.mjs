@@ -20,6 +20,12 @@ const MODE_AGENTS = Object.freeze({main: 'chat', project: 'project', thinking: '
 const MEMORY_KINDS = new Set(['identity', 'preference', 'feedback', 'decision', 'fact', 'reference']);
 const SECRET_PATTERN = /(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization|bearer|password|passwd|密码|密钥|令牌)\s*[:=]\s*\S+/i;
 const EXPLICIT_MEMORY = /(?:^|[，。；！？\s])(?:请记住|记住[：:]|从今以后|以后(?:都|请|不要|别|必须|一律|叫我|称呼我|喊我)|(?:请|你可以|可以|直接)(?:叫我|称呼我|喊我)|称呼我为|始终|永远|每次都|我的偏好(?:是)?|我(?:很)?喜欢|我不喜欢|不要再|别再|不得)/i;
+// 没有冒号的「记住我周三没课」、「以后回答短一点」、「下次先看图」，还有说过不止一次的话，都是要长期记的。
+const LASTING = /(?:^|[，。；！？\s])(?:(?:你|你要|你得|帮我|给我)?记住(?!了|没|吗|的)|(?:以后|今后|往后|下次)(?!再说|再聊|再看|会|能|怎|什么|可能)|(?:你)?记一下(?!笔记|时间|单词))\S{2,}/u;
+const REPEATED = /(?:说(?:过|了)(?:很多|好多|多少|好几|几|无数|不止一)(?:次|遍)|(?:不是|都|早就|早)(?:跟你|和你|给你)?说(?:过|了)|(?:怎么|为什么)(?:又|还是?)(?:这样|错|忘))/u;
+const QUESTION = /(?:[?？]|吗|呢|么)\s*$/u;
+// 用户在纠正这一次的回答。是不是以后还用得上，要看上下文，由碧琪判断后存改正的结论，不直接存原话。
+const CORRECTION = /(?:^|[，。；！？\s])(?:不对|不是这样|不是的|错了|(?:你)?(?:又|还是|全)?(?:搞|弄|写|说|记|理解|看)错(?:了|成)|又错|我(?:说|要|指)的是|应该是|正确的是|其实是)|不是[^，。；！？]{1,16}[，,]?(?:是|而是)|是[^，。；！？]{1,16}[，,]?不是|不念|不读/u;
 const ADDRESS_CAPTURE = /(?:^|[，。；！？\s])(?:以后|从今以后|之后|平时)?(?:请|都|就|你可以|可以|直接)?(?:叫我|称呼我为?|喊我)[「“"'\s]*([^\s，。！？；,."”'」]{1,16}?)(?:就好|吧|就行|即可|啦|哦|呀)?[」”"']*(?:$|[，。；！？\s])/u;
 
 export function extractPreferredAddress(prompt = '') {
@@ -127,8 +133,22 @@ export function explicitMemoryCandidate(prompt = '') {
   const text = normalized(prompt);
   // 太长的原话不自动存：截一半存进去会被当成用户的完整说法（见 MEMORY_TEXT_MAX），交给主会话整理。
   if (text.length > MEMORY_TEXT_MAX) return '';
-  if (!text || text.length < 4 || INTERNAL_TEXT.test(text) || !EXPLICIT_MEMORY.test(text)) return '';
-  return text;
+  if (!text || text.length < 4 || INTERNAL_TEXT.test(text)) return '';
+  if (EXPLICIT_MEMORY.test(text)) return text;
+  // 贴进来的长段落里常有「以后」「说过」，短句才算用户在交代。
+  if (text.length > 120) return '';
+  return REPEATED.test(text) || (LASTING.test(text) && !QUESTION.test(text)) ? text : '';
+}
+
+/** 用户在纠正回答时给这一轮的提醒；不是纠正返回空串。 */
+export function correctionNote(prompt = '') {
+  const text = normalized(prompt);
+  if (!text || text.length > 400 || INTERNAL_TEXT.test(text) || !(CORRECTION.test(text) || REPEATED.test(text))) return '';
+  return `
+【用户在纠正你】
+先按纠正后的说法把这件事改对。再判断以后还会不会用到：关于用户的事实、固定做法、偏好、某个词的写法读法，会用到；只改这一次的内容（少个括号、这段换个词），不会。
+会用到就在这一轮用 clekk_memory 存一句改正后的结论：先 search，有旧的就带它的 id 改写，没有再 remember，kind 用 feedback。只写对的说法，不抄用户原话，也不提之前怎么错的。存好了不用专门汇报。
+`;
 }
 
 export class LongTermMemoryStore {
@@ -192,6 +212,13 @@ export class LongTermMemoryStore {
     return root ? `project:${digest(path.resolve(root)).slice(0, 24)}` : `unbound:${digest(parent).slice(0, 24)}`;
   }
 
+  // 没绑定文件夹的项目对话各有各的空间，但用户本人的称呼、偏好和纠正换个对话也要认得。
+  visible(scope, record) {
+    if (record.deletedAt != null) return false;
+    return record.namespace === scope.namespace || (scope.namespace.startsWith('unbound:') &&
+      String(record.namespace).startsWith('unbound:') && MERGE_KINDS.has(record.kind));
+  }
+
   load(scope) {
     if (!fs.existsSync(scope.file)) return defaultDocument(scope.mode);
     const parsed = JSON.parse(fs.readFileSync(scope.file, 'utf8'));
@@ -215,7 +242,7 @@ export class LongTermMemoryStore {
     const query = boundedText(options.query || '');
     const queryTerms = terms(query);
     const now = this.now();
-    let records = document.records.filter(record => record.namespace === scope.namespace && record.deletedAt == null);
+    let records = document.records.filter(record => this.visible(scope, record));
     if (queryTerms.size) records = records.filter(record => matchesQuery(record, queryTerms));
     records.sort((a, b) => Number(b.pinned) - Number(a.pinned) || Number(b.updatedAt) - Number(a.updatedAt));
     const limit = Math.max(1, Math.min(500, Number(options.limit) || 200));
@@ -227,7 +254,7 @@ export class LongTermMemoryStore {
     const document = this.load(scope);
     const queryTerms = terms(query);
     const now = this.now();
-    const available = document.records.filter(record => record.namespace === scope.namespace && record.deletedAt == null);
+    const available = document.records.filter(record => this.visible(scope, record));
     const ranked = available.map(record => ({record, score: relevance(record, queryTerms, now)}))
       .filter(entry => entry.record.pinned || entry.record.kind === 'identity' || entry.score >= 4)
       .sort((a, b) => b.score - a.score || Number(b.record.updatedAt) - Number(a.record.updatedAt));
@@ -260,7 +287,7 @@ export class LongTermMemoryStore {
     const now = this.now();
     const document = this.load(scope);
     const requestedId = String(input.id || '');
-    const live = document.records.filter(item => item.namespace === scope.namespace && item.deletedAt == null);
+    const live = document.records.filter(item => this.visible(scope, item));
     let record = live.find(item => (requestedId && item.id === requestedId) || canonicalKey(item.key) === key || normalized(item.text).toLocaleLowerCase() === text.toLocaleLowerCase());
     // 没指名改哪一条（没给 id，key 是自动生成的或用户原话的指纹）：找说同一件事的旧记录，改它。
     // 碧琪自己起的稳定 key 不在此列——那是它有意分开记的。
@@ -303,7 +330,7 @@ export class LongTermMemoryStore {
     const document = this.load(scope);
     const id = String(input.id || '');
     const key = canonicalKey(input.key || '');
-    const record = document.records.find(item => item.namespace === scope.namespace && item.deletedAt == null && (
+    const record = document.records.find(item => this.visible(scope, item) && (
       (id && item.id === id) || (key && canonicalKey(item.key) === key)
     ));
     if (!record) return {mode: scope.mode, namespace: scope.namespace, deleted: false};
@@ -317,7 +344,8 @@ export class LongTermMemoryStore {
     const scope = this.safeContext(ctx);
     const document = this.load(scope);
     const before = document.records.length;
-    document.records = document.records.filter(record => record.namespace !== scope.namespace || record.deletedAt != null);
+    // 看得到的都要清得掉，否则清空后又从别的未绑定对话里冒出来。
+    document.records = document.records.filter(record => !this.visible(scope, record));
     const count = before - document.records.length;
     if (count) this.save(scope, document);
     return {mode: scope.mode, namespace: scope.namespace, deleted: count};
@@ -373,6 +401,7 @@ export function memorySystemRules(mode) {
   return `
 【独立长期记忆引擎：${mode}】
 - 当前模式拥有物理独立的记忆库，禁止读取、猜测或复制其他模式的记录。
+- 用户纠正过的事也要记：以后还用得上的，当轮存一句改正后的结论。回答前先看上面的长期记忆，用得上就直接照着做，不等用户再说一遍；这一轮没带出来、但用户像是说过的，先 search 再回答。
 - 用户明确要求“记住”时，宿主会先把用户原话存进这个记忆库，不另写 memory/feedback/ 文件。若上面的当前模式记忆已经出现同一内容，直接确认即可；只有未出现、需要整理成更稳定表述或指定 key 时，主会话才调用 clekk_memory 的 remember。用户要求忘记时调用 forget，工具成功后才能确认已经忘记。
 - 只保存长期仍有价值的偏好、纠正、稳定事实、项目决策与参考位置。临时待办、隐藏推理、角色争论、工具流水、密码、令牌和密钥不得写入。
 - retrieved 记忆可能过期；当前用户消息与真实项目现场优先。冲突时用稳定 key 覆盖更新，不并存互相矛盾的版本。

@@ -1,7 +1,7 @@
 // ModeArchitecture runtime controller: persona/memory prompt assembly, tier orchestration, and lifecycle hooks.
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {memorySystemRules, renderRetrievedMemory} from './memory.mjs';
+import {correctionNote, memorySystemRules, renderRetrievedMemory} from './memory.mjs';
 import {isPhoneTurn, phoneMemorySystemRules, renderPhoneMemory} from './phone-memory.mjs';
 import {phonePlaybookBlock, phoneReplyRules} from './phone-playbooks.mjs';
 import {learningPrompt} from './learning.mjs';
@@ -372,7 +372,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
         if (preference) blocks.push('\n' + preference + '\n');
         this.phoneMemory.captureExplicit(event.prompt || '', sessionKey);
         const recalled = this.phoneMemory.retrieve(event.prompt || '', {limit: 8, maxCharacters: 6000});
-        turnContext.push(renderPhoneMemory(recalled));
+        turnContext.push(renderPhoneMemory(recalled), correctionNote(event.prompt));
         blocks.push('\n' + phoneMemorySystemRules() + '\n');
       } catch {
         blocks.push('\n手机记忆暂不可用。不要读取或写入其他模式的记忆，也不要声称已经保存。\n');
@@ -381,7 +381,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       try {
         this.memory.captureExplicit({...ctx, mode}, event.prompt || '');
         const recalled = this.memory.retrieve({...ctx, mode}, event.prompt || '', {limit: 8, maxCharacters: 6000});
-        turnContext.push(renderRetrievedMemory(recalled));
+        turnContext.push(renderRetrievedMemory(recalled), correctionNote(event.prompt));
       } catch {}
       blocks.push('\n' + memorySystemRules(mode) + '\n');
     }
