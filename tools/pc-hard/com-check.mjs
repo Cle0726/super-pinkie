@@ -64,9 +64,16 @@ async function features(){
   console.log('COM batch',r.steps.length);
 }
 async function smartart(){
-  const r=await run('smartart',[slide,{op:'smartart',name:'流程',layout:1,labels:['A','B','C'],x:100,y:100,w:650,h:280}]);
+  const labels=['提出问题','收集证据','复核结论'];
+  const r=await run('smartart',[slide,{op:'smartart',name:'流程',layout:1,labels:['A','B','C'],x:100,y:100,w:650,h:180},
+    inspect,{op:'smartart',id:'流程',labels}]);
+  assert.equal(r.ok,true);
+  assert.deepEqual(r.steps[2].read.objects[0].labels,['A','B','C']);
+  assert.deepEqual(r.pages[0].objects[0].labels,labels);
+  assert.equal(r.pages[0].objects[0].type,24);
   fs.writeFileSync(proof+'smartart.json',JSON.stringify(r,null,1)+'\n');
-  if(!r.ok)assert.match(r.error,/SmartArt/);
+  fs.copyFileSync(path.join(workspaceDir,'smartart.pages/slide-1.png'),proof+'smartart.png');
+  fs.copyFileSync(path.join(workspaceDir,'smartart.pptx'),proof+'smartart.pptx');
 }
 async function failure(){
   const r=await run('failure',[slide,shape('x',50),{op:'set',id:'absent',x:100},{op:'delete'}]);

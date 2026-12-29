@@ -49,7 +49,13 @@ function validateStep(s){
   if(s.op==='set')ensure(Object.keys(s).some(k=>!['op','page','id'].includes(k)),'请指定修改内容。');
   if(s.op==='crop')ensure(['left','right','top','bottom'].some(k=>s[k]!==undefined),'请指定裁剪量。');
   if(s.op==='palette')ensure(Array.isArray(s.colors)&&s.colors.length>=1&&s.colors.length<=6,'请指定 1–6 个强调色。');
-  if(s.op==='smartart')ensure(Array.isArray(s.labels)&&s.labels.length>0,'请指定节点文字。');
+  if(s.op==='smartart'){
+    ensure(Array.isArray(s.labels)&&s.labels.length>0&&s.labels.length<=200&&
+      s.labels.every(t=>typeof t==='string'&&t.trim()),'请指定 1–200 个非空节点文字。');
+    if(s.id===undefined)ensure(s.layout>0&&s.w>0&&s.h>0,'新图示需要版式和宽高。');
+    else ensure((typeof s.id==='string'?s.id.trim():Number.isInteger(s.id)&&s.id>0)&&
+      !['layout','x','y','w','h'].some(k=>Object.hasOwn(s,k)),'已有图示按编号改文字，位置和大小用 set。');
+  }
   if(s.op==='chart'||s.op==='data'){
     ensure([4,5,51].includes(s.type) && Array.isArray(s.categories) && s.categories.length>0 &&
       Array.isArray(s.series) && s.series.length>0 && s.series.every(row=>Array.isArray(row?.values) &&
@@ -123,7 +129,7 @@ export async function presentation(params,workspace,signal,execute=run){
     const receipt=await execute(dir,signal,end);
     if(!receipt.ok){
       const issue=receipt.error==='busy'||receipt.error==='user_instance'?'已有演示程序运行，为保护已打开的文件，本次停止。':
-        receipt.error==='smartart_layout_unavailable'?'隐藏实例没有 SmartArt 布局库，未新建。可按 id 编辑副本中的现有图示。':
+        receipt.error==='smartart_layout_unavailable'?'隐藏实例不支持所选 SmartArt 版式。可用 layout 1 新建列表。':
         receipt.engine==='pptx'?'没有 PowerPoint 或 WPS，文件模式无法完成这一步。':receipt.error;
       return {...receipt,error:issue};
     }

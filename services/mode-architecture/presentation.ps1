@@ -199,11 +199,27 @@ function Apply-Step($op) {
             if((Shape $slide $spec.id).HasChart -ne -1){throw 'chart_readback'}
         }
         'smartart' {
+            $layouts=$app.SmartArtLayouts
+            $prior=$null
             if($sh){
                 if($sh.HasSmartArt -ne -1){throw 'not_smartart'}
-            }else{
-                $layouts=$app.SmartArtLayouts
-                if(!$layouts){throw 'smartart_layout_unavailable'}
+                if(!$layouts){$prior=@(foreach($node in $sh.SmartArt.AllNodes){$node.TextFrame2.TextRange.Text})}
+            }
+            if(!$layouts){
+                if(!$sh){
+                    if($op.layout -ne 1){throw 'smartart_layout_unavailable'}
+                    $sh=$slide.Shapes.AddShape(1,$x,$y,$w,$h)
+                }
+                $spec=@{id=$sh.Id;name=$sh.Name;x=$x;y=$y;w=$w;h=$h}
+                $file="$dir\list-$index.pptx"
+                $doc.SaveAs($file,24);$doc.Close();$script:doc=$null
+                Guard
+                Insert-ListDiagram $file $page $spec $op.labels $prior
+                $script:doc=$app.Presentations.Open($file,-1,-1,0)
+                $slide=$doc.Slides.Item($page)
+                $sh=Shape $slide $spec.id
+                if($sh.HasSmartArt -ne -1){throw 'smartart_layout_unavailable'}
+            }elseif(!$sh){
                 $sh=$slide.Shapes.AddSmartArt($layouts.Item([int]$op.layout),$x,$y,$w,$h)
             }
             if($op.name){$sh.Name=$op.name}
@@ -211,8 +227,12 @@ function Apply-Step($op) {
             $i=0
             foreach($line in $op.labels){
                 $i++
-                if($i -gt $nodes.Count){$null=$nodes.Add()}
-                $nodes.Item($i).TextFrame2.TextRange.Text=$line
+                if($layouts){
+                    if($i -gt $nodes.Count){$null=$nodes.Add()}
+                    $range=$nodes.Item($i).TextFrame2.TextRange
+                    $range.Text=[string]$line
+                }
+                if($nodes.Item($i).TextFrame2.TextRange.Text -cne $line){throw 'smartart_readback'}
             }
         }
         'theme' {$doc.ApplyTheme($op.file)}

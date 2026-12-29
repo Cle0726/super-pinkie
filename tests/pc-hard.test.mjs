@@ -99,7 +99,8 @@ test('PPT bridge refuses aliases, unsafe media, invalid steps, cancellation and 
   const invoke=(args,execute=async()=>{runs++;throw Error();},signal)=>presentation(args,dir,signal,execute);
   for(const outputFile of ['source.pptx','..\\evil.pptx','bad.pdf','C:foo.pptx'])
     assert.equal((await invoke({...base,outputFile})).ok,false);
-  for(const bad of [{op:'link',id:1,url:'file://anything'},{op:'media',file:'../test.wav'},{op:'unknown'},{op:'set'},{op:'set',id:1,misspelled:2},{op:'chart',type:51,series:[]},{op:'order',to:0},{op:'merge',ids:[1,1]}])
+  for(const bad of [{op:'link',id:1,url:'file://anything'},{op:'media',file:'../test.wav'},{op:'unknown'},{op:'set'},{op:'set',id:1,misspelled:2},{op:'chart',type:51,series:[]},{op:'order',to:0},{op:'merge',ids:[1,1]},
+    {op:'smartart',layout:1,labels:['A']},{op:'smartart',id:1,labels:[true]},{op:'smartart',id:1,layout:1,labels:['B']}])
     assert.equal((await invoke({...base,arguments:{steps:[{op:'slide'},bad]}})).step,2);
   assert.equal((await invoke(base,undefined,AbortSignal.abort())).ok,false);
   assert.equal(runs,0);
@@ -153,4 +154,8 @@ test('PowerPoint receipts reflect persisted values, fixed overlap and animation 
   for(const deck of [course,read('revised'),motion])assert.ok(deck.pages.every(p=>!p.warnings.length));
   assert.deepEqual(motion.pages[0].effects.map(e=>e.trigger),[1,3,2]);
   assert.equal(motion.pages[1].transition,3954);
+  const diagram=read('../smartart');
+  assert.deepEqual(diagram.steps[2].read.objects[0].labels,['A','B','C']);
+  assert.equal(diagram.pages[0].objects[0].type,24);
+  assert.deepEqual(diagram.pages[0].objects[0].labels,['提出问题','收集证据','复核结论']);
 });
