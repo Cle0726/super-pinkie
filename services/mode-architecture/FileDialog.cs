@@ -169,6 +169,20 @@ public sealed class FileDialogTask {
             }
         }
     }
+    void SaveReceived(){
+        var all=Chat();
+        var label=Unique(all.Where(e=>Name(e)==entry&&InArea(e,@"receivedfile|incomingfile|收到的文件|接收的文件")),"没有唯一的接收附件，请核对文件名。");
+        Require(Dialogs().Count==0,"已有窗口，未操作。");
+        var row=TreeWalker.ControlViewWalker.GetParent(label);
+        Require(row!=null,"无法确认附件所属位置。");
+        var button=Unique(Children(row).Where(e=>Is(e,ControlType.Button)&&
+            new[]{"另存为","另存为…","保存到","Save as","Save As"}.Contains(Name(e))),"请在该附件旁打开另存为，使用 save_as。");
+        Chat();
+        Invoke(button);
+        Require(Wait(()=>Dialogs().Count>0,5000),"没有打开保存窗口。");
+        dialog_id=Dialogs().Single().ToInt64();
+        Choose(true);
+    }
     public string Run(){
         if(operation=="clipboard"){
             Require(Clipboard.ContainsImage(),"剪贴板中没有可用图片。");
@@ -178,6 +192,7 @@ public sealed class FileDialogTask {
             return "saved";
         }
         Root();
+        if(operation=="receive"){SaveReceived();return "closed";}
         if(operation=="open"||operation=="save"){
             Choose(operation=="save");
             return "closed";

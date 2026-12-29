@@ -31,7 +31,7 @@ def until(fn,timeout=12):
 def call(hwnd, filename, op, recipient="", dialog=0, wrong=False):
     payload = dict(pid=win32process.GetWindowThreadProcessId(hwnd)[1]+int(wrong),
                    window_id=hwnd,window_title=win32gui.GetWindowText(hwnd),dialog_id=dialog,
-                   recipient=recipient,operation=op,clipboard=False,files=[str(filename)],
+                   recipient=recipient,operation=op,entry="资料.pdf",clipboard=False,files=[str(filename)],
                    hashes=[hashlib.sha256(filename.read_bytes() if filename.exists() else b"").hexdigest()])
     child = subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-STA","-ExecutionPolicy","Bypass",
                             "-File",str(HANDLER)],input=json.dumps(payload).encode(),capture_output=True,
@@ -74,6 +74,12 @@ def chat(app,mode,root,file):
     try:
         hwnd=until(lambda:win32gui.FindWindow(None,title))
         time.sleep(.6)
+        if mode=="receive":
+            dest=root/(app+" 资料.pdf")
+            result=call(hwnd,dest,"receive","赵小明")
+            assert result["ok"] and dest.read_text()=="received",result
+            print("PASS",app,"receive")
+            return
         if mode=="save":
             dialog=until(lambda:next((h for h in windows() if win32gui.GetClassName(h)=="#32770" and win32gui.GetWindow(h,4)==hwnd),None))
             dest=root/"保存 副本.txt"
@@ -110,6 +116,8 @@ def desktop(site,root,received):
     check("Edge",lambda:edge(site,file,received))
     check("save",lambda:chat("Office","save",root,file))
     check("copies",lambda:copies(root,file))
+    for app in ["WeChat","QQ","DingTalk"]:
+        check(app+" receive",lambda:chat(app,"receive",root,file))
     for app in ["WeChat","QQ"]:
         for mode in ["success","wrong","failure","duplicate","switch","login","large"]:
             check(app+" "+mode,lambda:chat(app,mode,root,file))

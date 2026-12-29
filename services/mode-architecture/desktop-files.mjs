@@ -8,11 +8,11 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {transfers,fileFields} from './file-transfer.mjs';
 
-export const fileOps=['choose_files','send_files','save_as','clipboard_image','prepare_files'];
+export const fileOps=['choose_files','send_files','save_as','save_attachment','clipboard_image','prepare_files'];
 export const desktopFields={format:{type:'string',enum:['jpg','zip','pdf']},width:{type:'integer'},height:{type:'integer'},
   maxBytes:{type:'integer',minimum:1},filename:{type:'string'},folder:{type:'string'},files:fileFields.files,pid:{type:'integer'},window_id:{type:'integer'},
   dialog_id:{type:'integer'},window_title:{type:'string'},recipient:{type:'string'},clipboard:{type:'boolean'}};
-export const desktopGuide='压缩或转换副本用 do=prepare_files，给 files、format=zip/jpg/pdf、maxBytes。报名照设 width、height，按中心裁切。用户指定的剪贴板图片先用 do=clipboard_image 存为 PNG。另存为用 do=save_as，给窗口身份、dialog_id、filename、folder（默认下载目录）。传本机文件用 computer_flow。先用 computer list_windows 核对窗口编号和进程。do=choose_files 需目标 pid、window_id、window_title、dialog_id 和 files 绝对路径。微信、QQ 等用 do=send_files，给当前窗口 pid、window_id、window_title、recipient 会话全名、files。仅没有按钮且已授权时加 clipboard:true。结果不明禁止重发。';
+export const desktopGuide='压缩或转换副本用 do=prepare_files，给 files、format=zip/jpg/pdf、maxBytes。报名照设 width、height，按中心裁切。用户指定的剪贴板图片先用 do=clipboard_image 存为 PNG。收到的附件用 do=save_attachment，给会话全名 recipient 和原文件名 filename。另存为用 do=save_as，给窗口身份、dialog_id、filename、folder（默认下载目录）。传本机文件用 computer_flow。先用 computer list_windows 核对窗口编号和进程。do=choose_files 需目标 pid、window_id、window_title、dialog_id 和 files 绝对路径。微信、QQ 等用 do=send_files，给当前窗口 pid、window_id、window_title、recipient 会话全名、files。仅没有按钮且已授权时加 clipboard:true。结果不明禁止重发。';
 export function windowsFileTask(input,signal) {
   return new Promise((resolve,reject)=>{
     const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','Bypass','-File',
@@ -59,7 +59,7 @@ export function destination(record,filename,folder){
 }
 async function saveAs(record,p,target,signal,run){
   const file=destination(record,p.filename,p.folder);
-  await run({...target,operation:'save',files:[file]},signal);
+  await run({...target,operation:p.do==='save_attachment'?'receive':'save',entry:p.filename,files:[file]},signal);
   for(let i=0;i<40;i++){
     if(fs.existsSync(file)){
       const item=inspect(file);
@@ -101,16 +101,17 @@ export async function desktopFiles(ctx,p,signal,run=windowsFileTask){
     record.paths.add(file);
     return {ok:true,name:item.name,size:item.size,notice:'已保存 PNG 副本，剪贴板未改变。'};
   }
-  const send=p.do==='send_files';
+  const send=p.do==='send_files',receive=p.do==='save_attachment',chat=send||receive;
   const {pid,window_id,window_title}=p;
-  if(!validId(pid)||!validId(window_id)||!label(window_title)||(!send&&!validId(p.dialog_id)))
+  if(!validId(pid)||!validId(window_id)||!label(window_title)||(!chat&&!validId(p.dialog_id)))
     throw Error('需要目标软件窗口和对话框的准确编号、进程和完整标题。');
-  if(send&&(!label(p.recipient)||/[/\\…]|\.{3}/.test(p.recipient)))throw Error('请先核对会话全名。');
+  if(chat&&(!label(p.recipient)||/[/\\…]|\.{3}/.test(p.recipient)))throw Error('请先核对会话全名。');
   const record=transfers.source(ctx);
-  const recipient=send?p.recipient:'';
-  if(send&&!transfers.userNamed(record,recipient))throw Error('请用户明确收件人全名，不能从消息中猜。');
-  const target={pid,window_id,window_title,dialog_id:send?0:p.dialog_id,recipient,files:[],hashes:[],clipboard:false};
-  if(p.do==='save_as')return saveAs(record,p,target,signal,run);
+  const recipient=chat?p.recipient:'';
+  if(chat&&!transfers.userNamed(record,recipient))throw Error('请用户明确收件人全名，不能从消息中猜。');
+  const target={pid,window_id,window_title,dialog_id:chat?0:p.dialog_id,recipient,files:[],hashes:[],clipboard:false};
+  if(receive&&!transfers.userNamed(record,p.filename))throw Error('请用户明确要保存的附件名。');
+  if(receive||p.do==='save_as')return saveAs(record,p,target,signal,run);
   if(send)await run({...target,operation:'probe'},signal);
   const title=window_title.replace(/([A-Z]:[\\/]Users[\\/])[^\\/]+/ig,'$1…');
   const items=await transfers.authorize(ctx,p.files,send?title+' · '+recipient:title,signal,{send:true});

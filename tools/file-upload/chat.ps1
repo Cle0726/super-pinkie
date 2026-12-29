@@ -43,6 +43,14 @@ $send.Add_Click({
     else { Set-FixtureText $sent $pending.Text }
     Set-FixtureText $pending '空'
 })
+if($Mode -eq 'receive'){
+    $incoming=Add-FixtureControl TextBlock '资料.pdf' 'IncomingFile'
+    $save=Add-FixtureControl Button '另存为' 'SaveAttachment'
+    $save.Add_Click({
+        $picker=New-Object Microsoft.Win32.SaveFileDialog
+        if($picker.ShowDialog($window)){[IO.File]::WriteAllText($picker.FileName,'received')}
+    })
+}
 if($Mode -eq 'save'){
     $window.Add_ContentRendered({
         $picker=New-Object Microsoft.Win32.SaveFileDialog

@@ -15,6 +15,7 @@ description: 在 Windows 用 computer 批量编辑演示文稿副本，或完成
 剪贴板里或刚截的图片先用 computer_flow clipboard_image。用户拖进来的附件直接给文件名。
 网站下载用 app_browser download 加 ref、name 或 selector。查状态只传 tabId。取消加 cancelDownload:true。可执行文件只保存。
 
+微信、QQ、钉钉接收附件用 save_attachment，给窗口、recipient、filename 和 folder。看不到另存为按钮请用户在对应附件旁打开保存框。禁止读聊天数据库。
 Windows 另存为用 computer_flow save_as。给窗口身份、dialog_id、filename 和可选 folder。同名保留两份。
 Windows 标准打开框用 computer_flow 的 choose_files。核对 pid、window_id、window_title 和 dialog_id。
 微信、QQ、钉钉、飞书、企业微信和 Telegram 发文件用 send_files。给窗口身份、recipient 全名和 files。仅找不到按钮且用户允许粘贴时用 clipboard:true。失败停下，不重放。
