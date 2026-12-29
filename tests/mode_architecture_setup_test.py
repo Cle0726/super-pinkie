@@ -251,7 +251,7 @@ class ModeArchitectureSetupTests(unittest.TestCase):
         agents = {a['id']: a for a in data['agents']['list']}
         for mode in ('main', 'project', 'thinking', 'learning'):
             deny = agents[mode]['tools']['deny']
-            for name in ('workboard_*', 'wiki_*', 'skill_workshop', 'canvas', 'llm-task', 'node_inference'):
+            for name in ('workboard_*', 'wiki_*', 'skill_workshop', 'canvas', 'llm-task', 'node_inference', 'update_plan'):
                 self.assertIn(name, deny)
             for kept in ('cron', 'message', 'nodes', 'gateway'):
                 self.assertNotIn(kept, deny)

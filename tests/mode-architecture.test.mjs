@@ -140,7 +140,7 @@ test('compaction handoff rejects tampering and only resumes the explicit native 
 test('tool progress rules and learn-while-doing apply independently in all five modes',t=>{
   const completionClaim=/(?:100%|全部|完整|真正|真实|已经|已|成功).{0,24}(?:完成|交付|提交|生成|下载|发布|执行|修复|处理)|(?:完成|交付|提交|生成|下载|发布|执行|修复|处理).{0,16}(?:完毕|成功|完成)/i;
   const deliveryClaim=/(?:搞定|处理好了|弄好了|做完了|做成了|已按要求|可以用了|没问题了|已经可以|一切就绪|顺利交付|已落实|已修好|已修复)/i;
-  const progressExample='我先检查消息排序，看看说明文字和工具记录有没有被合并。';
+  const progressExample='先跑一遍测试，看看报错在哪。';
   assert.equal(completionClaim.test(progressExample)||deliveryClaim.test(progressExample),false);
   for(const [agentId,mode] of [['main','chat'],['project','project'],['thinking','ideas'],['learning','learning'],['unrestricted','none']]){
     const root=workspace(t,mode);
@@ -149,7 +149,7 @@ test('tool progress rules and learn-while-doing apply independently in all five 
     assert.match(result.appendSystemContext,/每次单独调用工具/);
     assert.match(result.appendSystemContext,/不作完成或交付声明/);
     assert.match(result.appendSystemContext,/不提任何内部规则或检查的名字/);
-    assert.match(result.appendSystemContext,/计划、自检、规则复述只在内部完成/);
+    assert.match(result.appendSystemContext,/自检、规则复述只在内部完成[^\n]*记到 plan_update 清单里/);
     assert.match(result.appendSystemContext,/调用工具前仍允许用最多一句话说明要做什么/);
     assert.equal((result.appendSystemContext.match(/独立模块：边做边学/g)||[]).length,1);
     assert.match(result.appendSystemContext,/首要目标始终是正确、高效、专业地完成当前任务/);
