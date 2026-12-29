@@ -75,6 +75,14 @@ class MigrationEvidenceTests(unittest.TestCase):
         self.validate()
         self.reports["mac_native"]["phases"][-1]["authorized_timeout_used"] = True
         self.reports["macos"]["old->restored"]["config_diff"] = [{"path": "/session", "change": "added"}]
+        self.reports["windows_portable"]["old->new"]["config_diff"] = [
+            {"path": "/agents/list", "change": "modified"},
+            {"path": "/session/maintenance", "change": "added"},
+        ]
+        self.reports["windows_onefile"]["old->new"]["config_diff"] = [
+            {"path": "/agents/list", "change": "modified"},
+            {"path": "/session/maintenance", "change": "added"},
+        ]
         self.validate()
 
     def test_preflight_is_never_accepted_as_onefile_migration(self):
