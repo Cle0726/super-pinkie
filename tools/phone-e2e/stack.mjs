@@ -37,6 +37,7 @@ async function answer({said, called, messages}) {
   const text = turn.map(part => typeof part === 'string' ? part : part?.text || '').join('\n');
   if (said.includes('gesture instant')) return {text: '已直接收到。'};
   if (hasPhoto || /gesture files|notes(?:---[a-f0-9-]+)?\.txt/i.test(text)) return {text: '图文已收到。'};
+  if (said.includes('direct hello')) return {text: '直连收到。'};
   if (said.includes('closeup')) return {pieces: ['好的。', '先把要交的东西列出来：论文初稿、实验数据和参考文献。', '再按截止时间排一下，今天先做数据表。', '晚上留半小时核对一遍。'], everyMs: 1100};
   if (said.includes('gesture code')) return {text: '示例如下。\n\n```kotlin\nval deckSample = listOf(1, 2, 3)\nprintln(deckSample)\n```'};
   if (said.includes('gesture short')) return {pieces: ['收到短句。', '继续吧。'], everyMs: 1100};
