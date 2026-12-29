@@ -1,6 +1,8 @@
 // Test-only renderer host. Use actual Win32 layered windows but require
 // every draw to be outside the virtual desktop. Never capture desktop pixels.
 import {execFileSync,spawn} from 'node:child_process';
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {compileHalo} from '../../tools/live-driver/cloud-halo.mjs';
@@ -66,11 +68,14 @@ const command=[
   "[PinkieHalo]::Run((Join-Path $dir 'pinkie-pointer.png'))"
 ].join('\n');
 
-// Hosted Windows can spend the whole first-draw budget loading PowerShell.
-// Compile the same offscreen probes once before starting the timed tests.
+// Hosted Windows can spend the whole first-draw budget loading PowerShell + Add-Type.
+// Lazily compile the offscreen probe once per worker before starting any timed test.
 let hostedLaunch;
-if(process.env.DUET_COMPILE_HUD==='1' && process.env.RUNNER_ENVIRONMENT==='github-hosted'){
-  const dir=process.env.RUNNER_TEMP;
+function ensureHostedLaunch(){
+  if(hostedLaunch)return hostedLaunch;
+  if(process.platform!=='win32' || process.env.RUNNER_ENVIRONMENT!=='github-hosted' || process.env.DUET_COMPILE_HUD==='0')
+    return null;
+  const dir=mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(),'duet-halo-'));
   const source=join(dir,'OffscreenHalo.cs');
   const script=command.slice(0,command.indexOf('Add-Type -TypeDefinition'))+
     "[IO.File]::WriteAllText($env:DUET_SOURCE,($src.Substring(0,$src.LastIndexOf('}'))+$extra+'}'))";
@@ -78,6 +83,7 @@ if(process.env.DUET_COMPILE_HUD==='1' && process.env.RUNNER_ENVIRONMENT==='githu
     windowsHide:true,timeout:45000,env:{...process.env,DUET_SOURCE:source,
       PINKIE_HALO:fileURLToPath(new URL('../../services/mode-architecture/',import.meta.url))}});
   hostedLaunch=compileHalo(dir,source);
+  return hostedLaunch;
 }
 export function haloLab(t,{origin}={}){
   let renderCommand=command;
@@ -87,10 +93,11 @@ export function haloLab(t,{origin}={}){
       throw Error('not an offscreen fixture');
     renderCommand=command.replace('Rectangle(0,-16000,1280,800)','Rectangle('+x+','+y+',1600,1080)');
   }
+  const precompiled=!origin?ensureHostedLaunch():null;
   const lines=[];
   let child,errors='';
   const halo=createHalo({launch:(exe,args,options)=>{
-    child=hostedLaunch&&!origin?hostedLaunch(exe,args,options):spawn(exe,[...args.slice(0,-1),renderCommand],options);
+    child=precompiled?precompiled(exe,args,options):spawn(exe,[...args.slice(0,-1),renderCommand],options);
     child.stderr.on('data',chunk=>errors+=String(chunk).slice(0,360));
     createInterface({input:child.stdout}).on('line',s=>lines.push(s));
     return child;
