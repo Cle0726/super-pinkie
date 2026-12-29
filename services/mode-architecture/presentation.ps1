@@ -107,8 +107,13 @@ function Inspect($slide) {
         $items+=$r
     }
     $effects=@(foreach($e in $slide.TimeLine.MainSequence){@{id=$e.Shape.Id;trigger=[int]$e.Timing.TriggerType;effect=[int]$e.EffectType}})
+    $interactive=@(foreach($seq in $slide.TimeLine.InteractiveSequences){
+        foreach($e in $seq){
+            @{id=$e.Shape.Id;trigger=[int]$e.Timing.TriggerType;effect=[int]$e.EffectType;click=$e.Timing.TriggerShape.Id}
+        }
+    })
     $notes=try{$slide.NotesPage.Shapes.Placeholders.Item(2).TextFrame.TextRange.Text}catch{''}
-    return @{page=$slide.SlideIndex;id=$slide.SlideID;objects=$items;warnings=$warnings;effects=$effects;notes=$notes;
+    return @{page=$slide.SlideIndex;id=$slide.SlideID;objects=$items;warnings=$warnings;effects=$effects;interactive=$interactive;notes=$notes;
         transition=[int]$slide.SlideShowTransition.EntryEffect;layout=$slide.CustomLayout.Name;master=$slide.Design.Name}
 }
 function Apply-Step($op) {
@@ -244,9 +249,13 @@ function Apply-Step($op) {
         'animate' {
             $seq=$slide.TimeLine.MainSequence
             $order=if($op.order){[int]$op.order}else{-1}
-            $effect=$seq.AddEffect($sh,[int]$op.effect,0,[int]$op.trigger,$order)
+            if($op.click){
+                $target=Shape $slide $op.click
+                $seq=$slide.TimeLine.InteractiveSequences.Add()
+                $effect=$seq.AddEffect($sh,[int]$op.effect,0,4,-1)
+                $effect.Timing.TriggerShape=$target
+            }else{$effect=$seq.AddEffect($sh,[int]$op.effect,0,[int]$op.trigger,$order)}
             if($op.duration){$effect.Timing.Duration=[single]$op.duration}
-            if($op.click){$effect.Timing.TriggerShape=Shape $slide $op.click}
         }
         'transition' {
             $slide.SlideShowTransition.EntryEffect=[int]$op.effect

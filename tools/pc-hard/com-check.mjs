@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import {execFileSync} from 'node:child_process';
 import {createCuaComputerTool} from '../../services/mode-architecture/computer-tool.mjs';
 
 if(process.platform!=='win32'||process.env.PINKIE_PC_DUET!=='1')throw Error('Windows COM required');
@@ -75,6 +76,31 @@ async function smartart(){
   fs.copyFileSync(path.join(workspaceDir,'smartart.pages/slide-1.png'),proof+'smartart.png');
   fs.copyFileSync(path.join(workspaceDir,'smartart.pptx'),proof+'smartart.pptx');
 }
+async function interactive(){
+  // Generate a one-second silent test clip in the private workspace.
+  execFileSync('python',['-c',`import cv2,numpy as np
+out=cv2.VideoWriter('dot.mp4',cv2.VideoWriter_fourcc(*'mp4v'),12,(320,180))
+assert out.isOpened()
+for i in range(12):
+    frame=np.full((180,320,3),(91,66,19),dtype=np.uint8)
+    cv2.circle(frame,(40+20*i,90),22,(95,200,250),-1)
+    out.write(frame)
+out.release()`],{cwd:workspaceDir,windowsHide:true});
+  const r=await run('interactive',[slide,
+    {...shape('button',80),text:'单击',w:130,color:'#FFFFFF',size:22},
+    {...shape('answer',300),text:'答案',w:130,color:'#FFFFFF',size:22},
+    {op:'animate',id:'answer',trigger:4,click:'button',effect:10,duration:.5},
+    {op:'media',file:'dot.mp4',name:'video',x:80,y:235,w:320,h:180}]);
+  assert.equal(r.ok,true);
+  const p=r.pages[0];
+  assert.ok(p.objects.some(o=>o.name==='video'&&o.type===16));
+  assert.deepEqual(p.interactive.find(e=>e.id===p.objects[1].id),
+    {id:p.objects[1].id,click:p.objects[0].id,effect:10,trigger:4});
+  assert.ok(p.interactive.some(e=>e.id===p.objects[2].id&&e.click===e.id&&e.trigger===4));
+  fs.writeFileSync(proof+'interactive.json',JSON.stringify(r,null,1)+'\n');
+  fs.copyFileSync(path.join(workspaceDir,'interactive.pptx'),proof+'interactive.pptx');
+  fs.copyFileSync(path.join(workspaceDir,'interactive.pages/slide-1.png'),proof+'interactive.png');
+}
 async function failure(){
   const r=await run('failure',[slide,shape('x',50),{op:'set',id:'absent',x:100},{op:'delete'}]);
   assert.equal(r.ok,false);assert.equal(r.step,3);assert.equal(r.steps.length,2);
@@ -83,7 +109,7 @@ async function failure(){
 }
 try{
   for(const [i,name] of ['a.png','b.png'].entries())fs.copyFileSync(proof+'decks/course.pages/slide-'+(i+1)+'.png',path.join(workspaceDir,name));
-  for(const check of [geometry,failure,features,smartart]){
+  for(const check of [geometry,failure,features,smartart,interactive]){
     if(!process.argv[2]||process.argv[2]===check.name){
       await check();
       await new Promise(resolve=>setTimeout(resolve,1600));

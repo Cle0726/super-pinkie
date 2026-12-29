@@ -29,12 +29,16 @@
 - [课程汇报](decks/course.pptx) · [六张图](decks/course.pages/) · [PDF](decks/course.pdf) · [回执](decks/course.json)。自制色彩习作，示例数据。页 1、6 首尾呼应，页 2 三组同尺度，页 3 原生图表读回 13、18、15，页 4 表格清楚，页 5 图片与文字分栏。
 - [原稿](decks/before.pptx) · [改稿](decks/revised.pptx) · [三张图](decks/revised.pages/) · [回执](decks/revised.json)。先自行制成有重叠的临时原稿，另一次调用才打开副本，换主题色、交换后两页、移开副标题并对齐正文。原件字节不变。没有使用个人文档。
 - [动画演示](decks/motion.pptx) · [两张图](decks/motion.pages/) · [回执](decks/motion.json)。单击、前一项之后、与前一项同时依次读出 1、3、2，第二页平滑切换为 3954。太阳与地平线交叠是图意。未在前台放映。
-- [几何回读](geometry.json) 记录移动、大小、角度、层级各十次，最大误差分别为 0 磅、0 磅、0 度、0 层。云端没有 PowerPoint，本机禁抢前台，未验 PowerPoint 鼠标控制柄。[25 步批次](features.json) 另测母版、版式、占位文字、组合、合并、裁剪、替换、连接线、链接、静音 WAV、图表数据等。只验证已列出的回读和调用，未播放媒体或点击链接。视频、触发对象单击、外部主题文件均未单独实测。
+- [几何回读](geometry.json) 记录移动、大小、角度、层级各十次，最大误差分别为 0 磅、0 磅、0 度、0 层。云端没有 PowerPoint，本机禁抢前台，未验 PowerPoint 鼠标控制柄。[25 步批次](features.json) 另测母版、版式、占位文字、组合、合并、裁剪、替换、连接线、链接、静音 WAV、图表数据等。只验证已列出的回读和调用，未播放媒体或点击链接。外部主题文件未单独实测。
 - [占用保护](busy.json) 用 tools/pc-hard/busy-check.ps1 开一个自建隐藏文档，保存后再改文字但不存盘。第二次调用在第 0 步拒绝，已保存字节和未保存文字都保持，未生成文件。
-- [失败停步](failure.json) 在第 3 步找不到对象，没有执行第 4 步，没有成品。[SmartArt](smartart.json) 的隐藏布局库不可用，新建失败，现有节点编辑未实测。[文件后备](file-roundtrip.json) 经过真实 PowerPoint 重开验证，仅可做基础文字与页面操作。WPS 未安装，接口未测。
+- [失败停步](failure.json) 在第 3 步找不到对象，没有执行第 4 步，没有成品。[文件后备](file-roundtrip.json) 经过真实 PowerPoint 重开验证，仅可做基础文字与页面操作。WPS 未安装，接口未测。
+- [SmartArt 副本](smartart.pptx) · [导出图](smartart.png) · [逐步回读](smartart.json)。初测隐藏实例无布局库，直接写节点报 E_FAIL。现由副本内的 DrawingML 提供横排列表，经 PowerPoint 重开确认为原生类型 24，按名称改写三个节点后再次重开，文字和导出图一致。无布局库仅支持 layout 1 新建，改字仅保证能逐一对应的简单节点。
+- [点击触发和视频](interactive.pptx) · [导出图](interactive.png) · [交互序列](interactive.json)。独立验证点击 2 触发 3 的淡入，以及自制静音 MP4 的 4 触发 4，未播放。测试用 OpenCV（Apache-2.0）和 NumPy（BSD-3-Clause） 绘制圆点，无新增运行时依赖。
 
 ## 范围与依赖
 
-[回归记录](regression.txt) 共 226 项，222 通过，0 失败，4 跳过（隔离 SDK 的 Windows worker 与三项离屏 HUD）。使用隔离内核依赖和临时配置，Chrome 无头测试未更新视觉基线。未跑全量打包、真模型、物理双屏或真人打断。右键、Alt/Shift、等待高亮、滚动吸附组合、撤销、原生后台 UIA 和窗口消息未逐项跑真机。拖动冒烟仅证明所列软件和场景，副本文件模式不渲染。COM 取消在调用之间检查，单次外部 COM 调用卡死时无法保证即时退出。
+[本机回归](regression.txt) 共 226 项，222 通过，0 失败，4 跳过。跳过项在[独立云测](https://github.com/Cle0726/super-pinkie/actions/runs/52426721035)全部通过，见[日志](cloud-regression.txt)。首次补跑 52425789402 未等到 HUD 就绪，改在测试计时前编译离屏探针后通过，包括驻留 300079 ms、暂停 60093 ms。后续[本机复测](retest.txt) 111/111，与原套件有交集，不累加。首次环境缺 Playwright 和默认浏览器，改用隔离依赖与无头 Chrome，未更新视觉基线。
+
+未跑全量打包、真模型、物理双屏或真人打断。右键、Alt/Shift、真实投放目标的高亮、自动滚动、UIA Transform 未逐项跑真机。拖动冒烟仅证明所列软件和场景，副本文件模式不渲染。COM 取消在调用之间检查，单次外部 COM 调用卡死时无法保证即时退出。
 
 产品使用 Windows、Office 自带接口和 .NET，未捆绑新第三方库。云端脚本依赖 [Playwright](https://pypi.org/project/playwright/)（Apache-2.0）、[Pillow](https://pypi.org/project/pillow/)（MIT-CMU）、[pywin32](https://pypi.org/project/pywin32/)（PSF）、[pywinauto](https://pypi.org/project/pywinauto/)（BSD-3-Clause）。测试站点为 [jQuery UI](https://jqueryui.com/)、[Split.js](https://split.js.org/)、[vis-timeline](https://visjs.github.io/vis-timeline/examples/timeline/editing/editingItems.html)、[Signature Pad](https://szimek.github.io/signature_pad/) 和 [JS Paint](https://jspaint.app/)，未分发其源代码。

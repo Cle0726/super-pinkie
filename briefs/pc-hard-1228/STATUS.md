@@ -4,6 +4,10 @@
 
 ## 当前状态
 
+最新本机隔离复测 111/111，见 retest.txt，使用隔离 Playwright 依赖及无头 Chrome，无基线变更。第七轮 Explorer 卡在检出超过 16 分钟，取消旧任务，其余结果已存 drag/round-7.jsonl。第八轮 52427371021，Explorer、网页和系统滑块已过，待收全部证据。
+
+云端 52426721035 补跑四项 4/4，通过记录 cloud-regression.txt。隐藏 COM 实测对象点击触发要用 InteractiveSequences，已修正写入并回读。interactive.pptx、interactive.json、interactive.png 证明形状 2 触发形状 3 和自制无声 MP4 嵌入，未放映。下一步收第七八轮并汇总。
+
 本机隐藏 PowerPoint 已补过 SmartArt 新建、编辑、重开。见 smartart.pptx、smartart.png、smartart.json，工具脚本 com-check.mjs smartart 强制核对类型 24 和两组文字。无布局库时支持新建横排列表，编辑已有单段节点先校验顺序，复杂图示不承诺。拖动回传原生同一帧，不再在交还后另截。待收云端 52426721035、52426290697 和 52427371021。
 
 第七轮系统滑块 RangeValue、TBM_SETPOS 各 10/10，画图 10/10（9 次工具撤销），签名 9/10，首次按下前 stale_source。对比首图与失败后屏幕，右上角装饰两像素各差一级灰度。第八轮画布组改用软件光栅并在校准后再取图，整图校验和误差门槛不变。隐藏 COM 已能读回自建 SmartArt 列表，正在补改字回归。

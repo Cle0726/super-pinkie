@@ -46,6 +46,12 @@ function validateStep(s){
     if(allowed.has(key) && !(key==='layout' && (s.op==='slide'||s.id!==undefined)) && key!=='order')
       ensure(Number.isInteger(s[key]),'请提供对应的 Office 枚举或索引。');
   if(s.op==='order')ensure(Number.isInteger(s.to)&&s.to>0,'请提供目标页码。');
+  if(s.op==='animate'){
+    ensure(s.order===undefined||Number.isInteger(s.order)&&s.order>0,'动画序号从 1 起。');
+    if(s.trigger===4)ensure((typeof s.click==='string'?s.click.trim():Number.isInteger(s.click)&&s.click>0)&&s.order===undefined,
+      '对象触发请指定 click 对象，不传主序号。');
+    else ensure([1,2,3].includes(s.trigger)&&s.click===undefined,'触发方式请选 1–3，点击指定对象用 4。');
+  }
   if(s.op==='set')ensure(Object.keys(s).some(k=>!['op','page','id'].includes(k)),'请指定修改内容。');
   if(s.op==='crop')ensure(['left','right','top','bottom'].some(k=>s[k]!==undefined),'请指定裁剪量。');
   if(s.op==='palette')ensure(Array.isArray(s.colors)&&s.colors.length>=1&&s.colors.length<=6,'请指定 1–6 个强调色。');

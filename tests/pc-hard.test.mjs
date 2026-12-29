@@ -100,7 +100,8 @@ test('PPT bridge refuses aliases, unsafe media, invalid steps, cancellation and 
   for(const outputFile of ['source.pptx','..\\evil.pptx','bad.pdf','C:foo.pptx'])
     assert.equal((await invoke({...base,outputFile})).ok,false);
   for(const bad of [{op:'link',id:1,url:'file://anything'},{op:'media',file:'../test.wav'},{op:'unknown'},{op:'set'},{op:'set',id:1,misspelled:2},{op:'chart',type:51,series:[]},{op:'order',to:0},{op:'merge',ids:[1,1]},
-    {op:'smartart',layout:1,labels:['A']},{op:'smartart',id:1,labels:[true]},{op:'smartart',id:1,layout:1,labels:['B']}])
+    {op:'smartart',layout:1,labels:['A']},{op:'smartart',id:1,labels:[true]},{op:'smartart',id:1,layout:1,labels:['B']},
+    {op:'animate',id:1,effect:10,trigger:4},{op:'animate',id:1,effect:10,trigger:1,click:2}])
     assert.equal((await invoke({...base,arguments:{steps:[{op:'slide'},bad]}})).step,2);
   assert.equal((await invoke(base,undefined,AbortSignal.abort())).ok,false);
   assert.equal(runs,0);
@@ -158,4 +159,7 @@ test('PowerPoint receipts reflect persisted values, fixed overlap and animation 
   assert.deepEqual(diagram.steps[2].read.objects[0].labels,['A','B','C']);
   assert.equal(diagram.pages[0].objects[0].type,24);
   assert.deepEqual(diagram.pages[0].objects[0].labels,['提出问题','收集证据','复核结论']);
+  const page=read('../interactive').pages[0];
+  assert.deepEqual(page.interactive.find(e=>e.id===3),{id:3,click:2,effect:10,trigger:4});
+  assert.ok(page.objects.some(o=>o.name==='video'&&o.type===16));
 });

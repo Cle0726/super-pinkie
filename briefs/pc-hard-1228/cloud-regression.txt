@@ -1,0 +1,58 @@
+TAP version 13
+# halo: starting
+# Cua Driver daemon listening on \\\\.\\pipe\\cua-5856-a243dc78
+# Cua Driver embedded host closed its lifetime pipe; shutting down.
+# Subtest: real Windows worker: second check can veto, expire, or be cancelled before the only verified background edit
+ok 1 - real Windows worker: second check can veto, expire, or be cancelled before the only verified background edit
+  ---
+  duration_ms: 8353.5264
+  type: 'test'
+  ...
+# second gate: busy=0, cancelled=0, delayed IPC=0, explicit fresh check=1 edit; no activations or sends
+# halo: starting\\r\\n
+# halo: starting
+# Cua Driver daemon listening on \\\\.\\pipe\\cua-4168-e6695e22
+# Cua Driver embedded host closed its lifetime pipe; shutting down.
+# Subtest: offscreen HUD: native first draw precedes SDK, overlapping sessions and web handback
+ok 2 - offscreen HUD: native first draw precedes SDK, overlapping sessions and web handback
+  ---
+  duration_ms: 4404.1171
+  type: 'test'
+  ...
+# cold start: native dock + all surfaces before SDK, metadata off, last owner release, browser -> desktop -> clear
+# halo: starting\\r\\n
+# halo: starting
+# halo: exit 0
+# Subtest: offscreen HUD: real clock every rendered tick, 5 min at rest, pause 60 s and resume
+ok 3 - offscreen HUD: real clock every rendered tick, 5 min at rest, pause 60 s and resume
+  ---
+  duration_ms: 362546.2975
+  type: 'test'
+  ...
+# hold ms=1694 ticks=81 redraw delta=0
+# hold ms=2063 ticks=87 redraw delta=0
+# hold ms=10042 ticks=214 redraw delta=0
+# hold ms=60069 ticks=1012 redraw delta=0
+# hold ms=300079 ticks=4839 redraw delta=0
+# real pause 60093 ms; position frozen, then released
+# halo: starting\\r\\n
+# halo: starting
+# halo: exit 0
+# halo: exit 0
+# halo: starting
+# Subtest: offscreen HUD: removing the stop button suspends work and restores only a paused chip
+ok 4 - offscreen HUD: removing the stop button suspends work and restores only a paused chip
+  ---
+  duration_ms: 4172.9627
+  type: 'test'
+  ...
+# halo: starting\\r\\nhalo: starting\\r\\n
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 384673.3431
