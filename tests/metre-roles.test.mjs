@@ -1084,16 +1084,16 @@ test('R1-26 / R1-28 ★ / R1-29 ★ / R1-30 / X5 汇报检查、主 MD 字数、
 // R0 artifact. Historical comparison is reported separately during acceptance.
 test('five legacy mode snapshots match the pinned main regression baseline', async t => {
   const baseline = process.env.PINKIE_METRE_MAIN_BASELINE || 'briefs/metre-roles-1118/main-inject-baseline.json';
-  // 固定提交早于产品更名和 PT1。只重放这两项已知改动，其余仍逐项比较。
+  // 固定提交早于产品更名和 PT1、PT2。只重放已知改动，其余仍逐项比较。
   const sha = value => crypto.createHash('sha256').update(value, 'utf8').digest('hex');
   const expected = JSON.parse(fs.readFileSync(path.resolve(baseline), 'utf8'));
   assert.equal(sha(JSON.stringify(expected.modes)), expected.overallSha256, '基线文件自身的校验不对');
-  // PT1 only adds text to these two manuals. Pin the old lengths and the
+  // PT1 extended both manuals; PT2 revised one thinking row. Pin the old lengths and the
   // exact new bytes: deriving expected lengths from the checkout would let
   // later edits pass unnoticed. Leave the historical captures untouched.
   for (const [mode, before, added, digest] of [
     ['project', 23460, 716, '0e72097b0029f16eeedc12fcb9b61a44f19b7eefde66bf7eb29dd6e8c510dbea'],
-    ['thinking', 17690, 428, '98675eaf74574f0cb50cff57e159f13c741ae1cc5f685dadbbc240247e4b1a65'],
+    ['thinking', 17690, 428 + 51, '5d91f5b4332c79eacc023048d99a0eb2e4da3d3c25c6df3ca921d2fa58d11098'],
   ]) {
     const entry = expected.modes[mode];
     const manual = fs.readFileSync(new URL(`../personas/${mode}/AGENTS.md`, import.meta.url), 'utf8');
