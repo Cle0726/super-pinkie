@@ -8,14 +8,15 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {transfers,fileFields} from './file-transfer.mjs';
 
-export const fileOps=['choose_files','send_files','save_as','clipboard_image'];
-export const desktopFields={filename:{type:'string'},folder:{type:'string'},files:fileFields.files,pid:{type:'integer'},window_id:{type:'integer'},
+export const fileOps=['choose_files','send_files','save_as','clipboard_image','prepare_files'];
+export const desktopFields={format:{type:'string',enum:['jpg','zip','pdf']},width:{type:'integer'},height:{type:'integer'},
+  maxBytes:{type:'integer',minimum:1},filename:{type:'string'},folder:{type:'string'},files:fileFields.files,pid:{type:'integer'},window_id:{type:'integer'},
   dialog_id:{type:'integer'},window_title:{type:'string'},recipient:{type:'string'},clipboard:{type:'boolean'}};
-export const desktopGuide='用户指定的剪贴板图片先用 do=clipboard_image 存为 PNG。另存为用 do=save_as，给窗口身份、dialog_id、filename、folder（默认下载目录）。传本机文件用 computer_flow。先用 computer list_windows 核对窗口编号和进程。do=choose_files 需目标 pid、window_id、window_title、dialog_id 和 files 绝对路径。微信、QQ 等用 do=send_files，给当前窗口 pid、window_id、window_title、recipient 会话全名、files。仅没有按钮且已授权时加 clipboard:true。结果不明禁止重发。';
+export const desktopGuide='压缩或转换副本用 do=prepare_files，给 files、format=zip/jpg/pdf、maxBytes。报名照设 width、height，按中心裁切。用户指定的剪贴板图片先用 do=clipboard_image 存为 PNG。另存为用 do=save_as，给窗口身份、dialog_id、filename、folder（默认下载目录）。传本机文件用 computer_flow。先用 computer list_windows 核对窗口编号和进程。do=choose_files 需目标 pid、window_id、window_title、dialog_id 和 files 绝对路径。微信、QQ 等用 do=send_files，给当前窗口 pid、window_id、window_title、recipient 会话全名、files。仅没有按钮且已授权时加 clipboard:true。结果不明禁止重发。';
 export function windowsFileTask(input,signal) {
   return new Promise((resolve,reject)=>{
     const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','Bypass','-File',
-      fileURLToPath(new URL('./file-dialog.ps1',import.meta.url))],{windowsHide:true,signal,timeout:40000});
+      fileURLToPath(new URL(input.operation==='copy'?'./file-copy.ps1':'./file-dialog.ps1',import.meta.url))],{windowsHide:true,signal,timeout:40000});
     let output='';
     child.stdout.setEncoding('utf8');
     child.stdout.on('data',s=>{output+=s;});
@@ -71,6 +72,26 @@ async function saveAs(record,p,target,signal,run){
   throw Error('保存窗口已关闭，尚未核实文件，请检查目标目录，不要重复保存。');
 }
 export async function desktopFiles(ctx,p,signal,run=windowsFileTask){
+  if(p.do==='prepare_files'){
+    const {format,width,height,maxBytes}=p;
+    const record=transfers.source(ctx);
+    if(!['jpg','zip','pdf'].includes(format)||!Array.isArray(p.files)||format!=='zip'&&p.files.length!==1)
+      throw Error('请给出 JPG、ZIP 或 PDF 副本格式；图片和文档每次选一个。');
+    if((width!=null||height!=null)&&(format!=='jpg'||![width,height].every(n=>validId(n)&&n<=8192)))
+      throw Error('图片宽高请同时给出，范围 1 到 8192 像素。');
+    if(maxBytes!=null&&!validId(maxBytes))throw Error('大小上限需要正整数字节。');
+    const items=await transfers.authorize(ctx,p.files,'本机副本',signal,{local:true});
+    if(new Set(items.map(i=>i.name.toLowerCase())).size!==items.length)throw Error('压缩包内文件重名，请先分别改名。');
+    if(items.some(i=>i.sensitive))throw Error('不自动转换敏感文件。');
+    if(format==='pdf'&&!/\.(?:docx|xlsx|pptx)$/i.test(items[0].name))throw Error('转 PDF 只接受 DOCX、XLSX、PPTX。');
+    if(format==='jpg'&&!/\.(?:heic|heif|jpg|jpeg|png|bmp|webp)$/i.test(items[0].name))throw Error('请选择可解码的照片，建议 PNG 或 JPG。');
+    const output=destination(record,path.parse(items[0].name).name+'-副本.'+format,p.folder);
+    await run({operation:'copy',files:items.map(i=>i.real),hashes:items.map(i=>i.hash),output,format,width,height,maxBytes},signal);
+    const item=inspect(output);
+    if(maxBytes&&item.size>maxBytes)throw Error('副本仍超出限制，未上传。');
+    record.paths.add(output);
+    return {ok:true,name:item.name,size:item.size,width,height,notice:'原件已保留。请向用户说明改用了副本，上传时选这个新文件名。'};
+  }
   if(p.do==='clipboard_image'){
     const record=transfers.source(ctx);
     if(record.transferDenied||!/剪贴板|剪切板|刚截|clipboard|just captured/i.test(record.transferText||''))throw Error('请用户指定剪贴板中的图片。');

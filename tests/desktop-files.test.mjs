@@ -78,3 +78,18 @@ test('剪贴板图片必须由用户要求，只读保存成新文件',async t=>
   assert.match(result.name,/\.png$/);
   assert.equal(result.size,3);
 });
+
+test('副本只允许所选源文件，保留原件并可按新文件名引用',async t=>{
+  const {p}=setup(t);
+  const params={do:'prepare_files',format:'zip',files:p.files,maxBytes:50};
+  const result=await desktopFiles({},params,undefined,async q=>{
+    assert.equal(q.files[0],p.files[0]);assert.notEqual(q.output,p.files[0]);
+    fs.writeFileSync(q.output,'copy',{flag:'wx'});
+  });
+  assert.equal(result.name,'合同 01-副本.zip');
+  assert.equal(fs.readFileSync(p.files[0],'utf8'),'private content');
+  const [item]=await transfers.authorize({},[result.name],'site');
+  assert.equal(item.size,4);
+  await assert.rejects(desktopFiles({},{...params,format:'jpg',width:295}),/宽高/);
+  await assert.rejects(desktopFiles({},{...params,format:'pdf'}),/DOCX/);
+});

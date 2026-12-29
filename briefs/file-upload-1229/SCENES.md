@@ -16,9 +16,9 @@
 | 10 模糊指代、多选 | file-transfer.mjs:137 本机候选 | probe2 29/29，另加 20 句通过。点选在测试替身通过，真卡没验 |
 | 11 拖入或粘贴到聊天 | file-delivery.mjs:205 附件元数据 | 支持 attachments、mediaPaths、MediaPaths 元数据。跨轮附件通过，真实输入没验 |
 | 12 剪贴板图片 | desk.mjs:186 仅文字 | clipboard_image 保存 PNG，剪贴板只读。真机没验 |
-| 13 压缩和打包 | file-transfer.mjs:10 只检查大小 | 补保留原件的副本。没验 |
-| 14 转格式 | BrowserControl.js:290 只校验 accept | 补照片和 Office 副本。没验 |
-| 15 报名照 | 无。依据同 14 | 补像素、大小回读。没验 |
+| 13 压缩和打包 | file-transfer.mjs:10 只检查大小 | 已加 maxBytes、ZIP 和照片副本。desktop-files 6/6 通过，真转换待云端 |
+| 14 转格式 | BrowserControl.js:290 只校验 accept | file-copy.ps1 使用 WIC 和只读 Office，缺组件停下。没验 |
+| 15 报名照 | 无。依据同 14 | JPG 居中裁切并回读像素和大小。没验 |
 | 16 占用、云端、特殊名 | file-transfer.mjs:10 拦截链接、未完成和长路径 | 中文空格 emoji、零字节、50 MB 已过 52495187602。占用和 OneDrive 没验 |
 | 17 网络中断与刷新 | app-browser.mjs:1146 失败停止 | 补网站状态与防重试。没验 |
 | 18 扫码、验证 | app-browser.mjs:97 接管 | 同会话授权续用通过，登录真站没验 |

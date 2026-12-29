@@ -43,4 +43,11 @@ $send.Add_Click({
     else { Set-FixtureText $sent $pending.Text }
     Set-FixtureText $pending '空'
 })
+if($Mode -eq 'save'){
+    $window.Add_ContentRendered({
+        $picker=New-Object Microsoft.Win32.SaveFileDialog
+        $picker.AddExtension=$false
+        if($picker.ShowDialog($window)){[IO.File]::WriteAllText($picker.FileName,'saved')}
+    })
+}
 [void]$window.ShowDialog()

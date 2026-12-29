@@ -32,7 +32,7 @@ def call(hwnd, filename, op, recipient="", dialog=0, wrong=False):
     payload = dict(pid=win32process.GetWindowThreadProcessId(hwnd)[1]+int(wrong),
                    window_id=hwnd,window_title=win32gui.GetWindowText(hwnd),dialog_id=dialog,
                    recipient=recipient,operation=op,clipboard=False,files=[str(filename)],
-                   hashes=[hashlib.sha256(filename.read_bytes()).hexdigest()])
+                   hashes=[hashlib.sha256(filename.read_bytes() if filename.exists() else b"").hexdigest()])
     child = subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-STA","-ExecutionPolicy","Bypass",
                             "-File",str(HANDLER)],input=json.dumps(payload).encode(),capture_output=True,
                            timeout=42,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -74,6 +74,13 @@ def chat(app,mode,root,file):
     try:
         hwnd=until(lambda:win32gui.FindWindow(None,title))
         time.sleep(.6)
+        if mode=="save":
+            dialog=until(lambda:next((h for h in windows() if win32gui.GetClassName(h)=="#32770" and win32gui.GetWindow(h,4)==hwnd),None))
+            dest=root/"保存 副本.txt"
+            result=call(hwnd,dest,"save",dialog=dialog)
+            assert result["ok"] and dest.read_text()=="saved",result
+            print("PASS Save As")
+            return
         target="王同学" if mode=="wrong" else "赵小明"
         result=call(hwnd,file,"send",target)
         assert result["ok"]==(mode=="success"), (app,mode,result)
@@ -101,7 +108,34 @@ def desktop(site,root,received):
             print("FAIL",label,type(error).__name__,str(error).replace(str(root),"<tmp>")[:180])
             failures.append(label)
     check("Edge",lambda:edge(site,file,received))
+    check("save",lambda:chat("Office","save",root,file))
+    check("copies",lambda:copies(root,file))
     for app in ["WeChat","QQ"]:
         for mode in ["success","wrong","failure","duplicate","switch","login","large"]:
             check(app+" "+mode,lambda:chat(app,mode,root,file))
     assert not failures, failures
+
+
+def copies(root,file):
+    from PIL import Image
+    import zipfile
+    source=root/"证件.png"
+    Image.new("RGB",(640,480),(36,120,176)).save(source)
+    before=source.read_bytes()
+    for fmt,files in [("jpg",[source]),("zip",[source,file])]:
+        dest=root/("copy."+fmt)
+        payload=dict(files=[str(f) for f in files],format=fmt,output=str(dest),width=295,height=413,
+                     maxBytes=199999,hashes=[hashlib.sha256(f.read_bytes()).hexdigest() for f in files])
+        child=subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-STA","-ExecutionPolicy",
+                              "Bypass","-File",str(HANDLER.with_name("file-copy.ps1"))],
+                             input=json.dumps(payload).encode(),capture_output=True,timeout=25,
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+        assert child.returncode==0 and json.loads(child.stdout.decode("utf-8-sig"))["ok"], fmt
+        assert dest.stat().st_size<200000 and before==source.read_bytes()
+        if fmt=="jpg":
+            with Image.open(dest) as converted:
+                assert converted.size==(295,413) and converted.format=="JPEG"
+        else:
+            with zipfile.ZipFile(dest) as archive:
+                assert all(archive.read(f.name)==f.read_bytes() for f in files)
+        print("PASS verified copy",fmt)

@@ -197,6 +197,8 @@ async function resolveLocal(record,input,task,ctx,signal){
     if(item.sensitive&&!trustedAttachment(record,input,item))stop('敏感文件默认拒绝，请单独点名这一个文件并再次确认。');
     return {file:input,named:false};
   }
+  const byName=[...allowed].filter(f=>path.basename(f)===input);
+  if(byName.length===1)return {file:byName[0],named:false};
   for(const text of [...inputs].reverse()){
     if(!text)continue;
     const hits=candidateList(record,task,allowed,text);
@@ -248,7 +250,7 @@ export const transfers = {
     }
     stop('没有取得本次传文件确认，已停止。');
   },
-  async authorize(ctx,files,target,signal,{send=false}={}) {
+  async authorize(ctx,files,target,signal,{send=false,local=false}={}) {
     const record=this.source(ctx);
     if (!Array.isArray(files)||!files.length||files.length>100||new Set(files).size!==files.length) stop('请指定 1 到 100 个不重复的文件。');
     const task=record.transferTask;
@@ -266,18 +268,18 @@ export const transfers = {
     const sensitiveFile=items.some(i=>i.sensitive);
     if(new Set(items.map(i=>i.real)).size!==items.length)stop('同一个文件重复出现，请核对。');
     const changed=items.some(i=>task?.bindings.has(i.real)&&task.bindings.get(i.real)!==target+'|'+i.hash);
-    if (sensitiveFile || changed || (!this.trust.full && (send || !/(上传|传到|附件|发给|发送|提交|upload|attach|send)/i.test(record.transferText||'')))) {
+    if (sensitiveFile || !local && (changed || (!this.trust.full && (send || !/(上传|传到|附件|发给|发送|提交|upload|attach|send)/i.test(record.transferText||''))))) {
       await this.confirm(ctx,(sensitiveFile?'敏感文件，确认允许传给 ':'传给 ')+target+' · '+items.map(i=>i.name+' ('+i.size+' 字节)').join('、'),signal);
     }
     if (task?.revoked || this.source(ctx)!==record || task?.expires<=Date.now()) stop('会话已改变，请重新确认。');
     for (const item of items) if (await fingerprint(item,signal)!==item.hash) stop('文件已改变，请重新确认。');
     if(task?.revoked||this.source(ctx)!==record)stop('会话已改变，请重新确认。');
     signal?.throwIfAborted();
-    for(const i of items)task?.bindings.set(i.real,target+'|'+i.hash);
+    if(!local)for(const i of items)task?.bindings.set(i.real,target+'|'+i.hash);
     return items;
   }
 };
-export const fileFields={files:{type:'array',items:{type:'string'},minItems:1,maxItems:100},drop:{type:'boolean'}};
+export const fileFields={maxBytes:{type:'integer',minimum:1},files:{type:'array',items:{type:'string'},minItems:1,maxItems:100},drop:{type:'boolean'}};
 export const uploadGuide='下载用 download 加控件，保存到下载目录。不带控件查状态，cancelDownload:true 取消。只存不运行。Mac 下载用 Chromium。本机文件传网站用 upload，给 ref、name 或 selector 和 files 数组，填绝对路径、用户说的文件名或“最新下载的 PDF”等原话。重名让用户选编号。拖放区加 drop:true。可放入 batch。选中后先核对网页进度和附件，再提交。';
 
 const mime={txt:'text/plain',csv:'text/csv',pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',
@@ -293,6 +295,11 @@ export async function uploadRequest(ctx,p,request,options){
   if(!status.ok||!/^https?:\/\//i.test(page))stop('请先打开要上传的网站。');
   const origin=new URL(page).origin;
   const files=await transfers.authorize(ctx,p.files,origin,options.signal);
+  if(p.maxBytes!=null){
+    if(!Number.isSafeInteger(p.maxBytes)||p.maxBytes<1)stop('请提供正整数字节上限。');
+    const over=files.find(f=>f.size>p.maxBytes);
+    if(over)stop(over.name+' 为 '+over.size+' 字节，网站上限 '+p.maxBytes+' 字节。请先生成副本。');
+  }
   const items=files.map(({name,size})=>({name,size,type:mime[path.extname(name).slice(1).toLowerCase()]||'application/octet-stream'}));
   const reply=await request('upload',{ref,name,selector,drop,tabId,origin,items,files:files.map(f=>f.real),focus:false},options);
   if(!reply.ok)return reply;
