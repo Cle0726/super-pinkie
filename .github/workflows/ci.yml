@@ -290,6 +290,14 @@ jobs:
       - name: Check Python services
         shell: bash
         run: python -m py_compile services/process_io.py services/party/server.py services/roundtable/server.py services/tts/edge_tts_server.py proxy/ur-rewrite-proxy.py app/super_pinkie.py app/windows_desktop.py
+      - name: Upload Windows visual diff artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-visual-diff
+          path: tests/visual/diff-real
+          if-no-files-found: ignore
+          retention-days: 7
 
   cle-core-checks:
     name: C.le. 内核

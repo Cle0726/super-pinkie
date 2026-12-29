@@ -50,7 +50,13 @@ test('每个模式：实际聊天回复中的文件链接可打开，作品按�
           assert.ok((await link.boundingBox()).height < 40);
           await link.click();
           await page.locator('.pinkie-doc-preview').getByText(text,{exact:true}).first().waitFor();
-          await page.keyboard.press('Escape');
+          const closeTab = page.locator('.pinkie-tab.is-current .pinkie-tab-close');
+          if (await closeTab.count()) {
+            await closeTab.click();
+            await page.locator('html:not([data-work-active])').waitFor();
+          } else {
+            await page.keyboard.press('Escape');
+          }
         }
         await page.evaluate(()=>window.PinkieArtifacts.open());
         for (const file of files) await page.locator('.pinkie-art-grid').getByText(path.basename(file),{exact:true}).waitFor();
