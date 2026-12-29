@@ -125,6 +125,7 @@ def desktop(site,root,received):
     check("Edge",lambda:edge(site,file,received))
     check("save",lambda:chat("Office","save",root,file))
     check("copies",lambda:copies(root,file))
+    check("clipboard image",lambda:clipboard_image(root))
     for app in ["WeChat","QQ","DingTalk"]:
         check(app+" receive",lambda:chat(app,"receive",root,file))
     for app in ["DingTalk","Lark","WeCom","Telegram"]:
@@ -133,6 +134,32 @@ def desktop(site,root,received):
         for mode in ["success","wrong","failure","duplicate","switch","login","large"]:
             check(app+" "+mode,lambda:chat(app,mode,root,file))
     assert not failures, failures
+
+
+def clipboard_image(root):
+    import win32clipboard
+    from PIL import Image
+    from io import BytesIO
+    data=BytesIO()
+    Image.new("RGB",(4,3),(10,20,30)).save(data,format="BMP")
+    dib=data.getvalue()[14:]
+    win32clipboard.OpenClipboard()
+    try:
+        win32clipboard.EmptyClipboard()
+        win32clipboard.SetClipboardData(win32clipboard.CF_DIB,dib)
+    finally:
+        win32clipboard.CloseClipboard()
+    dest=root/"clipboard.png"
+    result=call(win32gui.GetDesktopWindow(),dest,"clipboard")
+    assert result["ok"],result
+    with Image.open(dest) as img:
+        assert img.format=="PNG" and img.size==(4,3)
+    win32clipboard.OpenClipboard()
+    try:
+        assert win32clipboard.GetClipboardData(win32clipboard.CF_DIB)==dib
+    finally:
+        win32clipboard.CloseClipboard()
+    print("PASS clipboard PNG unchanged")
 
 
 def copies(root,file):

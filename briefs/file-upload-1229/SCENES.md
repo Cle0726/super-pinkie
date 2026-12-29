@@ -12,11 +12,11 @@
 | 6 云盘文件夹 | BrowserControl.js:290 检查目录属性，未开放目录 | directory 核对整目录，遇同名冲突暂停。隔离测试 file-submit 通过，真站没验 |
 | 7 图片顺序、封面、视频 | 52495187602 多文件顺序已核 | 按 field、数量、顺序和进度核对。隔离测试 file-submit 通过，真站没验 |
 | 8 其他聊天软件 | FileDialog.cs:120 通用会话与 UIA | 已加四种同结构仿真。真客户端没验 |
-| 9 多人多文件 | desktop-files.mjs:46 按会话摘要去重 | desktop-files 隔离测试确认更换轮次不重复。真机没验 |
+| 9 多人多文件 | desktop-files.mjs:46 按会话摘要去重 | desktop-files 多人多文件隔离测试核实换人重新确认，跨轮不重复。真机没验 |
 | 10 模糊指代、多选 | file-transfer.mjs:137 本机候选 | probe2 29/29，另加 20 句通过。点选在测试替身通过，真卡没验 |
 | 11 拖入或粘贴到聊天 | file-delivery.mjs:205 附件元数据 | 支持 attachments、mediaPaths、MediaPaths 元数据。跨轮附件通过，真实输入没验 |
-| 12 剪贴板图片 | desk.mjs:186 仅文字 | clipboard_image 保存 PNG，剪贴板只读。真机没验 |
-| 13 压缩和打包 | file-transfer.mjs:10 只检查大小 | 已加 maxBytes、ZIP 和照片副本。desktop-files 6/6 通过，真转换待云端 |
+| 12 剪贴板图片 | desk.mjs:186 仅文字 | clipboard_image 保存 PNG，剪贴板只读，网页诱导拒绝。真机没验 |
+| 13 压缩和打包 | file-transfer.mjs:10 只检查大小 | 已加 maxBytes、ZIP 和照片副本。desktop-files 8/8 通过，真转换待云端 |
 | 14 转格式 | BrowserControl.js:290 只校验 accept | file-copy.ps1 使用 WIC 和只读 Office，缺组件停下。没验 |
 | 15 报名照 | 无。依据同 14 | JPG 居中裁切并回读像素和大小。没验 |
 | 16 占用、云端、特殊名 | file-transfer.mjs:10 拦截链接、未完成和长路径 | 中文空格 emoji、零字节、50 MB 已过 52495187602。占用和 OneDrive 没验 |

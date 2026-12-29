@@ -21,6 +21,8 @@ export function inspect(file) {
   if (/\.(part|partial|crdownload|download|tmp)$/i.test(file)) stop('文件还没下载完，请等下载完成。');
   try {
     const real=fs.realpathSync.native(file);
+    if (/\.(lnk|url|webloc|website|alias|scf)$/i.test(real)) stop('请选原文件，不能传快捷方式。');
+    if (/\.(part|partial|crdownload|download|tmp)$/i.test(real)) stop('文件还没下载完，请等下载完成。');
     if (fs.lstatSync(file).isSymbolicLink() || (sensitive(real)&&!sensitive(file))) stop('路径经过链接，请明确指定原文件。');
     const stat=fs.statSync(real,{bigint:true});
     if (!stat.isFile() || stat.nlink!==1n) stop('请选普通文件，不能传目录或硬链接。');
@@ -230,7 +232,10 @@ async function resolveLocal(record,input,task,ctx,signal){
 }
 
 export const transfers = {
-  userNamed(record,name){return (record.transferTask?.inputs||[safeText(record.transferText)]).some(s=>s.includes(name));},
+  userNamed(record,name){
+    if(typeof name!=='string'||!name.trim())return false;
+    return (record.transferTask?.inputs||[safeText(record.transferText)]).some(s=>mentioned(s,name));
+  },
   bind(delivery,manager,trust) {Object.assign(this,{delivery,manager,trust});},
   source(ctx) {
     const rec=this.delivery?.record({},ctx,true)?.record;

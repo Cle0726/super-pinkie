@@ -20,7 +20,7 @@ description: 在 Windows 用 computer 批量编辑演示文稿副本，或完成
 微信、QQ、钉钉接收附件用 save_attachment，给窗口、recipient、filename 和 folder。看不到另存为按钮请用户在对应附件旁打开保存框。禁止读聊天数据库。
 Windows 另存为用 computer_flow save_as。给窗口身份、dialog_id、filename 和可选 folder。同名保留两份。
 Windows 标准打开框用 computer_flow 的 choose_files。核对 pid、window_id、window_title 和 dialog_id。
-微信、QQ、钉钉、飞书、企业微信和 Telegram 发文件用 send_files。给窗口身份、recipient 全名和 files。仅找不到按钮且用户允许粘贴时用 clipboard:true。失败停下，不重放。
+多人逐个核对会话，记下每人的结果，中断后只做没发过的。微信、QQ、钉钉、飞书、企业微信和 Telegram 发文件用 send_files。给窗口身份、recipient 全名和 files。仅找不到按钮且用户允许粘贴时用 clipboard:true。失败停下，不重放。
 
 ## 演示文稿
 

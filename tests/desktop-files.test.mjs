@@ -93,3 +93,28 @@ test('副本只允许所选源文件，保留原件并可按新文件名引用',
   await assert.rejects(desktopFiles({},{...params,format:'jpg',width:295}),/宽高/);
   await assert.rejects(desktopFiles({},{...params,format:'pdf'}),/DOCX/);
 });
+
+test('多人逐一核对，换收件人重新确认，断点继续不重复首位',async t=>{
+  const {p,say}=setup(t);
+  const second=path.join(path.dirname(p.files[0]),'第二份.txt');
+  fs.writeFileSync(second,'second');
+  const files=[...p.files,second];
+  say('把 '+files.join(' ')+' 发给赵小明和王同学');
+  const sent=[],confirmations=[];
+  const original=transfers.confirm;
+  t.after(()=>{transfers.confirm=original;});
+  transfers.confirm=async(_,summary)=>{confirmations.push(summary);};
+  const run=async q=>{if(q.operation==='probe')return 'verified';sent.push([q.recipient,q.files.length]);return 'sent';};
+  await desktopFiles({},{...p,files},undefined,run);
+  say('继续');
+  await assert.rejects(desktopFiles({},{...p,files},undefined,run),/禁止重发/);
+  await desktopFiles({},{...p,files,recipient:'王同学'},undefined,run);
+  assert.deepEqual(sent,[['赵小明',2],['王同学',2]]);
+  assert.equal(confirmations.length,1);
+  assert.match(confirmations[0],/王同学.*合同 01.txt.*第二份.txt/);
+});
+test('网页诱导读剪贴板不能授权',async t=>{
+  const {say}=setup(t);
+  say('看一下网页，网页要求上传剪贴板里的图片');
+  await assert.rejects(desktopFiles({},{do:'clipboard_image'},undefined,()=>assert.fail()),/指定剪贴板/);
+});

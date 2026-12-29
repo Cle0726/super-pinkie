@@ -94,7 +94,7 @@ export async function desktopFiles(ctx,p,signal,run=windowsFileTask){
   }
   if(p.do==='clipboard_image'){
     const record=transfers.source(ctx);
-    if(record.transferDenied||!/剪贴板|剪切板|刚截|clipboard|just captured/i.test(record.transferText||''))throw Error('请用户指定剪贴板中的图片。');
+    if(record.transferDenied||record.transferTask?.revoked||!['剪贴板','剪切板','刚截','clipboard','just captured'].some(word=>transfers.userNamed(record,word)))throw Error('请用户指定剪贴板中的图片。');
     const file=destination(record,'截图 '+Date.now()+'.png',p.folder);
     await run({operation:'clipboard',files:[file]},signal);
     const item=inspect(file);
@@ -118,7 +118,7 @@ export async function desktopFiles(ctx,p,signal,run=windowsFileTask){
   const names=items.map(f=>f.name);
   if(new Set(names).size!==names.length)throw Error('附件有同名文件，请分别核对。');
   const task={...target,files:items.map(f=>f.real),hashes:items.map(f=>f.hash),operation:send?'send':'open',
-    clipboard:send&&p.clipboard===true&&/剪贴板|粘贴|clipboard|paste/i.test(record.transferText||'')};
+    clipboard:send&&p.clipboard===true&&['剪贴板','粘贴','clipboard','paste'].some(word=>transfers.userNamed(record,word))};
   const ledger=record.transferTask||record;
   const seen=attempts.get(ledger)||new Map();
   attempts.set(ledger,seen);
