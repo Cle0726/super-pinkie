@@ -170,6 +170,13 @@ public sealed class FileDialogTask {
         }
     }
     public string Run(){
+        if(operation=="clipboard"){
+            Require(Clipboard.ContainsImage(),"剪贴板中没有可用图片。");
+            using(var bitmap=Clipboard.GetImage())
+            using(var stream=new FileStream(files[0],FileMode.CreateNew,FileAccess.Write))
+                bitmap.Save(stream,System.Drawing.Imaging.ImageFormat.Png);
+            return "saved";
+        }
         Root();
         if(operation=="open"||operation=="save"){
             Choose(operation=="save");

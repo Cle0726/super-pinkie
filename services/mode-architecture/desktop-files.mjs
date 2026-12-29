@@ -8,10 +8,10 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {transfers,fileFields} from './file-transfer.mjs';
 
-export const fileOps=['choose_files','send_files','save_as'];
+export const fileOps=['choose_files','send_files','save_as','clipboard_image'];
 export const desktopFields={filename:{type:'string'},folder:{type:'string'},files:fileFields.files,pid:{type:'integer'},window_id:{type:'integer'},
   dialog_id:{type:'integer'},window_title:{type:'string'},recipient:{type:'string'},clipboard:{type:'boolean'}};
-export const desktopGuide='另存为用 do=save_as，给窗口身份、dialog_id、filename、folder（默认下载目录）。传本机文件用 computer_flow。先用 computer list_windows 核对窗口编号和进程。do=choose_files 需目标 pid、window_id、window_title、dialog_id 和 files 绝对路径。微信、QQ 等用 do=send_files，给当前窗口 pid、window_id、window_title、recipient 会话全名、files。仅没有按钮且已授权时加 clipboard:true。结果不明禁止重发。';
+export const desktopGuide='用户指定的剪贴板图片先用 do=clipboard_image 存为 PNG。另存为用 do=save_as，给窗口身份、dialog_id、filename、folder（默认下载目录）。传本机文件用 computer_flow。先用 computer list_windows 核对窗口编号和进程。do=choose_files 需目标 pid、window_id、window_title、dialog_id 和 files 绝对路径。微信、QQ 等用 do=send_files，给当前窗口 pid、window_id、window_title、recipient 会话全名、files。仅没有按钮且已授权时加 clipboard:true。结果不明禁止重发。';
 export function windowsFileTask(input,signal) {
   return new Promise((resolve,reject)=>{
     const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','Bypass','-File',
@@ -71,6 +71,15 @@ async function saveAs(record,p,target,signal,run){
   throw Error('保存窗口已关闭，尚未核实文件，请检查目标目录，不要重复保存。');
 }
 export async function desktopFiles(ctx,p,signal,run=windowsFileTask){
+  if(p.do==='clipboard_image'){
+    const record=transfers.source(ctx);
+    if(record.transferDenied||!/剪贴板|剪切板|刚截|clipboard|just captured/i.test(record.transferText||''))throw Error('请用户指定剪贴板中的图片。');
+    const file=destination(record,'截图 '+Date.now()+'.png',p.folder);
+    await run({operation:'clipboard',files:[file]},signal);
+    const item=inspect(file);
+    record.paths.add(file);
+    return {ok:true,name:item.name,size:item.size,notice:'已保存 PNG 副本，剪贴板未改变。'};
+  }
   const send=p.do==='send_files';
   const {pid,window_id,window_title}=p;
   if(!validId(pid)||!validId(window_id)||!label(window_title)||(!send&&!validId(p.dialog_id)))

@@ -66,3 +66,15 @@ test('另存为自动加序号且不覆盖，不允许越界文件名',async t=>
   assert.equal(fs.readFileSync(p.files[0],'utf8'),'private content');
   await assert.rejects(desktopFiles({},{...params,filename:'../other'},undefined,()=>{}),/文件名/);
 });
+
+test('剪贴板图片必须由用户要求，只读保存成新文件',async t=>{
+  const {say}=setup(t);
+  const params={do:'clipboard_image'};
+  await assert.rejects(desktopFiles({},params,null,()=>assert.fail()),/指定剪贴板/);
+  say('把剪贴板里的图传上去');
+  const result=await desktopFiles({},params,null,q=>{
+    assert.equal(q.operation,'clipboard');fs.writeFileSync(q.files[0],'new',{flag:'wx'});
+  });
+  assert.match(result.name,/\.png$/);
+  assert.equal(result.size,3);
+});

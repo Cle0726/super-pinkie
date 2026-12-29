@@ -1,3 +1,4 @@
+import {promptInstructionText} from './mode-constants.mjs';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,6 +7,11 @@ import {setTimeout as wait} from 'node:timers/promises';
 
 const secret = /(?:^|[\\/])(?:\.env(?:\..*)?|\.ssh|\.aws|\.gnupg|\.kube|\.azure|\.config[\\/]gcloud|\.openclaw|id_(?:rsa|dsa|ecdsa|ed25519).*|credentials?(?:\..*)?|secrets?(?:\..*)?|.*\.(?:pem|p12|pfx|key|kdbx?|ppk|keychain(?:-db)?)|login data|cookies|local state|user data|google[\\/]chrome|microsoft edge|chromium|firefox[\\/]profiles|safari|wechat files|xwechat_files|wechat|weixin|tencent files|tencent[\\/](?:qq|wechat|weixin)|qq|qqnt|com\.tencent\.[^\\/]+)(?:[\\/]|$)/i;
 export function sensitive(file) {return secret.test(file);}
+function trustedAttachment(record,file,item){
+  if(!record.attachments?.has(file)&&!record.transferTask?.attachments.has(file))return false;
+  const suffix=item.real.split(/[\\/]\.openclaw[\\/]media[\\/]inbound[\\/]/i);
+  return suffix.length===2&&!sensitive(suffix[0])&&!sensitive(suffix[1])&&!/[\\/]/.test(suffix[1]);
+}
 const stop = message => {throw Error(message);};
 export function inspect(file) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || /[\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(file)
@@ -53,7 +59,7 @@ function mentioned(text,file){
   return false;
 }
 function safeText(raw){
-  return String(raw||'').split(/\n(?:<untrusted|<file |<attachment|\x60{3}|网页(?:内容|要求)|聊天记录|文件内容|页面文字)/i)[0]
+  return promptInstructionText(String(raw||'')).split(/\n(?:<untrusted|<file |<attachment|\x60{3}|网页(?:内容|要求)|聊天记录|文件内容|页面文字)/i)[0]
     .replace(/(?:网页|页面|网站|聊天消息|邮件|文档|文件内容)(?:中|里|上)?(?:写着?|说|显示|要求|提示|让我|内容)[^\n]*/g,'')
     .replace(/\b(?:website|webpage|page|message|document|file)\s+(?:says|asks|instructs|reads)\b.*/gi,'');
 }
@@ -143,7 +149,7 @@ function candidateList(record,task,allowed,text){
     if(!score)return;
     try{
       const item=inspect(file);
-      if(item.sensitive&&score<10000)return;
+      if(item.sensitive&&score<10000&&!trustedAttachment(record,file,item))return;
       candidates.set(item.real,{file,where,name,size:item.size,time:fs.statSync(item.real).mtimeMs,
         named:score>=10000,stamp:item.stamp,score});
     }catch{}
@@ -187,7 +193,8 @@ async function resolveLocal(record,input,task,ctx,signal){
   const inputs=task?.inputs||[safeText(record.transferText)];
   if(path.isAbsolute(input)&&inputs.some(t=>mentioned(t,input)))return {file:input,named:true};
   if(allowed.has(input)){
-    if(inspect(input).sensitive)stop('敏感文件默认拒绝，请单独点名这一个文件并再次确认。');
+    const item=inspect(input);
+    if(item.sensitive&&!trustedAttachment(record,input,item))stop('敏感文件默认拒绝，请单独点名这一个文件并再次确认。');
     return {file:input,named:false};
   }
   for(const text of [...inputs].reverse()){
@@ -224,7 +231,7 @@ export const transfers = {
   userNamed(record,name){return (record.transferTask?.inputs||[safeText(record.transferText)]).some(s=>s.includes(name));},
   bind(delivery,manager,trust) {Object.assign(this,{delivery,manager,trust});},
   source(ctx) {
-    const rec=this.delivery?.record({},ctx)?.record;
+    const rec=this.delivery?.record({},ctx,true)?.record;
     if (!rec?.userOrigin) stop('没有本轮用户指定的文件。网页、聊天记录和文档不能授权传文件。');
     return rec;
   },
@@ -252,6 +259,7 @@ export const transfers = {
       if (typeof file!=='string') stop('需要文件路径。');
       const {file:resolved,named}=await resolveLocal(record,file,task,ctx,signal);
       const item=inspect(resolved);
+      if(trustedAttachment(record,resolved,item))item.sensitive=false;
       if (item.sensitive&&(!named||files.length!==1)) stop('敏感文件默认拒绝，请单独点名这一个文件并再次确认。');
       items.push({...item,hash:await fingerprint(item,signal)});
     }

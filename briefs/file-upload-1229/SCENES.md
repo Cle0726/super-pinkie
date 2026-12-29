@@ -14,8 +14,8 @@
 | 8 其他聊天软件 | FileDialog.cs:120 通用会话与 UIA | 补仿真覆盖。真客户端没验 |
 | 9 多人多文件 | desktop-files.mjs:46 按会话摘要去重 | 补中断恢复测试。没验 |
 | 10 模糊指代、多选 | file-transfer.mjs:137 本机候选 | probe2 29/29，另加 20 句通过。点选在测试替身通过，真卡没验 |
-| 11 拖入或粘贴到聊天 | file-delivery.mjs:205 附件元数据 | 跨轮附件通过。真实输入没验 |
-| 12 剪贴板图片 | desk.mjs:186 仅文字 | 补存副本。没验 |
+| 11 拖入或粘贴到聊天 | file-delivery.mjs:205 附件元数据 | 支持 attachments、mediaPaths、MediaPaths 元数据。跨轮附件通过，真实输入没验 |
+| 12 剪贴板图片 | desk.mjs:186 仅文字 | clipboard_image 保存 PNG，剪贴板只读。真机没验 |
 | 13 压缩和打包 | file-transfer.mjs:10 只检查大小 | 补保留原件的副本。没验 |
 | 14 转格式 | BrowserControl.js:290 只校验 accept | 补照片和 Office 副本。没验 |
 | 15 报名照 | 无。依据同 14 | 补像素、大小回读。没验 |

@@ -187,11 +187,12 @@ export class FileDeliveryTracker {
     const control = INTERNAL_CONTROL.test(String(event.prompt ?? event.content ?? ''));
     const agent = String(bound.ctx.agentId || /^agent:([^:]+):/.exec(key)?.[1] || '');
     const automatic = Boolean(ctx.jobId || event.jobId || (ctx.trigger && !['user', 'manual'].includes(ctx.trigger)));
-    const userOrigin = MODES.has(agent) && !INTERNAL_SESSION.test(key) && !automatic && !control;
+    const transferOnly = agent==='unrestricted';
+    const userOrigin = (MODES.has(agent)||transferOnly) && !INTERNAL_SESSION.test(key) && !automatic && !control;
     if (!record || record.generation !== bound.generation || record.startedAt !== turn.startedAt) {
       this.clear(key,true);
       record = {sessionKey: key, sessionId: String(ctx.sessionId || event.sessionId || ''), startedAt: turn.startedAt, generation: bound.generation,
-        userOrigin, paths: new Set(), runIds: new Set(), allowedRuns: new Set(), continuations: new Set()};
+        userOrigin, transferOnly, paths: new Set(), runIds: new Set(), allowedRuns: new Set(), continuations: new Set()};
       this.active.set(key, record);
     }
     if(userOrigin && event.provenance?.kind!=='inter_session' && cancelled(event.content ?? event.body ?? event.prompt)){
@@ -205,10 +206,11 @@ export class FileDeliveryTracker {
     if (userOrigin && record.userOrigin && !record.transferText && event.provenance?.kind !== 'inter_session') {
       const raw=event.content ?? event.body ?? event.prompt;
       const text=typeof raw==='string'?raw.trim():'';
-      if (text) {
+      if (text || event.attachments?.length || event.mediaPaths?.length || event.MediaPaths?.length) {
         record.transferText=text;
         record.attachments=new Set([...(Array.isArray(event.attachments)?event.attachments:[]),
-          ...(Array.isArray(event.mediaPaths)?event.mediaPaths:[])].map(a=>typeof a==='string'?a:a?.path).filter(Boolean));
+          ...(Array.isArray(event.mediaPaths)?event.mediaPaths:[]),...(Array.isArray(event.MediaPaths)?event.MediaPaths:[])]
+          .map(a=>typeof a==='string'?a:a?.path||a?.filePath).filter(s=>typeof s==='string'&&path.isAbsolute(s)));
         rememberTransfer(this.transferTasks,record,bound.ctx.workspaceDir);
       }
     }
@@ -222,19 +224,19 @@ export class FileDeliveryTracker {
     else if (automatic || control || !MODES.has(agent)) record.allowedRuns.delete(runId);
   }
 
-  record(event = {}, ctx = {}) {
+  record(event = {}, ctx = {}, transfer = false) {
     const bound = this.binding(event, ctx);
     if (!bound?.turn) return null;
     const record = this.active.get(bound.sessionKey);
     const runId = String(ctx.runId || event.runId || event.message?.runId || bound.turn.runId || '');
-    if (!record?.userOrigin || record.generation !== bound.generation || record.startedAt !== bound.turn.startedAt || !runId || !record.allowedRuns.has(runId)) return null;
+    if ((!transfer&&record?.transferOnly)||!record?.userOrigin || record.generation !== bound.generation || record.startedAt !== bound.turn.startedAt || !runId || !record.allowedRuns.has(runId)) return null;
     if (record.sessionId && [ctx.sessionId, event.sessionId].some(value => value && value !== record.sessionId)) return null;
     if ((ctx.jobId || event.jobId || (ctx.trigger && !['user', 'manual'].includes(ctx.trigger))) && !record.continuations.has(runId)) return null;
     return {record, bound, runId};
   }
 
   afterTool(event = {}, ctx = {}) {
-    const current = this.record(event, ctx);
+    const current = this.record(event, ctx, true);
     if (!current) return;
     const {record, bound} = current;
     const latest = this.supervisor.integrity?.runs.get(bound.sessionKey)?.tools?.at(-1);
