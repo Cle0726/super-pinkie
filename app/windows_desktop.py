@@ -1119,6 +1119,9 @@ def run_desktop(resource_root, prepare, update_health_token=None):
         (state_root() / "guard" / "pending-alert.json").unlink(missing_ok=True)
         title, body, is_critical, _ = format_guard_alert(blocked_payload(error))
         show_guard_dialog(title, body, is_critical)
+        leave = threading.Timer(20, os._exit, (3,))  # 哪一步收尾卡住也要退出
+        leave.daemon = True
+        leave.start()
         enforce_guard_exit()
 
     package = startup_check(block, lambda message: append_log("guard", message))

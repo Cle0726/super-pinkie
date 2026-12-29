@@ -309,6 +309,7 @@ jobs:
         with:
           name: windows-onedir
           path: dist/超級碧琪
+          include-hidden-files: true
           retention-days: 3
       - name: Keep the candidate portable zip
         uses: actions/upload-artifact@v4

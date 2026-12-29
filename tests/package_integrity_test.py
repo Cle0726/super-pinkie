@@ -77,7 +77,7 @@ class PackageIntegrityTest(unittest.TestCase):
         path.write_bytes(data)  # 大小不变，只能靠哈希发现
 
     def test_untouched_package_and_things_the_user_leaves_beside_it_open(self):
-        for rel in ("我的笔记.txt", "tool.exe", "_internal/Thumbs.db", "_internal/services/tts/__pycache__/server.cpython-312.pyc",
+        for rel in ("我的笔记.txt", "tool.exe", "_internal/personas/.gitignore", "_internal/Thumbs.db", "_internal/services/tts/__pycache__/server.cpython-312.pyc",
                     "_internal/guard-manifest.json"):
             path = self.package / rel
             path.parent.mkdir(exist_ok=True)
