@@ -45,13 +45,16 @@ export const LIGHTWEIGHT_VISION_CHAIN = Object.freeze([
   'hy4-flash',
   'deepseek-v4.1-flash',
   'glm-5.3-flash',
+  'agnes-3.0-flash',
+  'kado',
   'mistral-medium',
   'subq-savant-1.5',
   'flash',
   'qwen3.8-flash',
   'qwen3.7-flash',
+  'kimi-k3.2-flash',
+  'minimax-m3',
   'muse-ember-1.1',
-  'spark-x2.6',
 ]);
 
 // 手机端 / 日常轻量入口虚拟别名（映射到 LIGHTWEIGHT_SAFETY_CHAIN 首选与全链兜底）
@@ -313,7 +316,39 @@ const CONTEXT_OVERFLOW_RE = /context_length_exceeded|maximum context length|cont
 
 // 上游纯文本模型拒收图片报错特征：带图请求命中时绝不直接甩 400 给用户，也不冷却该模型的纯文本对话，
 // 仅记录该模型暂不能看图（visionBlind），把本轮带图请求无缝切到已验证能看图的同级免费/可用模型。
-const VISION_UNSUPPORTED_RE = /image_url|input_image|supports?\s+(?:image|vision|multi-?modal)|image\s+input|does\s+not\s+support\s+(?:image|vision|multi-?modal|this\s+(?:input|content))|multi-?modal\s+content|unsupported\s+(?:content|media|image|part)|vision\s+(?:is\s+)?not\s+supported|not\s+(?:a\s+)?vision|cannot\s+(?:read|process|accept)\s+image|expected\s+(?:a\s+)?string.*(?:array|list)|不支持(?:图片|图像|视觉|多模态)/i;
+const VISION_UNSUPPORTED_RE = /image_url|input_image|supports?\s+(?:image|vision|multi-?modal)|image\s+input|does\s+not\s+support\s+(?:image|vision|multi-?modal|this\s+(?:input|content))|multi-?modal\s+content|unsupported\s+(?:content|media|image|part)|unsupported_content|vision\s+(?:is\s+)?not\s+supported|not\s+(?:a\s+)?vision|cannot\s+(?:read|process|accept)\s+image|only\s+text|takes?\s+text\s+only|text\s+input\s+only|allowed\s+values:\s*\[\s*['"]text['"]\s*\]|取值范围\s*\[\s*['"]text['"]\s*\]|expected\s+(?:a\s+)?string.*(?:array|list)|不支持(?:图片|图像|视觉|多模态)/i;
+
+// 上游实测不支持看图（报 400 或静默丢弃 image_url 并乱猜/回复“看不到图”）的小模型名单：
+// 纯文字对话照常直连原模型；仅当用户发图（hasImages=true）时 0ms 无感切去可看图轻量模型，避免白撞 400 或假装没看到图。
+const KNOWN_VISION_BLIND = new Set([
+  'deepseek-v4-flash',
+  'deepseek-v4-flash-0731',
+  'auto-lite',
+  'auto-fast',
+  'raon-1-mini',
+  'typhoon-v2.5-30b-a3b-instruct',
+  'nemotron-3.5-lightning',
+  'glm-4.5-flash',
+  'glm-4.7-flash',
+  'glm-4.7-flash:free',
+  'omni-cohere',
+  'omni-glm-flash',
+  'beam-contributor',
+  'qwen2.5-1.5b-instruct',
+  'qwen3-32b',
+  'gpt-oss-20b',
+  'gpt-oss-20b:free',
+  'lfm-3-1.7b',
+  'agent_brain',
+  'spark-x2.6',
+  'ling-3.1-flash',
+  'mimo-v2.6-flash',
+  '@cf/zai-org/glm-4.7-flash',
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  '@cf/qwen/qwen3-30b-a3b-fp8',
+  '@cf/moonshotai/kimi-k2.5',
+  '@cf/openai/gpt-oss-120b',
+]);
 
 // 检测 OpenAI /v1/chat/completions、/v1/responses 与 Anthropic /v1/messages 请求体中是否带图片
 export function requestHasImages(bodyObj) {
@@ -447,9 +482,16 @@ export function isClientAuthOrTierRejection(status, bodyText) {
 
 export function classifyAttemptFailure(status, bodyText, {hasImages = false} = {}) {
   const errRaw = parseErrorJson(bodyText);
+  const typeRaw = String(errRaw?.type || '').toLowerCase();
+  const codeRaw = String(errRaw?.code || '').toLowerCase();
   const msgRaw = String(errRaw?.message || bodyText || '');
-  // 带图请求被上游纯文本模型拒收（400/415/422/500）：走看图无缝救援，绝不直接甩 400 给用户
-  if (hasImages && (status === 400 || status === 415 || status === 422 || status === 500) && VISION_UNSUPPORTED_RE.test(msgRaw)) {
+  // 带图请求被上游纯文本模型拒收（400/415/422/500）：各上游报错五花八门（Only text content / allowed values: ['text'] /
+  // AI_APICallError / bad_response_status_code / openai_error 等），只要不是中转自身鉴权/权限错误（new_api_error/one_api_error）
+  // 也不是上下文超长，400/415/422 一律按看图不支持救援，无缝切到已验证可看图备模，不冷却原模型纯文本对话。
+  const isRelayOwnError = typeRaw === 'new_api_error' || typeRaw === 'one_api_error';
+  const isCtxOverflow = codeRaw === 'context_length_exceeded' || CONTEXT_OVERFLOW_RE.test(msgRaw);
+  if (hasImages && !isRelayOwnError && !isCtxOverflow &&
+      (status === 400 || status === 415 || status === 422 || (status === 500 && VISION_UNSUPPORTED_RE.test(msgRaw)))) {
     return {retryable: true, visionUnsupported: true, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
   }
   const reject = isClientAuthOrTierRejection(status, bodyText);
@@ -473,6 +515,11 @@ function tokenScopeOf(headers) {
   const raw = String(headers?.authorization || headers?.['x-api-key'] || '').trim();
   if (!raw) return 'anon';
   return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 12);
+}
+
+function safeHeaderVal(v) {
+  const s = String(v || '');
+  return /[^\x20-\x7e]/.test(s) ? encodeURIComponent(s) : s;
 }
 
 function forwardHeaders(reqHeaders) {
@@ -715,6 +762,7 @@ export function createModelRouter({
   }
   const isVisionBlind = model => {
     const k = String(model || '').toLowerCase();
+    if (KNOWN_VISION_BLIND.has(k)) return true;
     const until = visionBlind.get(k);
     if (!until) return false;
     if (until <= now()) { visionBlind.delete(k); return false; }
@@ -1104,9 +1152,9 @@ export function createModelRouter({
           'Content-Type': attempt.contentType,
           'Cache-Control': 'no-store',
           'Access-Control-Allow-Origin': '*',
-          'X-Pinkie-Requested-Model': requestedModel,
-          'X-Pinkie-Served-Model': candidate,
-          ...(didFailover ? {'X-Pinkie-Failover': '1', 'X-Pinkie-Degraded-Chain': triedChain.join('->')} : {}),
+          'X-Pinkie-Requested-Model': safeHeaderVal(requestedModel),
+          'X-Pinkie-Served-Model': safeHeaderVal(candidate),
+          ...(didFailover ? {'X-Pinkie-Failover': '1', 'X-Pinkie-Degraded-Chain': safeHeaderVal(triedChain.join('->'))} : {}),
           ...(attempt.modelPromptApplied ? {'X-Pinkie-Model-Prompt': '1'} : {}),
         };
         if (attempt.stream) {
@@ -1215,7 +1263,7 @@ export function createModelRouter({
     res.writeHead(lastFail?.status || 504, {
       'Content-Type': lastFail?.contentType || 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
-      'X-Pinkie-Requested-Model': requestedModel,
+      'X-Pinkie-Requested-Model': safeHeaderVal(requestedModel),
     });
     res.end(lastFail?.body || JSON.stringify({error: {message: `模型 ${requestedModel} 及其备用路由均暂不可用。`, type: 'router_exhausted'}}));
   }

@@ -1260,7 +1260,7 @@ test('model-router: image request on text-only small model seamlessly rescues to
     const hasImg = Array.isArray(body.messages?.[0]?.content) && body.messages[0].content.some(p => p?.type === 'image_url');
     seen.push({model: body.model, hasImg});
 
-    if (body.model === 'deepseek-v4-flash') {
+    if (body.model === 'text-only-flash') {
       if (hasImg) {
         res.writeHead(400, {'Content-Type': 'application/json'});
         res.end(JSON.stringify({error: {message: 'Multimodal content type "image_url" is not yet supported'}}));
@@ -1270,7 +1270,17 @@ test('model-router: image request on text-only small model seamlessly rescues to
       res.end(JSON.stringify({id: 'cmpl-txt', choices: [{message: {role: 'assistant', content: 'TEXT_OK'}}]}));
       return;
     }
-    if (body.model === 'hy4-flash') {
+    if (body.model === 'cf-generic-flash') {
+      res.writeHead(400, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {message: 'openai_error', type: 'bad_response_status_code', code: 'bad_response_status_code'}}));
+      return;
+    }
+    if (body.model === 'glm-text-only-flash') {
+      res.writeHead(400, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {message: "messages.content.type 参数非法，取值范围 ['text']", type: 'upstream_error', code: '1210'}}));
+      return;
+    }
+    if (body.model === '豆包' || body.model === 'hy4-flash') {
       res.writeHead(200, {'Content-Type': 'application/json'});
       res.end(JSON.stringify({id: 'cmpl-vis', choices: [{message: {role: 'assistant', content: 'VISION_RED'}}]}));
       return;
@@ -1289,18 +1299,18 @@ test('model-router: image request on text-only small model seamlessly rescues to
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
   const port = app.server.address().port;
 
-  const imgReq = {
-    model: 'deepseek-v4-flash',
+  const imgReqFor = model => ({
+    model,
     stream: false,
     messages: [{role: 'user', content: [{type: 'text', text: 'what color?'}, {type: 'image_url', image_url: {url: 'data:image/png;base64,AAAA'}}]}],
-  };
+  });
 
   try {
     // 1. 首次带图发给纯文本小模型 -> 自动救援到 hy4-flash，绝不直接甩 400
     const r1 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: 'POST',
       headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
-      body: JSON.stringify(imgReq),
+      body: JSON.stringify(imgReqFor('text-only-flash')),
     });
     assert.equal(r1.status, 200);
     assert.equal(r1.headers.get('x-pinkie-served-model'), 'hy4-flash');
@@ -1308,27 +1318,67 @@ test('model-router: image request on text-only small model seamlessly rescues to
     assert.equal((await r1.json()).choices[0].message.content, 'VISION_RED');
     assert.equal(router.listState().cooldowns.length, 0, 'vision-blind small model must NOT be cooled down for text');
 
-    // 2. 第二次带图请求 -> 0ms 跳过已知 visionBlind 的 deepseek-v4-flash，直接走 hy4-flash
+    // 2. 第二次带图请求 -> 0ms 跳过已知 visionBlind 的 text-only-flash，直接走 hy4-flash
     seen.length = 0;
     const r2 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: 'POST',
       headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
-      body: JSON.stringify(imgReq),
+      body: JSON.stringify(imgReqFor('text-only-flash')),
     });
     assert.equal(r2.status, 200);
     assert.deepEqual(seen, [{model: 'hy4-flash', hasImg: true}]);
 
-    // 3. 纯文本请求照常直达原模型 deepseek-v4-flash，零影响
+    // 3. 通用上游 400 (bad_response_status_code / openai_error / 智谱 1210 取值范围 ['text']) 同样无缝看图救援
+    seen.length = 0;
+    const rCf = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
+      body: JSON.stringify(imgReqFor('cf-generic-flash')),
+    });
+    assert.equal(rCf.status, 200);
+    assert.equal(rCf.headers.get('x-pinkie-served-model'), 'hy4-flash');
+
+    seen.length = 0;
+    const rGlm = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
+      body: JSON.stringify(imgReqFor('glm-text-only-flash')),
+    });
+    assert.equal(rGlm.status, 200);
+    assert.equal(rGlm.headers.get('x-pinkie-served-model'), 'hy4-flash');
+
+    // 4. 已知静默丢图小模型 (qwen3-32b) 带图时 0ms 跳过自身，绝不把图发给 qwen3-32b
+    seen.length = 0;
+    const rKnown = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
+      body: JSON.stringify(imgReqFor('qwen3-32b')),
+    });
+    assert.equal(rKnown.status, 200);
+    assert.equal(rKnown.headers.get('x-pinkie-served-model'), 'hy4-flash');
+    assert.ok(!seen.some(s => s.model === 'qwen3-32b'), 'KNOWN_VISION_BLIND model must be skipped in 0ms on image turn');
+
+    // 5. 中文模型名（如 豆包）写入自定义响应头时不触发 ERR_INVALID_CHAR 500
+    seen.length = 0;
+    const rZh = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
+      body: JSON.stringify(imgReqFor('豆包')),
+    });
+    assert.equal(rZh.status, 200);
+    assert.equal(decodeURIComponent(rZh.headers.get('x-pinkie-requested-model') || ''), '豆包');
+
+    // 6. 纯文本请求照常直达原模型 text-only-flash，零影响
     seen.length = 0;
     const r3 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: 'POST',
       headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
-      body: JSON.stringify({model: 'deepseek-v4-flash', stream: false, messages: [{role: 'user', content: 'hi'}]}),
+      body: JSON.stringify({model: 'text-only-flash', stream: false, messages: [{role: 'user', content: 'hi'}]}),
     });
     assert.equal(r3.status, 200);
-    assert.equal(r3.headers.get('x-pinkie-served-model'), 'deepseek-v4-flash');
+    assert.equal(r3.headers.get('x-pinkie-served-model'), 'text-only-flash');
     assert.equal((await r3.json()).choices[0].message.content, 'TEXT_OK');
-    assert.deepEqual(seen, [{model: 'deepseek-v4-flash', hasImg: false}]);
+    assert.deepEqual(seen, [{model: 'text-only-flash', hasImg: false}]);
   } finally {
     await app.close();
     await new Promise(r => mockUpstream.close(r));
