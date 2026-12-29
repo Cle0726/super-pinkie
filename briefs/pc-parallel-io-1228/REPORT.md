@@ -34,7 +34,7 @@
 
 ## 复核与未覆盖
 
-[本轮汇总](evidence/52493323709/summary.json) 与同目录 30 份 `round-*.json`、桌面探针及 191 张 PNG 同源。每个网页引擎每轮整页前后各一张，原生按动作保存前后图，另有用户桌面截图。仓库根目录运行 `python -B tools/pc-parallel/verify.py briefs/pc-parallel-io-1228/evidence/52493323709` 可离线重算六组，隐藏桌面另看 `desktop.json`、`hidden.json`。上层目录的旧 edit、transform、desktop 与 diagnostics 仅为历史对照，不混入本轮统计。52489578831 回读合格但网页服务退出超时，修复连接清理后才得到本轮全绿。
+[本轮汇总](evidence/52493323709/summary.json) 与同目录 30 份 `round-*.json`、桌面探针与 [191 张 PNG（Actions 产物 io-results）](https://github.com/Cle0726/super-pinkie/actions/runs/52493323709/artifacts/18132758402) 同源。每个网页引擎每轮整页前后各一张，原生按动作保存前后图，另有用户桌面截图。仓库仅保留 JSON 和文字，截图随产物到期清理。下载并解压该产物到临时目录后，仓库根目录运行 `python -B tools/pc-parallel/verify.py <解压目录>` 可离线重算六组，隐藏桌面另看 `desktop.json`、`hidden.json`。上层目录的旧 edit、transform、desktop 与 diagnostics 仅为历史对照，不混入本轮统计。52489578831 回读合格但网页服务退出超时，修复连接清理后才得到本轮全绿。
 
 本机仅隔离回归：[Node](node.txt) 20 个测试文件，164 过、1 项 Unix 套接字平台跳过（含健康棘轮、pc-duet-release、pc-hard 和本批）；[Python](python.txt) 108 过。无新增生产文件，已有安装清单继续覆盖执行器；两端运行时检查防止漏带执行器或带入验收脚本。
 
