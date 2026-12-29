@@ -56,6 +56,8 @@ def source_problems():
     for module in ("file-transfer.mjs", "file-dialog.ps1", "FileDialog.cs", "desktop-files.mjs",):
         if module not in listed:
             problems.append(f"missing transfer module: {module}")
+    if not (ROOT / "app/inapp_browser_download.py").is_file():
+        problems.append("missing download handler")
     if not (ROOT / "app/inapp_browser_upload.py").is_file():
         problems.append("missing WebView2 upload handler")
     for name in sorted(plugin_imports()):

@@ -1,7 +1,9 @@
 // Private stdin/stdout transport. Only the native launcher may issue human input.
 import {createRequire} from 'node:module';
 import {homedir} from 'node:os';
-import {join} from 'node:path';
+import {join,parse,basename} from 'node:path';
+import {copyFile,stat} from 'node:fs/promises';
+import {constants} from 'node:fs';
 import {mkdirSync, readFileSync, mkdtempSync, writeFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {createInterface} from 'node:readline';
@@ -23,7 +25,7 @@ async function context() {
     const promise = (async()=>{
       const ctx = await chromium.launchPersistentContext(profile,{
         ...(process.platform==='win32' && Number(process.argv[4]) ? {proxy:{server:'http://127.0.0.1:'+Number(process.argv[4]),bypass:'localhost,127.0.0.1'}} : {}),
-        headless:true, chromiumSandbox:true, viewport, acceptDownloads:false,
+        headless:true, chromiumSandbox:true, viewport, acceptDownloads:true,
         args:['--disable-background-networking','--no-first-run','--disable-sync']
       });
       ctx.on('close',()=>{if(launch===promise) launch=undefined;});
@@ -50,7 +52,9 @@ async function makePage(id, slot) {
   page.setDefaultTimeout(4000);
   page.on('close',()=>{if(pages.get(id)===slot) pages.delete(id);});
   page.on('dialog',d=>{slot.dialog=true; d.dismiss().catch(()=>{});});
+  page.on('download',file=>saveDownload(slot,file));
   page.on('popup',async popup=>{
+    popup.on('download',file=>saveDownload(slot,file));
     try {
       const url = popup.url();
       await popup.close();
@@ -130,6 +134,55 @@ async function drag(slot,p,plan,deadline) {
     finally { slot.dragging=false; }
   }
 }
+async function saveDownload(slot,file){
+  const job=slot.download;
+  if(!job||job.state!=='waiting'||Date.now()>job.until){await file.cancel().catch(()=>{});return;}
+  job.file=file;
+  job.state='downloading';
+  try{
+    const name=basename(file.suggestedFilename()).replace(/[<>:"/\\|?*\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,'_').replace(/[ .]+$/,'');
+    if(!name||name.length>200||/^(con|nul|aux|prn|com\d|lpt\d)(\.|$)/i.test(name))throw Error();
+    job.name=name;
+    const folder=join(homedir(),'Downloads');
+    mkdirSync(folder,{recursive:true,mode:0o700});
+    const source=await file.path(), parts=parse(name);
+    if(!source||job.cancel)throw Error();
+    for(let i=0;i<1000;i++){
+      const target=join(folder,i?parts.name+' ('+i+')'+parts.ext:name);
+      try{
+        await copyFile(source,target,constants.COPYFILE_EXCL);
+        job.name=basename(target);
+        job.size=(await stat(target)).size;
+        job.executable=/^\.(exe|cmd|com|bat|scr|msi|js|vbs|ps1|lnk|url|dmg|pkg|sh|hta)$/i.test(parts.ext);
+        job.state='complete';
+        return;
+      }catch(e){if(e.code!=='EEXIST')throw e;}
+    }
+    throw Error();
+  }catch{job.state=job.cancel?'cancelled':'failed';}
+  finally{delete job.file;await file.delete().catch(()=>{});}
+}
+async function download(slot,p){
+  const start=p.ref||p.name||p.selector;
+  let job=slot.download;
+  if(p.cancelDownload&&job){
+    job.cancel=true;
+    if(job.file)await job.file.cancel().catch(()=>{});
+    if(job.state==='waiting')job.state='cancelled';
+  }else if(start){
+    if(['waiting','downloading'].includes(job?.state))throw Error('上次下载尚未结束，请先查询状态。');
+    job=slot.download={state:'waiting',until:Date.now()+8000};
+    try{await interact(slot,{action:'click',ref:p.ref,selector:p.selector,name:p.name,observe:false});}
+    catch(e){if(job.state==='waiting'){job.state='failed';throw e;}}
+  }
+  if(!job)return {state:'none'};
+  const until=Date.now()+(start?3000:250);
+  while(['waiting','downloading'].includes(job.state)&&Date.now()<until)await delay(75);
+  if(job.state==='waiting'&&Date.now()>job.until)job.state='failed';
+  const {name,state,size,executable}=job;
+  return {name,state,size,executable,...(executable?{notice:'可执行文件仅保存到下载目录，未运行。'}:{})};
+}
+
 async function upload(slot,p) {
   const {cdp}=slot;
   const send=(method,data={})=>{live(slot);return cdp.send(method,data);};
@@ -282,7 +335,7 @@ async function handle(p) {
     value={path,width:buf.readUInt32BE(16),height:buf.readUInt32BE(20),viewport,coordinateSpace:p.fullPage?'document-image':'viewport-css'};
   } else if(op!=='status') {
     if(slot.failed)throw Error('页面尚未加载成功，请重新打开。');
-    value=op==='upload'?await upload(slot,p):await interact(slot,p);
+    value=op==='download'?await download(slot,p):op==='upload'?await upload(slot,p):await interact(slot,p);
   }
   if (page.url().startsWith('chrome-error:')) {
     slot.failed=true;

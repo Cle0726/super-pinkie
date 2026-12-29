@@ -1,0 +1,26 @@
+import tempfile
+from pathlib import Path
+import unittest
+from app.inapp_browser_download import safe_name, finish, RISK
+
+
+class Download(unittest.TestCase):
+    def test_existing_download_is_never_replaced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "报告.txt").write_bytes(b"old")
+            stage = root / "one.partial"
+            stage.write_bytes(b"new")
+            self.assertEqual(finish(stage,"报告.txt").name,"报告 (1).txt")
+            self.assertEqual((root / "报告.txt").read_bytes(),b"old")
+            self.assertEqual((root / "报告 (1).txt").read_bytes(),b"new")
+
+    def test_unsafe_names(self):
+        self.assertEqual(safe_name("../../photo.png"),"photo.png")
+        self.assertIn(Path(safe_name("invoice.exe")).suffix,RISK)
+        with self.assertRaises(ValueError):
+            safe_name("COM1.txt")
+
+
+if __name__ == "__main__":
+    unittest.main()

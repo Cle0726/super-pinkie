@@ -12,7 +12,7 @@ import {runtimeConfig} from './openclaw-paths.mjs';
 import {drainThen} from './engines-upstream.mjs';
 
 export const APP_BROWSER_ACTIONS = Object.freeze([
-  'upload', 'open', 'status', 'snapshot', 'screenshot', 'click', 'type', 'press', 'scroll',
+  'download', 'upload', 'open', 'status', 'snapshot', 'screenshot', 'click', 'type', 'press', 'scroll',
   'wait', 'back', 'forward', 'reload', 'eval', 'show_file', 'close', 'locate', 'read', 'select', 'batch',
   'serve', 'stop_serve', 'serve_logs', 'move', 'hover', 'drag', 'set_slider',
   'fill', 'replay', 'remember', 'recipes', 'forget', 'tab', 'window', 'vpn',
@@ -20,7 +20,7 @@ export const APP_BROWSER_ACTIONS = Object.freeze([
 const NODE_ACTIONS = new Set(['serve','stop_serve','serve_logs','batch','fill','replay','remember','recipes','forget']);
 const NATIVE_ACTIONS = new Set(APP_BROWSER_ACTIONS.filter(action => !NODE_ACTIONS.has(action)));
 const BATCH_ACTIONS = new Set(['upload','click','type','select','press','scroll','wait','move','hover','drag','set_slider']);
-const WRITE_ACTIONS = new Set(['upload','serve','stop_serve','open','back','forward','reload','eval','show_file','close','click','type','select','press','scroll','move','hover','drag','set_slider','tab','window','vpn']);
+const WRITE_ACTIONS = new Set(['download','upload','serve','stop_serve','open','back','forward','reload','eval','show_file','close','click','type','select','press','scroll','move','hover','drag','set_slider','tab','window','vpn']);
 // Mac background sessions opt into tab operations, window and VPN remain Windows-only.
 const WINDOWS_ONLY_ACTIONS = new Set(['tab','window','vpn']);
 export const VPN_OPS = Object.freeze(['status','test','best','select','enable','auto','ip','refresh','add']);
@@ -1034,7 +1034,7 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
-        ...fileFields, action: {type: 'string', enum: desk ? ['fast',...APP_BROWSER_ACTIONS.filter(a=>!['window','vpn','eval'].includes(a))] : APP_BROWSER_ACTIONS},
+        cancelDownload:{type:'boolean'}, ...fileFields, action: {type: 'string', enum: desk ? ['fast',...APP_BROWSER_ACTIONS.filter(a=>!['window','vpn','eval'].includes(a))] : APP_BROWSER_ACTIONS},
         ...(desk ? {...fastProperties(native),engine:{type:'string', enum:[native,'chromium','auto'],description:'首次打开默认系统内核。续做传原 tabId，切换内核不会带上登录状态。'}} : {}),
         url: {type: 'string'}, focus: {type: 'boolean'}, maxChars: {type: 'integer', minimum: 1, maximum: 100_000},
         fullPage: {type: 'boolean'}, ref: {type: 'string'}, selector: {type: 'string'},

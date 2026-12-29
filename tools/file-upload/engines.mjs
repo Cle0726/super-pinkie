@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {writeFileSync,realpathSync} from 'node:fs';
+import {writeFileSync,realpathSync,readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -62,6 +62,17 @@ try{
         await sleep(100);
       }
       assert.deepEqual(actual,files.map(f=>samples.get(f)),'server SHA-256, order, size or name mismatch');
+    });
+    const saved=new Set();
+    for(const id of ['direct','bybutton','blob','data','newpage'])await verify(engine,'download-'+id,async()=>{
+      let result=await act({action:'download',selector:'#'+id,tabId});
+      for(let n=0;n<20&&['waiting','downloading'].includes(result.state);n++)result=await act({action:'download',tabId});
+      assert.equal(result.state,'complete',result.reason||result.state);
+      assert.equal(result.size,6);
+      assert.ok(!saved.has(result.name),'duplicate must not overwrite');
+      saved.add(result.name);
+      assert.equal(readFileSync(join(tmp,'Downloads',result.name),'utf8'),'sample');
+      if(id==='data')assert.equal(result.executable,true);
     });
     await act({action:'close',tabId});
   }

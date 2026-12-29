@@ -26,6 +26,12 @@ payload = """
 <input type=file id=large>
 <iframe src="/frame"></iframe>
 <output role=status></output>
+<a id=direct href="/get" download>下载</a>
+<a id=newpage href="/get" target="_blank">新标签下载</a>
+<button id=bybutton onclick="document.querySelector('#direct').click()">下载附件</button>
+<a id=blob download="blob.txt">blob</a>
+<a id=data download="sample.exe" href="data:text/plain;base64,c2FtcGxl">data</a>
+<script>document.querySelector('#blob').href=URL.createObjectURL(new Blob(['sample']));</script>
 """
 script = """
 <script>
@@ -50,6 +56,13 @@ class Site(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/get":
+            self.send_response(200)
+            self.send_header("Content-Disposition", 'attachment; filename="sample.txt"')
+            self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            self.wfile.write(b"sample")
+            return
         if self.path == "/results":
             body = json.dumps(received)
         elif self.path == "/frame":

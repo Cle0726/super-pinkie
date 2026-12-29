@@ -270,7 +270,7 @@ export const transfers = {
   }
 };
 export const fileFields={files:{type:'array',items:{type:'string'},minItems:1,maxItems:100},drop:{type:'boolean'}};
-export const uploadGuide='本机文件传网站用 upload，给 ref、name 或 selector 和 files 数组，填绝对路径、用户说的文件名或“最新下载的 PDF”等原话。重名让用户选编号。拖放区加 drop:true。可放入 batch。选中后先核对网页进度和附件，再提交。';
+export const uploadGuide='下载用 download 加控件，保存到下载目录。不带控件查状态，cancelDownload:true 取消。只存不运行。Mac 下载用 Chromium。本机文件传网站用 upload，给 ref、name 或 selector 和 files 数组，填绝对路径、用户说的文件名或“最新下载的 PDF”等原话。重名让用户选编号。拖放区加 drop:true。可放入 batch。选中后先核对网页进度和附件，再提交。';
 
 const mime={txt:'text/plain',csv:'text/csv',pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',
   png:'image/png',webp:'image/webp',gif:'image/gif',heic:'image/heic',svg:'image/svg+xml',zip:'application/zip',

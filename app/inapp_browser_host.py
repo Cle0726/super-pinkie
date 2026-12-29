@@ -710,6 +710,8 @@ class BrowserApp:
     def _wire_tab(self, tab: Tab) -> None:
         core = tab.view.CoreWebView2
         tab.core = core
+        from inapp_browser_download import wire
+        wire(tab, core)
         settings = core.Settings
         settings.IsStatusBarEnabled = True
         settings.AreDevToolsEnabled = not tab.desk
@@ -731,7 +733,7 @@ class BrowserApp:
                     tab.desk.dialog = True
 
             core.PermissionRequested += permission
-            core.DownloadStarting += cancel_external
+
             if hasattr(core, "LaunchingExternalUriScheme"):
                 core.LaunchingExternalUriScheme += cancel_external
             core.ScriptDialogOpening += dialog
@@ -1180,6 +1182,9 @@ class BrowserApp:
         tab = self._ready_tab(deadline)
         if not self._on_ui(lambda: self.form.Visible):
             raise RuntimeError("请先用 open 打开 App 浏览器。")
+        if action == "download":
+            from inapp_browser_download import download
+            return download(self, tab, body, deadline)
         if action == "upload":
             from inapp_browser_upload import upload
             return upload(self, tab, body, deadline)
