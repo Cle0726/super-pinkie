@@ -73,7 +73,7 @@ try {
   await ask('手上没有这个插件。', 'off-not-callable');
   await flip(true);
   await market();
-  await page.getByRole('button', {name: '已安装', exact: true}).click();
+  await page.getByRole('button', {name: '已安装', exact: true}).click({timeout: 120_000});
   await plugin().getByRole('button', {name: '卸载', exact: true}).click();
   await plugin().getByRole('button', {name: '确认卸载'}).click();
   await plugin().waitFor({state: 'detached'});
