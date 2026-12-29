@@ -22,6 +22,10 @@ const tool=createCuaComputerTool({sessionKey:'agent:main:mouse'},undefined,{},dr
 const call=async(action,args={})=>tool.execute('m',{action,arguments:args,timeout_ms:60_000});
 const text=r=>r.content.filter(c=>c.type==='text').map(c=>c.text).join('\n');
 const results=[]; let shots=0;
+const probe=spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',`Add-Type 'using System;using System.Runtime.InteropServices;public class D{public struct P{public int x,y;}[DllImport("user32")]static extern bool GetCursorPos(out P p);[DllImport("user32")]static extern IntPtr GetForegroundWindow();public static string Now(){P p;GetCursorPos(out p);return p.x+","+p.y+" "+GetForegroundWindow();}}'
+while($true){[D]::Now();Start-Sleep -Milliseconds 40}`],{stdio:['ignore','pipe','inherit']});
+let seen=''; probe.stdout.setEncoding('utf8').on('data',s=>{const l=s.trim().split(/\r?\n/); seen=l.at(-1)||seen;});
+const desk=()=>seen;
 
 async function windowOf(title) {
   for (let i=0;i<60;i++) {
@@ -32,15 +36,13 @@ async function windowOf(title) {
   }
   throw Error('no window '+title);
 }
-// 照给模型的说明做：先后台，回执说没效果再借鼠标。
+// 只算后台做成的。用户的光标和前台窗口在动作前后都不能变。
 async function act(app,name,action,args,check) {
-  const row={app,name}, began=Date.now();
-  let r=await call(action,args); row.background=await check()?'ok':r.isError?'refused':r.details.changed===false?'no-effect':'wrong';
-  if (row.background!=='ok') {
-    row.offered=/foreground/.test(text(r)); row.receipt=text(r).slice(0,300);
-    if (row.offered) { r=await call(action,{...args,delivery_mode:'foreground'}); row.foreground=await check()?'ok':'failed'; if(row.foreground!=='ok')row.after=text(r).slice(0,300); }
-  }
-  row.ms=Date.now()-began; row.ok=row.background==='ok'||row.foreground==='ok';
+  const row={app,name}, began=Date.now(), user=desk();
+  const r=await call(action,args); row.background=await check()?'ok':r.isError?'refused':r.details.changed===false?'no-effect':'wrong';
+  if (row.background!=='ok') row.receipt=text(r).slice(0,300);
+  row.untouched=desk()===user; if(!row.untouched)row.desk=[user,desk()];
+  row.ms=Date.now()-began; row.ok=row.background==='ok'&&row.untouched;
   const image=r.content.find(c=>c.type==='image'); if (image) fs.writeFileSync(`proof/${String(++shots).padStart(2,'0')}-${app}-${name}.jpg`,Buffer.from(image.data,'base64'));
   results.push(row); console.log(JSON.stringify(row));
 }
@@ -62,7 +64,9 @@ async function suite(app,target,read,spot,pad) {
   fresh=since(); await act(app,'right-click','right_click',{...target,...pad},()=>settle(()=>fresh(),log=>log.some(l=>l.startsWith('down Right'))));
 }
 
-const which=process.argv[2]; let server, child;
+const which=process.argv[2]; let server, child, front;
+// 用户正在用的另一个窗口：动作期间它必须一直在最前面。
+const cover=async()=>{ front=spawn('notepad.exe',[],{stdio:'ignore'}); for(let i=0;i<40&&!seen;i++)await sleep(250); await sleep(3000); };
 try {
   // 网关启动时会预热提示边框；云端第一次编译要半分钟。
   const began=Date.now(); agentHalo.warm({standby:true});
@@ -71,7 +75,7 @@ try {
   if (which==='native') {
     const out=path.join(dir,'state.json'), read=()=>{ try{return JSON.parse(fs.readFileSync(out,'utf8'))}catch{return null} };
     child=spawn('powershell.exe',['-NoProfile','-STA','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',here('./fixture.ps1'),out],{windowsHide:false,stdio:'inherit'});
-    const target=await windowOf('Mouse pad'); await settle(read,Boolean);
+    const target=await windowOf('Mouse pad'); await settle(read,Boolean); await cover();
     await suite('winforms',target,read,{x:160,y:200},{x:520,y:230});
   } else {
     let state=null;
@@ -79,10 +83,10 @@ try {
     await new Promise(r=>server.once('listening',r));
     const edge=['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(fs.existsSync);
     child=spawn(edge,['--user-data-dir='+dir,'--no-first-run','--window-position=20,20','--window-size=980,700','--app=http://127.0.0.1:'+server.address().port],{stdio:'ignore'});
-    const target=await windowOf('Mouse page'); if(!await settle(()=>state,Boolean))await sleep(3000);
+    const target=await windowOf('Mouse page'); if(!await settle(()=>state,Boolean))await sleep(3000); await cover();
     await suite('edge',target,()=>state,{x:200,y:400},{x:600,y:240});
   }
 } catch (error) { results.push({app:which,name:'crash',ok:false,error:String(error?.stack||error).slice(0,800)}); console.log(error); }
-finally { fs.writeFileSync(`proof/${which}.json`,JSON.stringify(results,null,1)); child?.kill(); server?.close(); driver.stop('done'); }
+finally { fs.writeFileSync(`proof/${which}.json`,JSON.stringify(results,null,1)); child?.kill(); front?.kill(); probe.kill(); server?.close(); driver.stop('done'); }
 const failed=results.filter(r=>!r.ok); console.log(`${results.length-failed.length}/${results.length} ok`);
 process.exit(failed.length||results.length<10?1:0);

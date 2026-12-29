@@ -2,6 +2,13 @@
 [Console]::InputEncoding=[Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
 Add-Type -Path "$PSScriptRoot/PathDrag.cs" -ReferencedAssemblies System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes,WindowsBase
 $q=[Console]::ReadLine() | ConvertFrom-Json
+if($q.pointer) {
+    $p=New-Object 'PathDrag+Pointer'
+    foreach($name in 'pid','window_id','x','y','toX','toY','width','height','amount','ms','kind','direction','barrier'){ if($null -ne $q.pointer.$name){$p.$name=$q.pointer.$name} }
+    $p.Run()
+    [Console]::WriteLine(($p | Select-Object ok,sent,skip,text | ConvertTo-Json -Compress))
+    exit
+}
 function Read-Target($t) {
     $w=New-Object 'PathDrag+Window'
     $w.pid=$t.pid

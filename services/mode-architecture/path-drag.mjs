@@ -125,7 +125,8 @@ export async function pathDrag(driver,action,args,owner,end,send=invoke){
     return {ok:true,capture_id,observed:{pid,window_id,title,capture:capture_id,pathView:true},width:frame.width,height:frame.height,image:{type:'image',mimeType:'image/png',data}};
   }
   assert(action==='window_path');
-  assert(!args.undo || args.undo===true);
+  // 工具层只做后台。用户的鼠标和前台窗口不归我们用。
+  assert(!args.borrow && !args.undo,'只在后台操作，不动用户的鼠标。未执行。');
   function get(id){
     const frame=cache.get(id);
     assert(frame && frame.session===owner.sessionKey,'需要本会话 45 秒内的 window_path_view 截图。');
@@ -149,8 +150,8 @@ export async function pathDrag(driver,action,args,owner,end,send=invoke){
   const ok=receipt.confirmed===true && !driver.cancel?.aborted;
   const note=ok?'已回读目标状态。':
     receipt.reason==='user_input'||driver.cancel?.aborted?'用户接管，已停止。先检查结果，不补做。':
-    receipt.reason==='background_unsupported'?'目标不支持后台输入或结果无法确认。只读核实，不重发、不自动借前台。':
-    receipt.reason==='foreground_required'?'此路径没有可用后台接口，尚未操作。需要用户同意借用前台。':
+    receipt.reason==='background_unsupported'?'目标不支持后台输入或结果无法确认。只读核实，不重发。':
+    receipt.reason==='foreground_required'?'此路径没有可用后台接口，尚未操作。':
     receipt.sent?'尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。':'未发出拖动，请重新核对窗口。';
   return {...receipt,ok,image,note};
 }

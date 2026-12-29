@@ -37,7 +37,7 @@ test('PC Duet ships on; a zero, invalid or unreadable setting turns it off',t=>{
   assert.equal(probes,0);
   for(const prompt of ['帮我将网页上的卡片长按拖到右边','把微信的报名.txt整理成Excel表格','找标题里带周报的窗口']){
     for(const hint of [deskHintBlock,phonePlaybookBlock])
-      assert.doesNotMatch(hint(prompt,ctx),/window_find|window_drag|holdMs|chat_sheet|严格并行/);
+      assert.doesNotMatch(hint(prompt,ctx),/window_find|window_drag|holdMs|chat_sheet|只在后台操作/);
   }
 });
 
@@ -46,7 +46,7 @@ test('switched off, the desktop uses the single SDK call and blocks window tools
   const jobs=[];
   const driver={async run(job){jobs.push(job);return {text:'OK'};}};
   const tool=createCuaComputerTool({},undefined,{},driver);
-  assert.doesNotMatch(tool.description,/window_find|window_relay|sheet_drafts|chat_sheet|control_profile|严格并行/);
+  assert.doesNotMatch(tool.description,/window_find|window_relay|sheet_drafts|chat_sheet|control_profile|只在后台操作/);
   for(const action of ['control_profile','window_drag','window_hold_drag','window_transfer','window_form',
     'window_relay','window_find','window_probe','window_match',...OFFICE_TOOLS]){
     const r=await tool.execute('t',{action,arguments:target});

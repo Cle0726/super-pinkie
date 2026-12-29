@@ -346,7 +346,7 @@ test('old and variable-injected desktop flows fail before a safe prefix; no driv
     const store={get:()=>({steps:[{op:'windows'},{op:'{{op}}',name:'Test',window:'X',keys:'enter',text:'x',x:2,y:1}]})};
     const tool=createDeskTool({},{store,platform:'win32',runner:()=>{sent=true;}});
     const r=await tool.execute('1',{do:'run_flow',name:'old',vars:{op}});
-    assert.match(r.content[0].text,/严格并行/);assert.equal(sent,false);
+    assert.match(r.content[0].text,/只在后台操作/);assert.equal(sent,false);
   }
   await assert.rejects(runSteps([{op:'ui_set',name:'Subject',window:'B',value:'x'}],{platform:'win32',driver:null}),/后台执行器不可用/);
 });
@@ -386,7 +386,7 @@ test('desktop and remote plans agree on browser first, status, worksheets, unkno
     }
     assert.match(planner('帮我在桌面版填表',opts),/window_form/);
     assert.match(planner('查看软件的进度',opts),/window_status/);
-    assert.match(planner('操作新软件 Millstone',opts),/严格并行/);
+    assert.match(planner('操作新软件 Millstone',opts),/只在后台操作/);
     assert.equal(planner('不要操作电脑',opts),'');
     assert.equal(planner('不要打开浏览器',opts),'');
     assert.equal(planner('今天心情不错',opts),'');

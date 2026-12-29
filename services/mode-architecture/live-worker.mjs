@@ -21,6 +21,22 @@ const failed = (code, message) => Object.assign(new Error(message), {code});
 // The host owns a lifetime pipe. Keep it alive as long as the connected driver:
 // otherwise GC can close the pipe during streaming or between two actions.
 const hosts = new WeakMap();
+// 滚轮和网页里的拖动：驱动在后台不收，或把拖动变成手写笔平移。直接把消息发给那一点下面的画面，
+// 不动用户的鼠标和焦点。父进程一退，标准输入就断，脚本自己松手停下。
+function postPointer(job,limit=20_000) {
+  return new Promise((resolve,reject)=>{
+    const child=spawn(process.env.SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',['-NoProfile','-NonInteractive','-STA','-File',
+      fileURLToPath(new URL('./path-drag.ps1',import.meta.url))],{windowsHide:true,stdio:['pipe','pipe','ignore']});
+    const timer=setTimeout(()=>child.stdin.end(),limit);
+    let out='';
+    child.stdin.on('error',()=>{});
+    child.stdin.write(JSON.stringify({pointer:job})+'\n');
+    child.stdout.setEncoding('utf8').on('data',s=>{out+=s;});
+    child.on('error',reject);
+    child.on('close',()=>{ clearTimeout(timer); try{resolve(JSON.parse(out));}catch{reject(failed('POINTER','鼠标动作没有回执，先看一眼窗口，不重做。'));} });
+  });
+}
+
 export async function connectHosted(sdk, exe) {
   const host = new sdk.EmbeddedCuaDriverHost(exe, 'cv.cle0726.pinkie');
   try {
@@ -200,7 +216,7 @@ function windowsDesktop() {
   });
 }
 
-export function createWorker({call, photon, desktopCapture}) {
+export function createWorker({call, photon, desktopCapture, post}) {
   let cursorArt, cachedPointer;
   function thumbnail(size) {
     if (cachedPointer?.size === size) return cachedPointer;
@@ -379,6 +395,20 @@ export function createWorker({call, photon, desktopCapture}) {
     return pointer;
   };
 
+  // 坐标按同一个窗口最近那张截图算，和驱动自己的规矩一样。
+  const frames = new Map();
+  async function posted(name, a) {
+    if (name!=='scroll' && name!=='drag' || a.element_token!==undefined || !a.pid || !a.window_id) return;
+    const frame = frames.get(a.pid+':'+a.window_id);
+    if (!frame) return;
+    const spot = name==='drag' ? {x:a.from_x,y:a.from_y,toX:Math.round(a.to_x),toY:Math.round(a.to_y),ms:Math.max(150,a.duration_ms??350)} :
+      {x:a.x??frame.width/2,y:a.y??frame.height/2,direction:a.direction,amount:a.amount??3};
+    const done = await post({...spot,x:Math.round(spot.x),y:Math.round(spot.y),...frame,kind:name,pid:a.pid,window_id:a.window_id});
+    if (done.skip) return;
+    return done.ok ? {text:done.text,data:{ok:true}} :
+      {isError:true,text:done.sent ? '动作做到一半停了（'+done.text+'），先看一眼窗口，不重做。' : 'background_unavailable（'+done.text+'）'};
+  }
+
   async function tool({tool: name, args: given, cue, authorizeWrite}) {
     const args = SESSIONLESS.has(name) || given.session !== undefined ? given : {session: ME, ...given};
     const hud = (args.session === ME || SESSIONLESS.has(name)) && typeof cue === 'function';
@@ -390,7 +420,7 @@ export function createWorker({call, photon, desktopCapture}) {
     // A previous cursor state may belong to another window or command.
     // Never substitute it for a missing receipt. The HUD animates the glide
     // between verified points, and stays docked on control-only operations.
-    const result = await call.raw(name, sized);
+    const result = await (hud && post && args.delivery_mode==='background' && posted(name,args)) || await call.raw(name, sized);
     if (hud) {
       for (const effect of pointerReceipts(name,args,result)) {
         if (effect.position) cue(effect.kind,effect.position);
@@ -398,6 +428,7 @@ export function createWorker({call, photon, desktopCapture}) {
     }
     const images = (result.images || []).map(image => {
       const picture = photon.PhotonImage.new_from_byteslice(Buffer.from(image.data, 'base64'));
+      if (name==='get_window_state' && args.pid && args.window_id) frames.set(args.pid+':'+args.window_id,{width:picture.get_width(),height:picture.get_height()});
       try { return {mimeType: 'image/jpeg', data: Buffer.from(picture.get_bytes_jpeg(75)).toString('base64')}; } finally { picture.free(); }
     });
     return {...result, images};
@@ -442,7 +473,8 @@ if (process.send && process.env.PINKIE_LIVE_ROOT) {
     if (process.platform === 'darwin' && !endpoint) throw failed('NO_DRIVER', '桌面执行器还没连上，请稍后再试。');
     const call = endpoint ? cliDriver(JSON.parse(endpoint)) : await sdkDriver(require);
     return createWorker({call, photon: require('@silvia-odwyer/photon-node'),
-      desktopCapture: process.platform === 'win32' && !endpoint ? windowsDesktop() : undefined});
+      desktopCapture: process.platform === 'win32' && !endpoint ? windowsDesktop() : undefined,
+      post: process.platform === 'win32' && !endpoint ? postPointer : undefined});
   };
   // One-shot decisions are tied to this child and this request. Never
   // reuse a prior permission after an IPC stall or a renderer restart.
