@@ -56,7 +56,8 @@ async function answer({said, called, messages}) {
   if (said.includes('pick for me')) return called ? {text: '等你选。'} : {tool: 'ask_user', args: {question: '先做哪个？', options: [{label: '海报'}, {label: '视频'}]}};
   // Keep the isolated desktop task alive through hand-back, even on a slow emulator.
   const recording = fs.existsSync(path.join(work, 'checking-window'));
-  if (said.includes('use the computer') && called < (recording ? 90 : 40)) {
+  // 录屏那一轮由脚本拍完后用 checked-window 结束；次数只防跑飞。90 次约两分钟，接管打字还没做完就用光了。
+  if (said.includes('use the computer') && called < (recording ? 300 : 40)) {
     // live-screen.finished clears the work window after 4 s of inactivity.
     // Leave time for the tool and the model round trip between observations.
     await new Promise(resolve => setTimeout(resolve, recording ? 1250 : 2500));
