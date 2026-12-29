@@ -32,7 +32,7 @@ function invoke(job,signal) {
   });
 }
 export function dragPlan(a,src,dst) {
-  only(a,['capture_id','destination_id','path','button','keys','borrow','expect','highlight','control','undo']);
+  only(a,['capture_id','destination_id','path','button','keys','borrow','expect','highlight','control','undo','input']);
   for(const key of ['borrow','undo'])assert(a[key]===undefined || typeof a[key]==='boolean');
   const undo=a.undo===true;
   assert(!undo || (!dst && !a.path && !a.keys && !a.button && !a.control && !a.highlight && a.borrow===true));
@@ -40,8 +40,32 @@ export function dragPlan(a,src,dst) {
   const mods=a.keys??[];
   assert(Array.isArray(mods)&&mods.length<=3&&new Set(mods).size===mods.length);
   const keys=mods.map(k=>{assert(['Ctrl','Shift','Alt'].includes(k));return {Ctrl:17,Shift:16,Alt:18}[k];});
+  const input=a.input;
+  let operation,content,first,last,delta,vk;
+  if(input!==undefined){
+    assert(!undo&&!a.borrow&&!dst&&!a.highlight&&!a.control&&!mods.length&&a.path?.length===1);
+    operation=input?.kind;
+    const fields={text:['text'],select:['start','end'],key:['key'],click:[],wheel:['delta']};
+    assert(Object.hasOwn(fields,operation));
+    only(input,['kind',...fields[operation]]);
+    assert(!a.button||operation==='click');
+    if(operation==='click'||operation==='wheel')assert(a.expect,'???????????? expect ???');
+    else assert(!a.expect);
+    if(operation==='text'){
+      content=input.text;
+      assert(typeof content==='string'&&content.length>0&&content.length<=2048&&!/[\x00-\x1f\x7f]/.test(content));
+    }else if(operation==='select'){
+      first=input.start;last=input.end;
+      assert(integer(first,65535)&&integer(last,65535,first));
+    }else if(operation==='wheel'){
+      delta=input.delta;assert(integer(delta,1200,-1200)&&delta!==0);
+    }else if(operation==='key'){
+      vk={ArrowLeft:37,ArrowRight:39,Home:36,End:35}[input.key];
+      assert(Number.isInteger(vk));
+    }
+  }
   const points=undo?[]:a.path;
-  assert(Array.isArray(points) && (undo || integer(points.length,64,2)));
+  assert(Array.isArray(points) && (undo || integer(points.length,64,input?1:2)));
   function point(p,w){assert(w && integer(p.x,w.width-1) && integer(p.y,w.height-1),'点位超出窗口截图。');}
   const path=points.map((p,i)=>{
     only(p,['x','y','ms','pause','target']);
@@ -74,7 +98,7 @@ export function dragPlan(a,src,dst) {
     if(c.pattern==='message')assert(integer(c.value,2147483647,-2147483648));
     if(c.pattern==='resize')assert(c.value>0 && Number.isFinite(c.second)&&c.second>0 && c.value*c.second<=24000000);
   }
-  return {path,undo,keys,right:a.button==='right',borrow:a.borrow===true,expect:sample(a.expect),highlight:sample(a.highlight),
+  return {operation,content,first,last,delta,vk,path,undo,keys,right:a.button==='right',borrow:a.borrow===true,expect:sample(a.expect),highlight:sample(a.highlight),
     windowTransform:c?.window===true,automationId:c?.id,pattern:c?.pattern,value:c?.value,second:c?.second,duration};
 }
 export async function pathDrag(driver,action,args,owner,end,send=invoke){
@@ -117,6 +141,7 @@ export async function pathDrag(driver,action,args,owner,end,send=invoke){
   const ok=receipt.confirmed===true && !driver.cancel?.aborted;
   const note=ok?'已回读目标状态。':
     receipt.reason==='user_input'||driver.cancel?.aborted?'用户接管，已停止。先检查结果，不补做。':
+    receipt.reason==='background_unsupported'?'?????????????????????????????????':
     receipt.reason==='foreground_required'?'此路径没有可用后台接口，尚未操作。需要用户同意借用前台。':
     receipt.sent?'尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。':'未发出拖动，请重新核对窗口。';
   return {...receipt,ok,image,note};
