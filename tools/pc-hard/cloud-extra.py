@@ -1,4 +1,9 @@
 """Additional hosted tests through computer.execute. No local desktop."""
+import ctypes
+import hashlib
+from pathlib import Path
+import tempfile
+import threading
 from cloud import (run, proof, windows, Image, ImageChops, ImageStat, sync_playwright,
                    win32api, gui, win32process, sys, io, base64, subprocess, json, time)
 
@@ -53,6 +58,101 @@ def transform():
         return dict(ok=bool(result.get("ok") and img and error<=1 and stable),error=error,
                     requested=requested,actual=after,stable=stable,receipt=result)
     return run("transform",one)
+
+def about(h):
+    # Use the program's actual About menu item, not a synthetic modal form.
+    user=ctypes.windll.user32
+    menu=ctypes.c_void_p(gui.GetMenu(h))
+    user.GetSubMenu.restype=ctypes.c_void_p
+    for i in range(user.GetMenuItemCount(menu)):
+        sub=ctypes.c_void_p(user.GetSubMenu(menu,i))
+        if not sub: continue
+        for j in range(user.GetMenuItemCount(sub)):
+            label=ctypes.create_unicode_buffer(160)
+            user.GetMenuStringW(sub,j,label,160,0x400)
+            if 'about notepad' in label.value.replace('&','').lower():
+                return user.GetMenuItemID(sub,j)
+    raise RuntimeError('Notepad About unavailable')
+
+def interrupt_files():
+    cases={"mouse":"user_input","key":"user_input","switch":"focus_changed",
+           "close":"window_changed","dialog":"dialog"}
+    rows=[]
+    with tempfile.TemporaryDirectory() as td:
+        for case,expected in cases.items():
+            file=Path(td)/("stop-"+case+".txt")
+            original=("Selection only. Leave this file intact. "*2+"\r\n").encode()*28
+            file.write_bytes(original)
+            before=hashlib.sha256(original).hexdigest()
+            old=set(windows())
+            subprocess.Popen(["notepad.exe",str(file)])
+            h=None
+            for _ in range(100):
+                time.sleep(.1)
+                hits=[w for w in windows() if w not in old and gui.GetClassName(w)=="Notepad"
+                      and file.stem in gui.GetWindowText(w)]
+                if hits:
+                    h=hits[0]
+                    break
+            if not h: raise RuntimeError("new Notepad missing")
+            gui.ShowWindow(h,9)
+            gui.MoveWindow(h,60,50,850,590,True)
+            time.sleep(.5)
+            assert gui.GetForegroundWindow()==h, "foreground precondition"
+            # Keep the pointer outside the client during capture.
+            win32api.SetCursorPos((960,650))
+            edit=gui.FindWindowEx(h,0,"Edit",None)
+            assert edit, "plain text editor missing"
+            x,y=gui.ScreenToClient(h,gui.ClientToScreen(edit,(32,60)))
+            command=about(h) if case=="dialog" else None
+            time.sleep(.8)
+            token,img=take(h)
+            img.save(proof/f"{case}-document.png")
+            ended=threading.Event()
+            event={}
+            def inject():
+                while not ended.wait(.005):
+                    if win32api.GetAsyncKeyState(1)<0:
+                        time.sleep(.36)
+                        if ended.is_set() or win32api.GetAsyncKeyState(1)>=0:return
+                        event["held"]=True
+                        event["begin"]=time.monotonic()
+                        if case=="mouse":win32api.mouse_event(1,16,2)
+                        if case=="key":
+                            win32api.keybd_event(0x77,0,0,0)
+                            win32api.keybd_event(0x77,0,2,0)
+                        if case=="switch":subprocess.Popen(["notepad.exe"])
+                        if case=="close":gui.PostMessage(h,0x10,0,0)
+                        if case=="dialog":gui.PostMessage(h,0x111,command,0)
+                        while not ended.wait(.002) and win32api.GetAsyncKeyState(1)<0:pass
+                        event["releaseMs"]=round(1000*(time.monotonic()-event.pop("begin")))
+                        return
+            worker=threading.Thread(target=inject,daemon=True)
+            worker.start()
+            try:
+                r,_=call("window_path",capture_id=token,borrow=True,
+                    path=[point(x,y),point(x+400,y+100,2400),point(x+500,y+270,800)])
+            finally:
+                ended.set()
+                worker.join(timeout=3)
+            time.sleep(.35)
+            digest=hashlib.sha256(file.read_bytes()).hexdigest()
+            modal=bool(case=="dialog" and gui.IsWindow(h) and not gui.IsWindowEnabled(h))
+            idle=win32api.GetAsyncKeyState(1)>=0
+            ok=bool(event.get('held') and r.get('released') and r.get('reason')==expected
+                    and r.get('step')==2 and idle and digest==before and (case!='dialog' or modal))
+            rows.append(dict(case=case,ok=ok,receipt=r,event=event,before=before,after=digest,
+                             buttonUp=idle,realModal=modal))
+            (proof/'files.json').write_text(json.dumps(rows,ensure_ascii=False,indent=1),encoding='utf8')
+            print(case,ok,r.get('reason'),event.get("releaseMs"),flush=True)
+            if modal:
+                for popup in windows():
+                    if gui.GetWindow(popup,4)==h:gui.PostMessage(popup,0x10,0,0)
+                time.sleep(.3)
+            for w in windows():
+                if w not in old and gui.GetClassName(w)=="Notepad":gui.PostMessage(w,0x10,0,0)
+            time.sleep(.5)
+    return all(r['ok'] for r in rows)
 
 def web(group):
     with sync_playwright() as pw:
@@ -159,7 +259,8 @@ def web(group):
 
 try:
     group=sys.argv[1]
-    sys.exit(0 if (transform() if group=="transform" else web(group)) else 1)
+    result=interrupt_files() if group=="files" else transform() if group=="transform" else web(group)
+    sys.exit(0 if result else 1)
 finally:
     pipe.stdin.close()
     pipe.wait(timeout=10)

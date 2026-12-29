@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+52431225627 的 Shift 高亮投放、Alt 自动滚动和右键画布各 10/10。新增 files 单组，只在托管 Windows 的记事本里打断文本框选，对比磁盘文件和松手回执。下一步收 files 与 52432712661 的 transform 结果。
+
 52431225627 的 transform 首次移动外框误差 0，但焦点变化、窗口身份校验未过，后九次未满足前置条件。整窗改用 UIA 查能力和回读，SetWindowPos 显式 NOACTIVATE/NOZORDER 交付。仅增跑 transform 组，其他组继续等原任务。
 
 文件后备已支持简单页插入、复制、删除，基础造型、旋转、层级和逐步回读。file-edits/result.pptx 为强制文件路径的 11 步新样本，隐藏 PowerPoint 重开逐个比对两页的文字、位置、尺寸、角度和层级，见 readback.json 及 reopened.pages/。没有 WPS 注册，未验 WPS。
