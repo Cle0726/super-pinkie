@@ -34,7 +34,7 @@ function fixture(t, workspace = '') {
 }
 
 test('phone: an observed turn produces an immutable multi-part document, not a path', async t => {
-  const {dir, call, emit} = fixture(t);
+  const {dir, store, call, emit} = fixture(t);
   const file = path.join(dir, 'demo.pdf');
   const content = Buffer.alloc(612345, 0x51);
   emit('before_agent_run', {prompt:'private prompt'});
@@ -43,6 +43,9 @@ test('phone: an observed turn produces an immutable multi-part document, not a p
   assert.equal((await call('desk')).tasks[0].stage, '写入文件');
   fs.writeFileSync(file, content);
   emit('after_tool_call', tool);
+  // 写出来还不算作品：回复里交付了才进列表。
+  assert.equal((await call('desk')).files.length, 0);
+  store.recordDelivery({files:[file], sessionKey:session, runId:'a'});
   emit('after_tool_call', {toolName:'exec', error:'secret args'});
   emit('agent_end', {success:true});
   const board = await call('desk');
