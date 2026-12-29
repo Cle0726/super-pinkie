@@ -19,12 +19,13 @@ function assertServedFromRoot(template, names) {
 test('power settings art loads from the site root, so /settings/ pages do not 404', async () => {
   const {nativePowerSnapshot}=await import('./helpers/native-power-settings.mjs');
   const {controlStyles}=await import('../tools/study-desk/control-assets.mjs');
-  const {images}=await nativePowerSnapshot();
-  // 有轻量模式开关的面板：页头一个小头像加右栏入口那一张。
+  const {images,railIcon}=await nativePowerSnapshot();
+  // 有轻量模式开关的面板：页头一个小头像；右栏入口是线条图标时不带图，旧入口还有一张贴图。
+  assert.notEqual(railIcon,'none','the rail entry lost its icon');
   // 上一版不带贴纸，只剩入口那一张；再旧的版本还有页头和三个档位。
   const sticker=name=>`/laolao-pinkie-${name}.png`;
   const redesigned=(await controlStyles('.pinkie-power__reset')).includes('.pinkie-power__switch');
-  const expected=redesigned ? ['/laolao-mode-chat-sm.png',sticker('status-done')]
+  const expected=redesigned ? ['/laolao-mode-chat-sm.png',...(railIcon==='image' ? [sticker('status-done')] : [])]
     : (images.length > 1 ? ['status-done','buddy-chat-happy','buddy-chat-sleepy','buddy-chat-rest','buddy-unrestricted-happy'] : ['status-done']).map(sticker);
   for (const src of expected) {
     assert.ok(images.includes(src),`real dialog did not render ${src}`);
