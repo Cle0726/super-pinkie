@@ -33,6 +33,10 @@ try:
 except ImportError:  # imported as app.super_pinkie (tests, no app/ on sys.path)
     from app.legacy_panel_argv import npm_install_command, open_folder, open_web
 try:
+    from release_guard import block_changed_guard, compiled_release, guarded_bundle
+except ImportError:
+    from app.release_guard import block_changed_guard, compiled_release, guarded_bundle
+try:
     from extra_runtime_patches import apply_extra_runtime_patches
 except ImportError:
     from app.extra_runtime_patches import apply_extra_runtime_patches
@@ -1030,10 +1034,7 @@ def pull_and_update(log):
 
 
 def bundled_settings_guard_enabled():
-    try:
-        return json.loads(resource_path("build-info.json").read_text(encoding="utf-8-sig")).get("guard") is True
-    except (OSError, ValueError, AttributeError):
-        return False
+    return guarded_bundle(resource_path())
 
 
 def run_settings_guard(log):
@@ -1043,12 +1044,16 @@ def run_settings_guard(log):
     后面的插件 setup 读到的已经是修好的配置。校验器自己出错不挡启动（它会写 status.json 标记）。
     """
     guard = resource_path("installer", "guard", "guard.mjs")
-    if not guard.is_file() or not bundled_settings_guard_enabled():
+    release = compiled_release()
+    if release and block_changed_guard(guard, release, windows_state_root()):
+        log("⚠️ 设定校验：校验器和官方版本不一样")
+        return {"guard": True, "nonOfficial": True, "blocked": True}
+    if not guard.is_file() or not (release or bundled_settings_guard_enabled()):
         return None
     try:
         result = subprocess.run(
             node_command(guard, "startup", "--bundle", resource_path(), "--state-dir", prompts_dir(),
-                         "--app-state", windows_state_root()),
+                         "--app-state", windows_state_root(), *(["--expect-release"] if release else [])),
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, **hidden_process_kwargs())
         summary = json.loads((result.stdout or "").strip().splitlines()[-1]) if (result.stdout or "").strip() else {}
     except Exception as error:  # 不挡启动

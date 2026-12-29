@@ -308,6 +308,14 @@ if ($LASTEXITCODE -ne 0) { throw '人设来源标记写入失败' }
 # Build the fast-starting directory layout by default.  PyInstaller keeps all
 # resources next to the launcher, so Windows no longer has to unpack ~700 MB
 # into a temporary _MEI directory before showing the window.
+if ($guardChannel -eq 'release') {
+    # 「正式版」编进 exe：删掉或改掉包里的 build-info / 签名文件关不掉设定防护。
+    $releaseFlag = Join-Path $RepoRoot 'build\windows-release-flag'
+    New-Item -ItemType Directory -Force -Path $releaseFlag | Out-Null
+    Set-Content -LiteralPath (Join-Path $releaseFlag 'pinkie_release_build.py') -Encoding ascii `
+        -Value "GUARD_SHA256 = '$((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $RepoRoot 'installer\guard\guard.mjs')).Hash.ToLowerInvariant())'"
+    $pyInstallerCommonArgs += @('--paths', $releaseFlag, '--hidden-import', 'pinkie_release_build')
+}
 pyinstaller @pyInstallerCommonArgs --onedir --distpath $DistRoot
 if ($LASTEXITCODE -ne 0) { throw "Windows EXE 构建失败" }
 if (-not (Test-Path -LiteralPath (Join-Path $DistRoot '超級碧琪\超級碧琪.exe'))) {

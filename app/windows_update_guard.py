@@ -17,6 +17,10 @@ import time
 import urllib.parse
 
 try:
+    from release_guard import compiled_release
+except ImportError:
+    from app.release_guard import compiled_release
+try:
     import release_notes
 except ImportError:  # imported as app.windows_update_guard (tests, no app/ on sys.path)
     from app import release_notes
@@ -227,9 +231,28 @@ GUARD_UPDATE_REFUSED = "更新包的签名不对，没有安装，旧版没有�
 def guard_release_build(resource_root):
     """现装 App 是不是正式版（设定防护开）：只认包里写死的 build-info.json，不看环境变量。"""
     try:
-        return json.loads((Path(resource_root) / "build-info.json").read_text(encoding="utf-8-sig")).get("guard") is True
+        if json.loads((Path(resource_root) / "build-info.json").read_text(encoding="utf-8-sig")).get("guard") is True:
+            return True
+    except (OSError, ValueError, AttributeError):
+        pass
+    return compiled_release() is not None or release_switch_changed(resource_root)
+
+
+def release_switch_changed(resource_root):
+    """正式包带签名清单，build-info.json 的哈希也在里面：开关被改掉或删掉时和清单对不上，仍按正式版管。
+    签名真假由 guard.mjs 验；开发版盖在正式版上时清单是新的，哈希对得上，不会算成正式版。"""
+    root = Path(resource_root)
+    if not (root / "guard-manifest.sig").is_file():
+        return False
+    try:
+        official = json.loads((root / "guard-manifest.json").read_text(encoding="utf-8")).get("files", {}).get("build-info.json")
     except (OSError, ValueError, AttributeError):
         return False
+    try:
+        current = hashlib.sha256((root / "build-info.json").read_bytes()).hexdigest()
+    except OSError:
+        current = ""
+    return bool(official) and current != official
 
 
 def verify_signed_latest(resource_root, latest, asset, sha256, public_key=None):
@@ -409,6 +432,10 @@ def format_guard_alert(payload):
     count = int(payload.get("count") or GUARD_STRIKE_LIMIT)
     limit = int(payload.get("limit") or GUARD_STRIKE_LIMIT)
 
+    if payload.get("blocked") is True:
+        title = "碧琪的安装包被改动过，不能继续使用"
+        body = "安装包里的人设或签名和官方版本不一样。\n\n请到官网 cle0726.cv 重新下载安装，你的记忆、设置和项目都还在。"
+        return title, body, True, True
     if counter_tampered:
         title = "保护记录文件被删除或改动，应用即将退出"
         body = (
@@ -493,7 +520,7 @@ def process_guard_alerts(
         if isinstance(obj, dict):
             alert_id = str(obj.get("id") or "")
             already_seen = seen_ids is not None and alert_id and alert_id in seen_ids
-            if not already_seen or obj.get("limitReached") is True:
+            if not already_seen or obj.get("limitReached") is True or obj.get("blocked") is True:
                 if seen_ids is not None and alert_id:
                     seen_ids.add(alert_id)
                 pending_payload = obj
