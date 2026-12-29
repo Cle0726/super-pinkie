@@ -131,7 +131,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     const takeDefault = before.needsSetup || !before.defaultModel || before.defaultModel.startsWith(`${OFFICIAL_ID}/`) && !ids.includes(before.defaultModel.slice(OFFICIAL_ID.length + 1));
     await setup.save({
       preset: OFFICIAL_ID, ...(provider() ? {providerId: OFFICIAL_ID} : {}), apiKey: key, baseUrl: `${base}/v1`,
-      models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision === true, meta}; }),
+      models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision !== false, meta}; }),
       ...(takeDefault ? {defaultModel: DEFAULT_MODELS.find(id => ids.includes(id)) || ids[0]} : {}),
     });
   }
