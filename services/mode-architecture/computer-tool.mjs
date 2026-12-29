@@ -188,7 +188,7 @@ async function runWindows(driver, action, args, timeoutMs, signal, update, show,
     const {reply,note,after,changed,refused}=await mouseRun({owner:relayOwner?.driver||driver,action,args,signal,
       send:sent=>driver.run({op:'tool',tool:action,args:sent},{timeoutMs:left()}),
       look:()=>driver.run({op:'tool',tool:'get_window_state',args:{pid:args.pid,window_id:args.window_id,include_screenshot:true}},{timeoutMs:Math.min(8000,left())})});
-    return {content:[{type:'text',text:[note,refused?'':reply.text||JSON.stringify(reply.data??{ok:!reply.isError,action})].filter(Boolean).join('\n')},
+    return {content:[{type:'text',text:[note,refused?'（background_unavailable）':reply.text||JSON.stringify(reply.data??{ok:!reply.isError,action})].filter(Boolean).join('\n')},
       ...(after?.images||reply.images||[]).slice(0,1).map(image=>({type:'image',data:image.data,mimeType:image.mimeType}))],
     details:{action,mode:args.delivery_mode,...(changed===undefined?{}:{changed}),...(reply.isError?{error:refused?'background_unavailable':reply.text}:{})},
     isError:Boolean(reply.isError)};
