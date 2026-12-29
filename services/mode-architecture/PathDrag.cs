@@ -283,6 +283,13 @@ public sealed class PathDrag {
         Require(!windowTransform,"transform_unavailable");
         return false;
     }
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] struct WindowClass {
+        public uint style; public IntPtr proc; public int extra,windowExtra; public IntPtr instance,icon,cursor,brush; public string menu,name; }
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern ushort RegisterClass(ref WindowClass c);
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern IntPtr CreateWindowEx(uint ex,string cls,string name,uint style,int x,int y,int w,int h,IntPtr parent,IntPtr menu,IntPtr instance,IntPtr p);
+    [DllImport("user32")] static extern bool DestroyWindow(IntPtr h);
+    [DllImport("user32")] static extern bool SetLayeredWindowAttributes(IntPtr h,int key,byte alpha,int flags);
+    [DllImport("kernel32",CharSet=CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr module,string name);
     // Wheel and drag for the driver's own window screenshots. Messages go to the
     // surface under the point, so the user's cursor and focus are never touched.
     // Chromium drops them at its frame window but takes them on this child.
@@ -326,6 +333,20 @@ public sealed class PathDrag {
             }
             return h;
         }
+        // Chromium throws a wheel message away when another program's window lies over
+        // the point, unless that window is a touchpad overlay of this class. Put one
+        // invisible pixel there while the wheel turns. It cannot take focus.
+        static IntPtr Overlay(Point p) {
+            var c=new WindowClass{name="SynTrackCursorWindowClass",instance=GetModuleHandle(null),proc=GetProcAddress(GetModuleHandle("user32.dll"),"DefWindowProcW")};
+            RegisterClass(ref c);
+            var h=CreateWindowEx(0x08080088U,c.name,"",0x80000000U,p.X,p.Y,1,1,IntPtr.Zero,IntPtr.Zero,c.instance,IntPtr.Zero);
+            if(h!=IntPtr.Zero){ SetLayeredWindowAttributes(h,0,1,2); SetWindowPos(h,new IntPtr(-1),p.X,p.Y,1,1,0x50); }
+            return h;
+        }
+        // Chromium activates itself on a mouse press. Give the front back at once.
+        void Restore(IntPtr front) {
+            if(front!=IntPtr.Zero && front!=top && GetForegroundWindow()==top)SetForegroundWindow(front);
+        }
         void Send(int msg,int w,Point screen,bool client) {
             var p=screen;
             if(client)MapWindowPoints(IntPtr.Zero,target,ref p,1);
@@ -340,17 +361,24 @@ public sealed class PathDrag {
                 top=new IntPtr(window_id);
                 Live();
                 Point a=Screen(x,y); target=Under(top,a);
+                bool web=ClassOf(top).StartsWith("Chrome_") || ClassOf(target).StartsWith("Chrome_");
+                IntPtr front=GetForegroundWindow();
                 if(kind=="scroll"){
                     bool flat=direction=="left"||direction=="right";
                     int delta=direction=="up"||direction=="right"?120:-120;
-                    for(int i=0;i<amount;i++){ Live(); sent=true; Send(flat?0x20e:0x20a,delta<<16,a,false); Pause(25); }
+                    var cover=web && GetAncestor(WindowFromPoint(a),2)!=top?Overlay(a):IntPtr.Zero;
+                    try {
+                        for(int i=0;i<amount;i++){ Live(); sent=true; Send(flat?0x20e:0x20a,delta<<16,a,false); Pause(25); }
+                        Pause(150);
+                    } finally { if(cover!=IntPtr.Zero)DestroyWindow(cover); }
                     text="Scrolled "+direction+" "+amount+" at screen ("+a.X+", "+a.Y+")";
                 }else{
-                    if(!ClassOf(top).StartsWith("Chrome_") && !ClassOf(target).StartsWith("Chrome_")){ skip=true; return; }
+                    if(!web){ skip=true; return; }
                     Point b=Screen(toX,toY),now=a; bool down=false;
                     try {
                         sent=true; Send(0x200,0,a,true); Pause(30);
-                        down=true; Send(0x201,1,a,true); Pause(60);
+                        down=true; Send(0x201,1,a,true);
+                        for(int i=0;i<6;i++){ Pause(10); Restore(front); }
                         var clock=Stopwatch.StartNew(); double t;
                         do {
                             Pause(12); t=Math.Min(1.0,clock.Elapsed.TotalMilliseconds/ms);
@@ -358,7 +386,7 @@ public sealed class PathDrag {
                             Send(0x200,1,now,true);
                         } while(t<1);
                         Pause(40);
-                    } finally { if(down)Send(0x202,0,now,true); }
+                    } finally { if(down)Send(0x202,0,now,true); Thread.Sleep(40); Restore(front); }
                     text="Dragged from screen ("+a.X+", "+a.Y+") → ("+b.X+", "+b.Y+")";
                 }
                 ok=true;
