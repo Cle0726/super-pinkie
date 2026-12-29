@@ -648,14 +648,14 @@
     const aboutCard = card(scroll, "about", "关于与更新", "查看版本和本机累计用量。" );
     const versionRow = row(aboutCard, "版本");
     state.version = element("span", "pinkie-user-settings__value", versionRow.control, "读取中…");
+    Object.assign(element("a", "pinkie-user-settings__text-button", row(aboutCard, "官网").control, "cle0726.cv"), {href: "https://cle0726.cv/", target: "_blank", rel: "noopener noreferrer"});
     // 设定防护（A8）：正式版 / 开发版一眼区分；设定被改过、不是官方版本时留标记，方便排查反馈。
     const guardRow = row(aboutCard, "产品设定");
     state.guardStatus = element("span", "pinkie-user-settings__value pinkie-user-settings__guard", guardRow.control, "读取中…");
     state.guardDetail = element("p", "pinkie-user-settings__soft-note pinkie-user-settings__guard-detail", aboutCard);
     state.guardDetail.hidden = true;
     const metreRow = row(aboutCard, "开发者模式");
-    metreRow.item.hidden = true;
-    state.metreRow = metreRow.item;
+    state.metreRow = metreRow.item; state.metreRow.hidden = true;
     const metreControls = element("div", "pinkie-user-settings__segments pinkie-user-settings__segments--wrap", metreRow.control);
     state.metreStatus = element("span", "pinkie-user-settings__value pinkie-user-settings__guard", metreControls, "已上锁");
     state.metreAction = button("重新上锁", "pinkie-user-settings__button pinkie-user-settings__button--small", metreControls, () => {
@@ -1224,27 +1224,28 @@
       const preferred = state.models.find((model) => model.default === true || model.isDefault === true || model.primary === true);
       return preferred?.name || "由碧琪自动选择";
     }
-    const item = state.models.find((model) => model.sources?.includes(normalized)
-      || `${model.provider}/${model.id}` === normalized || model.id === normalized
-      || model.id === normalized.split("/").at(-1));
+    const item = state.models.find((model) => model.sources?.includes(normalized) || `${model.provider}/${model.id}` === normalized)
+      || state.models.find((model) => model.id === normalized || model.id === normalized.split("/").at(-1));
     if (item?.name) return item.name;
     const id = normalized.split("/").at(-1);
     return (window.Pinkie?.modelNameUtil?.joinVersionDigits(id.split(/[-_.]+/).filter(Boolean)) || id.split(/[-_.]+/).filter(Boolean)).map((part) => part[0].toUpperCase() + part.slice(1)).join(" ")
       || "由碧琪自动选择";
   }
   function buildModelChoices(catalogApi) {
-    const groups = [...new Set(state.models.map((model) => catalogApi.group(model)))];
+    const split = state.models.some(m => m.provider === "official") && state.models.some(m => m.provider !== "official");
+    const groupOf = m => split && m.provider === "official" ? "官方模型" : catalogApi.group(m);
+    const groups = [...new Set(state.models.map(groupOf))].sort((a, b) => Number(b === "官方模型") - Number(a === "官方模型"));
     state.brandButtons.length = 0; state.modelChoices.length = 0; for (const box of [state.modelMenu?.firstElementChild, state.modelList]) while (box?.lastChild) box.removeChild(box.lastChild);
     for (const group of groups) {
-      const sample = state.models.find((model) => catalogApi.group(model) === group);
-      const brand = catalogApi.brand(sample?.provider, sample?.id) || "crossmodel";
+      const sample = state.models.find((model) => groupOf(model) === group);
+      const brand = group === "官方模型" ? "official" : catalogApi.brand(sample?.provider, sample?.id) || "crossmodel";
       const tab = button(group, "pinkie-user-settings__brand", state.modelMenu.firstElementChild, () => activateModelGroup(group));
       tab.dataset.brand = brand;
       tab.setAttribute("aria-pressed", "false");
       state.brandButtons.push([group, tab]);
     }
     for (const model of state.models) {
-      const group = catalogApi.group(model);
+      const group = groupOf(model);
       const choice = button(model.name || displayModelName(model.id), "pinkie-user-settings__model-choice", state.modelList, () => saveModel(model));
       choice.dataset.modelGroup = group;
       choice.setAttribute("role", "option");
@@ -1252,9 +1253,8 @@
     }
     const current = configuredModelValue(state.config);
     const matchesCurrent = (model, value) => Boolean(value) && (model.sources?.includes(value) || `${model.provider}/${model.id}` === value || model.id === value);
-    const currentItem = state.models.find((model) => matchesCurrent(model, current));
     for (const [model, , node] of state.modelChoices) { const on = matchesCurrent(model, current); node.classList.toggle("is-selected", on); node.setAttribute("aria-selected", String(on)); }
-    activateModelGroup(currentItem ? catalogApi.group(currentItem) : groups[0] || "");
+    activateModelGroup(state.modelChoices.find(([m]) => matchesCurrent(m, current))?.[1] || groups[0] || "");
   }
   function activateModelGroup(group) {
     state.activeModelGroup = group;
