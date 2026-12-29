@@ -121,6 +121,8 @@ def validate_startup(report, digest, commit):
 SETUP_CHECKS = frozenset({
     "fresh_install", "reinstall_over_older_running_copy", "changed_persona_blocked", "missing_signature_blocked",
     "changed_checker_blocked", "reinstall_after_block", "user_data_kept", "uninstall",
+    "untouched_package_not_blocked", "outside_settings_ignored", "changed_node_blocked", "changed_kernel_blocked",
+    "changed_package_signature_blocked", "added_code_blocked",
 })
 
 

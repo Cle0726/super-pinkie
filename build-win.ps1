@@ -312,8 +312,10 @@ if ($guardChannel -eq 'release') {
     # 「正式版」编进 exe：删掉或改掉包里的 build-info / 签名文件关不掉设定防护。
     $releaseFlag = Join-Path $RepoRoot 'build\windows-release-flag'
     New-Item -ItemType Directory -Force -Path $releaseFlag | Out-Null
-    Set-Content -LiteralPath (Join-Path $releaseFlag 'pinkie_release_build.py') -Encoding ascii `
-        -Value "GUARD_SHA256 = '$((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $RepoRoot 'installer\guard\guard.mjs')).Hash.ToLowerInvariant())'"
+    # COMMIT：整包清单必须是这一版的；ONEDIR：目录版 exe 启动时核对旁边的文件，单文件版没有旁边的文件。
+    $releaseFlagFile = Join-Path $releaseFlag 'pinkie_release_build.py'
+    $releaseFlagText = "GUARD_SHA256 = '$((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $RepoRoot 'installer\guard\guard.mjs')).Hash.ToLowerInvariant())'`nCOMMIT = '$guardCommit'`nONEDIR = "
+    Set-Content -LiteralPath $releaseFlagFile -Encoding ascii -Value ($releaseFlagText + 'True')
     $pyInstallerCommonArgs += @('--paths', $releaseFlag, '--hidden-import', 'pinkie_release_build')
 }
 pyinstaller @pyInstallerCommonArgs --onedir --distpath $DistRoot
@@ -366,7 +368,18 @@ if ($LASTEXITCODE -ne 0) { throw 'Packaged Control UI differs from the shared so
 python tools/windows-package/check_runtime.py --package $packageDir
 if ($LASTEXITCODE -ne 0) { throw "Windows 包缺少运行时文件，或打过补丁的文件被改回去了" }
 
+if ($guardChannel -eq 'release') {
+    # 必须是改包的最后一步：之后包里多一个、少一个、变一个可执行文件，exe 都不给开。
+    python app/package_integrity.py write $packageDir --commit $guardCommit
+    if ($LASTEXITCODE -ne 0) { throw '整包清单生成失败' }
+    & (Join-Path $runtimeBin 'node.exe') (Join-Path $RepoRoot 'installer\guard\guard.mjs') sign-package $bundleRoot $env:PINKIE_GUARD_SIGNING_KEY_FILE
+    if ($LASTEXITCODE -ne 0) { throw '整包清单签名失败' }
+    python app/package_integrity.py check $packageDir --commit $guardCommit
+    if ($LASTEXITCODE -ne 0) { throw '整包清单和包对不上' }
+}
+
 if ($LegacyOneFile) {
+    if ($guardChannel -eq 'release') { Set-Content -LiteralPath $releaseFlagFile -Encoding ascii -Value ($releaseFlagText + 'False') }
     # 单文件版带同一份 build-info / 签名清单（内容和 onedir 的 _internal 一致）。
     $guardData = @()
     foreach ($item in Get-ChildItem -LiteralPath $guardStage -File) { $guardData += @('--add-data', "$($item.FullName);.") }
