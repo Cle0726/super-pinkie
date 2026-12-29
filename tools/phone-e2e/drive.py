@@ -578,6 +578,17 @@ def gesture_tour():
             chunk = (' ' if i else '') + ' '.join(parts[i:i + 3])
             adb('shell', 'input', 'text', chunk.replace(' ', '%s'))
             time.sleep(.32)
+        # 软键盘开着时模拟器偶尔吞掉末尾几个字母：只补缺的那一段。
+        for _ in range(3):
+            seen = nodes()
+            if any(label(n) == words for n in seen):
+                break
+            partial = next((label(n) for n in seen if n.get('class') == 'android.widget.EditText'
+                            and label(n) and words.startswith(label(n))), '')
+            if partial:
+                adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
+                adb('shell', 'input', 'text', words[len(partial):].replace(' ', '%s'))
+            time.sleep(1)
         wait('^' + re.escape(words) + '$', '输入完整', 18)
         if not keyboard:
             adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
