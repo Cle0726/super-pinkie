@@ -79,6 +79,16 @@ def inspect(name):
                 row["after"] = capture(h,f"{h}-after.png")
                 row["difference"] = ImageChops.difference(Image.open(proof/f"{h}-before.png"),
                                                           Image.open(proof/f"{h}-after.png")).getbbox()
+                editor = edit(h)
+                point = gui.SendMessage(editor,0xd6,3,0)
+                assert own!=active() and point!=-1
+                gui.SendMessage(editor,0x200,0,point)
+                gui.SendMessage(editor,0x201,1,point)
+                gui.SendMessage(editor,0x202,0,point)
+                caret = gui.SendMessage(editor,0xb0,0,0)
+                row["click"] = dict(position=point,expected=3,selection=[caret&65535,(caret>>16)&65535],
+                                    confirmed=caret==3*65537 and text(h)==row["text"])
+                row["afterClick"] = capture(h,f"{h}-click.png")
         except Exception as e:
             row["error"] = str(e)
     (proof/"hidden.json").write_text(json.dumps(data),encoding="utf-8")
