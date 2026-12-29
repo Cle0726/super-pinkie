@@ -48,7 +48,8 @@ function handler(){
 }
 async function deskPage(server){
  const browser=await h.launchWithHarness(server,sharedChrome);
- if(!desk){const context=await browser.newContext({viewport:{width:1440,height:900}});await context.route('**/__blank',r=>r.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>blank</title>'}));const d={context,page:await context.newPage(),errors:[]};d.page.on('pageerror',e=>d.errors.push(e.message));desk=d;}
+ // reducedMotion: the today view otherwise redraws WebGL every frame, which starves GPU-less runners (see study-desk-conversation.test.cjs).
+ if(!desk){const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'});await context.route('**/__blank',r=>r.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>blank</title>'}));const d={context,page:await context.newPage(),errors:[]};d.page.on('pageerror',e=>d.errors.push(e.message));desk=d;}
  return desk;
 }
 async function run(fn,{custom=handler()}={}){
