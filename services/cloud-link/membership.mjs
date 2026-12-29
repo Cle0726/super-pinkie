@@ -11,10 +11,10 @@ const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 
 // weekly 是中转站价格下的美元；title 与中转站里的套餐同名，用它对上。optional 表示未在中转站建好时不阻断基础四档，也不在普通用户卡片上展示。
 export const PLANS = Object.freeze([
-  {id: 'free', name: '免费', title: 'pinkie-free', weekly: 1, times: 1, models: ['Hy4 Flash', 'DeepSeek V4.1 Flash', 'GLM 5.3 Flash', 'MiniMax M3']},
-  {id: 'plus', name: 'Plus', title: 'pinkie-plus', weekly: 8, times: 8, models: ['免费档全部', 'GLM 5.3', 'Kimi K3', 'DeepSeek V4 Pro', 'GPT-6 Luna']},
-  {id: 'pro', name: 'Pro', title: 'pinkie-pro', weekly: 30, times: 30, models: ['Plus 全部', 'GPT-6 Sol', 'GPT-6.1 Terra', 'GPT-6.2 Sol']},
-  {id: 'max', name: 'Max', title: 'pinkie-max', weekly: 100, times: 100, models: ['Pro 全部', 'GPT-6.3 Astra', 'AWS Smart']},
+  {id: 'free', name: '免费', title: 'pinkie-free', weekly: 1, times: 1, models: ['Hy4 Flash', 'DeepSeek V4.1 Flash', 'Qwen 3.8 Flash', 'GLM 5.3 Flash', 'Kimi K3.2 Flash', 'Muse Ember 1.1']},
+  {id: 'plus', name: 'Plus', title: 'pinkie-plus', weekly: 8, times: 8, models: ['免费档全部', 'Qwen4 Max', 'GLM 5.4', 'DeepSeek V4 Pro', 'Kimi K3.1 Pro', 'GPT-6 Luna', 'Gemini Web · 生图']},
+  {id: 'pro', name: 'Pro', title: 'pinkie-pro', weekly: 30, times: 30, models: ['Plus 全部', 'Claude Sonnet 5.5', 'GPT-6.2 Sol', 'GPT-6.1 Sol / Terra', 'Gemini 4 Carbon', 'Muse Spark', 'GPT Image 2 · Banana 3']},
+  {id: 'max', name: 'Max', title: 'pinkie-max', weekly: 100, times: 100, models: ['Pro 全部', 'Claude Opus 5.5', 'GPT-6.3 Astra', 'Gemini 4 Neon', 'Gemini 4 Hydrogen', 'Cue Manus · Hark', 'Veo 3.1 · Grok 视频']},
   {id: 'dev', name: '开发者', title: 'pinkie-dev', weekly: 500, times: 500, models: ['Max 全部', '全平台全部模型'], optional: true},
 ]);
 const rank = id => PLANS.findIndex(plan => plan.id === id);
