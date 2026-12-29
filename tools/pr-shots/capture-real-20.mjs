@@ -15,7 +15,7 @@ const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PI
 fs.mkdirSync(out, {recursive: true});
 
 const fetched = await fetchCleCoreTarball({repoRoot: H.REPO_ROOT, cacheDir: path.join(os.tmpdir(), 'pinkie-core-cache')});
-process.env.PINKIE_CLE_CORE_TARBALL = fetched.path;
+process.env.PINKIE_CLE_CORE_TARBALL = fetched.tarballPath;
 
 const SCENES = [
   'home-chat', 'home-learning', 'home-project', 'home-thinking', 'home-unrestricted',
