@@ -227,9 +227,28 @@ GUARD_UPDATE_REFUSED = "更新包的签名不对，没有安装，旧版没有�
 def guard_release_build(resource_root):
     """现装 App 是不是正式版（设定防护开）：只认包里写死的 build-info.json，不看环境变量。"""
     try:
-        return json.loads((Path(resource_root) / "build-info.json").read_text(encoding="utf-8-sig")).get("guard") is True
+        if json.loads((Path(resource_root) / "build-info.json").read_text(encoding="utf-8-sig")).get("guard") is True:
+            return True
+    except (OSError, ValueError, AttributeError):
+        pass
+    return release_switch_changed(resource_root)
+
+
+def release_switch_changed(resource_root):
+    """正式包带签名清单，build-info.json 的哈希也在里面：开关被改掉或删掉时和清单对不上，仍按正式版管。
+    签名真假由 guard.mjs 验；开发版盖在正式版上时清单是新的，哈希对得上，不会算成正式版。"""
+    root = Path(resource_root)
+    if not (root / "guard-manifest.sig").is_file():
+        return False
+    try:
+        official = json.loads((root / "guard-manifest.json").read_text(encoding="utf-8")).get("files", {}).get("build-info.json")
     except (OSError, ValueError, AttributeError):
         return False
+    try:
+        current = hashlib.sha256((root / "build-info.json").read_bytes()).hexdigest()
+    except OSError:
+        current = ""
+    return bool(official) and current != official
 
 
 def verify_signed_latest(resource_root, latest, asset, sha256, public_key=None):

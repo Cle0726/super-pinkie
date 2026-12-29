@@ -762,12 +762,19 @@ enum SettingsGuardNative {
     }
 
     static func isReleaseBuild() -> Bool {
-        guard let root = BundledRuntime.resourceRoot,
-              let data = try? Data(contentsOf: root.appendingPathComponent("build-info.json")),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return false
-        }
-        return obj["guard"] as? Bool == true
+        guard let root = BundledRuntime.resourceRoot else { return false }
+        let data = try? Data(contentsOf: root.appendingPathComponent("build-info.json"))
+        let info = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        if info?["guard"] as? Bool == true { return true }
+        // The signed manifest also covers build-info.json: an edited or deleted
+        // switch no longer matches it, and the App stays a release build.
+        guard FileManager.default.fileExists(atPath: root.appendingPathComponent("guard-manifest.sig").path),
+              let raw = try? Data(contentsOf: root.appendingPathComponent("guard-manifest.json")),
+              let manifest = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              let files = manifest["files"] as? [String: String],
+              let official = files["build-info.json"] else { return false }
+        let current = data.map { hexString(sha256Data($0)) } ?? ""
+        return current != official
     }
 
     static func isUpdateInProgress(stateRoot: URL) -> Bool {
