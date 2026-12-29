@@ -888,6 +888,9 @@ def steady(name):
     press(name)
 
 
+# 输入法那一条还挂着时，App 按地方不够处理，点展开会直接进全屏。先收掉。
+if 'mInputShown=true' in adb('shell', 'dumpsys', 'input_method'):
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
 steady('展开电脑')
 fold = wait('^收起电脑$', '展开后显示收起键')
 time.sleep(1.5); shot('6a-expanded'); tap(fold)
