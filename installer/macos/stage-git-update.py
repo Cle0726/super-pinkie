@@ -322,8 +322,12 @@ def verify_index(index, name, sha256):
 def package_notes(index):
     version, text = str(index['version']), index.get('notes')
     info = {'version': version, 'notes': ''}
-    if release_notes and isinstance(text, str) and text.strip():
+    if not isinstance(text, str) or not text.strip():
+        return info
+    if release_notes:
         info.update(note_parts(text, version))
+    else:
+        info['notes'] = '\n'.join(re.findall(r'(?m)^\s*[-*]\s+(.{1,240})', text)[:5])
     return info
 
 
