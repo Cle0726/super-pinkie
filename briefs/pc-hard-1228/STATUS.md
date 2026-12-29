@@ -4,7 +4,9 @@
 
 ## 当前状态
 
-52439329536（75b91f6cb）云端 files 五类各 5/5，见 drag/r14/files.json 和 frames.json。新选区、按住、step 2、松手、未抢回、文件相同、弹窗仍在均已核。64 行样本滚动前后各 17 次短间隔采样组内均一致，不能据此确定旧图变化位置。补一组与第十三轮相同的 28 行原文，直接调用产品 View 比对 PNG 哈希，仍按每类五次验收。
+本次四项收尾完成，保留草稿，未合并。三份 PPTX、11 张逐页图、验收总表和未验清单见 [REPORT.md](REPORT.md)。当前无待收云测。下方「续测记录」保留各轮当时状态。
+
+云端 files 两轮 50/50。52440052201（b257d44d4）复用第十三轮原 28 行文件，产品 View 连拍复现首行选区末端闪烁的 1×18 像素。测试先把插入符滚出可见范围，8 次同图；旧图仍在 step 0 拦截。未改产品。mouse、key、switch、close、dialog 各 5/5，见 [逐次记录](drag/r15/files.json) 和 [对照帧](drag/r15/frames.json)。52439329536（75b91f6cb）的 64 行样本也各 5/5，见 [第十四轮](drag/r14/files.json)。均已核新选区、按住、step 2、松手、未抢回、文件相同及模态框保持。
 
 已逐项复核 52432712661（181ea1841）的 drag/r11-transform.json。两扇记事本，后台交替移动 5/5、缩放 5/5，每次 requested 与 actual 四边相等，stable、confirmed 均为真。UIA 负责能力和回读，交付走 SetWindowPos。52431225627 的三个网页组及失败的第一版整窗测试均归档到 drag/r10-*。本机补测见 final-regression.txt。
 

@@ -1,0 +1,66 @@
+{
+ "visible": [
+  {
+   "file": "visible-0.png",
+   "digest": "9X67azzpxjUkYc+t9EHq8UEsLJrSDFk3N2PqoaFonag=",
+   "diff": null,
+   "samples": [
+    0,
+    1,
+    3,
+    4,
+    6
+   ]
+  },
+  {
+   "file": "visible-1.png",
+   "digest": "DJDSpkc3iOBfVC8EjAZWEp17NReEXst2EbMremANp20=",
+   "diff": [
+    76,
+    0,
+    77,
+    18
+   ],
+   "samples": [
+    2,
+    5,
+    7
+   ]
+  }
+ ],
+ "scrolled": [
+  {
+   "file": "scrolled-0.png",
+   "digest": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "diff": null,
+   "samples": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+   ]
+  }
+ ],
+ "firstLine": 2,
+ "rejected": {
+  "route": "none",
+  "dragProvider": false,
+  "sent": false,
+  "step": 0,
+  "released": false,
+  "restored": false,
+  "errorPx": 0,
+  "confirmed": false,
+  "changed": false,
+  "reason": "stale_source",
+  "reading": 0,
+  "before": null,
+  "after": null,
+  "ok": false,
+  "note": "未发出拖动，请重新核对窗口。"
+ }
+}
