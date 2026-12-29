@@ -107,6 +107,6 @@ test_main_returns_zero_and_prints_ok_on_success (macos_check_runtime_boundary_te
 test_main_writes_metre_roles_snapshot_file_on_success (macos_check_runtime_boundary_test.CheckRuntimeMainBoundaryTest.test_main_writes_metre_roles_snapshot_file_on_success) ... ok
 
 ----------------------------------------------------------------------
-Ran 107 tests in 24.326s
+Ran 107 tests in 25.654s
 
 OK
