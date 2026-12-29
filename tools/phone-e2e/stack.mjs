@@ -50,7 +50,7 @@ async function answer({said, called, messages}) {
   if (said.includes('submit my work')) return called ? {text: '已经发到你手机上了，等你点头。'} : {tool: 'phone_card', args: {title: '把作品发给组委会', body: '您好，附件是参赛作品，请查收。', details: [{label: '收件人', value: 'contest@example.com'}, {label: '附件', value: '作品.pdf'}], editable: true, action: '发送'}};
   if (said.includes('我的选择：视频')) return {text: '那就先做视频。'};
   if (said.includes('【确认卡】')) return {text: '作品已经发出去了。'};
-  if (said.includes('tell me slowly')) return {pieces: ['开头一句。', '今晚把这封信整理成了两段。', '\n\n', '```kt\n', 'val title = "星夜"\n', '```\n\n', '[查看说明](https://example.com/) · ', '最后一句。'], everyMs: 2500};
+  if (said.includes('tell me slowly')) return {pieces: ['开头一句。', '今晚把这封信整理成了两段。', '\n\n', '```kt\n', 'val title = "星夜"\n', '```\n\n', '[查看说明](https://example.com/) · ', '最后一句。'], everyMs: 3500};
   // 手机上引号外的「我」换成碧琪、引号里的原样：这一句两样都验到
   if (said.includes('are you back')) return {text: '我到啦。「我回来了」'};
   if (said.includes('pick for me')) return called ? {text: '等你选。'} : {tool: 'ask_user', args: {question: '先做哪个？', options: [{label: '海报'}, {label: '视频'}]}};
@@ -107,7 +107,7 @@ const relayServer = http.createServer(async (req, res) => {
   if (at === 'GET /update/latest/download/phone-latest.json') {
     if (!fs.existsSync(path.join(work, 'newer'))) return reply(null, 404);
     return answerAs(200, {schema: 1, version: '2.5.99', notes: ['信笺页换了新样子', '左右横滑换页', '一件事开一个子聊天'],
-      android: {versionCode: 2_000_000_000, file: 'super-pinkie-android-2.5.99.apk', size: 48_000_000, sha256: 'a'.repeat(64), certs: ['b'.repeat(64)]}});
+      android: {versionCode: 2_100_000_000, file: 'super-pinkie-android-2.5.99.apk', size: 48_000_000, sha256: 'a'.repeat(64), certs: ['b'.repeat(64)]}});
   }
   if (at === 'GET /api/usage/token/') return reply({user_quota: {total_available: 5_000_000}});
   // 会员用的订阅接口（管理员身份）：这个账号是 Plus，本周用了 86%，手机上能看到快用完的提示。

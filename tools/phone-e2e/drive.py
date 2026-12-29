@@ -139,12 +139,17 @@ def verified_input(field, value):
 def type_in(field, value):
     # 不按 ESC：注册那几步里它等于返回。
     tap(wait(f'^{field}$', field))
-    adb('shell', 'input', 'text', value)
+    adb('shell', 'input', 'text', value.replace(' ', '%s'))
     time.sleep(.5)
 
 
 def has(name):
-    return any(label(n) == name for n in nodes())
+    for _ in range(3):
+        seen = nodes()
+        if seen:
+            return any(label(n) == name for n in seen)
+        time.sleep(.4)
+    return False
 
 
 def press(name, **kw):
@@ -158,7 +163,8 @@ def extra(what, steps):
     except SystemExit as stop:
         print(f'✗ 没拍到 {what}：{stop}', flush=True)
         for _ in range(4):
-            if has('菜单'):
+            seen = nodes()
+            if any(label(n) == '菜单' for n in seen) and any(re.search(r'让(?:碧琪| Pinkie )做点什么|和 Pinkie 聊聊…', label(n)) for n in seen):
                 return
             adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
         launch(); wait('^菜单$', '回到首页', 90)
@@ -1132,9 +1138,13 @@ live = '最后一句' not in first
 
 
 def desk_at_work():
-    if has('展开工具栏'):
-        press('展开工具栏')
-    press('工作台'); wait('^正在做$', '正在做的任务'); time.sleep(1); shot('30c-work-running')
+    dock = wait('^(?:展开工具栏|工作台)$', '展开底栏或工作台', 20)
+    if label(dock) == '展开工具栏':
+        tap(dock)
+        press('工作台', seconds=20)
+    else:
+        tap(dock)
+    wait('^正在做$', '正在做的任务'); time.sleep(1); shot('30c-work-running')
     press('聊天'); time.sleep(1)
 
 
@@ -1178,7 +1188,7 @@ wait('offline errand', '没连电脑记下待办'); time.sleep(1); shot('40b-tod
 press('返回'); time.sleep(1.5)
 if has('展开工具栏'): press('展开工具栏')
 press('记忆'); time.sleep(1.5); shot('40c-memory-offline')
-press('新增记忆'); type_in('记什么', 'offline note'); press('保存')
+press('新增记忆'); verified_input('记什么', 'offline note'); press('保存')
 wait('offline note', '没连电脑记下记忆'); time.sleep(1); shot('40d-memory-kept')
 press('聊天'); time.sleep(1)
 # 固定保留：手机直连发一句话。只在手机上跑的路径，电脑端单测照不出来（出过一发就崩）。
