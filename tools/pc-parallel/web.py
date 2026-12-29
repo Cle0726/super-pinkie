@@ -20,9 +20,16 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             for row in rows:
                 if not row["ok"]:
                     print(row,flush=True)
-        passed = [person.round(i, lambda rows: work(i, rows)) for i in range(5)]
-        child.stdin.close()
-        child.wait(12)
+        try:
+            passed = [person.round(i, lambda rows: work(i, rows)) for i in range(5)]
+        finally:
+            child.stdin.close()
+            try:
+                assert child.wait(12)==0
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+                raise
         assert all(passed), passed
     finally:
         manager.shutdown()

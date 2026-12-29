@@ -5,7 +5,7 @@ import {createInterface} from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
 import {AppBrowserServers,createAppBrowserTool} from '../../services/mode-architecture/app-browser.mjs';
 if(process.env.RUNNER_ENVIRONMENT!=='github-hosted'||process.env.GITHUB_REF!=='refs/heads/feat/pc-parallel-io')throw Error('Hosted only');
-const server=createServer((req,res)=>res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store'})
+const server=createServer((req,res)=>res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Connection':'close'})
   .end(readFileSync(new URL('web.html',import.meta.url))));
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
@@ -59,4 +59,7 @@ for await(const line of createInterface({input:process.stdin})){
   try{console.log(JSON.stringify(await run(Number(line))));}
   catch(e){console.log(JSON.stringify([{ok:false,name:'browser',error:e.message}]));}
 }
+const closed=once(server,'close');
 server.close();
+server.closeAllConnections();
+await closed;

@@ -134,7 +134,9 @@ def probe():
                 except Exception as e:
                     result["launch"][app] = str(e)
                 observe(1.3)
-                result["visible"] += [[app,h,gui.GetClassName(h)] for h in set(windows())-before]
+                for handle_id in set(windows())-before:
+                    if gui.IsWindow(handle_id):
+                        result["visible"].append([app,handle_id,gui.GetClassName(handle_id),proc.GetWindowThreadProcessId(handle_id)[1]])
                 before=set(windows())
             worker=start([sys.executable,__file__,name])
             for _ in range(300):
@@ -146,6 +148,9 @@ def probe():
     finally:
         win32job.TerminateJobObject(job,0)
         result["cleanup"] = {str(pid):win32event.WaitForSingleObject(ph,4000)==0 for pid,ph in processes}
+        if (proof/"hidden.json").exists():
+            hidden = json.loads((proof/"hidden.json").read_text())["windows"]
+            result["remainingWindows"] = [row["hwnd"] for row in hidden if gui.IsWindow(row["hwnd"])]
         job.Close()
         result["closed"] = bool(u.CloseDesktop(handle(desk)))
         (proof/"desktop.json").write_text(json.dumps(result),encoding="utf-8")
