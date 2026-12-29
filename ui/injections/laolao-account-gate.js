@@ -7,7 +7,12 @@
   if (Pinkie.accountGate) return;
 
   const DISMISSED_KEY = "pinkie:account-gate-dismissed";
-  const asset = (p) => (typeof window.__pinkieAsset === "function" ? window.__pinkieAsset(p) : p);
+  const preloadArt = (path) => {
+    const url = typeof window.__pinkieAsset === "function" ? window.__pinkieAsset(path) : path;
+    // 提前加载另一场景，切换时不用等请求。预载节点不挂进页面。
+    document.createElement("img").src = url;
+    return url;
+  };
   const ready = () => typeof window.__laolaoSidebar?.gwRequest === "function";
   const gw = (method, params = {}, timeout = 20000) => {
     if (!ready()) return Promise.reject(new Error("还没连上碧琪，请稍等几秒再试。"));
@@ -333,7 +338,7 @@
       <svg class="pinkie-gate__symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">${SYMBOLS}</svg>
       <div class="pinkie-gate__frame">
         <header class="pinkie-gate__mast">
-          <div class="pinkie-gate__brand">${icon("balloons")}超級碧琪</div>
+          <div class="pinkie-gate__brand">${icon("balloons")}Super Pinkie</div>
           <nav class="pinkie-gate__nav">
             <span class="pinkie-gate__switch" data-slot="switch"></span>
             <button type="button" class="pinkie-gate__icon pinkie-gate__theme" data-action="theme" aria-label="切换日夜模式"></button>
@@ -344,9 +349,11 @@
           <section class="pinkie-gate__grid">
             <div class="pinkie-gate__cover" aria-hidden="true">
               <div class="pinkie-gate__wordmark" lang="en">Super <i>Pinkie</i></div>
-              <div class="pinkie-gate__art">
-                <img src="${asset("/pinkie-account-letter.webp")}" class="pinkie-gate__letter" alt="" width="900" height="900">
-                <img src="${asset("/pinkie-account-desk.webp")}" class="pinkie-gate__desk" alt="" width="900" height="900">
+              <div class="pinkie-gate__art" style="
+                --desk-day: url('${preloadArt("/pinkie-account-desk.webp")}');
+                --desk-night: url('${preloadArt("/pinkie-account-desk-night.webp")}');
+                --letter-day: url('${preloadArt("/pinkie-account-letter.webp")}');
+                --letter-night: url('${preloadArt("/pinkie-account-letter-night.webp")}')">
                 <div class="pinkie-gate__glow"></div>
                 <div class="pinkie-gate__dust"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
               </div>
@@ -374,6 +381,7 @@
     const q = (sel) => root.querySelector(sel);
     const byId = (id) => root.querySelector(`[data-field="${id}"]`);
     const content = q('[data-slot="content"]');
+    const art = q(".pinkie-gate__art");
     const statusNode = q('[data-slot="status"]');
     const navSlot = q('[data-slot="switch"]');
     const toolsSlot = q('[data-slot="tools"]');
@@ -483,6 +491,7 @@
     const setFrame = (view, step, title, sub) => {
       clearTimeout(resendTimer);
       root.dataset.view = view;
+      art.dataset.scene = view === "login" || view === "done" ? "desk" : "letter";
       stepSlot.textContent = step;
       titleSlot.textContent = title;
       subtitleSlot.textContent = sub;
