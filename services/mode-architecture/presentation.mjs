@@ -82,9 +82,9 @@ export async function presentation(params,workspace,signal,execute=run){
     ensure(typeof workspace==='string' && path.isAbsolute(workspace),'需要工作区。');
     const root=fs.realpathSync(workspace);
     ensure(Object.keys(params.arguments||{}).every(k=>['input_file','steps','pdf','preview_page'].includes(k)),'演示文稿参数无效。');
-    const {input_file,steps,pdf=false,preview_page=1}=params.arguments||{};
+    const {input_file,steps,pdf=false,preview_page}=params.arguments||{};
     ensure(Array.isArray(steps)&&steps.length>0&&steps.length<=200 && JSON.stringify(steps).length<=512000,'每批提交 1–200 步。');
-    ensure(typeof pdf==='boolean' && Number.isInteger(preview_page) && preview_page>=1,'请核对 pdf 和预览页。');
+    ensure(typeof pdf==='boolean' && (preview_page===undefined || Number.isInteger(preview_page) && preview_page>=1),'请核对 pdf 和预览页。');
     const output=local(root,params.outputFile,/\.pptx$/i);
     const stem=path.basename(output).slice(0,-5);
     const target=path.join(root,stem+'.pages');
@@ -148,7 +148,8 @@ export async function presentation(params,workspace,signal,execute=run){
       if(pdf)deliver('result.pdf',pdfFile);
       deliver('result.pptx',output);
       const stat=fs.statSync(output);
-      const preview=files[preview_page-1]||files[0];
+      const requested=preview_page??receipt.steps?.at(-1)?.page??1;
+      const preview=files[requested-1]||files[0];
       const image=preview?snapshot(path.join(staged,preview)).toString('base64'):undefined;
       check();
       if(files.length){
@@ -168,7 +169,7 @@ export async function presentation(params,workspace,signal,execute=run){
         }
       }
       return {...receipt,...(receipt.engine==='WPS'?{note:'未安装 PowerPoint，已用 WPS 接口。'}:{}),action:'ppt',image,created:true,verified:true,saveStamp:[stat.size,stat.mtimeMs,stat.ctimeMs].join(':'),
-        previews:files.map(n=>path.join(stem+'.pages',n)),pdf:pdf?path.basename(pdfFile):undefined};
+        previewPage:preview?files.indexOf(preview)+1:undefined,previews:files.map(n=>path.join(stem+'.pages',n)),pdf:pdf?path.basename(pdfFile):undefined};
     }catch(e){
       for(const [f,ino] of links)if(fs.existsSync(f)&&fs.lstatSync(f).ino===ino)fs.unlinkSync(f);
       throw e;

@@ -104,6 +104,22 @@ export async function pathDrag(driver,action,args,owner,end,send=invoke){
   cache.clear();
   driver.activity?.('dragging');
   const receipt=await send({...plan,source,destination,deadline:end},driver.cancel);
+  // Give the model the same post-action pixels that were hashed for the receipt.
+  // A later app state must never be presented as evidence for this gesture.
+  let image;
+  if(receipt.sent && receipt.after && !driver.cancel?.aborted && end-Date.now()>1800){
+    const w=destination||source;
+    try{
+      const {pid,window_id,window_title}=w;
+      const view=await send({view:true,source:{pid,window_id,window_title},deadline:end},driver.cancel);
+      if(view.digest===receipt.after && view.data && !driver.cancel?.aborted)
+        image={type:'image',mimeType:'image/png',data:view.data};
+    }catch{ /* do not repeat the gesture or discard the native receipt */ }
+  }
   const ok=receipt.confirmed===true && !driver.cancel?.aborted;
-  return {...receipt,ok,note:ok?'已回读目标状态。':receipt.sent?'只读复核，不重放。如需撤销，核对应用的上一步和新截图后用 undo。':'未发出拖动。'};
+  const note=ok?'已回读目标状态。':
+    receipt.reason==='user_input'||driver.cancel?.aborted?'用户接管，已停止。先检查结果，不补做。':
+    receipt.reason==='foreground_required'?'此路径没有可用后台接口，尚未操作。需要用户同意借用前台。':
+    receipt.sent?'尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。':'未发出拖动，请重新核对窗口。';
+  return {...receipt,ok,image,note};
 }

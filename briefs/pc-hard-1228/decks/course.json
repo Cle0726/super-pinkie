@@ -2,10 +2,13 @@
  "height": 540,
  "pages": [
   {
-   "effects": [],
    "id": 256,
-   "master": "Office 主题​​",
    "warnings": [],
+   "effects": [],
+   "notes": "样本和实验结果均为教学演示，不代表实际人群。",
+   "page": 1,
+   "master": "Office 主题​​",
+   "layout": "空白",
    "objects": [
     {
      "id": 2,
@@ -85,15 +88,16 @@
      "size": 17
     }
    ],
-   "layout": "空白",
-   "transition": 0,
-   "page": 1
+   "transition": 0
   },
   {
-   "effects": [],
    "id": 257,
-   "master": "Office 主题​​",
    "warnings": [],
+   "effects": [],
+   "notes": "",
+   "page": 2,
+   "master": "Office 主题​​",
+   "layout": "空白",
    "objects": [
     {
      "id": 2,
@@ -415,15 +419,16 @@
      "size": 19
     }
    ],
-   "layout": "空白",
-   "transition": 0,
-   "page": 2
+   "transition": 0
   },
   {
-   "effects": [],
    "id": 258,
-   "master": "Office 主题​​",
    "warnings": [],
+   "effects": [],
+   "notes": "",
+   "page": 3,
+   "master": "Office 主题​​",
+   "layout": "空白",
    "objects": [
     {
      "id": 2,
@@ -543,15 +548,16 @@
      "size": 18
     }
    ],
-   "layout": "空白",
-   "transition": 0,
-   "page": 3
+   "transition": 0
   },
   {
-   "effects": [],
    "id": 259,
-   "master": "Office 主题​​",
    "warnings": [],
+   "effects": [],
+   "notes": "",
+   "page": 4,
+   "master": "Office 主题​​",
+   "layout": "空白",
    "objects": [
     {
      "id": 2,
@@ -656,15 +662,16 @@
      "size": 18
     }
    ],
-   "layout": "空白",
-   "transition": 0,
-   "page": 4
+   "transition": 0
   },
   {
-   "effects": [],
    "id": 260,
-   "master": "Office 主题​​",
    "warnings": [],
+   "effects": [],
+   "notes": "",
+   "page": 5,
+   "master": "Office 主题​​",
+   "layout": "空白",
    "objects": [
     {
      "id": 2,
@@ -734,7 +741,7 @@
      "name": "first",
      "type": 17,
      "x": 559,
-     "y": 190,
+     "y": 188,
      "w": 346,
      "h": 45,
      "rotation": 0,
@@ -782,15 +789,16 @@
      "size": 18
     }
    ],
-   "layout": "空白",
-   "transition": 0,
-   "page": 5
+   "transition": 0
   },
   {
-   "effects": [],
    "id": 261,
-   "master": "Office 主题​​",
    "warnings": [],
+   "effects": [],
+   "notes": "每组只有二十人，结论只针对这次课堂模拟。",
+   "page": 6,
+   "master": "Office 主题​​",
+   "layout": "空白",
    "objects": [
     {
      "id": 2,
@@ -844,9 +852,7 @@
      "size": 25
     }
    ],
-   "layout": "空白",
-   "transition": 0,
-   "page": 6
+   "transition": 0
   }
  ],
  "ok": true,
@@ -1401,7 +1407,8 @@
  "action": "ppt",
  "created": true,
  "verified": true,
- "saveStamp": "95533:1798505692624.4497:1798505692624.4497",
+ "saveStamp": "100564:1798507307391.8225:1798507307392.8228",
+ "previewPage": 6,
  "previews": [
   "course.pages\\slide-1.png",
   "course.pages\\slide-2.png",

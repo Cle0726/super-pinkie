@@ -68,6 +68,17 @@ test('receipts expire on replacement, session change, interruption and first att
   await assert.rejects(drag(src));await assert.rejects(drag(dst));
   assert.equal(log.filter(j=>!j.view).length,1);
 });
+test('post-drag preview must match the exact target digest, never retry uncertain input',async()=>{
+  const owner={driver:{epoch:1},sessionKey:'one'};
+  for(const change of [false,true]){
+    let writes=0;
+    const send=async job=>job.view?frame:{sent:++writes>0,confirmed:false,changed:true,after:change?'different':frame.digest};
+    const call=(action,args)=>pathDrag({},action,args,owner,Date.now()+30000,send);
+    const {capture_id}=await call('window_path_view',a);
+    const r=await call('window_path',{capture_id,path:points});
+    assert.equal(r.image?.data,change?undefined:'png');assert.equal(writes,1);assert.equal(r.ok,false);
+  }
+});
 test('PPT bridge refuses aliases, unsafe media, invalid steps, cancellation and output races',async t=>{
   const dir=folder(t);
   const input=path.join(dir,'source.pptx');
@@ -86,7 +97,8 @@ test('PPT bridge refuses aliases, unsafe media, invalid steps, cancellation and 
     assert.notEqual(job.input,input);assert.equal(fs.readFileSync(job.input,'utf8'),'original');
     fs.writeFileSync(path.join(temp,'result.pptx'),'new');
     fs.writeFileSync(path.join(temp,'slide-1.png'),'png');
-    return {engine:'PowerPoint',ok:true,pages:[{}]};
+    fs.writeFileSync(path.join(temp,'slide-2.png'),'second');
+    return {engine:'PowerPoint',ok:true,pages:[{},{}],steps:[{page:2}]};
   };
   const result=await invoke(base,async tmp=>{
     fs.writeFileSync(path.join(dir,out),'competitor');
@@ -96,7 +108,8 @@ test('PPT bridge refuses aliases, unsafe media, invalid steps, cancellation and 
   assert.equal(fs.existsSync(path.join(dir,'final.pages')),false);
   fs.unlinkSync(path.join(dir,out));
   const valid=await invoke(base,fake);
-  assert.equal(valid.verified,true);assert.equal(valid.previews.length,1);
+  assert.equal(valid.verified,true);assert.equal(valid.previews.length,2);assert.equal(valid.previewPage,2);
+  assert.equal(Buffer.from(valid.image,'base64').toString(),'second');
   assert.equal(fs.readFileSync(input,'utf8'),'original');
   assert.equal(fs.readFileSync(path.join(dir,out),'utf8'),'new');
 });

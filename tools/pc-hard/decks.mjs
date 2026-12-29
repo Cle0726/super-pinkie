@@ -6,7 +6,7 @@ import {createCuaComputerTool} from '../../services/mode-architecture/computer-t
 
 if(process.platform!=='win32'||process.env.PINKIE_PC_DUET!=='1')throw Error('Needs isolated Windows COM');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'ppt-proof-'));
-const proof=path.resolve('briefs/pc-hard-1228/decks');
+const proof=path.resolve(process.argv[3]||'briefs/pc-hard-1228/decks');
 const tool=createCuaComputerTool({workspaceDir:root},undefined,{},null);
 const ink='#123F3C',paper='#F8F6ED',green='#08685F',mint='#A8E2CA',amber='#FFB755',red='#DD5439';
 const slide=(background=paper)=>({op:'slide',background});
@@ -58,7 +58,7 @@ async function course(){
     text('source','计时从图表出现开始，到参与者第一次作答为止。',52,442,855,46,18),
     ...heading('05','只给需要注意的部分上色'),
     {op:'picture',file:'study.png',name:'色序示例',x:52,y:188,w:465,h:262},
-    text('first','01    先定问题',559,190,346,45,23,green,true),text('q','读者需要比较哪两个数？',559,241,346,53,18),
+    text('first','01    先定问题',559,188,346,45,23,green,true),text('q','读者需要比较哪两个数？',559,241,346,53,18),
     text('second','02    再减颜色',559,314,346,45,23,green,true),text('tip','把次要信息调成灰色，\n为重点保留一种高对比色。',559,366,346,86,18),
     slide(ink),text('kicker','06    /    实验小结',52,50,725,36,18,mint,true),
     text('takeaway','一道问题，留一种强调色。',48,144,887,97,48,paper,true),
@@ -67,6 +67,7 @@ async function course(){
     note('每组只有二十人，结论只针对这次课堂模拟。')],undefined,true);
   assert.deepEqual(result.pages[2].objects.find(o=>o.name==='答对人数').series[0].values,[13,18,15]);
   assert.equal(result.pages.length,6);
+  assert.ok(result.pages.every(p=>!p.warnings.length));
 }
 async function revise(){
   const old=await make('before',[slide(),text('topic','校园图书交换日',60,84,830,89,49,ink,true),

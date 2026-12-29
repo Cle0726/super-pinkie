@@ -195,6 +195,7 @@
 ✔ default off covers file, capture, gesture, hints and skills
 ✔ bounded, physical multi-leg plan preserves modifiers, pauses and target pixels
 ✔ receipts expire on replacement, session change, interruption and first attempted write
+✔ post-drag preview must match the exact target digest, never retry uncertain input
 ✔ PPT bridge refuses aliases, unsafe media, invalid steps, cancellation and output races
 ✔ file-only fallback reads its own new and edited slides, fails unsupported work at correct step
 ✔ PowerPoint receipts reflect persisted values, fixed overlap and animation triggers
@@ -215,11 +216,11 @@
 ✔ non-owning CSS files must not start selectors with another region root selector
 ✔ visual baseline inventory covers all 12 scenes x 2 themes (24 PNGs)
 ✔ visual baseline rendering, determinism, and pixel diff check
-ℹ tests 225
+ℹ tests 226
 ℹ suites 0
-ℹ pass 221
+ℹ pass 222
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 4
 ℹ todo 0
-ℹ duration_ms 50002.2674
+ℹ duration_ms 51157.0929
