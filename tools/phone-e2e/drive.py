@@ -528,7 +528,7 @@ def gesture_tour():
         if not json.loads(result.read_text()).get('ok'):
             raise SystemExit('连接控制失败 ' + command)
 
-    def send(words, field='让 Pinkie 做点什么', keyboard=False, interrupt=False):
+    def send(words, field='让 Pinkie 做点什么', keyboard=False, interrupt=False, swipe=True):
         # 一次最多灌入三个词，长文同样断言输入框里的全文。
         tap(wait('^' + field + '$', '输入栏'))
         parts = words.split()
@@ -555,6 +555,7 @@ def gesture_tour():
                 previous = box(fresh)
                 return same
             until(stable_button, '键盘上方的发送键稳定', 35)
+        if keyboard and swipe:
             mark('draft swipe')
             adb('shell', flick(.84, .20, 420))
             title('工作台')
@@ -761,7 +762,7 @@ def gesture_tour():
             adb('shell', 'settings', 'put', 'global', 'animator_duration_scale', speed)
             time.sleep(1)
             mark(f'closeup {route} {tag}')
-            send(f'closeup {route} {tag}', field, keyboard=True)
+            send(f'closeup {route} {tag}', field, keyboard=True, swipe=False)
             wait('晚上留半小时核对一遍', f'{route} {tag} 回复说完', 60)
             time.sleep(2)
 
