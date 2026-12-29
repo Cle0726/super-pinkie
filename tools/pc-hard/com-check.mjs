@@ -101,6 +101,30 @@ out.release()`],{cwd:workspaceDir,windowsHide:true});
   fs.copyFileSync(path.join(workspaceDir,'interactive.pptx'),proof+'interactive.pptx');
   fs.copyFileSync(path.join(workspaceDir,'interactive.pages/slide-1.png'),proof+'interactive.png');
 }
+async function fileEdits(){
+  const script=path.resolve('tools/pc-hard/file-check.ps1');
+  const raw=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-File',script,workspaceDir],
+    {cwd:workspaceDir,windowsHide:true,encoding:'utf8'});
+  const fallback=JSON.parse(raw.replace(/^\uFEFF/,''));
+  assert.ok(fallback.ok);
+  const reply=await tool.execute('reopen',{action:'ppt',outputFile:'reopened.pptx',arguments:{
+    input_file:'result.pptx',steps:[{op:'inspect',page:1},{op:'inspect',page:2}],preview_page:[1,2]}});
+  const r=reply.details;
+  assert.ok(r.ok&&r.engine==='PowerPoint',JSON.stringify(r));
+  assert.equal(r.pages.length,2);
+  for(const [i,p] of r.pages.entries()){
+    assert.equal(p.objects.length,2);
+    for(const [j,o] of p.objects.entries()){
+      const expected=fallback.pages[i].objects[j];
+      for(const key of ['name','z','text','rotation','x','y','w','h'])assert.equal(o[key],expected[key],key);
+    }
+  }
+  const dir=path.join(proof,'file-edits');
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,'readback.json'),JSON.stringify({fallback,reopened:r.pages},null,1)+'\n');
+  for(const file of ['result.pptx','reopened.pages'])
+    fs.cpSync(path.join(workspaceDir,file),path.join(dir,file),{recursive:true});
+}
 async function theme(){
   // Author the test theme from scratch in a separate, hidden instance.
   execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-STA','-Command',`
@@ -158,7 +182,7 @@ async function failure(){
 }
 try{
   for(const [i,name] of ['a.png','b.png'].entries())fs.copyFileSync(proof+'decks/course.pages/slide-'+(i+1)+'.png',path.join(workspaceDir,name));
-  for(const check of [geometry,failure,features,smartart,interactive,previews,theme]){
+  for(const check of [geometry,failure,features,smartart,interactive,previews,theme,fileEdits]){
     if(!process.argv[2]||process.argv[2]===check.name){
       await check();
       await new Promise(resolve=>setTimeout(resolve,1600));

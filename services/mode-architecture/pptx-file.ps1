@@ -4,6 +4,7 @@ $ErrorActionPreference='Stop'
 . "$PSScriptRoot/presentation-chart.ps1"
 $job=Get-Content -LiteralPath "$dir/job.json" -Encoding UTF8 -Raw | ConvertFrom-Json
 $step=0
+$history=@()
 $zip=$null
 try {
     if($job.pdf){throw 'pdf_needs_office'}
@@ -44,81 +45,194 @@ try {
         if($target -notmatch '^slides/[\w-]+\.xml$'){throw 'slide_path'}
         return "ppt/$target"
     }
+    function Read-Page($number){
+        $pageXml=Read-Part $zip (PageFile $number)
+        $z=0
+        $objects=@(foreach($node in $pageXml.sld.cSld.spTree.ChildNodes){
+            if($node.LocalName -notin 'sp','pic','graphicFrame','cxnSp','grpSp','contentPart'){continue}
+            $z++
+            $meta=$node.SelectSingleNode("./*/*[local-name()='cNvPr']")
+            if(!$meta){throw 'shape_identity'}
+            $tr=$node.SelectSingleNode("./*[local-name()='xfrm']|./*/*[local-name()='xfrm']")
+            $obj=@{id=[int]$meta.id;name=$meta.name;z=$z;type=$node.LocalName;
+                text=($node.SelectNodes(".//*[local-name()='t']").InnerText -join '')}
+            if($tr -and $tr.off -and $tr.ext){
+                $obj.x=$tr.off.x/12700;$obj.y=$tr.off.y/12700
+                $obj.w=$tr.ext.cx/12700;$obj.h=$tr.ext.cy/12700
+                $obj.rotation=[double]$tr.rot/60000
+            }
+            $obj
+        })
+        return @{page=$number;objects=$objects}
+    }
+    function Record-Step($number){
+        $record=@{step=$step;op=$op.op;count=$list.ChildNodes.Count}
+        if($number){
+            $read=Read-Page $number
+            $record.page=$number
+            $record.objects=$read.objects.Count
+            if($op.op -eq 'inspect'){$record.read=$read}
+        }
+        $script:history+=$record
+    }
+    function Fill-Xml($hex){
+        if(!$hex){return ''}
+        if($hex -notmatch '^#[0-9A-Fa-f]{6}$'){throw 'color'}
+        return "<a:solidFill><a:srgbClr val='$($hex.Substring(1))'/></a:solidFill>"
+    }
+    function Slide-Links($part){
+        $name="ppt/slides/_rels/$([IO.Path]::GetFileName($part)).rels"
+        $links=Read-Part $zip $name
+        # A notes page has a reverse relationship to its own slide. Sharing
+        # that part between two slides would silently change the original.
+        foreach($link in $links.DocumentElement.ChildNodes){
+            if($link.Type -notin "$officeNs/slideLayout","$officeNs/image" -or $link.TargetMode -eq 'External'){
+                throw 'complex_slide_needs_office'
+            }
+        }
+        return $links
+    }
     foreach($op in $job.steps){
         $step++
         if(Test-Path -LiteralPath "$dir/stop"){throw 'cancelled'}
-        $supported=@{slide='op';text='op name x y w h size text page';set='op page id text';order='op page to';inspect='op page'}
+        $supported=@{slide='op page background';text='op name x y w h size text page font bold color';
+            set='op page id text x y w h rotation';shape='op page name x y w h type fill rotation';
+            layer='op page id mode';duplicate='op page';delete='op page';order='op page to';inspect='op page'}
         if(!$supported.ContainsKey($op.op)){throw 'operation_needs_office'}
         foreach($key in $op.PSObject.Properties.Name){
             if($key -notin ($supported[$op.op] -split ' ')){throw 'field_needs_office'}
         }
         $number=if($op.page){[int]$op.page}else{$list.ChildNodes.Count}
-        if($op.op -eq 'slide'){
-            if($op.background -or $op.layout -or $op.page){throw 'style_needs_office'}
+        if($op.op -in 'slide','duplicate'){
+            if($op.op -eq 'duplicate'){
+                $source=PageFile $number
+                $links=Slide-Links $source
+                $body=(Read-Part $zip $source).OuterXml
+                $number++
+            }else{
+                $number=if($op.page){[int]$op.page}else{$list.ChildNodes.Count+1}
+                if($number -lt 1 -or $number -gt $list.ChildNodes.Count+1){throw 'page'}
+            }
             $rid='r'+[guid]::NewGuid().ToString('N')
             $id=256
             foreach($node in $list.ChildNodes){$id=[Math]::Max($id,([int]$node.GetAttribute('id')+1))}
             $entry=$pres.CreateElement('p','sldId',$presNs)
             $entry.SetAttribute('id',[string]$id)
             $attr=$pres.CreateAttribute('r','id',$officeNs);$attr.Value=$rid
-            $null=$entry.Attributes.Append($attr);$null=$list.AppendChild($entry)
+            $null=$entry.Attributes.Append($attr)
+            $null=$list.InsertBefore($entry,$list.ChildNodes.Item($number-1))
             $rel=$rels.CreateElement('Relationship',$relNs)
             $rel.SetAttribute('Id',$rid);$rel.SetAttribute('Type',"$officeNs/slide");$rel.SetAttribute('Target',"slides/$rid.xml")
             $null=$rels.DocumentElement.AppendChild($rel)
             $ct=$types.CreateElement('Override',$ctNs)
             $ct.SetAttribute('PartName',"/ppt/slides/$rid.xml");$ct.SetAttribute('ContentType','application/vnd.openxmlformats-officedocument.presentationml.slide+xml')
             $null=$types.DocumentElement.AppendChild($ct)
-            $layout=$zip.Entries | Where-Object FullName -Match '^ppt/slideLayouts/slideLayout[0-9]+\.xml$' | Select-Object -First 1
-            if(!$layout){throw 'layout_missing'}
-            Put-Part $zip "ppt/slides/_rels/$rid.xml.rels" "<Relationships xmlns='$relNs'><Relationship Id='layout' Type='$officeNs/slideLayout' Target='../slideLayouts/$($layout.Name)'/></Relationships>"
-            Put-Part $zip "ppt/slides/$rid.xml" "<p:sld $ns><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id='1' name=''/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>"
+            if($op.op -eq 'slide'){
+                $layout=$zip.Entries | Where-Object FullName -Match '^ppt/slideLayouts/slideLayout[0-9]+\.xml$' | Select-Object -First 1
+                if(!$layout){throw 'layout_missing'}
+                $links=[xml]"<Relationships xmlns='$relNs'><Relationship Id='layout' Type='$officeNs/slideLayout' Target='../slideLayouts/$($layout.Name)'/></Relationships>"
+                $bg=if($op.background){"<p:bg><p:bgPr>$(Fill-Xml $op.background)</p:bgPr></p:bg>"}
+                $body="<p:sld $ns><p:cSld>$bg<p:spTree><p:nvGrpSpPr><p:cNvPr id='1' name=''/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>"
+            }
+            Put-Part $zip "ppt/slides/_rels/$rid.xml.rels" $links.OuterXml
+            Put-Part $zip "ppt/slides/$rid.xml" $body
+            Record-Step $number
             continue
         }
         $part=PageFile $number
+        if($op.op -eq 'delete'){
+            if($list.ChildNodes.Count -le 1){throw 'empty'}
+            $null=Slide-Links $part
+            $id=$list.ChildNodes[$number-1].GetAttribute('id',$officeNs)
+            if($pres.SelectNodes("//*[@*[local-name()='id' and .='$id']]").Count -ne 1){throw 'slide_referenced'}
+            foreach($entry in @($zip.Entries | Where-Object FullName -Match '\.rels$')){
+                if($entry.FullName -eq 'ppt/_rels/presentation.xml.rels'){continue}
+                $refs=Read-Part $zip $entry.FullName
+                foreach($link in $refs.DocumentElement.ChildNodes){
+                    if($link.Type -eq "$officeNs/slide" -and [IO.Path]::GetFileName($link.Target) -eq [IO.Path]::GetFileName($part)){throw 'slide_referenced'}
+                }
+            }
+            $null=$list.RemoveChild($list.ChildNodes[$number-1])
+            $null=$rels.DocumentElement.RemoveChild(($rels.DocumentElement.ChildNodes|Where-Object Id -eq $id))
+            $null=$types.DocumentElement.RemoveChild(($types.DocumentElement.ChildNodes|Where-Object PartName -eq "/$part"))
+            $zip.GetEntry($part).Delete()
+            $zip.GetEntry("ppt/slides/_rels/$([IO.Path]::GetFileName($part)).rels").Delete()
+            Record-Step 0
+            continue
+        }
         $xml=Read-Part $zip $part
         $tree=$xml.sld.cSld.spTree
         switch($op.op){
-            'text' {
+            {$_ -in 'text','shape'} {
                 $id=2
                 foreach($node in $xml.SelectNodes("//*[local-name()='cNvPr']")){$id=[Math]::Max($id,([int]$node.GetAttribute('id')+1))}
                 $new=$xml.CreateDocumentFragment()
                 $size=if($op.size){[int]($op.size*100)}else{2000}
-                $new.InnerXml="<p:sp $ns><p:nvSpPr><p:cNvPr id='$id' name='$(Escape $op.name)'/><p:cNvSpPr txBox='1'/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x='$([long]($op.x*12700))' y='$([long]($op.y*12700))'/><a:ext cx='$([long]($op.w*12700))' cy='$([long]($op.h*12700))'/></a:xfrm><a:prstGeom prst='rect'><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr sz='$size'/><a:t>$(Escape $op.text)</a:t></a:r></a:p></p:txBody></p:sp>"
+                $preset=if($op.op -eq 'text'){'rect'}else{switch($op.type){1{'rect'}5{'roundRect'}9{'ellipse'}33{'rightArrow'}default{throw 'shape_needs_office'}}}
+                $tx=if($op.op -eq 'text'){1}else{0}
+                $font=if($op.font){"<a:latin typeface='$(Escape $op.font)'/><a:ea typeface='$(Escape $op.font)'/>"}
+                $text=if($tx){"<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr sz='$size' b='$([int]$op.bold)'>$(Fill-Xml $op.color)$font</a:rPr><a:t>$(Escape $op.text)</a:t></a:r></a:p></p:txBody>"}
+                $new.InnerXml="<p:sp $ns><p:nvSpPr><p:cNvPr id='$id' name='$(Escape $op.name)'/><p:cNvSpPr txBox='$tx'/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm rot='$([long]($op.rotation*60000))'><a:off x='$([long]($op.x*12700))' y='$([long]($op.y*12700))'/><a:ext cx='$([long]($op.w*12700))' cy='$([long]($op.h*12700))'/></a:xfrm><a:prstGeom prst='$preset'><a:avLst/></a:prstGeom>$(Fill-Xml $op.fill)</p:spPr>$text</p:sp>"
                 $null=$tree.AppendChild($new)
             }
-            'set' {
-                $hits=@($tree.ChildNodes | Where-Object {$_.nvSpPr.cNvPr.id -eq [string]$op.id -or $_.nvSpPr.cNvPr.name -ceq $op.id})
-                if($hits.Count -ne 1 -or $null -eq $op.text){throw 'text_only'}
-                $runs=$hits[0].SelectNodes(".//*[local-name()='t']")
-                if($runs.Count -ne 1){throw 'rich_text_needs_office'}
-                $runs[0].InnerText=$op.text
+            {$_ -in 'set','layer'} {
+                $shapes=@($tree.ChildNodes | Where-Object LocalName -In 'sp','pic','graphicFrame','cxnSp','grpSp')
+                $hits=@(foreach($item in $shapes){
+                    $meta=$item.SelectSingleNode("./*/*[local-name()='cNvPr']")
+                    if($op.id -is [string]){if($meta.name -ceq $op.id){$item}}
+                    elseif([int]$meta.id -eq $op.id){$item}
+                })
+                if($hits.Count -ne 1){throw 'shape_not_unique'}
+                $node=$hits[0]
+                if($op.op -eq 'layer'){
+                    $pos=[array]::IndexOf($shapes,$node)
+                    switch($op.mode){
+                        0 {if($pos -lt $shapes.Count-1){$null=$tree.InsertAfter($node,$shapes[-1])}}
+                        1 {if($pos -gt 0){$null=$tree.InsertBefore($node,$shapes[0])}}
+                        2 {if($pos -lt $shapes.Count-1){$null=$tree.InsertAfter($node,$shapes[$pos+1])}}
+                        3 {if($pos -gt 0){$null=$tree.InsertBefore($node,$shapes[$pos-1])}}
+                        default {throw 'layer_mode'}
+                    }
+                }else{
+                    if($null -ne $op.text){
+                        $runs=$node.SelectNodes("./*[local-name()='txBody']//*[local-name()='t']")
+                        if($runs.Count -ne 1){throw 'rich_text_needs_office'}
+                        $runs[0].InnerText=$op.text
+                    }
+                    $tr=$node.spPr.xfrm
+                    foreach($k in 'x','y','w','h','rotation'){
+                        if($null -eq $op.$k){continue}
+                        if(!$tr -or !$tr.off -or !$tr.ext){throw 'transform_needs_office'}
+                        $val=[string][long]($op.$k*12700)
+                        switch($k){
+                            'x' {$tr.off.SetAttribute('x',$val)}
+                            'y' {$tr.off.SetAttribute('y',$val)}
+                            'w' {$tr.ext.SetAttribute('cx',$val)}
+                            'h' {$tr.ext.SetAttribute('cy',$val)}
+                            'rotation' {$tr.SetAttribute('rot',[string][long]($op.rotation*60000))}
+                        }
+                    }
+                }
             }
             'order' {
                 if($op.to -lt 1 -or $op.to -gt $list.ChildNodes.Count){throw 'order'}
                 $node=$list.RemoveChild($list.ChildNodes[$number-1])
                 $null=$list.InsertBefore($node,$list.ChildNodes.Item($op.to-1))
+                $number=$op.to
             }
             'inspect' {}
             default {throw 'operation_needs_office'}
         }
         Put-Part $zip $part $xml.OuterXml
+        Record-Step $number
     }
     Put-Part $zip 'ppt/presentation.xml' $pres.OuterXml
     Put-Part $zip 'ppt/_rels/presentation.xml.rels' $rels.OuterXml
     Put-Part $zip '[Content_Types].xml' $types.OuterXml
     if(!$list.ChildNodes.Count){throw 'empty'}
     $pages=@(for($i=1;$i -le $list.ChildNodes.Count;$i++){
-        $xml=Read-Part $zip (PageFile $i)
-        $items=@(foreach($node in $xml.sld.cSld.spTree.ChildNodes){
-            $meta=$node.SelectSingleNode("./*/*[local-name()='cNvPr']")
-            if($meta){
-                $tr=$node.SelectSingleNode("./*[local-name()='spPr']/*[local-name()='xfrm']")
-                @{id=[int]$meta.id;name=$meta.name;text=($node.SelectNodes(".//*[local-name()='t']").InnerText -join '');
-                  x=$tr.off.x/12700;y=$tr.off.y/12700;w=$tr.ext.cx/12700;h=$tr.ext.cy/12700}
-            }
-        })
-        @{page=$i;objects=$items}
+        Read-Page $i
     })
-    return @{ok=$true;engine='pptx';pages=$pages;note='未安装 PowerPoint 或 WPS，仅处理文件，未渲染或检查画面。'}
-}catch{return @{ok=$false;engine='pptx';step=$step;error=$_.Exception.Message;line=$_.InvocationInfo.ScriptLineNumber}}
+    return @{ok=$true;engine='pptx';steps=$history;pages=$pages;note='未安装 PowerPoint 或 WPS，仅处理文件，未渲染或检查画面。'}
+}catch{return @{ok=$false;engine='pptx';steps=$history;step=$step;error=$_.Exception.Message;line=$_.InvocationInfo.ScriptLineNumber}}
 finally{if($zip){$zip.Dispose()}}

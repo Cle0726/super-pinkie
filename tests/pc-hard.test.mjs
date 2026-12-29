@@ -176,6 +176,23 @@ test('file-only fallback reads its own new and edited slides, fails unsupported 
     fs.unlinkSync(path.join(dir,'result.pptx'));
     assert.equal(run([{op:'slide'},{op:'animate'}]).step,2);
   });
+test('file-only page edits retain independent copies, transforms, layer order and step receipts',
+  {skip:process.platform!=='win32'},t=>{
+    const dir=folder(t);
+    const script=new URL('../tools/pc-hard/file-check.ps1',import.meta.url);
+    const result=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-File',
+      decodeURIComponent(script.pathname.slice(1)),dir],{windowsHide:true,encoding:'utf8'});
+    const r=JSON.parse(result.replace(/^\uFEFF/,''));
+    assert.equal(r.ok,true,JSON.stringify(r));
+    assert.equal(r.steps.length,11);
+    assert.deepEqual(r.steps[7].read.objects.map(s=>s.name),['dot','headline']);
+    assert.equal(r.pages.length,2);
+    assert.equal(r.pages[0].objects[0].rotation,23);
+    assert.equal(r.pages[0].objects[0].x,490);
+    assert.equal(r.pages[0].objects[1].text,'修订页');
+    assert.equal(r.pages[1].objects[0].text,'初稿页');
+    assert.equal(r.pages[1].objects[1].rotation,0);
+  });
 test('preview edits reject bad frame, corner, ordinal or coordinates before launching Office',async t=>{
   const dir=folder(t);
   const move={id:'disc',handle:'move',to:[150,200]};

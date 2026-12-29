@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+文件后备已支持简单页插入、复制、删除，基础造型、旋转、层级和逐步回读。file-edits/result.pptx 为强制文件路径的 11 步新样本，隐藏 PowerPoint 重开逐个比对两页的文字、位置、尺寸、角度和层级，见 readback.json 及 reopened.pages/。没有 WPS 注册，未验 WPS。
+
 隐藏 PowerPoint 导出动画发现实际缺陷，第二页重复入场让太阳在平滑切换时消失。新增 duplicate.main_effects=false，仅重做 motion。前后逐页 PNG 完全相同，但 motion-first.mp4 失败，motion-render.mp4 通过；motion-check.json 为逐帧测量。脚本 render-motion.ps1、verify-motion.py。未打开前台放映窗口。云端补验 52431225627 等回执。
 
 隐藏 PowerPoint 新增 ppt 的 drag 步骤。按图选择落点写入 handles/review.json，移动中心、斜角缩放、旋转、调层级各 10/10。见 handles/result.json 与 before、after 两份文稿、逐页图、stale.json，工具脚本 handles.mjs 分 prepare/edit/stale 三段。使用当前会话看图决策，未通过碧琪正式网关调用模型。按图操作走 COM，未使用物理鼠标。新增云测运行 52431225627。
