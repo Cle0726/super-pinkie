@@ -31,7 +31,7 @@ public sealed class PathDrag {
     public Waypoint[] path;
     public Probe highlight, expect;
     public int[] keys;
-    public bool borrow, right, undo;
+    public bool borrow, right, undo, windowTransform;
     public string automationId, pattern;
     public double value, second;
     public long deadline;
@@ -131,10 +131,16 @@ public sealed class PathDrag {
         Stopwatch sw=Stopwatch.StartNew();
         do { Guard(active); if(sw.ElapsedMilliseconds>=ms)return; Thread.Sleep(5); }while(true);
     }
+    public static Point Absolute(Point p,Rectangle desktop) {
+        Require(desktop.Contains(p) && desktop.Width<=65536 && desktop.Height<=65536,"off_desktop");
+        // Use the first representable input at or after the pixel's left edge.
+        // Rounding to the nearest centre fails on very wide virtual desktops.
+        return new Point((int)Math.Ceiling((p.X-desktop.X)*65536.0/desktop.Width),
+                         (int)Math.Ceiling((p.Y-desktop.Y)*65536.0/desktop.Height));
+    }
     void Move(Point p) {
-        int x=GetSystemMetrics(76),y=GetSystemMetrics(77),w=GetSystemMetrics(78),h=GetSystemMetrics(79);
-        Require(p.X>=x && p.X<x+w && p.Y>=y && p.Y<y+h,"off_desktop");
-        mouse_event(0xc001,(int)(((p.X-x)+.5)*65536/w),(int)(((p.Y-y)+.5)*65536/h),0,tag);
+        Point input=Absolute(p,new Rectangle(GetSystemMetrics(76),GetSystemMetrics(77),GetSystemMetrics(78),GetSystemMetrics(79)));
+        mouse_event(0xc001,input.X,input.Y,0,tag);
     }
     Point At(Waypoint p) {
         Window w=p.target?destination:source;
@@ -154,7 +160,10 @@ public sealed class PathDrag {
         if(undo)return false;
         Point start=At(path[0]);
         AutomationElement el;
-        if(String.IsNullOrEmpty(automationId)){
+        if(windowTransform){
+            Require(!borrow && (pattern=="move" || pattern=="resize"),"window_transform");
+            el=AutomationElement.FromHandle(source.Handle);
+        }else if(String.IsNullOrEmpty(automationId)){
             if(GetAncestor(WindowFromPoint(start),2)!=source.Handle){
                 Require(String.IsNullOrEmpty(pattern),"covered");
                 return false;
@@ -199,12 +208,16 @@ public sealed class PathDrag {
             if(pattern=="move" && transform.Current.CanMove){
                 Point finish=At(path[path.Length-1]);
                 double x=rect.X+finish.X-start.X,y=rect.Y+finish.Y-start.Y;
-                route="Transform.Move"; Guard(false); sent=true; transform.Move(x,y); Wait(80,false);
+                route="Transform.Move"; Guard(false); sent=true; transform.Move(x,y);
+                if(windowTransform)Check(source,true);
+                Wait(80,false);
                 rect=el.Current.BoundingRectangle;
                 confirmed=Math.Abs(rect.X-x)<=1 && Math.Abs(rect.Y-y)<=1; return true;
             }
             if(pattern=="resize" && transform.Current.CanResize){
-                route="Transform.Resize"; Guard(false); sent=true; transform.Resize(value,second); Wait(80,false);
+                route="Transform.Resize"; Guard(false); sent=true; transform.Resize(value,second);
+                if(windowTransform)Check(source,true);
+                Wait(80,false);
                 rect=el.Current.BoundingRectangle;
                 confirmed=Math.Abs(rect.Width-value)<=1 && Math.Abs(rect.Height-second)<=1; return true;
             }
@@ -212,6 +225,7 @@ public sealed class PathDrag {
                 route="Transform.Rotate"; Guard(false); sent=true; transform.Rotate(value); return true;
             }
         }
+        Require(!windowTransform,"transform_unavailable");
         return false;
     }
     sealed class Notice:Form {

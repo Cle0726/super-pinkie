@@ -28,7 +28,7 @@ if($q.view) {
         $p=$q.$name
         if($p){$task.$name=[PathDrag+Probe]@{x=$p.x;y=$p.y;rgb=$p.rgb;tolerance=$p.tolerance}}
     }
-    foreach($name in 'borrow','right','undo','deadline','automationId','pattern','value','second'){$task.$name=$q.$name}
+    foreach($name in 'borrow','right','undo','deadline','automationId','pattern','value','second','windowTransform'){$task.$name=$q.$name}
     $task.keys=[int[]]@($q.keys)
     $task.Run()
     $result=$task | Select-Object route,dragProvider,sent,step,released,restored,errorPx,confirmed,changed,reason,reading,before,after

@@ -64,16 +64,18 @@ export function dragPlan(a,src,dst) {
   }
   const c=a.control;
   if(c){
-    only(c,['id','pattern','value','second']);
+    only(c,['id','pattern','value','second','window']);
+    if(c.window!==undefined)assert(c.window===true && c.id===undefined && ['move','resize'].includes(c.pattern) &&
+      !a.borrow && !a.expect && path.length===2,'窗口变换仅支持后台移动或缩放，传两个点。');
     assert(!dst && !mods.length && !a.highlight && a.button!=='right' && (c.id===undefined || typeof c.id==='string' && c.id.length>0 && c.id.length<=160));
     assert(['message','range','scroll','move','resize','rotate'].includes(c.pattern));
     assert(c.pattern==='move'||Number.isFinite(c.value));
     if(c.pattern==='scroll')assert(c.value>=0 && c.value<=100);
     if(c.pattern==='message')assert(integer(c.value,2147483647,-2147483648));
-    if(c.pattern==='resize')assert(c.value>0 && Number.isFinite(c.second)&&c.second>0);
+    if(c.pattern==='resize')assert(c.value>0 && Number.isFinite(c.second)&&c.second>0 && c.value*c.second<=24000000);
   }
   return {path,undo,keys,right:a.button==='right',borrow:a.borrow===true,expect:sample(a.expect),highlight:sample(a.highlight),
-    automationId:c?.id,pattern:c?.pattern,value:c?.value,second:c?.second,duration};
+    windowTransform:c?.window===true,automationId:c?.id,pattern:c?.pattern,value:c?.value,second:c?.second,duration};
 }
 export async function pathDrag(driver,action,args,owner,end,send=invoke){
   requireDuet();

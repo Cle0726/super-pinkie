@@ -54,6 +54,27 @@ test('bounded, physical multi-leg plan preserves modifiers, pauses and target pi
   assert.equal(dragPlan({borrow:true,undo:true},frame).undo,true);
   assert.equal(dragPlan({path:points,control:{id:'Zoom',pattern:'range',value:70}},frame).value,70);
 });
+test('moving a window requires explicit background scope, no replay or colour proof',()=>{
+  const args={path:points.slice(0,2),control:{window:true,pattern:'move'}};
+  assert.equal(dragPlan(args,frame).windowTransform,true);
+  for(const opts of [{borrow:true},{expect:{x:0,y:0,color:'#ffffff'}},{path:points},
+    {control:{window:true,id:'x',pattern:'move'}},{control:{window:true,pattern:'rotate',value:24}}])
+    assert.throws(()=>dragPlan({...args,...opts},frame));
+});
+test('virtual desktop normalization round-trips negative origins and very wide displays',
+  {skip:process.platform!=='win32'},()=>{
+    execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',`
+      $ErrorActionPreference='Stop'
+      Add-Type -Path ./services/mode-architecture/PathDrag.cs -ReferencedAssemblies System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes,WindowsBase
+      foreach($width in 1920,7680,49152,65536){
+        $desktop=[Drawing.Rectangle]::new(-3840,-2160,$width,4320)
+        foreach($x in 0,1,8,907,($width-1)){
+          $p=[Drawing.Point]::new(($x-3840),-204)
+          $v=[PathDrag]::Absolute($p,$desktop)
+          if([Math]::Floor($v.X*$width/65536) -ne $x -or [Math]::Floor($v.Y*4320/65536) -ne 1956){throw 'roundtrip'}
+        }
+      }`],{windowsHide:true});
+  });
 test('receipts expire on replacement, session change, interruption and first attempted write',async()=>{
   const owner={driver:{epoch:1},sessionKey:'one'};
   const log=[];

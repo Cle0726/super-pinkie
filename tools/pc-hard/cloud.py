@@ -343,5 +343,6 @@ def native():
     finally:
         gui.PostMessage(h,win32con.WM_COMMAND,2,0)
 
-group=sys.argv[1]
-sys.exit(0 if (native() if group=="native" else explorer() if group=="explorer" else web(group)) else 1)
+if __name__=="__main__":
+    group=sys.argv[1]
+    sys.exit(0 if (native() if group=="native" else explorer() if group=="explorer" else web(group)) else 1)

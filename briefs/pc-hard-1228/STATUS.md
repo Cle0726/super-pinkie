@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+续做先补云端缺项。新增显式 control.window 变换、宽屏负坐标往返测试和 desktop-pipe.mjs。pc-hard.yml 本次只跑新增组，原用例保留手动 original 选项。所有前台仍限本分支 GitHub 托管 Windows。下一步收回执，补 PPT 预览坐标操作。
+
 - Windows 拖动用 computer 的 window_path_view 和 window_path，见 skills/pinkie-desktop/SKILL.md。借前台前后核对新图，防用户接管，结果图取原生回执同一帧。只在分支托管 Windows 跑前台，禁本机和个人账号。
 - 第七轮 52426290697 系统滑块 RangeValue 和窗口消息各 10/10，画图 10/10 含 9 次撤销。签名首帧变动停一次，Explorer 卡在检出超 16 分钟，取消旧任务，保留 drag/round-7.jsonl 与 r7-signature 图。第八轮 52427371021 用软件光栅、校准后重新定位。九项真实前台拖动各 10/10，两种后台滑块各 10/10，模拟打断 5/5。见 drag/round-8.jsonl 和 r8-*.png。前台 70 次由外部复核，工具单独只报图变。
 - PPT 用 computer 的 ppt 批量改副本。decks/ 有三份成品、课程 PDF、原稿、逐页 PNG 和回读。geometry.json 是四类各 10 次 COM 变更。smartart、interactive 的同名 PPTX、PNG、JSON 验证简单可编辑图示、指定对象触发和视频。previews.json 六页逐字节匹配，theme.json 验证 THMX。见 REPORT.md。

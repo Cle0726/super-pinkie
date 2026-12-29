@@ -1,8 +1,14 @@
 name: PC hard operations
 on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        options: [extra, original]
+        default: extra
   push:
     branches: [feat/pc-hard-ops]
-    paths: ['.github/workflows/pc-hard.yml', 'tools/pc-hard/cloud.py', 'services/mode-architecture/PathDrag.cs', 'services/mode-architecture/path-drag.ps1']
+    paths: ['.github/workflows/pc-hard.yml', 'tools/pc-hard/cloud*.py', 'tools/pc-hard/desktop-pipe.mjs', 'services/mode-architecture/PathDrag.cs', 'services/mode-architecture/path-drag.ps1']
 permissions:
   contents: read
 jobs:
@@ -13,13 +19,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [web, canvas, explorer, interrupt, native]
+        group: ${{ fromJSON(inputs.suite == 'original' && '["web","canvas","explorer","interrupt","native"]' || '["feedback","edge","right","transform"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: python -m pip install playwright pillow pywin32 pywinauto
-      - run: python tools/pc-hard/cloud.py ${{ matrix.group }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: python tools/pc-hard/${{ inputs.suite == 'original' && 'cloud' || 'cloud-extra' }}.py ${{ matrix.group }}
+        env:
+          PINKIE_PC_DUET: '1'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
