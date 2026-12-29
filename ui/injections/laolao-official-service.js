@@ -134,8 +134,8 @@
     done();
     const row = links(node, [["忘记密码", () => { draft.email = username.value.includes("@") ? username.value.trim() : draft.email; go("forgot"); }]]);
     const offer = () => { if (signupOpen && row.isConnected) btn("注册", "pinkie-user-settings__text-button", row, () => go("signup")); };
-    if (signupOpen !== null) offer();
-    else void call("signupStatus").then((reply) => { signupOpen = reply.open === true; offer(); }).catch(() => {});
+    const ask = (n) => void call("signupStatus").then((reply) => { signupOpen = reply.open === true; offer(); }).catch(() => row.isConnected && setTimeout(() => ask(n + 1), Math.min(30000, 3000 * 2 ** n)));
+    if (signupOpen !== null) offer(); else ask(0);
   }
 
   // 发验证码。第一步和第二步的「重新发送」都走这里。

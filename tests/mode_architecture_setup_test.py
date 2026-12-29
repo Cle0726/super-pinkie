@@ -12,6 +12,9 @@ setup = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(setup)
 
 
+KEEP = {'pruneAfter': '36500d', 'maxEntries': 100_000}
+
+
 class ModeArchitectureSetupTests(unittest.TestCase):
     def test_mm_prompt_cache_migration_only_adds_missing_field(self):
         data = {'models': {'providers': {'mm': {'baseUrl': 'http://127.0.0.1:1466/v1', 'models': [
@@ -225,12 +228,22 @@ class ModeArchitectureSetupTests(unittest.TestCase):
         self.assertEqual(data['session']['reset'], {'mode': 'idle'})
         data = {'agents': {'list': []}, 'session': {'dmScope': 'main'}}
         setup._configure_plugin(data, Path('/tmp/pinkie-mode-test'))
-        self.assertEqual(data['session'], {'dmScope': 'main', 'reset': {'mode': 'idle'}})
+        self.assertEqual(data['session'], {'dmScope': 'main', 'reset': {'mode': 'idle'}, 'maintenance': KEEP})
         for own in ({'reset': {'mode': 'daily', 'atHour': 6}}, {'resetByType': {'group': {'mode': 'idle', 'idleMinutes': 30}}},
                     {'idleMinutes': 120}):
             data = {'agents': {'list': []}, 'session': dict(own)}
             setup._configure_plugin(data, Path('/tmp/pinkie-mode-test'))
-            self.assertEqual(data['session'], own)
+            self.assertEqual(data['session'], {**own, 'maintenance': KEEP})
+
+    def test_conversations_are_never_aged_out_unless_the_user_configured_it(self):
+        # The kernel default deletes conversations idle for 30 days and keeps 500 per mode; a school PC
+        # whose clock jumps would lose every conversation at once.
+        for own, kept in (({}, KEEP), ({'pruneAfter': '90d'}, {'pruneAfter': '90d', 'maxEntries': 100_000}),
+                          ({'pruneDays': 7, 'maxEntries': 20}, {'pruneDays': 7, 'maxEntries': 20}),
+                          ({'mode': 'warn'}, {'mode': 'warn', **KEEP})):
+            data = {'agents': {'list': []}, 'session': {'maintenance': dict(own)}}
+            setup._configure_plugin(data, Path('/tmp/pinkie-mode-test'))
+            self.assertEqual(data['session']['maintenance'], kept)
 
     def test_web_fetch_accepts_fake_ip_proxies_by_default_but_keeps_user_choice(self):
         data = {'agents': {'list': []}}

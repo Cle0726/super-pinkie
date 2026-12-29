@@ -1084,18 +1084,18 @@ test('R1-26 / R1-28 ★ / R1-29 ★ / R1-30 / X5 汇报检查、主 MD 字数、
 // R0 artifact. Historical comparison is reported separately during acceptance.
 test('five legacy mode snapshots match the pinned main regression baseline', async t => {
   const baseline = process.env.PINKIE_METRE_MAIN_BASELINE || 'briefs/metre-roles-1118/main-inject-baseline.json';
-  // 固定提交早于产品更名和 PT1。只重放这两项已知改动，其余仍逐项比较。
+  // 固定提交早于产品更名和 PT1、PT2。只重放已知改动，其余仍逐项比较。
   const sha = value => crypto.createHash('sha256').update(value, 'utf8').digest('hex');
   const expected = JSON.parse(fs.readFileSync(path.resolve(baseline), 'utf8'));
   assert.equal(sha(JSON.stringify(expected.modes)), expected.overallSha256, '基线文件自身的校验不对');
-  // PT1 adds text to two manuals, and the plan-list change (12-28) rewords a
+  // PT1 adds text to two manuals, PT2 revised one thinking row, and the plan-list change (12-28) rewords a
   // line or two in each of five. Pin the old lengths and the exact new bytes: deriving
   // expected lengths from the checkout would let later edits pass unnoticed.
   // Leave the historical captures untouched.
   for (const [mode, before, added, digest] of [
     ['main', 15046, 166, 'efef0d1089331767e9566769a7eebda46967b8596093d5e4b872dfa589815ff1'],
     ['project', 23460, 720, '20344a09b7d3c7d31cb3e4f03705bef739e369ac049a8924b23207185c424158'],
-    ['thinking', 17690, 432, '9e7d7315fd5683d55e4a5bc7c08687b958ec6128464ccb6bbe518435c284588c'],
+    ['thinking', 17690, 483, '361d59497b613a1ba06683d82b239e69320d97314b9100d700bdd427a0213168'],
     ['learning', 14321, 13, 'ec66373b1c2a1a08607060ec3718dda9b4dec4acca4aca59ef87540bb94d9e2d'],
     ['metre', 5348, 1, 'f9685145ed91ad5977119754c54759094e250ae2e258fc4ace79b23ce314cddc'],
   ]) {
