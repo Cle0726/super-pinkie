@@ -98,8 +98,8 @@ export async function borderContrast(page) {
   return {...got, ratio};
 }
 
-// 反例：把边框和「关闭」字色注回 origin/main@647fc80d 的值。
+// 反例：注回撤掉的 72% 描边，和 origin/main@647fc80d 的「关闭」字色。
 export const REVERT_CSS = [
-  'html:not(#_r1):not(#_r2):not(#_r3):not(#_r4) .pinkie-effort-trigger{border-color:transparent!important;transition:none!important}',
+  'html:not(#_r1):not(#_r2):not(#_r3):not(#_r4) .pinkie-effort-trigger{border-color:color-mix(in srgb, currentColor 72%, transparent)!important;transition:none!important}',
   'html:not(#_r1):not(#_r2):not(#_r3):not(#_r4) .pinkie-effort-trigger[data-pinkie-material="off"]{--pinkie-outside-ink:#605a65!important}',
 ].join('\n');
