@@ -8,6 +8,7 @@
 import {createHash, randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import {findAgent} from './openclaw-paths.mjs';
+import {explicitMemoryCandidate} from './memory.mjs';
 import {writeJson} from './phone-store.mjs';
 import {guardMode, instructionLike, MEMORY_REFUSAL} from './settings-guard.mjs';
 
@@ -16,7 +17,6 @@ const MAX_RECORDS = 5000;
 const MEMORY_KINDS = new Set(['identity', 'preference', 'feedback', 'decision', 'fact', 'reference']);
 const MERGE_KINDS = new Set(['identity', 'preference', 'feedback']);
 const SECRET_PATTERN = /(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization|bearer|password|passwd|密码|密钥|令牌)\s*[:=]\s*\S+/i;
-const EXPLICIT_MEMORY = /(?:^|[，。；！？\s])(?:请记住|记住[：:]|从今以后|以后(?:都|请|不要|别|必须|一律|叫我|称呼我|喊我)|(?:请|你可以|可以|直接)(?:叫我|称呼我|喊我)|称呼我为|始终|永远|每次都|我的偏好(?:是)?|我(?:很)?喜欢|我不喜欢|不要再|别再|不得)/i;
 const INTERNAL_TEXT = /(?:\u2063|\[pinkie-|pinkie-(?:tier|watchdog|integrity|marathon)|自动续接保护|档位控制器|全局交付真实性门禁)/i;
 const FILLER = /(?:请记住|记住|从今以后|以后|之后|一律|始终|永远|每次都|我的偏好是?|的时候|时候|一点|一下|不要|不用|别|了|吧|呀|哦|啊|的)/gu;
 
@@ -172,9 +172,8 @@ function sameSubject(record, text, kind) {
 
 function explicitPhoneCandidate(prompt = '') {
   const text = normalized(prompt);
-  if (text.length > PHONE_MEMORY_TEXT_MAX) return '';
-  if (!text || text.length < 4 || INTERNAL_TEXT.test(text) || !EXPLICIT_MEMORY.test(text)) return '';
-  return text;
+  // 和电脑端认同一套说法，两边不会一个记得一个不记得。
+  return text.length > PHONE_MEMORY_TEXT_MAX ? '' : explicitMemoryCandidate(text);
 }
 
 function defaultDoc() {
@@ -402,6 +401,7 @@ export function phoneMemorySystemRules() {
     '【独立长期记忆引擎：phone（手机专属）】',
     '- 当前对话来自手机端，使用电脑上物理独立的手机记忆库，与电脑的聊天/项目/想法/学习/无限/Metre 模式记忆完全隔离；禁止读取、猜测或修改桌面各模式的 memory/ 文件或其他模式记录。',
     '- 用户在手机端明确要求「记住」时，宿主会先写入手机记忆库；整理或更新时调用 clekk_memory（带 id 改写、不带 id 新增、forget 删除、search/list 查询），工具自动指向手机独立记忆库。',
+    '- 用户纠正过的事也要记：以后还用得上的，当轮存一句改正后的结论。回答前先看本轮带出的手机记忆，用得上就照着做，不等用户再说一遍。',
     '- 只保存长期有价值的称呼、习惯、偏好、常用账号/平台习惯（绝不存密码、验证码、令牌或密钥）和重要决定；不要把临时流水或桌面模式记忆混进来。',
     '- 子代理只读本轮手机记忆快照，不得直接写入或删除。',
   ].join('\n');
