@@ -15,3 +15,5 @@ WebView2、Chromium 共用隔离世界内的 CDP 事件计划，工具参数与�
 本机隔离回归见 node.txt、python.txt。20 组 Node 用例 163 过、1 项 Unix 套接字按平台跳过，Python 107 过。同步 BrowserControl.swift 内嵌脚本，增补取消、超时和回读用例。运行时既有 setup.py 和 apply-theme.sh 已列入三个 path-drag 文件，无新增生产文件。两个 check_runtime.py 增加执行器与测试隔离检查。云端 52470279142 首次排队被取消，已重跑 attempt 2，隐藏桌面 52470484068 排队。
 
 追加负例单独跑。UIA 定位真实文件后跨资源管理器窗口拖放，检查未投递；另对单行记事本实际发送 WM_MOUSEWHEEL，无滚动必须返回未证实。前台断言与正例相同。
+
+隐藏桌面首轮 52470484068 已通过 CreateDesktopW，pywin32 拒绝空 Job 名，未启动应用。改用本轮唯一 Job 名并保留子进程错误。新增 verify.py 离线核对下载的 JSON 和截图。

@@ -1,4 +1,4 @@
-﻿"""Measure desktop isolation. No input injection, desktop switching or privilege changes."""
+"""Measure desktop isolation. No input injection, desktop switching or privilege changes."""
 from user import proof, windows, gui, proc, time, json, os, u, c, edit, text, subprocess
 from pathlib import Path
 import sys
@@ -48,7 +48,7 @@ def capture(h, file):
         dst.SelectObject(old)
         gui.DeleteObject(bmp.GetHandle())
         dst.DeleteDC()
-        src.Detach()
+        src.Detach() if hasattr(src,"Detach") else None
         gui.ReleaseDC(h,dc)
 
 
@@ -89,7 +89,7 @@ def probe():
     name = "PinkieProbe"+uuid.uuid4().hex
     desk = u.CreateDesktopW(name,None,None,0,0x1ff,None)
     assert desk and desktop_name(desk)==name and active()!=name
-    job = win32job.CreateJobObject(None,None)
+    job = win32job.CreateJobObject(None,name+"Job")
     limits = win32job.QueryInformationJobObject(job,win32job.JobObjectExtendedLimitInformation)
     limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
     win32job.SetInformationJobObject(job,win32job.JobObjectExtendedLimitInformation,limits)
@@ -155,6 +155,11 @@ def probe():
 
 
 if len(sys.argv)>1:
-    inspect(sys.argv[1])
+    try:
+        inspect(sys.argv[1])
+    except Exception:
+        import traceback
+        (proof/"worker-error.txt").write_text(traceback.format_exc(),encoding="utf-8")
+        raise
 else:
     probe()
