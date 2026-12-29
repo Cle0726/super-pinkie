@@ -80,6 +80,8 @@ export function createBriefing({file, send, notify = async () => {}, snapshot = 
         ? `${classes.label}的课（${list.length} 节）：${list.slice(0, 10).map(l => `${l.start || '时间待定'} ${l.name}${l.room ? `（${l.room}）` : ''}`).join('、')}`
         : `${classes.label}没有课。`);
     }
+    const todos = Array.isArray(info.todos) ? info.todos : [];
+    if (todos.length) lines.push(`待办（${todos.length} 件）：${todos.slice(0, 10).map(row => `${row.title}（${row.when}${row.overdue ? '，已过截止' : ''}）`).join('、')}`);
     const classNote = classes?.lessons?.length ? (slot === 'evening' ? '（顺带提醒明天的课和第一节教室）' : '（顺带带上今天的课和第一节教室）') : '';
     lines.push(slot === 'evening'
       ? `请汇总：1) 今天做完和推进了什么；2) 还有哪些需要用户拍板或明天接着做${classNote}。`

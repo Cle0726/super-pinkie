@@ -33,4 +33,6 @@
 
 ## 5. 合并与发版权限
 - **合并**：计划内批次自查通过、CI 全绿、满足 `CONCURRENCY.md` 4.3 全部条件即可由 AI 自动合并（禁止 `--admin`，禁止强推 `main`）。
+- **拍板即备发版（用户 2026-12-27）**：用户点头的改动，合并的那个 PR 就带上 `VERSION` 和 `desktop/windows/release-notes.md` 的新版本；合进 main 后 `release-prepare.yml` 自动打包并跑完全部发版检查，不等用户再说「发布」。
+- **发布只有一步**：用户说发布后跑 `python tools/release/publish_ready.py --publish`，它只认同一提交一次通过的候选包。`release.yml` 里不许再加测试或打包。平时用不带参数的同一命令看准备好没有；没准备好当场告诉用户，不等到发布时才说。
 - **必须用户明确点头**：发正式版、打 release tag、K5 默认内核切换与旧路清理、以及计划外改动。

@@ -104,6 +104,7 @@ class ScenarioVerdictTests(unittest.TestCase):
             launch=self.fake_launch,
             runtime_dir=mock.Mock(return_value=self.exe.parent / "runtime"),
             agents_list=mock.Mock(return_value=healthy_agents()),
+            app_window_minimized=mock.MagicMock(),
             drive_ui=mock.Mock(return_value=self.ui),
             service_health=mock.Mock(return_value={"party": True, "roundtable": True}),
             capture_native_ui=self.native,

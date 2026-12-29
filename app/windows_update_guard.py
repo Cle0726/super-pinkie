@@ -32,7 +32,7 @@ if "_PINKIE_DESKTOP_PART" not in globals():
     }
     UPDATE_RELEASES_URL = "https://github.com/Cle0726/super-pinkie/releases"
     UPDATE_MANIFEST_NAME = "latest.json"
-    DEFAULT_UPDATE_PROXIES = ("https://ghfast.top/", "https://gh-proxy.com/", "https://ghproxy.net/")
+    DEFAULT_UPDATE_PROXIES = ("https://gh-proxy.com/", "https://ghproxy.net/", "https://gh-proxy.org/")
     UPDATE_RELEASE_API_PROXY_HOSTS = frozenset({"gh-proxy.com"})
 
     def _desktop():
@@ -102,8 +102,8 @@ def update_mirrors(resource_root):
         if urllib.parse.urlparse(base).hostname.lower() in UPDATE_RELEASE_API_PROXY_HOSTS:
             route["release_api"] = base + UPDATE_API_URL
         routes.append(route)
-    if settings.get("includeOfficial") is True:
-        routes.append({"label": "官方直连", "manifest": f"{UPDATE_RELEASES_URL}/latest/download/{UPDATE_MANIFEST_NAME}",
+    if settings.get("includeOfficial") is True or guard_release_build(resource_root):
+        routes.append({"label": "官方直连", "official": True, "manifest": f"{UPDATE_RELEASES_URL}/latest/download/{UPDATE_MANIFEST_NAME}",
                        "asset": lambda version, name: f"{UPDATE_RELEASES_URL}/download/v{version}/{name}"})
     return routes
 
