@@ -36,6 +36,6 @@ test('early injection waits for the body and the host actually installs it',()=>
   const h=harness(false);h.run();assert.equal(h.writes.length,0);
   h.document.body=h.body;h.events.get('DOMContentLoaded')();
   assert.equal(h.writes.length,1);
-  assert.match(source,/window\.evaluate_js\(NATIVE_READING_SCRIPT \+ BRIDGE_SCRIPT\)/);
+  assert.match(source,/window\.evaluate_js\(NATIVE_READING_SCRIPT \+ options \+ BRIDGE_SCRIPT\)/);
   assert.doesNotMatch(match[1],/prefers-reduced-motion|animation\s*:\s*none|style\.opacity/);
 });
