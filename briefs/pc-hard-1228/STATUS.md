@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+52430411189 的 feedback 与 right 均完成第一次动作并回读，控制台 cp1252 打印中文回执失败，取消未完成的组。第十轮改 UTF-8 并用 ASCII 转义输出日志，判据不变。见 drag/round-9-first.json。
+
 续做先补云端缺项。新增显式 control.window 变换、宽屏负坐标往返测试和 desktop-pipe.mjs。pc-hard.yml 本次只跑新增组，原用例保留手动 original 选项。所有前台仍限本分支 GitHub 托管 Windows。下一步收回执，补 PPT 预览坐标操作。
 
 - Windows 拖动用 computer 的 window_path_view 和 window_path，见 skills/pinkie-desktop/SKILL.md。借前台前后核对新图，防用户接管，结果图取原生回执同一帧。只在分支托管 Windows 跑前台，禁本机和个人账号。

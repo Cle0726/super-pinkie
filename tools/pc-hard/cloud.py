@@ -83,7 +83,7 @@ def run(name,fn,n=10):
         if i in (0,n-1): ImageGrab.grab().save(proof/f"{name}-{i}.png")
         results.append(row)
         (proof/f"{name}.json").write_text(json.dumps(results,ensure_ascii=False,indent=1),encoding="utf8")
-        print(name,i+1,row,flush=True)
+        print(name,i+1,json.dumps(row,ensure_ascii=True),flush=True)
     return all(r['ok'] for r in results)
 
 def web(group):
