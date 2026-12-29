@@ -39,10 +39,27 @@ export function handsOff() {
     {windowsHide:true,timeout:IDLE_WAIT_MS+12_000},(error,stdout)=>resolve(!error && stdout.trim()==='free')));
 }
 
+const CLASS = id => `Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class C{[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,StringBuilder s,int n);public static string Of(long h){var s=new StringBuilder(256);GetClassName(new IntPtr(h),s,256);return s.ToString();}}'
+[C]::Of(${id})`;
+const pages = new Map();
+// 浏览器和用网页做的软件：后台拖动是模拟笔，页面会当成手写笔平移，拖着拖着滚走了。
+export async function webWindow({pid,window_id:id}) {
+  if (process.platform!=='win32' || !Number.isSafeInteger(id)) return false;
+  const key = pid+':'+id;
+  if (!pages.has(key)) {
+    const name = await new Promise(resolve=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',CLASS(id)],
+      {windowsHide:true,timeout:12_000},(error,stdout)=>resolve(error?'':stdout.trim())));
+    if (!name) return false;
+    if (pages.size>200) pages.clear();
+    pages.set(key,/^Chrome_WidgetWin/.test(name));
+  }
+  return pages.get(key);
+}
+
 const digest = reply => reply?.images?.[0]?.data ? createHash('sha256').update(reply.images[0].data).digest('base64') : '';
 
 // owner 是常驻驱动；send(args) 发一次动作，look() 只读取一次窗口截图。
-export async function mouseRun({owner,action,args,send,look,signal,idle=handsOff,settleMs=250}) {
+export async function mouseRun({owner,action,args,send,look,signal,idle=handsOff,web=webWindow,settleMs=250}) {
   const key = [args.pid,args.window_id,action].join(':'), now = Date.now();
   let seen = attempts.get(owner);
   if (!seen) attempts.set(owner,seen=new Map());
@@ -52,6 +69,11 @@ export async function mouseRun({owner,action,args,send,look,signal,idle=handsOff
     if (!seen.has(key)) bad('先在后台做一次这个动作；后台没有效果，再改 delivery_mode:"foreground"。');
     if (!await idle()) bad('用户正在用鼠标或键盘，等一会儿再借用。');
     if (signal?.aborted) bad('已取消。');
+  }
+  const refusal = '这个软件不收后台的鼠标动作，这次没有生效。用同样的参数加 delivery_mode:"foreground" 再做一次，会借用鼠标不到一秒。';
+  if (action==='drag' && !borrow && await web(args)) {
+    seen.set(key,now);
+    return {reply:{isError:true,text:'background_unavailable'},refused:true,note:refusal};
   }
   const compare = action==='scroll' || action==='drag';
   const before = compare ? await look() : null;
@@ -64,12 +86,15 @@ export async function mouseRun({owner,action,args,send,look,signal,idle=handsOff
   const reply = await send(args);
   const refused = Boolean(reply.isError) && /background_unavailable|foreground/i.test(reply.text||'');
   if (refused && !borrow)
-    return {reply,refused,note:'这个软件不收后台的鼠标动作，这次没有生效。用同样的参数加 delivery_mode:"foreground" 再做一次，会借用鼠标不到一秒。'};
+    return {reply,refused,note:refusal};
   if (!compare || reply.isError) return {reply};
   await sleep(settleMs,null,{signal}).catch(()=>{});
   const after = signal?.aborted ? null : await look(), a = digest(before), b = digest(after);
   if (!a || !b) return {reply,note:'没有取到画面，不确定有没有生效，先看一眼窗口。'};
+  if (a!==b && action==='drag' && !borrow && /synthetic-pen/i.test(reply.text||''))
+    return {reply,after,changed:true,note:'窗口画面有变化，但这个软件可能把拖动当成了滚动。看附图：没拖成就先把画面滚回原位，再用 delivery_mode:"foreground" 做一次，会借用鼠标不到一秒。'};
   if (a!==b) return {reply,after,changed:true,note:'窗口画面有变化，看附图确认位置。'};
-  return {reply,after,changed:false,note:borrow?'画面没有变化，可能已经到头，或这个位置不能'+(action==='scroll'?'滚动':'拖动')+'。':
+  return {reply,after,changed:false,note:borrow?'画面没有变化，可能已经到头，或这个位置不能'+(action==='scroll'?'滚动':'拖动')+'。'+
+    (action==='scroll' && ['left','right'].includes(args.direction) ? '有些软件不认左右滚轮，改为拖它底部的滚动条。' : ''):
     '后台做完画面没有变化：可能已经到头，也可能这个软件不收后台的鼠标动作。没到头就用同样的参数加 delivery_mode:"foreground" 再做一次，会借用鼠标不到一秒。'};
 }

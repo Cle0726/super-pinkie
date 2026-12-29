@@ -17,7 +17,7 @@ function fake({background=true,foreground=true,refuse=false}={}) {
     return {text:'OK',data:{}};
   }};
 }
-const run=(driver,action,args,idle=async()=>true)=>mouseRun({owner:driver,action,args:parallelArgs(action,{...target,...args}),idle,settleMs:0,
+const run=(driver,action,args,idle=async()=>true,web=async()=>false)=>mouseRun({owner:driver,action,args:parallelArgs(action,{...target,...args}),idle,web,settleMs:0,
   send:a=>driver.run({tool:action,args:a}),look:()=>driver.run({tool:'get_window_state'})});
 
 test('drag in four directions becomes start and end points',()=>{
@@ -54,6 +54,30 @@ test('no visible effect offers the mouse, and only then may it be borrowed',asyn
   const second=await run(driver,'scroll',{direction:'down',delivery_mode:'foreground'});
   assert.equal(second.changed,true);
   assert.deepEqual([driver.sent[1].args.x,driver.sent[1].args.y],[400,300],'the wheel turns over the middle of the window');
+});
+
+test('a drag on a web page is never sent as a pen stroke that would pan the page',async()=>{
+  const driver=fake(), at={x:9,y:9,direction:'right',distance:20}, web=async()=>true, idle=async()=>true;
+  const first=await run(driver,'drag',at,idle,web);
+  assert.equal(first.refused,true); assert.match(first.note,/foreground/);
+  assert.equal(driver.sent.length,0,'nothing reaches the page');
+  assert.equal((await run(driver,'drag',{...at,delivery_mode:'foreground'},idle,web)).changed,true);
+  assert.equal((await run(driver,'scroll',{direction:'down'},idle,web)).changed,true,'other actions still try the background first');
+});
+
+test('a pen drag that changed the picture still says it may have scrolled instead',async()=>{
+  const driver=fake(), send=driver.run.bind(driver);
+  driver.run=async job=>{ const r=await send(job); return job.tool==='drag'?{...r,text:'Sent drag via synthetic-pen injection'}:r; };
+  const r=await run(driver,'drag',{x:9,y:9,direction:'right',distance:20});
+  assert.equal(r.changed,true); assert.match(r.note,/滚动.*foreground/);
+});
+
+test('a sideways wheel that does nothing points at the scroll bar',async()=>{
+  const driver=fake({background:false,foreground:false});
+  await run(driver,'scroll',{direction:'right'});
+  assert.match((await run(driver,'scroll',{direction:'right',delivery_mode:'foreground'})).note,/滚动条/);
+  await run(driver,'scroll',{direction:'down'});
+  assert.doesNotMatch((await run(driver,'scroll',{direction:'down',delivery_mode:'foreground'})).note,/滚动条/);
 });
 
 test('the mouse is never taken while the user is using it',async()=>{
