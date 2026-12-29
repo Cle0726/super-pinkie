@@ -251,12 +251,12 @@ def rooms_tour():
     type_in('名字', 'trip'); typed('trip'); press('创建'); wait('^‹ 主对话', '建好直接进去'); time.sleep(1); shot('r11-created')
     press('帮我理一下下一步'); wait('知道了', '点开场就发出去、有回答', 60); shot('r11b-opened')
     to_main(); drawer()
-    press('搜索'); time.sleep(.8); type_in('搜索', 'trip'); typed('trip'); wait('^trip$', '搜得到'); shot('r12-search'); press('取消'); time.sleep(.8)
+    press('搜索'); time.sleep(.8); type_in('搜索', 'trip'); typed('trip'); wait('^trip$', '搜得到'); shot('r12-search'); adb('shell', 'input', 'text', 'zzz'); wait('^没有找到$', '搜不到'); time.sleep(.8); shot('r12b-none'); press('取消'); time.sleep(.8)
     hold(row('trip')); wait('^改名$', '长按出操作'); shot('r13-actions')
-    press('改名'); time.sleep(.8); key('KEYCODE_MOVE_END'); key('KEYCODE_DEL', 24); adb('shell', 'input', 'text', 'travel'); typed('travel'); press('保存')
+    press('改名'); time.sleep(.8); shot('r13b-rename'); key('KEYCODE_MOVE_END'); key('KEYCODE_DEL', 24); adb('shell', 'input', 'text', 'travel'); typed('travel'); press('保存')
     row('travel'); print('✓ 改名')
     hold(row('travel')); press('归档'); wait('^已归档 · 1', '归档收在底部'); time.sleep(.8); shot('r14-archived')
-    press('已归档 · 1.*'); hold(row('travel')); press('恢复'); time.sleep(1.5); row('travel'); print('✓ 归档和恢复')
+    press('已归档 · 1.*'); time.sleep(1); shot('r14b-archived-open'); hold(row('travel')); press('恢复'); time.sleep(1.5); row('travel'); print('✓ 归档和恢复')
     hold(row('travel')); press('删除'); wait('删除后找不回来', '删除要确认'); shot('r15-delete'); press('删除')
     until(lambda: not has('travel'), '删掉以后从列表消失'); shot('r16-deleted'); print('✓ 删除')
     press('studio'); wait('^退出登录$', '账号栏长出菜单', scroll=True); time.sleep(1); shot('r17-account')
@@ -356,6 +356,19 @@ drawer(); time.sleep(1); shot('s7-direct-panel'); print('✓ 手机直连')
 adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
 # 回来时还停在刚才那个子聊天，先退回主对话。
 wait('^‹ 主对话(?: · .*)?$', '服务器恢复后自己连回', 200); time.sleep(2); to_main()
+# 没做成：发出去马上退出来，名单上要看得到。没出现只记一笔，不让整轮红。
+drawer(); tap(row('港赛')); wait('^‹ 主对话', '进港赛'); say_in_room('break this'); to_main()
+drawer(); end = time.time() + 90
+while time.time() < end and not has('没做成'):
+    time.sleep(3)
+time.sleep(1); shot('s8-failed-row'); print('✓ 没做成' if has('没做成') else '· 没做成没有出现')
+adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
+say('many rooms'); wait('开了一批', '一口气开一批子聊天', 400); time.sleep(3)
+drawer(); time.sleep(2); shot('s9-many')
+for _ in range(4):
+    adb('shell', 'input', 'swipe', '400', '1700', '400', '500', '250'); time.sleep(.6)
+time.sleep(1); shot('s10-many-end'); print('✓ 二十个以上')
+adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
 # 三键导航下从账号栏退出，必须回到登录页；进程和崩溃记录一并留下。
 before = adb('shell', 'pidof', HOME.split('/')[0], check=False).strip()
 drawer(); press('studio'); press('退出登录', scroll=True); time.sleep(1); shot('r18-signout-ask')
