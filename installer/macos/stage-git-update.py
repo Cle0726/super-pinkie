@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Stage the Mac Git update while the desktop remains open.
+"""Stage the Mac update while the desktop remains open.
+
+Release builds download the signed App package of the latest release; they never
+need the source repository. Development builds keep following their Git checkout.
 
 This does not install anything. `apply` is run by the existing detached helper
 only after the old process exits; it refuses a changed repository or commit.
@@ -8,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import selectors
 import shutil
@@ -16,6 +20,7 @@ import sys
 import tempfile
 import time
 import uuid
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'app'))
 try:
@@ -262,7 +267,211 @@ def newer(tag, current):
     return bool(tag and current and any(key(current)) and key(tag[1:]) > key(current))
 
 
+PACKAGE_APP = '超級碧琪.app'
+BUNDLE_ID = 'com.cle0726.super-pinkie'
+
+
+def package_index():
+    """最新正式版的 latest.json。国内线路依次试加速代理，都不通就报错，不悄悄换回官方线路。"""
+    import urllib.request
+    ROUTE_PREFIX.clear()
+    for prefix in (MIRRORS if ROUTE == 'mirror' else ['']):
+        base = prefix.rstrip('/') + '/' if prefix else ''
+        try:
+            request = urllib.request.Request(base + RELEASES + '/latest/download/latest.json',
+                                             headers={'User-Agent': 'SuperPinkie-Mac-Updater', 'Accept': 'application/json'})
+            with urllib.request.urlopen(request, timeout=20) as response:
+                data = json.loads(response.read(256 * 1024).decode('utf-8-sig'))
+        except Exception:
+            continue
+        if isinstance(data, dict) and VERSION_TEXT.fullmatch(str(data.get('version', ''))):
+            ROUTE_PREFIX[:] = [base] if base else []
+            return data
+    if ROUTE == 'mirror':
+        raise RuntimeError('国内线路暂时都连不上，请稍后重试，或换回官方线路。')
+    raise RuntimeError('暂时查不到新版本，请检查网络后重试。')
+
+
+def mac_package(index):
+    """这一版的 Mac 安装包 (文件名, sha256, 字节数)。只发 Windows 的版本没有它，返回 None。"""
+    name = f"super-pinkie-macos-{index['version']}.zip"
+    entry = (index.get('assets') or {}).get(name)
+    if not isinstance(entry, dict):
+        return None
+    sha256, size = str(entry.get('sha256', '')).lower(), entry.get('size')
+    if not re.fullmatch(r'[0-9a-f]{64}', sha256) or type(size) is not int or size <= 0:
+        return None
+    return name, sha256, size
+
+
+def verify_index(index, name, sha256):
+    """用包里自带的 node 和写死的公钥验：版本、提交、安装包哈希都在签名里。"""
+    node, guard = BUNDLE_ROOT / 'runtime/bin/node', BUNDLE_ROOT / 'installer/guard/guard.mjs'
+    fd, temporary = tempfile.mkstemp(prefix='latest-', suffix='.json', dir=UPDATES)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as out:
+            json.dump(index, out, ensure_ascii=False)
+        return subprocess.run([str(node), str(guard), 'verify-latest', temporary, '--asset', name, '--sha256', sha256],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode == 0
+    except Exception:
+        return False
+    finally:
+        os.unlink(temporary)
+
+
+def package_notes(index):
+    version, text = str(index['version']), index.get('notes')
+    info = {'version': version, 'notes': ''}
+    if not isinstance(text, str) or not text.strip():
+        return info
+    if release_notes:
+        info.update(note_parts(text, version))
+    else:
+        info['notes'] = '\n'.join(re.findall(r'(?m)^\s*[-*]\s+(.{1,240})', text)[:5])
+    return info
+
+
+def check_package():
+    installed, index = installed_version(), package_index()
+    if not installed or not newer('v' + index['version'], installed) or not mac_package(index):
+        return {'supported': True, 'available': False, 'currentVersion': installed, 'temporaryError': False, 'route': ROUTE}
+    return {'supported': True, 'available': True, 'route': ROUTE, 'mirror': ROUTE_PREFIX[0] if ROUTE_PREFIX else '',
+            **package_notes(index), 'currentVersion': installed, 'unchangedCheckout': False}
+
+
+def download_package(url, sha256, size):
+    """断点续传：没下完的留在 updates 里，按哈希命名，下次接着下。哈希不对就删掉重来。"""
+    import hashlib
+    import urllib.request
+    part = UPDATES / f'package-{sha256[:16]}.part'
+    for old in UPDATES.glob('package-*.part'):
+        if old != part:
+            old.unlink(missing_ok=True)
+    digest, have = hashlib.sha256(), 0
+    if part.is_file() and part.stat().st_size <= size:
+        with part.open('rb') as source:
+            for block in iter(lambda: source.read(1 << 20), b''):
+                digest.update(block)
+                have += len(block)
+    if have < size:
+        if shutil.disk_usage(UPDATES).free < size - have + (64 << 20):
+            raise RuntimeError('磁盘空间不够，清理后再更新。')
+        headers = {'User-Agent': 'SuperPinkie-Mac-Updater'}
+        if have:
+            headers['Range'] = f'bytes={have}-'
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as response:
+                if have and response.status != 206:  # 这条线路不支持续传
+                    digest, have = hashlib.sha256(), 0
+                started, first, shown = time.monotonic(), have, 0.0
+                with part.open('ab' if have else 'wb') as out:
+                    while block := response.read(256 * 1024):
+                        if have + len(block) > size:
+                            raise ValueError('oversized')
+                        out.write(block)
+                        digest.update(block)
+                        have += len(block)
+                        now = time.monotonic()
+                        if now - shown >= 0.5 or have == size:
+                            shown = now
+                            speed = (have - first) / max(now - started, 0.001)
+                            emit({'type': 'progress', 'event': {'stage': 'download', 'downloaded': have, 'total': size,
+                                  'bytesPerSecond': speed, 'etaSeconds': (size - have) / speed if speed else None}})
+        except ValueError:
+            part.unlink(missing_ok=True)
+            raise RuntimeError('下载的更新包不对，没有安装，请重试。')
+        except OSError:
+            raise RuntimeError('更新下载没有完成，请检查网络后重试。')
+        if have < size:
+            raise RuntimeError('更新下载没有完成，请检查网络后重试。')
+    if digest.hexdigest() != sha256:
+        part.unlink(missing_ok=True)
+        raise RuntimeError('下载的更新包不对，没有安装，请重试。')
+    return part
+
+
+def unpack_package(archive, folder):
+    subprocess.run(['/usr/bin/ditto', '-x', '-k', str(archive), str(folder)], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900)
+
+
+def sealed(app):
+    return subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(app)],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300).returncode == 0
+
+
+def check_app(app, version, commit):
+    """解出来的 App 必须就是签名里那一版的正式版，而且封装完整。"""
+    try:
+        with (app / 'Contents/Info.plist').open('rb') as source:
+            identity = plistlib.load(source).get('CFBundleIdentifier')
+        info = json.loads((app / 'Contents/Resources/SuperPinkie/build-info.json').read_text(encoding='utf-8'))
+        good = (identity == BUNDLE_ID and info.get('guard') is True and info.get('version') == version
+                and str(info.get('commit', '')).lower() == commit and sealed(app))
+    except Exception:
+        good = False
+    if not good:
+        raise RuntimeError('更新包不完整，没有安装，旧版没有改动。')
+
+
+def prepare_package():
+    """正式版：下载签过名的安装包，验完解在一边，等退出旧版后整包替换。"""
+    installed, index = installed_version(), package_index()
+    package = mac_package(index)
+    for old in UPDATES.glob('pinkie-package-*'):
+        shutil.rmtree(old, ignore_errors=True)
+    if not installed or not newer('v' + index['version'], installed) or not package:
+        return {'available': False, 'ready': False, 'currentVersion': installed}
+    name, sha256, size = package
+    version, commit = index['version'], str(index.get('commit', '')).lower()
+    if not verify_index(index, name, sha256):
+        raise RuntimeError('更新包的签名不对，没有安装，旧版没有改动。')
+    prefix = ROUTE_PREFIX[0] if ROUTE_PREFIX else ''
+    archive = download_package(f'{prefix}{RELEASES}/download/v{version}/{name}', sha256, size)
+    emit({'type': 'progress', 'event': {'stage': 'verify'}})
+    staging = Path(tempfile.mkdtemp(prefix='pinkie-package-', dir=UPDATES))
+    try:
+        with zipfile.ZipFile(archive) as source:
+            unpacked = sum(item.file_size for item in source.infolist())
+        if shutil.disk_usage(UPDATES).free < unpacked + (64 << 20):
+            raise RuntimeError('磁盘空间不够，清理后再更新。')
+        unpack_package(archive, staging)
+        app = staging / PACKAGE_APP
+        check_app(app, version, commit)
+        fd, temporary = tempfile.mkstemp(prefix='prepared-', dir=UPDATES)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as out:
+                json.dump({'kind': 'package', 'app': str(app), 'version': version, 'target': commit}, out, ensure_ascii=False)
+            os.replace(temporary, MANIFEST)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    archive.unlink(missing_ok=True)
+    info = package_notes(index)
+    emit({'type': 'progress', 'event': {'stage': 'metadata', **info}})
+    return {'available': True, 'ready': True, **info}
+
+
+def apply_package(value):
+    """旧版已退出：再验一遍暂存的 App，交给 detached-update.sh 替换。"""
+    app, version, target = (value.get(k) for k in ('app', 'version', 'target'))
+    if not all(isinstance(x, str) and x for x in (app, version, target)):
+        raise RuntimeError('暂存的更新信息不完整。')
+    app = Path(app)
+    folder = app.parent
+    if app.name != PACKAGE_APP or folder.parent != UPDATES or not folder.name.startswith('pinkie-package-') or folder.is_symlink():
+        raise RuntimeError('暂存的更新信息不完整。')
+    check_app(app, version, target)
+    MANIFEST.unlink(missing_ok=True)
+    return {'kind': 'package', 'app': str(app), 'repo': '', 'target': target}
+
+
 def check():
+    if guard_release_build():
+        return check_package()
     repo = selected_repo()
     route = choose_route(repo)
     tag = latest_release(repo)
@@ -386,6 +595,8 @@ def prepare():
         except BlockingIOError:
             raise RuntimeError('已有更新正在下载。')
         MANIFEST.unlink(missing_ok=True)
+        if guard_release_build():
+            return prepare_package()
         repo = selected_repo()
         staging = None
         stage_ref = None
@@ -450,6 +661,8 @@ def prepare():
 
 def apply():
     value = json.loads(MANIFEST.read_text(encoding='utf-8'))
+    if value.get('kind') == 'package':
+        return apply_package(value)
     kind, repo, branch, old, target, stage_ref = (value.get(k) for k in ('kind','repo','branch','old','target','ref'))
     if not isinstance(repo,str) or not isinstance(target,str) or not SHA.fullmatch(target):
         raise RuntimeError('暂存的更新信息不完整。')

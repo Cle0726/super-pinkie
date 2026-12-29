@@ -7,7 +7,7 @@ const leak = /gateway|timeout|socket|unavailable|ECONN|Traceback|undefined|\[obj
 
 async function open(t) {
   return metrePage(t, () => !!window.Pinkie?.metreAllow && !!document.querySelector('.pk-metre-allow__item'), () => {
-    document.body.innerHTML = '<div id="laolao-user-settings"><div class="pinkie-user-settings__scroll"><footer class="pinkie-user-settings__footer"></footer></div></div>';
+    document.body.innerHTML = '<div id="laolao-user-settings"><div class="pinkie-user-settings__scroll" style="max-height:100vh;overflow:auto"><footer class="pinkie-user-settings__footer"></footer></div></div>';
     const gw = window.fixture = {
       file: {version: 1, agents: {main: {security: 'deny'}, metre: {security: 'allowlist', ask: 'on-miss', allowlist: [{id: 'a', pattern: 'git'}]}}},
       rev: 1, writes: [], warnings: [],

@@ -27,19 +27,22 @@ internal static class Payload {
         return s;
     }
 
-    internal static void Check(string root, bool space = true) {
-        if (!String.IsNullOrEmpty(Integration.Installed()))
-            throw new IOException("已安装 Super Pinkie。请从应用内更新，或先在 Windows 设置中卸载旧版。");
+    // 返回 true：这里已经装过，走覆盖重装。
+    internal static bool Check(string root, bool space = true) {
+        Existing.RequireSamePlace(root);
+        Existing.RefuseDuringUpdate();
+        bool again = Existing.Owned(root);
         if (root != Path.GetFullPath(root) || root.StartsWith(@"\\") || Path.GetFileName(root) != "SuperPinkie"
             || new DriveInfo(Path.GetPathRoot(root)).DriveType != DriveType.Fixed)
             throw new IOException("请选择本机硬盘上的安装位置。");
-        if (Directory.Exists(root) || File.Exists(root))
+        if (!again && (Directory.Exists(root) || File.Exists(root)))
             throw new IOException("安装位置已存在，不会覆盖原文件。请换一个文件夹。");
         Integration.CheckParents(root);
         if (Path.Combine(root, "App").Length + 1 + Build.Longest >= 260)
             throw new IOException("安装路径太长，请选择更靠近盘符的文件夹。");
         if (space && new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace < Required)
-            throw new IOException("磁盘空间不足，请换一个盘。");
+            throw new IOException(again ? "磁盘空间不足，请先清理一些空间。" : "磁盘空间不足，请换一个盘。");
+        return again;
     }
 
     static void Verify(Stream src, CancellationToken token, Action<int,string,string> report) {
@@ -96,7 +99,7 @@ internal static class Payload {
     }
 
     internal static bool Install(string root, bool shortcut, CancellationToken token, Action<int,string,string> report) {
-        Check(root);
+        bool again = Check(root);
         string parent = Path.GetDirectoryName(root);
         string stage = Path.Combine(parent, ".p" + Guid.NewGuid().ToString("N").Substring(0, 9));
         var files = new List<string>();
@@ -114,9 +117,15 @@ internal static class Payload {
                 }
                 using (var list = new StreamWriter(File.Open(Path.Combine(stage, "install-files.txt"), FileMode.CreateNew, FileAccess.Write)))
                     foreach (var item in files) list.WriteLine(item);
-                report(99, "正在完成安装", "正在创建快捷方式和卸载入口…");
+                report(99, again ? "正在替换程序文件" : "正在完成安装", "正在创建快捷方式和卸载入口…");
                 token.ThrowIfCancellationRequested();
-                Check(root, false);
+                if (Check(root, false) != again) throw new IOException("安装位置刚刚有变化，请重试。");
+                Existing.Stop(root);
+                if (again) {
+                    bool linked = Existing.Swap(root, stage, shortcut);
+                    Integration.RemoveFiles(stage, new [] { "Uninstall.exe", "install-files.txt" });
+                    return linked;
+                }
                 Directory.Move(stage, root);
                 moved = true;
                 return Integration.Register(root, shortcut);
@@ -132,6 +141,7 @@ internal static class Payload {
 internal sealed class Wizard {
     readonly Window win;
     readonly string quick;
+    readonly string found;
     string target;
     bool custom, complete, committing;
     CancellationTokenSource active;
@@ -167,7 +177,7 @@ internal sealed class Wizard {
         };
         Secondary.Click += delegate {
             if (active != null) Cancel();
-            else if (complete) win.Close();
+            else if (complete || found != null) win.Close();
             else Options(!custom, quick);
         };
         El<Button>("Browse").Click += delegate {
@@ -178,7 +188,9 @@ internal sealed class Wizard {
                     Choose(Path.Combine(dlg.SelectedPath, "SuperPinkie"));
             }
         };
-        Options(false, quick);
+        found = Existing.Find(quick);
+        El<CheckBox>("Shortcut").IsChecked = found == null || Integration.OnDesktop(found);
+        Options(false, found ?? quick);
     }
 
     void Options(bool advanced, string path) {
@@ -191,6 +203,13 @@ internal sealed class Wizard {
             custom ? Visibility.Visible : Visibility.Collapsed;
         Primary.Content = custom ? "开始安装" : "安装";
         Secondary.Content = custom ? "返回" : "自定义安装";
+        if (found != null) {
+            Text("Heading", "重新安装 Super Pinkie");
+            Primary.Content = "重新安装";
+            Secondary.Content = "取消";
+        }
+        if (found != null || Existing.Running(path))
+            Text("Intro", "记忆、设置和项目会保留，正在运行的碧琪会先关闭。");
         Choose(path);
     }
 
@@ -246,6 +265,8 @@ internal sealed class Wizard {
     }
 
     async void Begin() {
+        if (Existing.Newer(target) && MessageBox.Show(win, "已安装的版本比 " + Build.Version + " 新，仍要换成这一版吗？",
+            Integration.Product, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         active = new CancellationTokenSource();
         bool shortcut = El<CheckBox>("Shortcut").IsChecked == true;
         El<StackPanel>("Options").Visibility = Visibility.Collapsed;
@@ -305,7 +326,7 @@ internal sealed class Wizard {
     }
 
 #if TEST_INSTALLER
-    static void Assert(bool ok, string msg) { if (!ok) throw new Exception(msg); }
+    internal static void Assert(bool ok, string msg) { if (!ok) throw new Exception(msg); }
     static int Test() {
         string sandbox = Path.Combine(Path.GetTempPath(), "pk" + Guid.NewGuid().ToString("N").Substring(0, 8));
         Console.WriteLine("Sandbox: " + sandbox);
@@ -345,12 +366,17 @@ internal sealed class Wizard {
         Assert(files.All(f => File.Exists(Path.Combine(root, f))), "file list");
         Console.WriteLine("PASS verified extraction: " + files.Length + " files, shortcut, uninstall entry");
         File.WriteAllText(keep, "keep");
-        try { Payload.Check(root); throw new Exception("overwrite"); } catch (IOException) {}
+        string foreign = Path.Combine(sandbox, "other", "SuperPinkie");
+        Directory.CreateDirectory(foreign);
+        try { Payload.Check(foreign); throw new Exception("overwrite"); } catch (IOException) {}
+        Directory.Delete(Path.GetDirectoryName(foreign), true);
         try {
             Integration.RemoveFiles(root, new [] { files[0], @"App\_internal\..\..\keep.txt" });
             throw new Exception("traversal");
         } catch (InvalidDataException) {}
         Assert(File.Exists(Path.Combine(root, files[0])), "preflight");
+        ReinstallTest.Run(sandbox, root, files);
+        files = File.ReadAllLines(record);
         Integration.RemoveFiles(root, files.Concat(new [] { "Uninstall.exe", "install-files.txt" }));
         Integration.Unregister(root);
         Assert(File.ReadAllText(keep) == "keep" && !File.Exists(link) && !Directory.Exists(Path.Combine(root, "App")), "uninstall");

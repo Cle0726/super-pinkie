@@ -27,9 +27,20 @@ import webbrowser
 
 try:
     import release_notes
-    import windows_rename
 except ImportError:  # imported as app.windows_desktop (tests, no app/ on sys.path)
-    from app import release_notes, windows_rename
+    from app import release_notes
+try:
+    import windows_rename
+except ImportError:
+    from app import windows_rename
+try:
+    from package_integrity import startup_check
+except ImportError:
+    from app.package_integrity import startup_check
+try:
+    from release_guard import GuardBlocked, blocked_payload
+except ImportError:
+    from app.release_guard import GuardBlocked, blocked_payload
 
 
 DEFAULT_GATEWAY_PORT = 18789
@@ -1109,7 +1120,27 @@ def run_desktop(resource_root, prepare, update_health_token=None):
             except Exception as error:
                 append_log("guard", f"runtime guard check failed: {error}")
 
+    def block(error):
+        """正式版这次不给用：说清楚，关掉网关和窗口。"""
+        append_log("guard", f"blocked: {error}")
+        (state_root() / "guard" / "pending-alert.json").unlink(missing_ok=True)
+        title, body, is_critical, _ = format_guard_alert(blocked_payload(error))
+        show_guard_dialog(title, body, is_critical)
+        leave = threading.Timer(20, os._exit, (3,))  # 哪一步收尾卡住也要退出
+        leave.daemon = True
+        leave.start()
+        enforce_guard_exit()
+
+    package = startup_check(block, lambda message: append_log("guard", message))
+
     def bootstrap():
+        if package:
+            try:
+                package.before()
+            except Exception as error:
+                block(error)
+                return
+            package.start(guard_stop)
         # Party, roundtable, TTS and the relay do not feed the gateway's
         # startup. They used to run (with their port probes) between setup and
         # the gateway, adding ~5 s to every start on Windows. Run them beside
@@ -1123,6 +1154,9 @@ def run_desktop(resource_root, prepare, update_health_token=None):
         config_changed = False
         try:
             config_changed = bool(prepare(lambda message: append_log("setup", message)))
+        except GuardBlocked as error:
+            block(error)
+            return
         except Exception as error:
             append_log("launcher", f"startup setup failed: {error}")
         startup_timing("setup", started)
@@ -1137,6 +1171,8 @@ def run_desktop(resource_root, prepare, update_health_token=None):
             append_log("guard", f"startup guard alert check failed: {error}")
         if guard_release_build(resource_root):
             threading.Thread(target=monitor_guard, name="pinkie-guard-monitor", daemon=True).start()
+        if package and not package.wait_kernel():
+            return
         if config_changed and http_ready(GATEWAY_URL):
             # A gateway that was already running (kept alive after the last
             # window closed) holds the plugin set it started with. Setup just

@@ -39,7 +39,7 @@ const PROVENANCE_STRIP_RE = /\u2063\u200B\u2063[\u200B\u200C\u200D\u2060]+\u2063
 const PROVENANCE_FILES = new Set(['SOUL.md', 'AGENTS.md', 'IDENTITY.md', 'METHODS.md', 'AESTHETICS.md']);
 const PROVENANCE_MODES = ['chat', 'project', 'thinking', 'learning', 'metre'];
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-// 清单覆盖的包内目录（runtime/ 很大，由系统代码签名管）。
+// 清单覆盖的包内目录。runtime/ 不在这里：Mac 由系统代码签名管，Windows 由 exe 按 package-files.json 自己核对。
 const MANIFEST_ROOTS = ['VERSION', 'build-info.json', 'personas', 'services', 'installer', 'bundled-skills', 'skills', 'ui'];
 // 模式 → 工作区；neutral（无限制模式）归用户，DREAMS.md 是碧琪自己写的梦，都不恢复（沿用 sync-personas 的规则）。
 const MODE_WORKSPACES = {chat: 'workspace', project: 'workspace-project', thinking: 'workspace-thinking', learning: 'workspace-learning', metre: 'workspace-metre'};
@@ -883,6 +883,9 @@ if (isMain) {
     } else if (command === 'sign') {
       const [dir, keyFile] = rest;
       fs.writeFileSync(path.join(dir, 'guard-manifest.sig'), signBytes(fs.readFileSync(path.join(dir, 'guard-manifest.json')), fs.readFileSync(keyFile, 'utf8')) + '\n');
+    } else if (command === 'sign-package') {
+      const [dir, keyFile] = rest; // Windows 整包清单（app/package_integrity.py 写、exe 自己验）
+      fs.writeFileSync(path.join(dir, 'package-files.sig'), signBytes(fs.readFileSync(path.join(dir, 'package-files.json')), fs.readFileSync(keyFile, 'utf8')) + '\n');
     } else if (command === 'sign-release') {
       const [version, commit, keyFile] = rest;
       process.stdout.write(signBytes(releasePayload(version, commit), fs.readFileSync(keyFile, 'utf8')) + '\n');
@@ -900,7 +903,7 @@ if (isMain) {
       if (!result.ok) process.stderr.write(result.reason + '\n');
       process.exit(result.ok ? 0 : 1);
     } else {
-      process.stderr.write('usage: guard.mjs startup|manifest|stamp-personas|inspect-mark|lock-tampered|sign|sign-release|verify-release|sign-latest|verify-latest\n');
+      process.stderr.write('usage: guard.mjs startup|manifest|stamp-personas|inspect-mark|lock-tampered|sign|sign-package|sign-release|verify-release|sign-latest|verify-latest\n');
       process.exit(2);
     }
   } catch (error) {

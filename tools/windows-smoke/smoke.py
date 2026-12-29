@@ -239,8 +239,10 @@ def launch(exe, env, out, label, timeout=480):
     seen = len(guard_alerts(env))
     process = subprocess.Popen([str(exe)], env=env, cwd=str(exe.parent))
     started = time.monotonic()
+    ready = False
     while time.monotonic() - started < timeout:
         if http_ready():
+            ready = True
             break
         if process.poll() is not None:
             log(f"[{label}] exe exited early with {process.returncode}")
@@ -250,7 +252,6 @@ def launch(exe, env, out, label, timeout=480):
             log(f"[{label}] guard notice raised: {guard_alert(env, seen)}")
             break
         time.sleep(2)
-    ready = http_ready()
     seconds = round(time.monotonic() - started, 1)
     log(f"[{label}] gateway ready={ready} after {seconds}s")
     # The launcher finishes prepare() before it starts the gateway; give the

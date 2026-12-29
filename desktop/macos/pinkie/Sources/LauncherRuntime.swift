@@ -949,33 +949,33 @@ enum SettingsGuardNative {
         let alert = NSAlert()
         alert.alertStyle = (blocked || limitReached || counterTampered) ? .critical : .warning
         if blocked {
-            alert.messageText = "碧琪的安装包被改动过，不能继续使用"
-            alert.informativeText = "安装包里的人设或签名和官方版本不一样。\n\n请到官网 cle0726.cv 重新下载安装，你的记忆、设置和项目都还在。"
+            alert.messageText = "等等，碧琪的安装包被改动过，不能继续使用"
+            alert.informativeText = "里面的人设或签名和官方版本不一样，再开下去就不是碧琪了。\n\n去官网 cle0726.cv 重新下载安装就好。你的记忆、设置和项目，碧琪都好好收着呢。"
             alert.addButton(withTitle: "退出应用")
         } else if counterTampered {
-            alert.messageText = "保护记录文件被删除或改动，应用即将退出"
-            alert.informativeText = "正式版的设定保护记录不完整或被修改，按保护规则这次会先退出应用。\n\n下次可以正常打开，并会先检查恢复官方设定；24 小时内再改动仍会直接退出。你的记忆和设置都还在。"
+            alert.messageText = "碧琪的保护记录被删掉或改过，应用即将退出"
+            alert.informativeText = "碧琪得先回去对一遍自己，所以这次先退出。\n\n下次能正常打开，碧琪会先换回官方设定；24 小时内再改，还是会直接退出。你的记忆、设置和项目，碧琪都好好收着呢。"
             alert.addButton(withTitle: "退出应用")
         } else if restoreFailed {
-            alert.messageText = "部分碧琪设定文件没能自动恢复"
-            alert.informativeText = "检查时发现有设定文件需要恢复，但写入没有成功（可能是磁盘空间不足、文件夹权限不够，或者被安全软件拦住了）。\n\n这次没有计入异常次数。请检查磁盘空间或安全软件后重试，你的记忆和设置没有改动。"
+            alert.messageText = "碧琪有几份设定没能换回来"
+            alert.informativeText = "碧琪试着恢复了，但没写进去：可能是磁盘满了、文件夹没有权限，或者被安全软件拦住了。\n\n这次不算改动次数。看一眼磁盘和安全软件再重试就好。你的记忆、设置和项目，碧琪都好好收着呢。"
             alert.addButton(withTitle: "我知道了")
         } else if nonOfficial {
-            alert.messageText = "当前安装包不是官方完整版本"
-            alert.informativeText = "这个安装包缺少官方校验签名，或者安装包里的文件被改动过，无法用来恢复设定。建议到官方渠道重新下载安装，你的记忆和设置都在。"
+            alert.messageText = "这个安装包不是完整的官方版本"
+            alert.informativeText = "它缺少官方签名，或者里面的文件被改动过，碧琪没法用它恢复自己。\n\n去官网 cle0726.cv 重新下载安装就好。你的记忆、设置和项目，碧琪都好好收着呢。"
             alert.addButton(withTitle: "我知道了")
         } else if limitReached {
-            alert.messageText = "24 小时内已有 \(count) 次改动碧琪的设定，应用即将退出"
-            var info = "刚才发现的\(catText)改动已经换回官方版本。"
+            alert.messageText = "碧琪的设定 24 小时内被改了 \(count) 次，应用即将退出"
+            var info = "碧琪已经把\(catText)换回官方版本了。"
             if !backup.isEmpty { info += "\n\n原文件备份在：\n\(backup)" }
-            info += "\n\n24 小时内多次改动产品设定会触发保护退出。下次可以正常打开使用；如果 24 小时内再次改动，仍会直接退出。你的记忆、偏好设置和项目文件都没有受影响。"
+            info += "\n\n一天里改了太多次，碧琪要先退出歇一下。下次能正常打开；24 小时内再改，还是会直接退出。你的记忆、设置和项目，碧琪都好好收着呢。"
             alert.informativeText = info
             alert.addButton(withTitle: "退出应用")
         } else {
             alert.messageText = "碧琪发现自己的\(catText)被改动了，已经换回官方版本"
-            var info = "为了保证碧琪正常说话和做事，正式版不允许修改这些设定。你的记忆、偏好设置和项目文件都没有动。"
+            var info = "这些是碧琪之所以是碧琪的部分，正式版不能改。你的记忆、设置和项目，碧琪都好好收着呢。"
             if !backup.isEmpty { info += "\n\n被改过的文件已备份到：\n\(backup)" }
-            info += "\n\n（24 小时内第 \(count) 次恢复；达到 \(limit) 次后应用会自动退出）"
+            info += "\n\n（24 小时内第 \(count) 次换回；到第 \(limit) 次碧琪会自动退出）"
             alert.informativeText = info
             alert.addButton(withTitle: "我知道了")
         }
