@@ -74,14 +74,48 @@ def about(h):
                 return user.GetMenuItemID(sub,j)
     raise RuntimeError('Notepad About unavailable')
 
+def sample_document(h, label):
+    """Measure idle changes with the same PrintWindow flags as PathDrag."""
+    import win32ui
+    _,_,w,height=gui.GetClientRect(h)
+    handle=gui.GetDC(h)
+    dc=win32ui.CreateDCFromHandle(handle)
+    memory=dc.CreateCompatibleDC()
+    bmp=win32ui.CreateBitmap()
+    bmp.CreateCompatibleBitmap(dc,w,height)
+    old=memory.SelectObject(bmp)
+    frames={}
+    try:
+        for i in range(17):
+            assert ctypes.windll.user32.PrintWindow(h,memory.GetSafeHdc(),3)
+            pixels=bmp.GetBitmapBits(True)
+            key=hashlib.sha256(pixels).hexdigest()
+            if key not in frames:
+                img=Image.frombytes("RGB",(w,height),pixels,"raw","BGRX")
+                if not frames: first=img
+                name=f"{label}-{len(frames)}.png"
+                img.save(proof/name)
+                frames[key]=dict(file=name,diff=ImageChops.difference(first,img).getbbox(),samples=[])
+            frames[key]["samples"].append(i)
+            time.sleep(.11)
+    finally:
+        memory.SelectObject(old)
+        gui.DeleteObject(bmp.GetHandle())
+        memory.DeleteDC()
+        dc.DeleteDC()
+        gui.ReleaseDC(h,handle)
+    return list(frames.values())
+
 def interrupt_files():
     cases={"mouse":"user_input","key":"user_input","switch":"focus_changed",
            "close":"window_changed","dialog":"dialog"}
     rows=[]
     with tempfile.TemporaryDirectory() as td:
-        for case,expected in cases.items():
-            file=Path(td)/("stop-"+case+".txt")
-            original=("Selection only. Leave this file intact. "*2+"\r\n").encode()*28
+        for attempt in range(5*len(cases)):
+            trial,index=divmod(attempt,len(cases))
+            case,expected=list(cases.items())[index]
+            file=Path(td)/f"stop-{case}-{trial}.txt"
+            original=("Selection only. Leave this file intact. "*2+"\r\n").encode()*64
             file.write_bytes(original)
             before=hashlib.sha256(original).hexdigest()
             old=set(windows())
@@ -103,14 +137,27 @@ def interrupt_files():
             win32api.SetCursorPos((960,650))
             edit=gui.FindWindowEx(h,0,"Edit",None)
             assert edit, "plain text editor missing"
-            # A real selection hides the blinking caret. Never mask screenshot
-            # differences or retry a drag rejected by the product.
+            # Keep the first-line caret outside the viewport. No pixel masking,
+            # system preference changes or retries of rejected gestures.
             gui.SendMessage(edit,0xb1,0,9)
             x,y=gui.ScreenToClient(h,gui.ClientToScreen(edit,(32,60)))
             command=about(h) if case=="dialog" else None
             time.sleep(.8)
+            if attempt==0:
+                baseline=sample_document(h,"visible")
+                stale,_=take(h)
+            gui.SendMessage(edit,0xb6,0,8)  # EM_LINESCROLL
+            first_line=gui.SendMessage(edit,0xce,0,0)
+            assert first_line>0,"caret line still visible"
+            if attempt==0:
+                settled=sample_document(h,"scrolled")
+                rejected,_=call("window_path",capture_id=stale,borrow=True,
+                                path=[point(x,y),point(x+400,y+100)])
+                (proof/"frames.json").write_text(json.dumps(dict(visible=baseline,scrolled=settled,
+                    rejected=rejected),ensure_ascii=False,indent=1),encoding="utf8")
+                assert rejected.get("reason")=="stale_source" and rejected.get("sent") is False
             token,img=take(h)
-            img.save(proof/f"{case}-document.png")
+            if trial==0: img.save(proof/f"{case}-document.png")
             ended=threading.Event()
             event={}
             def inject():
@@ -119,6 +166,8 @@ def interrupt_files():
                         time.sleep(.36)
                         if ended.is_set() or win32api.GetAsyncKeyState(1)>=0:return
                         event["held"]=True
+                        selection=gui.SendMessage(edit,0xb0,0,0)  # EM_GETSEL
+                        event["selection"]=[selection&65535,selection>>16]
                         event["begin"]=time.monotonic()
                         if case=="mouse":win32api.mouse_event(1,16,2)
                         if case=="key":
@@ -127,7 +176,8 @@ def interrupt_files():
                         if case=="switch":subprocess.Popen(["notepad.exe"])
                         if case=="close":gui.PostMessage(h,0x10,0,0)
                         if case=="dialog":gui.PostMessage(h,0x111,command,0)
-                        while not ended.wait(.002) and win32api.GetAsyncKeyState(1)<0:pass
+                        while win32api.GetAsyncKeyState(1)<0:
+                            if ended.wait(.002):return
                         event["releaseMs"]=round(1000*(time.monotonic()-event.pop("begin")))
                         return
             worker=threading.Thread(target=inject,daemon=True)
@@ -142,10 +192,12 @@ def interrupt_files():
             digest=hashlib.sha256(file.read_bytes()).hexdigest()
             modal=bool(case=="dialog" and gui.IsWindow(h) and not gui.IsWindowEnabled(h))
             idle=win32api.GetAsyncKeyState(1)>=0
-            ok=bool(event.get('held') and r.get('released') and r.get('reason')==expected
+            start,end=event.get("selection",(0,0))
+            ok=bool(event.get('held') and start>9 and end>start and "releaseMs" in event
+                    and r.get('sent') and r.get('released') and r.get('reason')==expected
                     and not r.get('restored') and r.get('step')==2 and idle and digest==before
                     and (case!='dialog' or modal))
-            rows.append(dict(case=case,ok=ok,receipt=r,event=event,before=before,after=digest,
+            rows.append(dict(case=case,trial=trial+1,firstLine=first_line,ok=ok,receipt=r,event=event,before=before,after=digest,
                              buttonUp=idle,realModal=modal))
             (proof/'files.json').write_text(json.dumps(rows,ensure_ascii=False,indent=1),encoding='utf8')
             print(case,ok,r.get('reason'),event.get("releaseMs"),flush=True)
@@ -156,7 +208,7 @@ def interrupt_files():
             for w in windows():
                 if w not in old and gui.GetClassName(w)=="Notepad":gui.PostMessage(w,0x10,0,0)
             time.sleep(.5)
-    return all(r['ok'] for r in rows)
+    return len(rows)==5*len(cases) and all(r['ok'] for r in rows)
 
 def web(group):
     with sync_playwright() as pw:
