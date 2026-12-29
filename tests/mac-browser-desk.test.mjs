@@ -79,7 +79,8 @@ test('memory keeps steps per tab, removes query strings and never saves typed va
 const runtime=process.env.PINKIE_TEST_MAC_RUNTIME;
 test('real isolated Chromium page, private preview, manual handoff, guarded clicks and independent tabs',
   {skip:!runtime,timeout:40000},async t=>{
-    const dir=temp(t);
+    // Chromium keeps the profile locked until exit on Windows. Clean it last.
+    const dir=mkdtempSync(join(tmpdir(),'pinkie-desk-'));
     const server=http.createServer((req,res)=>{
       res.setHeader('Content-Type','text/html; charset=utf-8');
       res.end('<title>Ready</title><input id="word"><button id="go" onclick="document.title=word.value">Test</button>'+
@@ -96,7 +97,13 @@ test('real isolated Chromium page, private preview, manual handoff, guarded clic
       replies.delete(reply.id);
     });
     const done=new Promise(resolve=>proc.once('exit',resolve));
-    t.after(async()=>{proc.stdin.end();await done;});
+    t.after(async()=>{
+      proc.stdin.end();
+      const timer=setTimeout(()=>proc.kill(),4000);
+      await done;
+      clearTimeout(timer);
+      rmSync(dir,{recursive:true,force:true,maxRetries:5});
+    });
     let next=0;
     const send=(action,fields={},tabId='a')=>new Promise(resolve=>{
       const id=++next;

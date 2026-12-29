@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>Mouse page</title>
+<style>body{margin:0;width:3000px;height:4000px;font:16px system-ui;background:repeating-linear-gradient(45deg,#fff 0 60px,#f7d6e4 60px 120px)}
+#pad{position:fixed;left:420px;top:60px;width:360px;height:300px;background:#fffbe8;border:2px solid #b45}</style>
+<div id="pad"></div><script>
+const log=[],pad=document.getElementById('pad');let at=null;
+const send=()=>fetch('/state',{method:'POST',body:JSON.stringify({x:scrollX,y:scrollY,log})});
+addEventListener('scroll',send);
+pad.onpointerdown=e=>{at=[e.clientX,e.clientY];log.push(`down ${['Left','Middle','Right'][e.button]} ${e.clientX} ${e.clientY}`);pad.setPointerCapture(e.pointerId);send()};
+pad.onpointermove=e=>{if(!at||e.buttons!==1)return;const d=document.createElement('i');d.style.cssText=`position:fixed;left:${e.clientX-4}px;top:${e.clientY-4}px;width:9px;height:9px;background:navy;pointer-events:none`;document.body.append(d)};
+pad.onpointerup=e=>{log.push(`up ${['Left','Middle','Right'][e.button]} ${e.clientX} ${e.clientY}`);at=null;send()};
+pad.oncontextmenu=e=>{e.preventDefault();log.push('menu');send()};
+addEventListener('load',send);
+</script>

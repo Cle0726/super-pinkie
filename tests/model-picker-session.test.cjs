@@ -90,3 +90,21 @@ for(const source of sources){
   assert.equal(h.api.chosenTier(state),'high');
  });
 }
+
+for (const source of sources) {
+  test(`${source}: a level changed during a run is saved and says where it starts`, async () => {
+    for (const [reply, expected] of [[{resolved: {liveThinking: 'next-step'}}, '下一步起用'], [{}, '下一条消息起用']]) {
+      const h = harness(source), said = [];
+      h.window.__laolaoToast = (text) => said.push(text);
+      const state = h.api.ensureFallbackData(h.details, h.browser);
+      await settle();
+      assert.equal(state.session.hasActiveRun, true);
+      const list = h.window.__laolaoSidebar.gwRequest;
+      h.window.__laolaoSidebar.gwRequest = async (method, params) => method === 'sessions.patch' ? reply : list(method, params);
+      h.api.scheduleAutoSave(h.details, {thinkingLevel: 'high'});
+      assert.equal(await h.api.persistPending(h.details), true);
+      assert.equal(said.length, 1);
+      assert.ok(said[0].includes(expected), said[0]);
+    }
+  });
+}

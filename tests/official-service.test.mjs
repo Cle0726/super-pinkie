@@ -65,7 +65,7 @@ test('login exchanges the password for a key, wires the models and ends the web 
   const byId = Object.fromEntries(provider.models.map(m => [m.id, m]));
   assert.equal(byId['glm-5.3'].contextWindow, 1_000_000); assert.deepEqual(byId['glm-5.3'].input, ['text', 'image']);
   assert.deepEqual(byId['glm-5.3'].compat.supportedReasoningEfforts, ['high']);
-  assert.equal(byId['brand-new'].contextWindow, 128_000); assert.deepEqual(byId['brand-new'].input, ['text']);
+  assert.equal(byId['brand-new'].contextWindow, 128_000); assert.deepEqual(byId['brand-new'].input, ['text', 'image']);
   assert.ok(server.calls.some(c => c.route === 'POST /api/user/auth/logout'));
   const saved = fs.readdirSync(h.stateDir).map(name => fs.readFileSync(path.join(h.stateDir, name), 'utf8')).join('\n');
   for (const text of [saved, JSON.stringify(h.cfg), JSON.stringify(result)]) assert.ok(!text.includes(PASSWORD));

@@ -199,9 +199,9 @@ test('the native icon set is one module, ready for its callers, and every entry 
       markupName: api.markup.name,
     };
   });
-  assert.deepEqual(icons.names, ['new-session', 'temp', 'search', 'works', 'moon', 'sun', 'wand', 'globe', 'more']);
+  assert.deepEqual(icons.names, ['new-session', 'temp', 'search', 'works', 'moon', 'sun', 'wand', 'globe', 'more', 'party-space', 'roundtable', 'power-tuning']);
   assert.ok(icons.frozen);
-  // SHA-256 hashes of the original nine markup strings at Product 61d4dc60.
+  // SHA-256 hashes of the original nine markup strings at Product 61d4dc60, then the three rail-entry marks.
   const hashes = [
     'dcd9a1bf4e7105847431597d79c0272ec6e800f776d656c475b9352d186eb3dc',
     '4bcc5047cfd6635644178c1a8de26ae45ace6a9ff04fd6b13ace42841514ee05',
@@ -212,6 +212,9 @@ test('the native icon set is one module, ready for its callers, and every entry 
     'b3e15995cf4deb0df9a6985a96cf5340e5d6c95351070102b763bee099c9322f',
     '250d8c36041c7e5071d82c000f68e5b5ad2827f4b1be9cd8f448bf46f4983ade',
     '09f8116cd11f06d7cb34c9913470f0a3908f7e0ee33c616d0f2da5e0651dcbc9',
+    'f5a706241dbfe1b15ed3d1e28ec1a031a1633ce94c65b2cc5dad57bc2c910c6f',
+    '801f8a6eec882d40ec3e02ea46be4dbb429f9b8ec8ad2bb5df0bb5f5c2234164',
+    'ff2dc6a3fc7d7b76488683a312cd86d82877749910f5e18f81b2b8004c47ffe6',
   ];
   for (const [index, name] of icons.names.entries()) {
     const svg = icons.markups[name];

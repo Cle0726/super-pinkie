@@ -183,7 +183,7 @@ test('worker probe: picks the open window, not the minimized one, and says why i
 test('approvals raised by the core itself join the cards and are answered to the core', async () => {
   const asked = [], own = {list: () => ({cards: [{id: 'a'}]}), decide: async params => params};
   let rows = [{id: 'p1', createdAtMs: 5, expiresAtMs: 9, request: {title: '删除会话', description: '会删掉 3 条', sessionKey: S}}, {id: 'bad'}];
-  const both = withApprovals(own, async (method, params) => { asked.push([method, params]); if (rows === null) throw new Error('down'); return rows; });
+  const both = withApprovals(own, async (method, params, options) => { assert.deepEqual(options, {admin: true}, '不带 admin，内核不给看别的连接发起的授权'); asked.push([method, params]); if (rows === null) throw new Error('down'); return rows; });
   assert.deepEqual((await both.list()).cards.map(card => [card.id, card.title, card.body, card.action]), [['approval:p1', '删除会话', '会删掉 3 条', '允许'], ['a', undefined, undefined, undefined]]);
   await both.decide({id: 'approval:p1', decision: 'reject'}); assert.deepEqual(asked.at(-1), ['plugin.approval.resolve', {id: 'p1', decision: 'deny'}]);
   await both.decide({id: 'approval:p1', decision: 'approve'}); assert.equal(asked.at(-1)[1].decision, 'allow-once');

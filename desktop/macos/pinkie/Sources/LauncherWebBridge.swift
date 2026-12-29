@@ -346,6 +346,10 @@ extension AppDelegate {
         }
         if message.name == browserWorkspaceHandlerName,
            let body = message.body as? [String: Any] {
+            if body["action"] as? String == "hide-work-tab" {
+                browserDesk.hideWorkTab()
+                return
+            }
             if body["action"] as? String == "show-file" {
                 showBrowserFile(body["path"] as? String ?? "", sourceWebView: sourceWebView)
                 return

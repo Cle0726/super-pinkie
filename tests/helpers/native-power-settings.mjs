@@ -132,13 +132,15 @@ export function nativePowerSnapshot(fixtureBrowser){return snapshot??=(async()=>
         clickOther(motionRow,'motion');const motionChanged=M.reduce!==prevMotion;
         const motionCalls=[...probes.motionCalls], directMotionWrites=[...probes.directMotionWrites];
         const ambientRow=row('聊天背景氛围');clickOther(ambientRow,'ambient');const ambientSaved=JSON.parse(localStorage.getItem('pinkie-buddy-prefs-v1')||'{}').ambient===false;
-        const images=[...sheet.querySelectorAll('img'),rail.querySelector('img')].map(img=>img.getAttribute('src'));
+        // 右栏入口：旧版是一张贴图，新版换成线条图标。
+        const railIcon=rail.querySelector('img')?'image':rail.querySelector('svg')?'line':'none';
+        const images=[...sheet.querySelectorAll('img'),...rail.querySelectorAll('img')].map(img=>img.getAttribute('src'));
         P.close();
         const oldRail=rail.parentElement;
         const newRail=oldRail.cloneNode(false);newRail.append(oldRail.querySelector('#pinkie-roundtable-entry').cloneNode(true));oldRail.replaceWith(newRail);
         const started=performance.now();while(!newRail.querySelector('#pinkie-power-entry')&&performance.now()-started<2200)await new Promise(resolve=>setTimeout(resolve,30));
         const reattached=!!newRail.querySelector('#pinkie-power-entry');
-        return {polls:[...probes.polls],observers:[...probes.observers],reattached,motionCalls,motionValue,directMotionWrites,reads,autoChanged,motionChanged,ambientSaved,images,groups:P.GROUPS.flatMap(g=>g.rows).map(r=>({kind:r.kind,key:r.key,title:r.title})),defaults:Object.keys(T.DEFAULTS),railFollowsRoundtable:newRail.querySelector('#pinkie-power-entry')?.previousElementSibling?.id==='pinkie-roundtable-entry',railOwner:rail.parentElement?.classList.contains('chat-workspace-rail'),closed:!P.isOpen,levelIds:P.LEVELS.map(l=>l.id)};
+        return {polls:[...probes.polls],observers:[...probes.observers],reattached,motionCalls,motionValue,directMotionWrites,reads,autoChanged,motionChanged,ambientSaved,images,railIcon,groups:P.GROUPS.flatMap(g=>g.rows).map(r=>({kind:r.kind,key:r.key,title:r.title})),defaults:Object.keys(T.DEFAULTS),railFollowsRoundtable:newRail.querySelector('#pinkie-power-entry')?.previousElementSibling?.id==='pinkie-roundtable-entry',railOwner:rail.parentElement?.classList.contains('chat-workspace-rail'),closed:!P.isOpen,levelIds:P.LEVELS.map(l=>l.id)};
       });
       assert.deepEqual(pageErrors,[]);
       return info;

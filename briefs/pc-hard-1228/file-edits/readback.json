@@ -1,0 +1,261 @@
+{
+ "fallback": {
+  "pages": [
+   {
+    "page": 1,
+    "objects": [
+     {
+      "x": 490,
+      "id": 3,
+      "text": "",
+      "type": "sp",
+      "y": 100,
+      "w": 270,
+      "name": "dot",
+      "h": 270,
+      "rotation": 23,
+      "z": 1
+     },
+     {
+      "x": 78,
+      "id": 2,
+      "text": "修订页",
+      "type": "sp",
+      "y": 180,
+      "w": 380,
+      "name": "headline",
+      "h": 90,
+      "rotation": 0,
+      "z": 2
+     }
+    ]
+   },
+   {
+    "page": 2,
+    "objects": [
+     {
+      "x": 78,
+      "id": 2,
+      "text": "初稿页",
+      "type": "sp",
+      "y": 180,
+      "w": 380,
+      "name": "headline",
+      "h": 90,
+      "rotation": 0,
+      "z": 1
+     },
+     {
+      "x": 520,
+      "id": 3,
+      "text": "",
+      "type": "sp",
+      "y": 120,
+      "w": 240,
+      "name": "dot",
+      "h": 240,
+      "rotation": 0,
+      "z": 2
+     }
+    ]
+   }
+  ],
+  "ok": true,
+  "engine": "pptx",
+  "note": "未安装 PowerPoint 或 WPS，仅处理文件，未渲染或检查画面。",
+  "steps": [
+   {
+    "objects": 0,
+    "step": 1,
+    "op": "slide",
+    "page": 1,
+    "count": 1
+   },
+   {
+    "objects": 1,
+    "step": 2,
+    "op": "text",
+    "page": 1,
+    "count": 1
+   },
+   {
+    "objects": 2,
+    "step": 3,
+    "op": "shape",
+    "page": 1,
+    "count": 1
+   },
+   {
+    "objects": 2,
+    "step": 4,
+    "op": "duplicate",
+    "page": 2,
+    "count": 2
+   },
+   {
+    "objects": 2,
+    "step": 5,
+    "op": "set",
+    "page": 2,
+    "count": 2
+   },
+   {
+    "objects": 2,
+    "step": 6,
+    "op": "set",
+    "page": 2,
+    "count": 2
+   },
+   {
+    "objects": 2,
+    "step": 7,
+    "op": "layer",
+    "page": 2,
+    "count": 2
+   },
+   {
+    "read": {
+     "page": 2,
+     "objects": [
+      {
+       "x": 490,
+       "id": 3,
+       "text": "",
+       "type": "sp",
+       "y": 100,
+       "w": 270,
+       "name": "dot",
+       "h": 270,
+       "rotation": 23,
+       "z": 1
+      },
+      {
+       "x": 78,
+       "id": 2,
+       "text": "修订页",
+       "type": "sp",
+       "y": 180,
+       "w": 380,
+       "name": "headline",
+       "h": 90,
+       "rotation": 0,
+       "z": 2
+      }
+     ]
+    },
+    "step": 8,
+    "page": 2,
+    "count": 2,
+    "objects": 2,
+    "op": "inspect"
+   },
+   {
+    "objects": 2,
+    "step": 9,
+    "op": "order",
+    "page": 1,
+    "count": 2
+   },
+   {
+    "objects": 0,
+    "step": 10,
+    "op": "slide",
+    "page": 2,
+    "count": 3
+   },
+   {
+    "step": 11,
+    "op": "delete",
+    "count": 2
+   }
+  ]
+ },
+ "reopened": [
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 257,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "frame": "843DF9BA81D82398DCE16580BEB64179C12CB0502D30152DAB30C7445842FE1E",
+   "page": 1,
+   "master": "Basic",
+   "interactive": [],
+   "layout": "SlideLayout2",
+   "objects": [
+    {
+     "id": 3,
+     "name": "dot",
+     "type": 1,
+     "x": 490,
+     "y": 100,
+     "w": 270,
+     "h": 270,
+     "rotation": 23,
+     "z": 1,
+     "text": ""
+    },
+    {
+     "id": 2,
+     "name": "headline",
+     "type": 17,
+     "x": 78,
+     "y": 180,
+     "w": 380,
+     "h": 90,
+     "rotation": 0,
+     "z": 2,
+     "text": "修订页",
+     "size": 40
+    }
+   ],
+   "transition": 0
+  },
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 256,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "frame": "40655DBFC582699276836CC92B2ED21D0F31E8BAC66D0346CD35D26D1464074C",
+   "page": 2,
+   "master": "Basic",
+   "interactive": [],
+   "layout": "SlideLayout2",
+   "objects": [
+    {
+     "id": 2,
+     "name": "headline",
+     "type": 17,
+     "x": 78,
+     "y": 180,
+     "w": 380,
+     "h": 90,
+     "rotation": 0,
+     "z": 1,
+     "text": "初稿页",
+     "size": 40
+    },
+    {
+     "id": 3,
+     "name": "dot",
+     "type": 1,
+     "x": 520,
+     "y": 120,
+     "w": 240,
+     "h": 240,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  }
+ ]
+}

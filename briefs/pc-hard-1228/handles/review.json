@@ -1,0 +1,6 @@
+[
+  {"id":"disc","handle":"move","to":[252,385]},
+  {"id":"bar","handle":"se","to":[621,533]},
+  {"id":"needle","handle":"rotate","to":[807,204]},
+  {"id":"badge","handle":"layer","to":6}
+]

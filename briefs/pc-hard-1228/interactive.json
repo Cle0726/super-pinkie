@@ -1,0 +1,122 @@
+{
+ "height": 540,
+ "pages": [
+  {
+   "id": 256,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "page": 1,
+   "master": "Office 主题​​",
+   "interactive": [
+    {
+     "effect": 10,
+     "id": 3,
+     "click": 2,
+     "trigger": 4
+    },
+    {
+     "effect": 84,
+     "id": 4,
+     "click": 4,
+     "trigger": 4
+    }
+   ],
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "button",
+     "type": 1,
+     "x": 80,
+     "y": 130,
+     "w": 130,
+     "h": 60,
+     "rotation": 0,
+     "z": 1,
+     "text": "单击",
+     "size": 22
+    },
+    {
+     "id": 3,
+     "name": "answer",
+     "type": 1,
+     "x": 300,
+     "y": 130,
+     "w": 130,
+     "h": 60,
+     "rotation": 0,
+     "z": 2,
+     "text": "答案",
+     "size": 22
+    },
+    {
+     "id": 4,
+     "name": "video",
+     "type": 16,
+     "x": 80,
+     "y": 235,
+     "w": 320,
+     "h": 180,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  }
+ ],
+ "ok": true,
+ "width": 960,
+ "steps": [
+  {
+   "step": 1,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 2,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 1,
+   "op": "shape"
+  },
+  {
+   "step": 3,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 2,
+   "op": "shape"
+  },
+  {
+   "step": 4,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 2,
+   "op": "animate"
+  },
+  {
+   "step": 5,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 3,
+   "op": "media"
+  }
+ ],
+ "engine": "PowerPoint",
+ "action": "ppt",
+ "created": true,
+ "verified": true,
+ "saveStamp": "49250:1798508890418.2498:1798508890419.2512",
+ "previewPage": 1,
+ "previews": [
+  "interactive.pages\\slide-1.png"
+ ]
+}

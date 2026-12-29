@@ -1,7 +1,7 @@
 // ModeArchitecture runtime controller: persona/memory prompt assembly, tier orchestration, and lifecycle hooks.
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {memorySystemRules, renderRetrievedMemory} from './memory.mjs';
+import {correctionNote, memorySystemRules, renderRetrievedMemory} from './memory.mjs';
 import {isPhoneTurn, phoneMemorySystemRules, renderPhoneMemory} from './phone-memory.mjs';
 import {phonePlaybookBlock, phoneReplyRules} from './phone-playbooks.mjs';
 import {learningPrompt} from './learning.mjs';
@@ -372,7 +372,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
         if (preference) blocks.push('\n' + preference + '\n');
         this.phoneMemory.captureExplicit(event.prompt || '', sessionKey);
         const recalled = this.phoneMemory.retrieve(event.prompt || '', {limit: 8, maxCharacters: 6000});
-        turnContext.push(renderPhoneMemory(recalled));
+        turnContext.push(renderPhoneMemory(recalled), correctionNote(event.prompt));
         blocks.push('\n' + phoneMemorySystemRules() + '\n');
       } catch {
         blocks.push('\n手机记忆暂不可用。不要读取或写入其他模式的记忆，也不要声称已经保存。\n');
@@ -381,7 +381,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       try {
         this.memory.captureExplicit({...ctx, mode}, event.prompt || '');
         const recalled = this.memory.retrieve({...ctx, mode}, event.prompt || '', {limit: 8, maxCharacters: 6000});
-        turnContext.push(renderRetrievedMemory(recalled));
+        turnContext.push(renderRetrievedMemory(recalled), correctionNote(event.prompt));
       } catch {}
       blocks.push('\n' + memorySystemRules(mode) + '\n');
     }
@@ -416,6 +416,11 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       video: classifyWorkKind(request,{mode}).kind === 'video_motion',
       edit: simpleVideoEdit(request),
     }) : {};
+    // 记忆小卡片：称呼、语气、习惯和「别再问」，四个常用模式共用，和各模式自己的长期记忆分开。
+    try {
+      const about = this.aboutYou?.turn({mode, sessionKey, prompt: realTurn ? request : '', messages: event.messages});
+      if (about?.rules) { blocks.push('\n' + about.rules + '\n'); turnContext.push(about.card, about.hint); }
+    } catch {}
     if (creative.hint) turnContext.push(creative.hint);
     const tier = requestedTier;
     if (tier && sessionKey) {
@@ -483,9 +488,9 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
           if (broken) turnContext.push(broken);
           // 子会话的时机：用户多半不知道可以分会话，由引擎看情况提醒碧琪自己提出。
           // 要操控软件：指到现成动作，并把这台电脑上存好的流程放到眼前。
-          const desk = phoneTurn ? '' : deskHintBlock(routedPrompt, {mode});
+          const desk = phoneTurn ? '' : deskHintBlock(routedPrompt, {mode, profile:this.controlProfile});
           if (desk) blocks.push('\n' + desk + '\n');
-          const playbook = phonePlaybookBlock(routedPrompt, {isPhone: phoneTurn, mode});
+          const playbook = phonePlaybookBlock(routedPrompt, {isPhone: phoneTurn, mode, profile:this.controlProfile});
           if (playbook) blocks.push('\n' + playbook + '\n');
           const sessionHint = sessionHintBlock(sessionKey, routedPrompt, routed.kinds || [], {mode});
           if (sessionHint) blocks.push('\n' + sessionHint + '\n');
@@ -513,7 +518,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     if (injectWorkspaceMarkdown && !phoneTurn) blocks.push(`
 【模式记忆运行规则：${mode}】
 - 只读写当前 workspace 下的 persona/ 与 memory/；不得读取其他三个模式的对应目录。
-- 用户明确说“记住”时写 memory/feedback/；普通信息先判重、判价值，不值得就不写。
+- 用户明确说“记住”时按长期记忆引擎的规则办，不另写 memory/feedback/ 文件；普通信息先判重、判价值，不值得就不写。
 - 闲置沉淀写 memory/episodic/YYYY-MM-DD.md；稳定事实覆盖更新 memory/identity.md，不能堆互相矛盾的版本。
 - 当前任务状态只写 ${checkpointShown || '当前会话专属检查点'}；绝不能读写别的会话检查点；结束即清空或归档。审议草稿只进 memory/context/deliberation/。
 - INDEX.md 硬上限 25KB/200 行；接近上限先合并同类项，把细节移到 semantic/feedback/reference。

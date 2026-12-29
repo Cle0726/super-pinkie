@@ -1,7 +1,8 @@
 // 实时画面的子进程：截屏、压缩，和把手机的点按送进系统。单独一个进程，原生库出错不会带倒网关。
 //
 // Windows 用 cua-driver 的 SDK；Mac 走 App 自带的 CuaDriver（屏幕录制和辅助功能的授权都在它名下）。
-import {pointerReceipts, pointerEffect} from './windows-halo.mjs';
+import {contextCheck} from './parallel-control.mjs';
+import {pointerReceipts} from './windows-halo.mjs';
 import crypto from 'node:crypto';
 import {createInterface} from 'node:readline';
 import {spawn, execFile} from 'node:child_process';
@@ -20,6 +21,22 @@ const failed = (code, message) => Object.assign(new Error(message), {code});
 // The host owns a lifetime pipe. Keep it alive as long as the connected driver:
 // otherwise GC can close the pipe during streaming or between two actions.
 const hosts = new WeakMap();
+// 滚轮，和网页里的点按、拖动：驱动在后台不收滚轮，把拖动变成手写笔平移，点一下还会把窗口带到前面。直接把消息发给那一点下面的画面，
+// 不动用户的鼠标和焦点。父进程一退，标准输入就断，脚本自己松手停下。
+function postPointer(job,limit=20_000) {
+  return new Promise((resolve,reject)=>{
+    const child=spawn(process.env.SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',['-NoProfile','-NonInteractive','-STA','-File',
+      fileURLToPath(new URL('./path-drag.ps1',import.meta.url))],{windowsHide:true,stdio:['pipe','pipe','ignore']});
+    const timer=setTimeout(()=>child.stdin.end(),limit);
+    let out='';
+    child.stdin.on('error',()=>{});
+    child.stdin.write(JSON.stringify({pointer:job})+'\n');
+    child.stdout.setEncoding('utf8').on('data',s=>{out+=s;});
+    child.on('error',reject);
+    child.on('close',()=>{ clearTimeout(timer); try{resolve(JSON.parse(out));}catch{reject(failed('POINTER','鼠标动作没有回执，先看一眼窗口，不重做。'));} });
+  });
+}
+
 export async function connectHosted(sdk, exe) {
   const host = new sdk.EmbeddedCuaDriverHost(exe, 'cv.cle0726.pinkie');
   try {
@@ -199,7 +216,7 @@ function windowsDesktop() {
   });
 }
 
-export function createWorker({call, photon, desktopCapture}) {
+export function createWorker({call, photon, desktopCapture, post}) {
   let cursorArt, cachedPointer;
   function thumbnail(size) {
     if (cachedPointer?.size === size) return cachedPointer;
@@ -217,14 +234,43 @@ export function createWorker({call, photon, desktopCapture}) {
 
   // 组件自己的截图里没有碧琪的鼠标，手机上要看得见就在这里补画。
   function drawPointer(picture, {x, y}, width, height) {
-    const {arrow,offset} = thumbnail(Math.max(22, Math.round(width / 33)));
-    const at = (value,max) => BigInt(Math.max(0,Math.min(max - 1,Math.round(value - offset))));
-    photon.watermark(picture, arrow, at(x,width),at(y,height));
+    const stamp = thumbnail(Math.min(24, Math.max(18, Math.round(width / 50))));
+    const {arrow, size, offset} = stamp;
+    // Mirror around the tip, not the centre. Reuse the resized stamp and only
+    // flip it when crossing an edge, without modifying the original artwork.
+    const at = (value,max,axis,flip) => {
+      const inset = Math.round(offset);
+      const reverse = value - inset + size > max && typeof flip === 'function';
+      if (Boolean(stamp[axis]) !== reverse) {
+        flip(arrow);
+        stamp[axis] = reverse;
+      }
+      return BigInt(Math.max(0,Math.min(max-1,value-(reverse ? size-1-inset : inset))));
+    };
+    photon.watermark(picture,arrow,at(x,width,'right',photon.fliph),at(y,height,'bottom',photon.flipv));
   }
 
-  function encode({pngBase64, maxEdge, quality, seen, pointer, screenWidth, screenHeight, source = 'desktop', recordShot = false}) {
-    const png = Buffer.from(pngBase64, 'base64');
-    const raw = photon.PhotonImage.new_from_byteslice(png);
+  // A small animated privacy curtain for the existing phone stream. No
+  // capture (or old pixels) when a browser tab has not produced a frame yet.
+  function waitingPixels(phase){
+    const pixels=new Uint8Array(320*180*4);
+    for(let y=0,i=0;y<180;y++)for(let x=0;x<320;x++){
+      const t=(x+y)/500;
+      pixels[i++]=246+8*t; pixels[i++]=239+5*t; pixels[i++]=255-7*t; pixels[i++]=255;
+    }
+    for(let dot=0;dot<3;dot++){
+      const active=phase===dot;
+      for(let y=-6;y<=6;y++)for(let x=-6;x<=6;x++){
+        if(x*x+y*y>(active?36:16))continue;
+        const index=((90+y)*320+142+dot*18+x)*4;
+        pixels[index]=active?216:222;pixels[index+1]=active?87:180;pixels[index+2]=active?152:211;
+      }
+    }
+    return pixels;
+  }
+  function encode({pngBase64,waiting,phase,maxEdge,quality,seen,pointer,screenWidth,screenHeight,source='desktop',recordShot=false}) {
+    const png=waiting?waitingPixels(phase):Buffer.from(pngBase64,'base64');
+    const raw=waiting?new photon.PhotonImage(png,320,180):photon.PhotonImage.new_from_byteslice(png);
     let picture = raw, resized = false;
     try {
       let width = raw.get_width(), height = raw.get_height();
@@ -238,8 +284,11 @@ export function createWorker({call, photon, desktopCapture}) {
         resized = true;
         width = tw; height = th;
       }
-      const spot = pointer && pointer.x >= 0 && pointer.y >= 0 && pointer.x < origW && pointer.y < origH ? {x: Math.round(pointer.x * width / origW), y: Math.round(pointer.y * height / origH)} : null;
-      const hash = crypto.createHash('sha1').update(source).update(png).update(spot ? `${spot.x},${spot.y}` : '').digest('base64url');
+      const spot = pointer && Number.isFinite(pointer.x) && Number.isFinite(pointer.y) &&
+        pointer.x >= 0 && pointer.y >= 0 && pointer.x < origW && pointer.y < origH
+        ? {x:Math.min(width-1,Math.round(pointer.x*width/origW)),y:Math.min(height-1,Math.round(pointer.y*height/origH))}
+        : null;
+      const hash = crypto.createHash('sha1').update([source,width,height,origW,origH,quality].join(':')).update(png).update(spot ? `${spot.x},${spot.y}` : '').digest('base64url');
       if (hash === seen) return {same: true, hash};
       if (spot) drawPointer(picture, spot, width, height);
       return {hash, width, height, screenWidth: origW, screenHeight: origH, source,
@@ -247,21 +296,32 @@ export function createWorker({call, photon, desktopCapture}) {
     } finally { if (resized) picture.free(); raw.free(); }
   }
 
-  async function frame({maxEdge, quality, seen, pointer, window}) {
+  async function frame({maxEdge, quality, seen, pointer, window, strict=false}) {
     // 碧琪正在后台操作某个被挡住的窗口时，优先抓那个窗口；抓不到就无缝退回主屏幕。
     if (window?.pid && window?.window_id && call.raw) {
       // Even a failed capture may change the driver's last screenshot mapping.
       driverShot = shot = null;
       try {
-        const got = await call.raw('get_window_state', {session: SESSION, pid: window.pid, window_id: window.window_id, include_screenshot: true, max_image_dimension: maxEdge, max_elements: 1, timeout_ms: 4000});
+        const got = await call.raw('get_window_state', {session: SESSION, pid: window.pid, window_id: window.window_id, include_screenshot: true, max_image_dimension: maxEdge, max_elements: strict?1500:1, timeout_ms: 4000});
         const img = !got?.isError && got?.images?.[0]?.data;
         if (img) {
+          if(strict){
+            const state=got.data;
+            if(!state||state.truncated||state.pid!==window.pid||state.window_id!==window.window_id||
+              (state.window_title??state.title)!==window.window_title)throw Error('window changed');
+            contextCheck(window)?.(state.tree_markdown);
+          }
           const bounds = got.data?.window_bounds || got.data?.window?.bounds || got.data?.bounds;
-          const rel = pointer && bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y) ? {x: pointer.x - bounds.x, y: pointer.y - bounds.y} : null;
-          return encode({pngBase64: img, maxEdge, quality, seen, pointer: rel, screenWidth: bounds?.width, screenHeight: bounds?.height, source: 'window', recordShot: false});
+          // Screenshot pixels alone can't establish a desktop-to-window mapping.
+          const sized = Number.isFinite(bounds?.width) && bounds.width>0 && Number.isFinite(bounds.height) && bounds.height>0;
+          const rel = sized && Number.isFinite(bounds.x) && Number.isFinite(bounds.y) &&
+            Number.isFinite(pointer?.x) && Number.isFinite(pointer.y)
+            ? {x:pointer.x-bounds.x, y:pointer.y-bounds.y} : null;
+          return encode({pngBase64: img, maxEdge, quality, seen, pointer: rel, screenWidth: sized?bounds.width:null, screenHeight: sized?bounds.height:null, source: 'window', recordShot: false});
         }
       } catch { /* 窗口关了或最小化，退回主屏幕 */ }
     }
+    if(strict)throw failed('NO_WINDOW','目标窗口不可用，未读取桌面。');
     if (desktopCapture) {
       const jpg = await desktopCapture(maxEdge, quality).catch(() => null);
       if (jpg) {
@@ -317,51 +377,60 @@ export function createWorker({call, photon, desktopCapture}) {
   }
 
   // 截图限到长边 1366：看得清，又不会把对话撑满。坐标由 cua-driver 换算，缩小不影响点按。
-  // 碧琪自己的鼠标：屏幕上另画一个带名牌的指针，用户的鼠标照常归用户用。画不出来不影响干活。
+  // Desktop automation uses the non-activating HUD, never a second SDK cursor.
   let pointer, custom = false;
   const showPointer = async useHalo => {
     if (pointer && custom === useHalo) return pointer;
     custom = useHalo;
     pointer = (async () => {
-      await call.raw('set_agent_cursor_enabled', {session:ME,enabled:!custom});
+      const ack=await call.raw('set_agent_cursor_enabled', {session:ME,enabled:!custom});
+      // Only an explicit disable receipt for this driver session can release the gate.
+      if (useHalo && (ack?.isError || ack?.data?.enabled !== false || ack.data.session !== ME))
+        throw new Error('Missing or mismatched cursor receipt');
       if (!custom) await call.raw('set_agent_cursor_motion', {session: ME, glide_duration_ms: 220, idle_hide_ms: 6000, effects: {ripple: 'on', glow: 'on'}});
-    })().catch(()=>{pointer=null;});
+    })().catch(()=>{
+      pointer=null;
+      if(useHalo)throw failed('POINTER_UNCONFIRMED','不能确认驱动指针已关闭，未操作目标窗口。');
+    });
     return pointer;
   };
 
-  async function tool({tool: name, args: given, cue}) {
+  // 坐标按同一个窗口最近那张截图算，和驱动自己的规矩一样。
+  const frames = new Map();
+  async function posted(name, a) {
+    const press = ['click','double_click','right_click'].includes(name);
+    if (!press && name!=='scroll' && name!=='drag' || a.element_token!==undefined || !a.pid || !a.window_id) return;
+    if (press && (![a.x,a.y].every(Number.isFinite) || a.button || a.modifier || a.modifiers || a.count>1)) return;
+    const frame = frames.get(a.pid+':'+a.window_id);
+    if (!frame) return;
+    const spot = name==='drag' ? {x:a.from_x,y:a.from_y,toX:Math.round(a.to_x),toY:Math.round(a.to_y),ms:Math.max(150,a.duration_ms??350)} :
+      {x:a.x??frame.width/2,y:a.y??frame.height/2,direction:a.direction,amount:a.amount??3};
+    const done = await post({...spot,x:Math.round(spot.x),y:Math.round(spot.y),...frame,kind:name,pid:a.pid,window_id:a.window_id});
+    if (done.skip) return;
+    return done.ok ? {text:done.text,data:{ok:true}} :
+      {isError:true,text:done.sent ? '动作做到一半停了（'+done.text+'），先看一眼窗口，不重做。' : 'background_unavailable（'+done.text+'）'};
+  }
+
+  async function tool({tool: name, args: given, cue, authorizeWrite}) {
     const args = SESSIONLESS.has(name) || given.session !== undefined ? given : {session: ME, ...given};
     const hud = (args.session === ME || SESSIONLESS.has(name)) && typeof cue === 'function';
-    if (args.session === ME) await showPointer(hud);
+    if (args.session === ME && name!=='get_guide') await showPointer(hud);
     const sized = /^get_(?:desktop|window)_state$/.test(name) && args.max_image_dimension === undefined ? {max_image_dimension: 1366, ...args} : args;
-    const moving = hud && (pointerEffect(name,args) || /^(?:run_steps|run_script|type_text|press_key|hotkey|set_value|launch_app|set_window_frame)$/.test(name));
     if (hud) cue('hold');
-    let polling, busy=false, lastPoint=null, result;
-    if (moving && /^(?:drag|run_steps|run_script)$/.test(name)) {
-      polling = setInterval(async () => {
-        if (busy) return;
-        busy=true;
-        try {
-          const p=await where();
-          if (polling && p && (lastPoint?.x!==p.x || lastPoint?.y!==p.y)) {
-            cue('move',p); lastPoint=p;
-          }
-        } catch { /* progress hints are optional */ }
-        finally {busy=false;}
-      },90);
-    }
-    try { result = await call.raw(name, sized); }
-    finally { clearInterval(polling); polling=null; }
-    if (moving) {
-      const effects=pointerReceipts(name,args,result);
-      for (const [i,effect] of effects.entries()) {
-        // The SDK returns one final position; don't reuse it for earlier actions.
-        const p=effect.position || (i===effects.length-1 && await where().catch(()=>null));
-        if (p) cue(effect.kind,p);
+    if (authorizeWrite && (!hud || !(await authorizeWrite())))
+      throw failed('TARGET_UNAVAILABLE','写入前目标已被占用、操作已取消或核验超时。未发送这一步，请先重新查看窗口。');
+    // A previous cursor state may belong to another window or command.
+    // Never substitute it for a missing receipt. The HUD animates the glide
+    // between verified points, and stays docked on control-only operations.
+    const result = await (hud && post && args.delivery_mode==='background' && posted(name,args)) || await call.raw(name, sized);
+    if (hud) {
+      for (const effect of pointerReceipts(name,args,result)) {
+        if (effect.position) cue(effect.kind,effect.position);
       }
     }
     const images = (result.images || []).map(image => {
       const picture = photon.PhotonImage.new_from_byteslice(Buffer.from(image.data, 'base64'));
+      if (name==='get_window_state' && args.pid && args.window_id) frames.set(args.pid+':'+args.window_id,{width:picture.get_width(),height:picture.get_height()});
       try { return {mimeType: 'image/jpeg', data: Buffer.from(picture.get_bytes_jpeg(75)).toString('base64')}; } finally { picture.free(); }
     });
     return {...result, images};
@@ -406,10 +475,31 @@ if (process.send && process.env.PINKIE_LIVE_ROOT) {
     if (process.platform === 'darwin' && !endpoint) throw failed('NO_DRIVER', '桌面执行器还没连上，请稍后再试。');
     const call = endpoint ? cliDriver(JSON.parse(endpoint)) : await sdkDriver(require);
     return createWorker({call, photon: require('@silvia-odwyer/photon-node'),
-      desktopCapture: process.platform === 'win32' && !endpoint ? windowsDesktop() : undefined});
+      desktopCapture: process.platform === 'win32' && !endpoint ? windowsDesktop() : undefined,
+      post: process.platform === 'win32' && !endpoint ? postPointer : undefined});
   };
-  process.on('message', async ({id, useHalo, ...job}) => {
+  // One-shot decisions are tied to this child and this request. Never
+  // reuse a prior permission after an IPC stall or a renderer restart.
+  const approvals=new Map();
+  const recheck=id=>new Promise(resolve=>{
+    const finish=ok=>{clearTimeout(timer);approvals.delete(id);resolve(ok);};
+    const timer=setTimeout(()=>finish(false),2000);
+    approvals.set(id,finish);
+    if(!process.connected)return finish(false);
+    try{process.send({id,checkWindow:true},err=>{if(err)finish(false);});}
+    catch{finish(false);}
+  });
+  process.on('message', async ({id, useHalo, guardWrite, windowDecision, ...job}) => {
+    if(windowDecision!==undefined){
+      // Parent and worker share the host's monotonic clock. Wall-clock
+      // adjustment or millisecond rounding must not extend a grant.
+      const now=Number(process.hrtime.bigint()/1000000n);
+      approvals.get(id)?.(windowDecision===true && Number.isSafeInteger(job.at) &&
+        Number.isSafeInteger(job.until) && job.at<=now && now<job.until && job.until-job.at<=250);
+      return;
+    }
     try {
+      if(guardWrite)job.authorizeWrite=()=>recheck(id);
       const run = await (ready ||= start());
       if (useHalo && process.env.PINKIE_LIVE_POINTER==='1') {
         job.cue = (kind,position) => { if(process.connected)process.send({id,cue:{kind,position}}); };

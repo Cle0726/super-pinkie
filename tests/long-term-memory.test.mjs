@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {LongTermMemoryStore, explicitMemoryCandidate, renderRetrievedMemory} from '../services/mode-architecture/memory.mjs';
+import {LongTermMemoryStore, correctionNote, explicitMemoryCandidate, renderRetrievedMemory} from '../services/mode-architecture/memory.mjs';
 import {ModeArchitecture} from '../services/mode-architecture/index.mjs';
 
 function fixture(t) {
@@ -193,4 +193,39 @@ test('an explicit id rewrites that memory, and recalled memory tells Pinkie how 
   const prompt = renderRetrievedMemory(memory.retrieve(chat, '海报'));
   assert.match(prompt, /更新于 \d{4}-\d{2}-\d{2}/);
   assert.match(prompt, /带上它的记忆ID 改写这一条/);
+});
+
+// 12-29 用户：「碧琪的记忆感觉使用不频繁，纠错也不记」。
+test('things said to last are kept without a colon or a set phrase; small talk is not', () => {
+  for (const text of ['记住我周三下午没课', '以后回答短一点', '以后PPT都用16:9', '下次记得先看图再说', '都说了别用英文',
+    '我说过很多次了，图片不要加水印', '我不是说了吗，标题用中文']) assert.ok(explicitMemoryCandidate(text), text);
+  for (const text of ['以后会下雨吗', '毕业以后找什么工作', '下次再说吧', '你记住了吗', '他说过很多笑话', '帮我记一下单词 apple',
+    '帮我把第二段改短', `${'这是一段贴进来的材料。'.repeat(12)}以后回答短一点`]) assert.equal(explicitMemoryCandidate(text), '', text);
+});
+
+test('a correction asks Pinkie to keep the corrected conclusion in the same turn', t => {
+  for (const text of ['不对，应该是周四不是周五', '你又搞错了，我说的是右边那个', '错了，是柳州不是桂林', '不是这样，我要的是横版', '这个词念 xíng 不念 háng'])
+    assert.match(correctionNote(text), /clekk_memory/, text);
+  for (const text of ['今天天气怎么样', '这道题选A还是B', '这个函数是不是有问题', '帮我把第二段改短']) assert.equal(correctionNote(text), '', text);
+  const {memory, roots} = fixture(t);
+  const architecture = new ModeArchitecture(null, memory);
+  const chat = context(roots.chat, 'main');
+  const turn = prompt => architecture.prompt({prompt}, chat);
+  const plain = turn('今天天气怎么样'), corrected = turn('错了，是柳州不是桂林');
+  assert.match(corrected.appendContext, /用户在纠正你/);
+  assert.doesNotMatch(plain.appendContext || '', /用户在纠正你/);
+  assert.equal(corrected.appendSystemContext, plain.appendSystemContext, 'the cached system prefix stays the same');
+});
+
+test('without a project folder, personal preferences follow the user to the next conversation', t => {
+  const {memory, roots} = fixture(t);
+  memory.guardEnabled = false;
+  const first = context(roots.project, 'project', 'one'), second = context(roots.project, 'project', 'two');
+  const kept = memory.captureExplicit(first, '以后不要用英文写注释');
+  memory.remember(first, {kind: 'decision', text: '接口先用旧版'});
+  assert.deepEqual(memory.retrieve(second, '写注释').records.map(record => record.id), [kept.record.id]);
+  memory.remember(second, {id: kept.record.id, kind: 'feedback', text: '注释用中文，写短一点'});
+  assert.equal(memory.list(first).records.find(record => record.id === kept.record.id).text, '注释用中文,写短一点');
+  assert.equal(memory.clear(second).deleted, 1);
+  assert.deepEqual(memory.list(first).records.map(record => record.kind), ['decision']);
 });

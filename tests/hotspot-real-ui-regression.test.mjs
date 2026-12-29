@@ -311,6 +311,14 @@ test('M5 real-page hotspot UI regression suite (10 checks on real Control UI)', 
       assert.deepEqual(failedRequests, []);
       await assertRealPageLoaded(page);
 
+      // A finished run starts folded into one line; open it so its tool groups are on the page.
+      const run = page.locator('.chat-thread details.pinkie-process').first();
+      await run.waitFor({state: 'visible', timeout: 5_000});
+      assert.equal(await run.evaluate((el) => el.open), false, 'finished run must start folded');
+      const runFoldedH = await run.evaluate((el) => el.getBoundingClientRect().height);
+      await run.locator('> summary').click();
+      await page.locator('.chat-thread .chat-group.tool').first().waitFor({state: 'visible', timeout: 5_000});
+
       const layout = await page.evaluate(() => {
         const thread = document.querySelector('.chat-thread');
         const tr = thread?.getBoundingClientRect();
@@ -382,6 +390,11 @@ test('M5 real-page hotspot UI regression suite (10 checks on real Control UI)', 
       assert.equal(await runRow.getAttribute('aria-expanded'), 'false', 'clicking button.cle-run again must fold the group');
       const refoldedH = await groupH();
       assert.ok(Math.abs(refoldedH - foldedH) <= 2, `tool group must fold back: folded=${foldedH}, refolded=${refoldedH}`);
+
+      await run.locator('> summary').click();
+      await settle(run, ([el, h]) => !el.open && Math.abs(el.getBoundingClientRect().height - h) <= 2, runFoldedH);
+      const runRefoldedH = await run.evaluate((el) => el.getBoundingClientRect().height);
+      assert.ok(Math.abs(runRefoldedH - runFoldedH) <= 2, `run must fold back to one line: folded=${runFoldedH}, refolded=${runRefoldedH}`);
     });
 
     await t.test('H5 [HOTSPOTS #10]: real long conversation in .chat-thread preserves scrollTop across live updates', async () => {

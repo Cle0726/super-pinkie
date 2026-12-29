@@ -356,7 +356,7 @@ export class TurnCheckpoints {
       // Reuse the existing scoped before/after diff. A script often prints
       // no path, and its newly generated file is absent from the command.
       if (outputs.length && !event.error && !event.result?.isError && !event.result?.exitCode && !event.result?.details?.exitCode) {
-        try { this.onOutputs?.({files:outputs, sessionKey:key, runId:ctx?.runId || event.runId || ''}); }
+        try { this.onOutputs?.({files:outputs, sessionKey:key, runId:ctx?.runId || event.runId || '', source:'script'}); }
         catch { /* Archiving must never interfere with rollback. */ }
       }
     }

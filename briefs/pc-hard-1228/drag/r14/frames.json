@@ -1,0 +1,69 @@
+{
+ "visible": [
+  {
+   "file": "visible-0.png",
+   "diff": null,
+   "samples": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+   ]
+  }
+ ],
+ "scrolled": [
+  {
+   "file": "scrolled-0.png",
+   "diff": null,
+   "samples": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+   ]
+  }
+ ],
+ "rejected": {
+  "route": "none",
+  "dragProvider": false,
+  "sent": false,
+  "step": 0,
+  "released": false,
+  "restored": false,
+  "errorPx": 0,
+  "confirmed": false,
+  "changed": false,
+  "reason": "stale_source",
+  "reading": 0,
+  "before": null,
+  "after": null,
+  "ok": false,
+  "note": "未发出拖动，请重新核对窗口。"
+ }
+}

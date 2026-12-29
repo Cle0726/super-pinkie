@@ -1,0 +1,226 @@
+﻿✔ W1: html written and edited twice → 1 item, 3 versions; restore v1 adds v4
+✔ W1: > 20MB only recorded, no snapshot; latest still openable
+✔ W1 quota: 50 versions per item, total cap drops oldest but never a latest
+✔ W1: index is written atomically and survives a reload
+✔ W1: producedPaths reads writers, patches and generator results
+✔ W1 hook: records inside workspace/project, skips outside, failures and temp sessions; methods respond
+✔ P1: settings keyed by folder, prompt per PROMPTS §6, pinned only paths inside the folder
+✔ 代码健康度：每个文件不能变差，改善后要同步基线
+✔ 测量口径：CRLF/LF 一致，只数独立全局名、观察子树设置和字面版本号
+✔ 测量口径：常量旁的注释不漏记手写版本，位置仍指向原文
+✔ 测量口径：Unicode 换行结束行注释，区分无分号声明和跨行拼接
+✔ 例外仅放行该文件的准确计数；新文件上限、全仓版本总量及缩小后的同步仍生效
+✔ L78：patch/apply-*.mjs 只许减少、不许新增（按 tools/health/patch-files.json 的名字比）
+✔ 补丁清单口径：新增、删一加一、删了文件不改清单、去掉清单都拦得住；和目标分支比不许多出名字
+✔ L86：加载名单（apply-all.mjs 的 ORDER、apply-theme.sh、install.sh）只许减少、不许新增（按 patch-files.json 的 loaded 比）
+✔ 加载名单口径：ORDER 加 foo.mjs、脚本里加换名字的补丁都红；删名单项绿；去掉 loaded、读不懂的名单都不放行
+✔ Windows: any action goes to the resident driver; text and picture both come back
+✔ Windows: a refusal keeps the driver's own explanation so the next try can differ
+✔ Windows: a missing action and a dead driver are plain errors
+✔ takeover stops the running batch and says why
+✔ worker: captures are capped for the conversation unless the model asks for a size
+✔ Windows batch checks only a fresh static label on the same window, never replays an unconfirmed click
+✔ Cancellation during a batch suppresses both reread and replay
+✔ Windows: exact title binds one read to a unique window, never guesses when ambiguous
+✔ Windows: a stale handle cannot deliver a different window to the planner
+✔ Windows: run_steps defaults observe.include_screenshot to false and strips unlabeled UIA noise containers
+✔ M5 real-page hotspot UI regression suite (10 checks mapped to HOTSPOTS.md)
+✔ frame: first frame, unchanged, then the next one as soon as the screen changes
+✔ frame: two phones share one capture; a late phone still gets the picture
+✔ input needs control, and only one device holds it
+✔ takeover interrupts the running steps, holds the next one, and asks for a fresh look after hand-back
+✔ hand-back between two steps is still noticed; looking at the screen is allowed at once
+✔ a phone that vanishes while in control does not hand the computer back silently
+✔ status waits for a change and tells the phone when the computer is being used
+✔ one continuous session keeps its window ID, but not its old step or a stale window on turn end
+✔ switched off: no picture, no takeover
+✔ input is validated before it reaches the computer
+✔ worker: taps use the pixels of the last capture, one job at a time
+✔ worker process: missing driver is a clear message, not a hang
+✔ registered once per process, with per-method scopes and the client identity
+✔ phone picture: Pinkie's own pointer is drawn in, moves on its own, and is asked for only while she works
+✔ default desktop, opt-in window focus, automatic browser follow and desktop-only takeover
+✔ worker window frame captures target window, maps pointer into window bounds, and falls back to desktop on failure
+✔ 内置浏览器的画面读完就删掉截图文件，不占硬盘
+✔ GC between live frames cannot release the embedded host while the driver is connected
+✔ taking over discards a focused frame still arriving from the window
+✔ layered Windows desktop capture skips duplicate pointer and calibrates touch space once per resolution
+✔ reset cancels a pending pointer read without restarting desktop capture
+✔ desktop session prewarms halo on gateway_start and holds from first read-only call until driver closes or takeover
+✔ a timed-out phone cannot renew control via a late frame or input, and queued writes stay blocked
+✔ manual handback invalidates outstanding input and reset denies queued requests
+✔ the “using the computer” strip is for whole-computer control, not for her own browser
+✔ the strip goes away soon after the last computer action though the driver stays warm
+✔ read-only lists compare positions locally, report no values, distinguish duplicate and hidden labels
+✔ missing, masked, ambiguous, disabled and unknown reference values never count as filled or equal
+✔ all targets validated before reads; swapped, truncated and interrupted reads return no verdict
+✔ window checks only route explicit local reviews
+✔ 跨窗查重能找到不含首窗的重复组，数量缺失不算零，也不泄露原值
+✔ pause cancels, manual takeover does not resume, fresh proof scoped to target, call and session
+✔ no desktop halo for browser only and no stationary driver hold after last desktop session returns
+✔ after pause a path across windows requires both current path captures
+✔ after pause a transfer needs fresh reads of BOTH windows, not only its destination
+✔ new inspections hold one desktop cursor, leave pause refresh locked, and browser reading never acquires the HUD
+✔ activity shows work, wait and uncertainty without leaking labels, late replies or phone/browser events
+✔ only an existing desktop session reports calls and thinking, even with overlapping helpers
+✔ explicit desktop input is refused without blocking ordinary test jobs
+✔ capability profile only inspects local configuration and does not expose endpoint data or start the HUD
+✔ phone focus only paints positions accepted by the active desktop renderer, never old browser or dock positions
+✔ cancellation during the foreground check prevents even the first write
+✔ a momentary foreground gap during a user switch rechecks permission without sending a duplicate action
+✔ a prolonged missing foreground never authorizes an action
+✔ UIA placeholder: only one read-only retry on the same target, never a write or stale result
+✔ renderer readiness, pause while waiting, target guard and renderer exit fail closed
+✔ background-only: structural validation rejects the whole batch before any dispatch
+✔ old and variable-injected desktop flows fail before a safe prefix; no driver means no write
+✔ one worker lease protects two competing batches; a new pause epoch invalidates the tail
+✔ a timer or failed acknowledgement cannot blindly repeat the first write
+✔ desktop and remote plans agree on browser first, status, worksheets, unknown targets and negation
+✔ window_form validates every field first; existing text, protected names, disabled, ambiguous and stale reads never write
+✔ window_form checks the actual read-back and never replays an unconfirmed submission
+✔ window_status only uses static labels from unambiguous and unchanged windows
+✔ a single failed step is an error even when the transport was successful
+✔ a field auto-filled after editing its sibling is never overwritten
+✔ status keeps a valid result when another window disappears before inspection
+✔ Windows registered agent will not substitute a system browser when disconnected
+✔ browser forms reject ambiguous fields and repeated writes before submitting anything
+✔ dates and links keep literal evidence and do not click, submit, or follow redirected content
+✔ relay after pause requires new observations of all three windows
+✔ window_form: one pinned target even when another window has the same title; no next edit on any drift
+✔ window_form: reject protected IDs, unreadable values and duplicated element tokens before editing
+✔ A14: metadata stays dark and a single session can return from browser to desktop without stale pointer state
+✔ pausing survives agent end, delayed receipt, second failed read and a different pinned handle
+✔ disabled HUD, delayed visibility, crash and stale renderer signals cannot enable a write
+✔ an interrupted relay shows only a waiting frame after local pause or phone hand-back
+✔ adaptive forms plan from actual controls without content, guessing or changing bindings mid-write
+✔ unconfirmed receipts stop busy feedback, update phone without leaking values, and ignore late duplicates
+✔ a provider placeholder during window_wait keeps the same elapsed stage through its single retry
+✔ draft: malformed and mixed requests rejected without requests, full page checked before the first write
+✔ draft: rebind once only on explicit DOM pre-write refusal; read all siblings after each mutation
+✔ draft: never replay on uncertain delivery, changed document, new sibling content or repeated instability
+✔ draft: one same-document read while fields load; reject ambiguity, edits and changed documents
+✔ draft: lost third acknowledgement only rechecks the original document; never assume failure or send the fourth edit
+✔ a phone takeover between draft writes invalidates the batch even after immediate handback
+✔ mixed typing with an app switch is not uninterrupted input focus
+✔ missing motion, repeated point, activation or clipboard drift cannot pass mixed typing
+✔ gesture drill requires both scroll directions, both drag directions, fresh points, no focus, capture or selection loss
+✔ SDK readiness and cursor receipt precede final permission; denied and queued actions never run early
+﹣ real Windows worker: second check can veto, expire, or be cancelled before the only verified background edit
+✔ gesture rendering: keep one hotspot, ignore missing, stale and failed coordinates
+ℹ 9 synthetic receipt cases, 4 position changes, 0 real inputs
+✔ new frame, same owner and exact new label: one held drag, no retry with consumed frame
+✔ bad points, timing, target or stale frame stop before the gesture
+✔ pause, interruption and already reported state never cause a second write
+✔ no stationary hold passed to the Windows SDK, even as the last step of a batch
+✔ routing: hold before dragging only on the embedded web surface; never opt into negated actions
+✔ only the final position in a complete Windows path is a drag endpoint
+✔ long press cannot silently become a normal drag on unpaired, stale or ambiguous windows
+✔ a lost press receipt cannot trigger movement, click fallback, or reuse of a screenshot
+﹣ offscreen HUD: native first draw precedes SDK, overlapping sessions and web handback
+﹣ offscreen HUD: real clock every rendered tick, 5 min at rest, pause 60 s and resume
+﹣ offscreen HUD: removing the stop button suspends work and restores only a paused chip
+✔ find: one list, only filtered candidates and no silent selection even when the list is incomplete
+✔ probe: one metadata-only read for up to 8 names, no values, coordinates or reusable tokens
+✔ read-only plans reject fallback, desktop targets, partial targets, unexpected fields and invalid limits before any SDK call
+✔ reads fail closed for swapped or truncated windows and refused UIA access
+✔ wait distinguishes an existing message, exact failure labels and conflicting labels; no action follows
+✔ wait cannot match button, value, hidden items, partial or negated status; returns bounded timeout
+✔ a label appears on a later read, but replacement of the pinned window cannot confirm anything
+✔ pause and agent abort break a pending wait immediately; no stale read; release the worker lease
+✔ a late final read is a timed-out wait, never proof of a new status or permission to retry
+✔ do not launch a final UIA poll with a near-zero remaining budget
+✔ explicit exports route to files; browser, negation and live clients do not
+✔ single-pass templates preserve quoted lines, scalar tokens and evidence; replays do not deliver twice
+✔ legacy Chinese CSV requires explicit opt-in; Unicode spreadsheet text preserves IDs
+✔ malformed, ambiguous, changed, oversized or cancelled inputs never publish; no path aliases
+✔ no implicit sender for malformed chats; no live desktop session even while watching
+✔ real core XLSX: fixed strings only, atomic concurrent requests, changed input aborts
+✔ Windows XLSX reader accepts plain data and refuses ambiguous, hidden or computed rows before publication
+✔ sheet preview is local and only reports counts; exact keys, not row position or numeric joins
+✔ duplicate keys, conflicts, whitespace and ambiguous column mappings fail closed
+✔ move checks the entire selection, a single anchor, cancellation, and source mutation
+✔ compare → fill → move → draft roundtrip uses the real Windows reader without opening Excel or overwriting
+✔ find_text: independent evidence and missing phrases per page, no external search, regex or extra page content
+✔ prices: quotes include currency and units, not dates, percentages, IDs, malformed decimals or bare numbers
+✔ read-only plans reject ambiguous requests before opening any tabs
+✔ do not expose form contents, follow redirects, or conclude absence on clipped or framed pages
+✔ do not merge the initial observation and a different page after expansion
+✔ dates and links: distinguish missing evidence, duplicate entries and unsafe input; no raw page dump
+✔ batch: explicit three-column contract, no duplicate or mixed selectors, no early reads
+✔ eight fields, one preflight per window; skip matches and mirror autofill without overwriting
+✔ change elsewhere in chain or late conflict stops without a second edit
+✔ lost receipt: only the original driver/session/fields can review and continue without repeating the first edit
+✔ unknown empty, modified source or edited previously dispatched field cannot be replayed
+✔ a second interruption rotates the ticket, with the full prior set still protected
+✔ expired, anonymous and aborted scenarios never resurrect a previous operation
+✔ cancellation after a dispatched write permits only reviewed continuation, not background auto-retry
+✔ batch preview and conflict receipts agree on all changed ordinals without exporting names or values
+✔ cleared acknowledged fields are unconfirmed, not fillable; changed source discloses no old diff
+✔ incomplete relay snapshot: sibling conflicts stop immediately, prior matches cannot be silently refilled
+✔ a missing sibling cannot mask a failed readback of the dispatched field
+✔ one tool call routes, refuses invalid chains without access and skips a verified via cell
+✔ pause, source changes and lost write receipts stop at the middle without replay
+✔ one desktop lease survives a second concurrent call; no interleaving
+✔ watching a relay: only verified target changes can switch the default phone view; late images discarded
+✔ strict relay frames refuse a vanished window, wrong title or changed chat before any desktop capture
+✔ desktop and phone route read-only requests without loading, recommending or saving workflows
+✔ browser hook and desktop planner agree on public evidence, read-only links and handoff, no user text in hints
+✔ mixed tasks isolate the web and desktop; new helpers do not override other routes or authorize writes
+✔ execution is scoped to an existing tab or two verified local windows, not generic workflows or clipboard
+✔ WeChat, QQ and WPS short transfers pin context, browser stays browser
+✔ startup adapts both planners without a desktop call, a stale flow or an external browser
+✔ transfer checks every pair before writing, supports preview and uses fresh tokens, no values in receipts
+✔ transfer: reject extra commands, unsafe targets and duplicate or sensitive mappings before access
+✔ transfer: preflight stops on conflict, truncation, conflicting identity, protected or ambiguous controls
+✔ transfer: one bounded read-only rebind after rerender; matching autofill requires no second write
+✔ transfer: no replays or later actions during pause, lost result, unstable controls, source or destination changes
+✔ mutable chat/sheet titles require explicit scope on both sides and in the form template
+✔ scope must match the dedicated active header, not sidebar, input, hidden, duplicate or changed text
+✔ after one confirmed SDK step another active sheet prevents the second write and is not retried
+✔ read-only diff for two windows lists all positions, not their contents or reusable tokens
+✔ a missing field must not discard observed conflicts, occupied slots or a partial source baseline
+✔ native target guard: independent documents vs nested dialogs, disabled and stale targets
+ℹ guard: 17 checks, hidden handles only
+✔ absent, invalid or unreadable PC Duet setting cannot opt anyone in
+✔ default desktop uses the single SDK call and blocks new actions, including nested gestures
+✔ default refuses saved writes, clipboard and arbitrary screenshot destinations before dispatch
+✔ default rejects browser hold, batch prefixes and fast draft before requests
+✔ failed discovery returns to normal planning, failed SDK enumeration to read-only Windows reader
+✔ opt-in never replays an uncertain write or accepts a sensitive window or confirmation button
+✔ phone direct and dedicated routes combine short answers with target checks
+✔ runtime lists carry both sides exactly once and exclude driver labs and cloud fixtures
+✔ development instructions contain no workstation or scratch paths
+✔ PowerShell 5.1 scripts and copies have one BOM, including offline and hosted fixtures
+✔ unexpected driver exit disables all experiments for this process, preserving old reads
+✔ default off covers file, capture, gesture, hints and skills
+✔ bounded, physical multi-leg plan preserves modifiers, pauses and target pixels
+✔ receipts expire on replacement, session change, interruption and first attempted write
+✔ post-drag preview must match the exact target digest, never retry uncertain input
+✔ PPT bridge refuses aliases, unsafe media, invalid steps, cancellation and output races
+✔ file-only fallback reads its own new and edited slides, fails unsupported work at correct step
+✔ PowerPoint receipts reflect persisted values, fixed overlap and animation triggers
+✔ every routed skill ships, and every shipped community skill is complete and licensed
+✔ both builds ship the manifest, the index and the notices
+✔ routing picks the specific skill for what the user said
+✔ chat, questions and thanks get no skills
+✔ the block resolves real paths (workspace > state dir > bundled), and never runs in unrestricted mode
+✔ very long SKILL.md files say where to stop reading
+✔ the plugin prompt carries routed skills, the while-waiting list and still-running jobs; unrestricted gets none
+✔ the Windows build layout (repo services) routes too
+✔ a final that only announces the reply is sent back
+✔ conditional selector lists keep every root after a pseudo-class, in either order
+✔ commas in selector arguments, attributes and escapes do not start new roots
+✔ conditional groups survive declaration blocks, strings and non-selector at-rules
+✔ nested style rules are read, but a custom property block is not a rule list
+✔ regions.json covers every injection file in laolao-head.fragment.html and all paths exist
+✔ non-owning CSS files must not start selectors with another region root selector
+✔ visual baseline inventory covers all 12 scenes x 2 themes (24 PNGs)
+✔ visual baseline rendering, determinism, and pixel diff check
+ℹ tests 226
+ℹ suites 0
+ℹ pass 222
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 4
+ℹ todo 0
+ℹ duration_ms 51157.0929

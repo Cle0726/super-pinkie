@@ -1,0 +1,73 @@
+{
+ "height": 540,
+ "pages": [
+  {
+   "effects": [],
+   "id": 256,
+   "master": "Basic",
+   "warnings": [],
+   "objects": [
+    {
+     "id": 2,
+     "name": "alpha",
+     "type": 17,
+     "x": 10,
+     "y": 20,
+     "w": 200,
+     "h": 60,
+     "rotation": 0,
+     "z": 1,
+     "text": "证据",
+     "size": 20
+    }
+   ],
+   "layout": "SlideLayout2",
+   "transition": 0,
+   "page": 1
+  }
+ ],
+ "ok": true,
+ "width": 960,
+ "steps": [
+  {
+   "read": {
+    "effects": [],
+    "id": 256,
+    "master": "Basic",
+    "warnings": [],
+    "objects": [
+     {
+      "id": 2,
+      "name": "alpha",
+      "type": 17,
+      "x": 10,
+      "y": 20,
+      "w": 200,
+      "h": 60,
+      "rotation": 0,
+      "z": 1,
+      "text": "证据",
+      "size": 20
+     }
+    ],
+    "layout": "SlideLayout2",
+    "transition": 0,
+    "page": 1
+   },
+   "step": 1,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 1,
+   "op": "inspect"
+  }
+ ],
+ "engine": "PowerPoint",
+ "action": "ppt",
+ "created": true,
+ "verified": true,
+ "saveStamp": "9808:1798506618068.9846:1798506618068.9846",
+ "previews": [
+  "roundtrip.pages\\slide-1.png"
+ ]
+}

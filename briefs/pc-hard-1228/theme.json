@@ -1,0 +1,30 @@
+{
+  "engine": "PowerPoint",
+  "steps": [
+    {
+      "step": 1,
+      "warnings": [],
+      "page": 1,
+      "count": 1,
+      "objects": 0,
+      "op": "slide"
+    },
+    {
+      "step": 2,
+      "warnings": [],
+      "page": 1,
+      "count": 1,
+      "objects": 0,
+      "op": "theme"
+    },
+    {
+      "step": 3,
+      "warnings": [],
+      "page": 1,
+      "count": 1,
+      "objects": 1,
+      "op": "shape"
+    }
+  ],
+  "accent": "33445C"
+}

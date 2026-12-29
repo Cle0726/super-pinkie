@@ -1,0 +1,79 @@
+{
+  "before": {
+    "file": "motion-first.mp4",
+    "frames": 193,
+    "titleVisible": 29,
+    "horizonVisible": 36,
+    "sunVisible": 49,
+    "missingAfterEntry": 89,
+    "middleFrames": 0,
+    "maxStepPx": 584.12,
+    "start": [
+      168.51,
+      393.59
+    ],
+    "end": [
+      752.52,
+      273.5
+    ],
+    "samples": [],
+    "passed": false
+  },
+  "after": {
+    "file": "motion-render.mp4",
+    "frames": 193,
+    "titleVisible": 29,
+    "horizonVisible": 36,
+    "sunVisible": 49,
+    "missingAfterEntry": 0,
+    "middleFrames": 33,
+    "maxStepPx": 25.54,
+    "start": [
+      168.51,
+      393.59
+    ],
+    "end": [
+      752.52,
+      273.5
+    ],
+    "samples": [
+      [
+        191.68,
+        388.87
+      ],
+      [
+        270.86,
+        371.97
+      ],
+      [
+        370.94,
+        352.41
+      ],
+      [
+        469.1,
+        332.19
+      ],
+      [
+        554.32,
+        314.62
+      ],
+      [
+        622.85,
+        300.41
+      ],
+      [
+        674.34,
+        289.68
+      ],
+      [
+        710.82,
+        282.11
+      ],
+      [
+        734.29,
+        277.28
+      ]
+    ],
+    "passed": true
+  }
+}

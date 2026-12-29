@@ -587,10 +587,10 @@
   // by giving that shell one injection-owned slot after the summary.
   function ensureFallbackSlot(card) {
     const key = card?.dataset?.pinkieProcess || "";
-    if (!key || !store[key]) return;
-    const details = card.querySelector("details.pinkie-process");
+    const details = key && store[key] ? card.querySelector("details.pinkie-process") : null;
     if (!details) return;
-    if ([...card.querySelectorAll("[data-pinkie-thinking]")].some(node => !node.classList.contains("pinkie-thinking-fallback"))) {
+    // Skip when core folded a finished run into one line (pinkieRows) or owns a thinking slot.
+    if ((details.dataset.pinkieRows && !details.open) || [...card.querySelectorAll("[data-pinkie-thinking]")].some(node => !node.classList.contains("pinkie-thinking-fallback"))) {
       details.querySelector(".pinkie-thinking-fallback")?.remove();
       return;
     }

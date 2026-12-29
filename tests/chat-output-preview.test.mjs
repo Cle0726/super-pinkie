@@ -21,16 +21,17 @@ const fixture = t => {
   return {root, workspaceDir, ctx:{sessionKey:key, workspaceDir, runId:'turn1',toolCallId:'tool1'}};
 };
 
-test('命令生成的文件进入作品库；只读、失败、目录外及临时会话不收录', t => {
+test('命令只给交付过的作品补版本；只读、失败、目录外及临时会话不记', t => {
   const {root, workspaceDir, ctx} = fixture(t);
   const hooks = {};
   const store = registerArtifacts({on(name,fn){hooks[name]=fn;}, registerGatewayMethod(){}},
     {root:path.join(root,'works'), stateDir:root, home:root});
-  const put = name => fs.writeFileSync(path.join(workspaceDir,name),'output');
-  put('existing.md');
-  const event = {toolName:'exec',params:{command:'python script.py existing.md "报告 初稿.docx" ../outside.md'}};
+  const put = (name, data = 'output') => fs.writeFileSync(path.join(workspaceDir,name),data);
+  for (const name of ['existing.md','报告 初稿.docx','图像 1.png','failed.pdf']) put(name, 'first');
+  store.recordDelivery({files:['existing.md','报告 初稿.docx','图像 1.png','failed.pdf'].map(name => path.join(workspaceDir,name)), sessionKey:key});
+  const event = {toolName:'exec',params:{command:'python script.py existing.md "报告 初稿.docx" ../outside.md 新图.png'}};
   hooks.before_tool_call(event,ctx);
-  put('报告 初稿.docx'); put('../outside.md'); put('图像 1.png');
+  put('报告 初稿.docx'); put('../outside.md'); put('图像 1.png'); put('新图.png');
   const later = new Date(Date.now()+1000);
   fs.utimesSync(path.join(workspaceDir,'图像 1.png'),later,later);
   hooks.after_tool_call({...event,result:{content:[{text:'MEDIA:"图像 1.png"'}]}},ctx);
@@ -43,8 +44,7 @@ test('命令生成的文件进入作品库；只读、失败、目录外及临�
     hooks.after_tool_call({...call,result},{...ctx,...change});
   }
   const list = store.list({sessionKey:key, mode:'metre'}).items;
-  assert.deepEqual(list.map(i=>i.title).sort(),['图像 1.png','报告 初稿.docx']);
-  assert.ok(list.every(i=>i.versions[0].sessionKey === key));
+  assert.deepEqual(Object.fromEntries(list.map(i=>[i.title,i.total])), {'报告 初稿.docx':2,'图像 1.png':2,'existing.md':1,'failed.pdf':1});
 });
 
 test('已验证的用户交付按回合归档，普通聊天链接和敏感路径不能读取', t => {
@@ -61,7 +61,7 @@ test('已验证的用户交付按回合归档，普通聊天链接和敏感路�
   assert.deepEqual(store.list({mode:'metre'}).items.map(i=>i.title),['测试 1.md']);
   tracker.afterTool({toolName:'write',params:{path:other}},ctx);
   const explicit = tracker.approve('已完成\nMEDIA:' + other,tracker.record({},ctx));
-  assert.deepEqual(explicit.files, [], '已经有 MEDIA 的回复不重复附加文件');
+  assert.deepEqual(explicit, [other]);
   assert.equal(store.list({mode:'metre'}).items.length,2);
 });
 
@@ -97,7 +97,8 @@ test('真实浏览器：聊天大图、Word 表格、Markdown 和 PDF 翻页，�
     const file = path.join(root,name); fs.writeFileSync(file,data); store.record({...ctx,file});
   }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit';
-  const browser = await playwright()[engine].launch({headless:true});
+  const browser = engine === 'msedge' ? await playwright().chromium.launch({headless:true, channel:'msedge'})
+    : await playwright()[engine].launch({headless:true});
   t.after(()=>browser.close());
   const page = await browser.newPage({viewport:{width:1280,height:900}});
   page.setDefaultTimeout(6500);
@@ -164,21 +165,20 @@ test('真实浏览器：聊天大图、Word 表格、Markdown 和 PDF 翻页，�
   assert.equal(await cards.count(),4);
   assert.ok((await page.locator('.pinkie-output-stage img').boundingBox()).width>400);
   const open = title => cards.filter({hasText:title}).locator('.pinkie-file-card__name').click();
-  const cover = title => page.getByRole('button',{name:'预览文件：'+title,exact:true});
-  await cover('报告.docx').getByText('表格测试',{exact:true}).waitFor();
-  await cover('总结.md').getByText('测试标题',{exact:true}).waitFor();
-  assert.equal(await cover('总结.md').locator('img,a').count(),0);
-  await cover('文档.pdf').locator('canvas').waitFor();
-  await cards.filter({hasText:'文档.pdf'}).locator('.pinkie-file-card__meta').filter({hasText:'2 页'}).waitFor();
-  assert.ok(await cover('文档.pdf').locator('canvas').evaluate(el => el.getContext('2d').getImageData(10,el.height-10,1,1).data[0] < 30));
-  await cover('报告.docx').click();
+  // 图片铺大图；其余文件是一行链接，不在聊天里铺封面和内容。
+  assert.deepEqual((await page.locator('.pinkie-link-file .pinkie-file-card__name').allInnerTexts()).sort(),['总结.md','报告.docx','文档.pdf'].sort());
+  assert.equal(await page.locator('.pinkie-link-file .pinkie-cover, .pinkie-link-file canvas, .pinkie-link-file img').count(),0);
+  await open('报告.docx');
   await page.locator('.pinkie-doc-preview').getByText('表格测试',{exact:true}).waitFor();
   await page.keyboard.press('Escape');
   await open('总结.md');
-  await page.locator('.pinkie-doc-preview h1').waitFor();
+  await page.locator('.pinkie-doc-preview h1').getByText('测试标题',{exact:true}).waitFor();
+  assert.equal(await page.locator('.pinkie-doc-preview img').count(),0);
   await page.keyboard.press('Escape');
-  await cover('文档.pdf').press('Enter');
-  await page.locator('canvas[aria-label*="第 1 页"]').waitFor();
+  await cards.filter({hasText:'文档.pdf'}).locator('.pinkie-file-card__name').press('Enter');
+  const firstPage = page.locator('canvas[aria-label*="第 1 页"]');
+  await firstPage.waitFor();
+  await page.waitForFunction(el => el.getContext('2d').getImageData(10,el.height-10,1,1).data[0] < 30, await firstPage.elementHandle());
   await page.getByText('下一页',{exact:true}).click();
   await page.locator('canvas[aria-label*="第 2 页"]').waitFor();
   await page.keyboard.press('Escape');

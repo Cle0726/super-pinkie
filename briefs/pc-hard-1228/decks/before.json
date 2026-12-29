@@ -1,0 +1,189 @@
+{
+ "height": 540,
+ "pages": [
+  {
+   "effects": [],
+   "id": 256,
+   "master": "Office 主题​​",
+   "warnings": [
+    "overlap/2/3"
+   ],
+   "objects": [
+    {
+     "id": 2,
+     "name": "topic",
+     "type": 17,
+     "x": 60,
+     "y": 84,
+     "w": 830,
+     "h": 89,
+     "rotation": 0,
+     "z": 1,
+     "text": "校园图书交换日",
+     "size": 49
+    },
+    {
+     "id": 3,
+     "name": "sub",
+     "type": 17,
+     "x": 60,
+     "y": 123,
+     "w": 800,
+     "h": 75,
+     "rotation": 0,
+     "z": 2,
+     "text": "让闲置的书找到新读者",
+     "size": 26
+    }
+   ],
+   "layout": "空白",
+   "transition": 0,
+   "page": 1
+  },
+  {
+   "effects": [],
+   "id": 257,
+   "master": "Office 主题​​",
+   "warnings": [],
+   "objects": [
+    {
+     "id": 2,
+     "name": "end",
+     "type": 17,
+     "x": 60,
+     "y": 164,
+     "w": 855,
+     "h": 118,
+     "rotation": 0,
+     "z": 1,
+     "text": "周五下午，图书馆见",
+     "size": 45
+    }
+   ],
+   "layout": "空白",
+   "transition": 0,
+   "page": 2
+  },
+  {
+   "effects": [],
+   "id": 258,
+   "master": "Office 主题​​",
+   "warnings": [
+    "alignment/2/3"
+   ],
+   "objects": [
+    {
+     "id": 2,
+     "name": "plan",
+     "type": 17,
+     "x": 60,
+     "y": 95,
+     "w": 855,
+     "h": 91,
+     "rotation": 0,
+     "z": 1,
+     "text": "带一本书，换一本书",
+     "size": 42
+    },
+    {
+     "id": 3,
+     "name": "details",
+     "type": 17,
+     "x": 62,
+     "y": 217,
+     "w": 845,
+     "h": 200,
+     "rotation": 0,
+     "z": 2,
+     "text": "14:00    到入口登记，领取交换卡\n15:00    按书架分类自由交换\n16:00    分享新书，归还交换卡",
+     "size": 25
+    }
+   ],
+   "layout": "空白",
+   "transition": 0,
+   "page": 3
+  }
+ ],
+ "ok": true,
+ "width": 960,
+ "steps": [
+  {
+   "step": 1,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 2,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 1,
+   "op": "text"
+  },
+  {
+   "step": 3,
+   "warnings": [
+    "overlap/2/3"
+   ],
+   "page": 1,
+   "count": 1,
+   "objects": 2,
+   "op": "text"
+  },
+  {
+   "step": 4,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 5,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 1,
+   "op": "text"
+  },
+  {
+   "step": 6,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 7,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 1,
+   "op": "text"
+  },
+  {
+   "step": 8,
+   "warnings": [
+    "alignment/2/3"
+   ],
+   "page": 3,
+   "count": 3,
+   "objects": 2,
+   "op": "text"
+  }
+ ],
+ "engine": "PowerPoint",
+ "action": "ppt",
+ "created": true,
+ "verified": true,
+ "saveStamp": "37578:1798505702669.2268:1798505702669.2268",
+ "previews": [
+  "before.pages\\slide-1.png",
+  "before.pages\\slide-2.png",
+  "before.pages\\slide-3.png"
+ ]
+}

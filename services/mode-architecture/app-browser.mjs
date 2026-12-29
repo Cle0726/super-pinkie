@@ -1,3 +1,5 @@
+import {fileFields,uploadGuide,uploadRequest,uploadStatus,downloadRequest} from './file-transfer.mjs';
+import {pcDuetEnabled, requireDuet} from './pc-duet.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -10,15 +12,15 @@ import {runtimeConfig} from './openclaw-paths.mjs';
 import {drainThen} from './engines-upstream.mjs';
 
 export const APP_BROWSER_ACTIONS = Object.freeze([
-  'open', 'status', 'snapshot', 'screenshot', 'click', 'type', 'press', 'scroll',
+  'upload_status','submit_files','cancel_upload','download', 'upload', 'open', 'status', 'snapshot', 'screenshot', 'click', 'type', 'press', 'scroll',
   'wait', 'back', 'forward', 'reload', 'eval', 'show_file', 'close', 'locate', 'read', 'select', 'batch',
   'serve', 'stop_serve', 'serve_logs', 'move', 'hover', 'drag', 'set_slider',
   'fill', 'replay', 'remember', 'recipes', 'forget', 'tab', 'window', 'vpn',
 ]);
 const NODE_ACTIONS = new Set(['serve','stop_serve','serve_logs','batch','fill','replay','remember','recipes','forget']);
 const NATIVE_ACTIONS = new Set(APP_BROWSER_ACTIONS.filter(action => !NODE_ACTIONS.has(action)));
-const BATCH_ACTIONS = new Set(['click','type','select','press','scroll','wait','move','hover','drag','set_slider']);
-const WRITE_ACTIONS = new Set(['serve','stop_serve','open','back','forward','reload','eval','show_file','close','click','type','select','press','scroll','move','hover','drag','set_slider','tab','window','vpn']);
+const BATCH_ACTIONS = new Set(['upload','click','type','select','press','scroll','wait','move','hover','drag','set_slider']);
+const WRITE_ACTIONS = new Set(['submit_files','cancel_upload','download','upload','serve','stop_serve','open','back','forward','reload','eval','show_file','close','click','type','select','press','scroll','move','hover','drag','set_slider','tab','window','vpn']);
 // Mac background sessions opt into tab operations, window and VPN remain Windows-only.
 const WINDOWS_ONLY_ACTIONS = new Set(['tab','window','vpn']);
 export const VPN_OPS = Object.freeze(['status','test','best','select','enable','auto','ip','refresh','add']);
@@ -32,6 +34,36 @@ function desktopRoute(ctx, servers) {
   return {deskOwner:createHash('sha256').update(session).digest('hex'),
     deskMode:/^agent:(main|project|learning|thinking|metre):/i.exec(session)?.[1] || 'task'};
 }
+// A phone viewer shares the existing App browser transport. Never race
+// a screenshot against an agent command: a busy host may refuse a write.
+// Agent calls remain parallel to each other; screenshots yield to them.
+const viewing=globalThis[Symbol.for('pinkie.browserViewLanes')] ||= new Map();
+export async function browserLane(owner,passive,work) {
+  const key=owner||'legacy';
+  const state=viewing.get(key)||{commands:0,shot:null};
+  if(passive && (state.commands||state.shot))return null;
+  viewing.set(key,state);
+  if(!passive)state.commands++;
+  try{
+    if(passive){
+      state.shot=Promise.resolve().then(work);
+      return await state.shot;
+    }
+    if(state.shot)await state.shot.catch(()=>{});
+    return await work();
+  }finally{
+    if(passive)state.shot=null;
+    else state.commands--;
+    if(!state.commands && !state.shot)viewing.delete(key);
+  }
+}
+export function browserViewFields(session,tabId,environment=process.env){
+  if(environment.PINKIE_BROWSER_DESK!=='1')return tabId?null:{focus:false};
+  const route=desktopRoute({sessionKey:session},{environment});
+  if(!route || typeof tabId!=='string'||!tabId.trim())return null;
+  return {...route,tabId,focus:false,fullPage:false};
+}
+
 // An implicit current-tab command conflicts with every pinned tab of this
 // session. Explicit tab ids can run concurrently, including across engines.
 function leases(servers, route) {
@@ -60,6 +92,7 @@ const DESK_GUIDE = [
   '继续、用户交还或忘了进度，先 {"action":"status"} 看本会话 tabs 的标题、地址、引擎、暂停和加载状态。用 snapshot + tabId 观察原页。tab 的 op 可为 list/new/switch/close。不要关闭别的任务。',
   '定位优先 ref 或 name，失效就用 locate。read 读正文。输入用 type 的 text，select 用 value。已知步骤可一次 batch，示例 {"action":"batch","steps":[{"action":"type","name":"关键词","text":"示例"},{"action":"click","name":"查找"},{"action":"wait","text":"搜索结果"}]}。wait 等目标网页文字，不要等输入框值。看 completed，不能重发已完成的步骤。',
   '控件难找就 screenshot 查看后按 viewport 的 CSS 坐标点击。hover、drag、scroll、set_slider 都在网页内进行。服务预览用 serve，文件用 show_file。',
+  ...(pcDuetEnabled() ? ['长按拖动用 drag，例 {"action":"drag","ref":"起点引用","toRef":"终点引用","holdMs":800,"durationMs":450}。先在起点按住，再移动并松开。读页面核实落点，不重复不确定的拖动。'] : []),
   '已记住的步骤在 known 或 recipes 中。核对页面和意图吻合再 replay，用 vars 提供本次输入。完成并验证后可 remember 保存。失败先观察变化，避免盲目重复。',
   '需要登录、验证码、支付、提交或删除时请本人在侧边栏地球按钮靠近顶部点接管。paused 或 manual 时停下，交还后重新 snapshot。结果未核实就不报成功。'
 ].join('\n');
@@ -112,6 +145,15 @@ function defaultSystemOpener(target) {
 }
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 const liveManagers = new Set();
+// A phone takeover cancels the complete operation, including delays between
+// requests. Keep the tabs and local previews alive; never restart a batch.
+export function interruptBrowserTasks(){
+  for(const manager of liveManagers){
+    const old=manager.taskEpoch;
+    manager.taskEpoch=new AbortController();
+    old?.abort();
+  }
+}
 let exitCleanupInstalled = false;
 
 function toolResult(value) {
@@ -230,7 +272,11 @@ export function requestAppBrowser(action, params = {}, {environment = process.en
       cancel.on('close', () => clearTimeout(deadline));
     };
     const onAbort = () => { cancelNative(); finish(new Error('浏览器操作已取消；请先观察页面确认已完成的部分。')); };
-    const timer = setTimeout(() => { cancelNative(); finish(new Error(`App 浏览器操作超时（${Math.ceil(timeoutMs / 1000)} 秒），请先观察页面确认结果。`)); }, timeoutMs);
+    const timer = setTimeout(() => {
+      cancelNative();
+      const error = new Error(`App 浏览器操作超时（${Math.ceil(timeoutMs / 1000)} 秒），请先观察页面确认结果。`);
+      finish(Object.assign(error, {code:'APP_BROWSER_TIMEOUT'}));
+    }, timeoutMs);
     signal?.addEventListener('abort', onAbort, {once: true});
     socket.setEncoding('utf8');
     socket.on('connect', () => socket.write(`${JSON.stringify(request)}\n`));
@@ -397,6 +443,7 @@ export class AppBrowserServers {
     this.stopGraceMs = Math.min(2_000, Math.max(1, stopGraceMs));
     this.servers = new Set();
     this.pendingRequests = new Set();
+    this.taskEpoch = new AbortController();
     this.pendingServes = new Set();
     this.disposed = false;
     liveManagers.add(this);
@@ -409,6 +456,7 @@ export class AppBrowserServers {
   // 没有侧栏连接、又允许退回系统浏览器时（Windows），返回替代结果；否则返回 null 走侧栏。
   async systemFallback(action, params = {}) {
     if (this.environment.PINKIE_BROWSER_DESK === '1' || !this.systemBrowser || appBrowserAvailable(this.environment)) return null;
+    if (this.backgroundOnly) return failure('内置浏览器未连接，已停止。不会打开外部窗口或改用桌面键鼠。');
     if (action === 'open') {
       const raw = String(params.url || '').trim();
       let url;
@@ -440,7 +488,8 @@ export class AppBrowserServers {
     signal?.addEventListener('abort', onAbort, {once: true});
     if (signal?.aborted) controller.abort();
     this.pendingRequests.add(controller);
-    try { return await requestAppBrowser(action, params, {environment: this.environment, signal: controller.signal}); }
+    try { return await browserLane(params?.deskOwner,false,()=>
+      requestAppBrowser(action, this.backgroundOnly ? {...params,focus:false} : params, {environment: this.environment, signal: controller.signal})); }
     finally { this.pendingRequests.delete(controller); signal?.removeEventListener('abort', onAbort); }
   }
 
@@ -620,10 +669,10 @@ export class AppBrowserServers {
 // Site memory: steps that worked on a page are kept as portable targets
 // (role + accessible name or selector, never document refs), so the next
 // visit replays them in one call instead of exploring the page again.
-const MEMORY_STEP_FIELDS = ['action','selector','name','role','exact','text','value','submit','key','dx','dy','x','y','sliderValue','input','button','clickCount','durationMs','waitFor','ms','toSelector','toName','toRole','toExact','toX','toY','targetTimeoutMs'];
+const MEMORY_STEP_FIELDS = ['action','selector','name','role','exact','text','value','submit','key','dx','dy','x','y','sliderValue','input','button','clickCount','holdMs','durationMs','waitFor','ms','toSelector','toName','toRole','toExact','toX','toY','targetTimeoutMs'];
 const RECORDED_ACTIONS = new Set(['click','type','select','press','scroll','hover','drag','set_slider']);
 const MAX_RECIPE_STEPS = 24, MAX_RECIPES_PER_PAGE = 6, MAX_MEMORY_PAGES = 300;
-const REPLAY_ACTIONS = new Set([...BATCH_ACTIONS]);
+const REPLAY_ACTIONS = new Set([...BATCH_ACTIONS].filter(a=>a!=='upload'));
 
 export function browserPageKey(raw) {
   let url;
@@ -723,6 +772,8 @@ export class BrowserSiteMemory {
   }
 
   record(owner, step) {
+    if (step?.action==='upload') { this.trail(owner).overflow=true; return; }
+    if (step && virtualInput(step.action,step)){this.trail(owner).overflow=true;return;}
     if (!RECORDED_ACTIONS.has(step?.action)) return;
     const trail = this.trail(owner);
     if (!trail.key || trail.steps.length >= MAX_RECIPE_STEPS) { trail.overflow = !!trail.key; return; }
@@ -875,7 +926,7 @@ export class BrowserSiteMemory {
   fillSteps(owner, fields) {
     const entries = Array.isArray(fields) ? fields.map(item => [item?.name, item?.value]) : Object.entries(fields || {});
     if (!entries.length || entries.length > 20) throw new Error('fill 需要 1 至 20 个 fields（name 为字段名，value 为要填的值）。');
-    const elements = this.trail(owner).elements;
+    const elements = this.trail(owner).elements, seen=new Set();
     return entries.map(([label, raw]) => {
       const name = String(label ?? '').trim();
       if (!name) throw new Error('fill 的每个字段都需要 name。');
@@ -883,7 +934,11 @@ export class BrowserSiteMemory {
       const clean = text => String(text || '').toLocaleLowerCase();
       const exact = elements.filter(el => clean(el.name) === clean(name));
       const loose = exact.length ? exact : elements.filter(el => clean(el.name).includes(clean(name)) && !['button', 'link'].includes(el.role));
-      const el = loose.length === 1 ? loose[0] : null;
+      if (loose.length>1) throw Error('字段有重名，请先按当前页面定位，不要猜测。');
+      const el=loose[0], key=el?.ref || clean(name);
+      if (seen.has(key) || el?.protected || el?.disabled || el?.visible===false || el?.hidden)
+        throw Error('字段重复、不可用或需本人填写。已停止，不会提交。');
+      seen.add(key);
       if (!el) return {action: 'type', name, text: value};
       if (el.options) return {action: 'select', ref: el.ref, value};
       if (el.slider || el.role === 'slider') return {action: 'set_slider', ref: el.ref, sliderValue: Number(value)};
@@ -896,7 +951,52 @@ export class BrowserSiteMemory {
   }
 }
 
+const holdSchema = {type:'integer',minimum:0,maximum:5000,description:'仅 drag：在起点按住左键等待的毫秒数，默认 0。durationMs 单独控制随后移动的时间。'};
+const virtualFields={
+  holdMs:holdSchema,
+  via:{type:'array',minItems:1,maxItems:32,items:{type:'object',additionalProperties:false,required:['x','y'],
+    properties:{x:{type:'number'},y:{type:'number'},ms:{type:'integer',minimum:40,maximum:1500},pause:{type:'integer',minimum:0,maximum:3000}}}},
+  modifiers:{type:'array',maxItems:3,items:{type:'string',enum:['Ctrl','Shift','Alt']}},
+  dragText:{type:'string',minLength:1,maxLength:1024}
+};
+function virtualInput(action,p){
+  return p.via!==undefined||p.modifiers!==undefined||p.dragText!==undefined||
+    (p.input==='native'&&['type','press','scroll'].includes(action));
+}
+function validateVirtual(action,p){
+  if(!virtualInput(action,p))return;
+  requireDuet();
+  const fail=()=>{throw Error('独立输入参数无效，请检查路径、按键与目标。');};
+  if(!['click','drag','type','press','scroll'].includes(action))fail();
+  const mods=p.modifiers??[];
+  if(!Array.isArray(mods)||new Set(mods).size!==mods.length||mods.some(k=>!['Ctrl','Shift','Alt'].includes(k)))fail();
+  if(action==='type'&&(p.submit||p.draftWrite||mods.length||!p.text||p.text.length>8192))fail();
+  if(action==='press'&&/^[abiuyz]$/.test(p.key)&&!mods.includes('Ctrl'))fail();
+  if(action==='scroll'&&(![p.dx??0,p.dy??0].every(n=>Number.isFinite(n)&&Math.abs(n)<=10000)||
+    !(p.selector||p.ref||p.name||[p.x,p.y].every(n=>Number.isFinite(n)&&n>=0))))fail();
+  if(p.dragText!==undefined&&(action!=='drag'||typeof p.dragText!=='string'||!p.dragText.length||p.dragText.length>1024))fail();
+  if(p.via!==undefined){
+    if(action!=='drag'||!Array.isArray(p.via)||!p.via.length||p.via.length>32)fail();
+    let total=(p.holdMs??0)+(p.durationMs??320);
+    for(const pt of p.via){
+      if(!pt||Object.keys(pt).some(k=>!['x','y','ms','pause'].includes(k))||
+         ![pt.x,pt.y].every(n=>Number.isFinite(n)&&n>=0))fail();
+      const ms=pt.ms??200,pause=pt.pause??0;
+      if(!Number.isInteger(ms)||ms<40||ms>1500||!Number.isInteger(pause)||pause<0||pause>3000)fail();
+      total+=ms+pause;
+    }
+    if(total>12000)fail();
+  }
+}
+function validateHold(action, params) {
+  validateVirtual(action,params);
+  if (params.holdMs!==undefined || params.draftWrite!==undefined) requireDuet();
+  if (params.hold_ms!==undefined || (params.holdMs!==undefined && (action!=='drag' ||
+      !Number.isInteger(params.holdMs) || params.holdMs<0 || params.holdMs>holdSchema.maximum)))
+    throw new Error('长按只支持 drag 的 holdMs，填写 0 到 5000 的整数毫秒。');
+}
 function validateNativeAction(action, params) {
+  validateHold(action, params);
   if (action === 'vpn') {
     const op = params.op ?? 'status';
     if (!VPN_OPS.includes(op)) throw new Error(`vpn 的 op 只支持 ${VPN_OPS.join('、')}。`);
@@ -922,6 +1022,7 @@ function validateNativeAction(action, params) {
   };
   if (action === 'open' && !(typeof params.url === 'string' && params.url.trim())) throw new Error('打开网页需要 url。');
   if (action === 'show_file' && !(typeof params.path === 'string' && params.path.trim())) throw new Error('预览文件需要 path。');
+  if (action==='upload' && (![params.ref,params.selector,params.name].some(v=>typeof v==='string'&&v.trim())||!Array.isArray(params.files)||!params.files.length)) throw Error('请指定上传控件及 files。');
   if (action === 'type') { target(); if (typeof params.text !== 'string') throw new Error('输入操作需要 text。'); }
   if (action === 'select') { target(); if (params.value === undefined && typeof params.text !== 'string') throw new Error('选择下拉选项需要 value 或 text。'); }
   if (action === 'locate' && !params.selector && !params.name && !params.text && !params.role) throw new Error('定位控件需要 name、role、text 或 selector。');
@@ -941,7 +1042,7 @@ function validateNativeAction(action, params) {
     if (params.durationMs!==undefined&&(!Number.isInteger(params.durationMs)||params.durationMs<100||params.durationMs>1500)) throw new Error('拖拽时间范围为 100 到 1500 毫秒。');
   }
   if(action==='set_slider'){target();if(!Number.isFinite(params.sliderValue))throw new Error('set_slider需要有限的sliderValue目标数值。');}
-  if (action === 'press' && !['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(params.key)) {
+  if (action === 'press' && !(virtualInput(action,params)&&/^(Home|End|[abiuyz])$/.test(params.key)) && !['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(params.key)) {
     throw new Error('按键只支持回车、退出、制表和方向键，请填写 Enter、Escape、Tab 或 ArrowUp/Down/Left/Right。');
   }
   if (action === 'scroll' && !Number.isFinite(params.dy) && !Number.isFinite(params.dx) && !params.ref && !params.selector) throw new Error('滚动需要 dx/dy、ref 或 selector。');
@@ -963,15 +1064,18 @@ let defaultServers;
 export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new AppBrowserServers()} = {}) {
   let activeContext = sessionContext(ctx);
   const native = servers.systemBrowser ? 'webview2' : 'webkit';
+  const windowsInput=servers.systemBrowser && pcDuetEnabled() && !!desktopRoute(activeContext,servers);
+  const gestures=windowsInput?virtualFields:pcDuetEnabled()?{holdMs:holdSchema}:{};
+  const windowsGuide=windowsInput?'独立输入用 type、press、scroll 加 input=native。press 可加 modifiers:["Ctrl"] 和 key=a。drag 可加 via:[{x,y,ms,pause}]、modifiers，HTML 拖放传 dragText。用 snapshot 或 screenshot 核对。':'';
   const desk = !!desktopRoute(activeContext, servers) || (!sessionOwner(activeContext) && servers.environment?.PINKIE_BROWSER_DESK === '1');
   return {
     name: 'app_browser',
     label: 'App 浏览器',
-    description: desk ? (servers.systemBrowser ? DESK_GUIDE.replace('Mac 内置','Windows 内置').replace('WebKit','WebView2') : DESK_GUIDE) : (servers.systemBrowser ? (appBrowserAvailable(servers.environment) ? WINDOWS_INAPP_BROWSER_NOTE : WINDOWS_APP_BROWSER_NOTE) : '') + '所有模式共用的内置悬浮浏览器，操作用户当前看得到的页面。【最快路径，少回合】①open拿精简observation；结果里有known（这一页以前成功过的操作）就直接replay recipe=id，vars改要填的值，一次完成。②没有记录就看observation把能确定的步骤合成一次batch（可带url先打开再操作）：type/select/set_slider/hover→click菜单/drag，最后用wait text或name校验结果；表单直接fill fields=[{name:字段名,value:值}]，submitName填提交按钮名。③不要一回合只做一个动作，不要每步后再snapshot（操作已自带observation）。成功的步骤会按role+名称自动记住；完成多步任务时在最后那次调用加remember="简短标题"，下次同一页就能一步replay。replay失败说明页面改版：看返回的observation改用batch，成功后带remember覆盖。recipes列出本页记录，forget删除过期记录。【细节】ref在同一文档内稳定，失效时用locate按role/name定位，不猜坐标；snapshot可用since传snapshotId省略未变内容，可传ref或selector只观察局部，scope=page看屏幕外控件。select优先用快照options里的value，也可传text匹配显示文字；read单独读取正文。scroll加selector/ref和dy可滚动表格等内部容器。batch内每步重新定位并检查遮挡，失败会返回已完成部分和failedStep，先看新观察再继续，不能整批重发。open默认等待DOM可操作，不等广告和图片；动态内容用wait selector/name和waitFor=visible/hidden/enabled，避免固定sleep。set_slider用sliderValue直接设原生range滑杆并回读，不要猜坐标。move/hover控制浏览器内独立鼠标；drag从ref/selector/name或x/y拖到toRef/toSelector/toName或toX/toY，用于滑块、Canvas、选中文字。click默认快速定位，input=native或提供坐标、button、clickCount时走原生指针。坐标是当前可见网页的CSS像素，不能用全页截图坐标。文件弹窗或仍不能处理的原生控件改用computer，不要循环试点。页面弹出的确认框/提示框（confirm/alert/prompt）会按 dialog 自动答：默认确定，dialog=dismiss 取消，prompt 填 promptText；弹了什么写在结果的 dialogs 里，不用为此换别的浏览器。ChatGPT协作时写操作会拒绝，不要强行重试。不要并发发多个独立写操作。serve用于本地项目预览（127.0.0.1）；stop_serve/serve_logs仅管理本会话服务。eval仍只允许本地页面；操控其他应用用computer。',
+    description: (desk ? (servers.systemBrowser ? windowsGuide+DESK_GUIDE.replace('Mac 内置','Windows 内置').replace('WebKit','WebView2') : DESK_GUIDE) : (servers.systemBrowser ? (appBrowserAvailable(servers.environment) ? WINDOWS_INAPP_BROWSER_NOTE : servers.backgroundOnly ? '内置浏览器未连接，不打开系统浏览器。' : WINDOWS_APP_BROWSER_NOTE) : '') + '所有模式共用的内置悬浮浏览器，操作用户当前看得到的页面。【最快路径，少回合】①open拿精简observation；结果里有known（这一页以前成功过的操作）就直接replay recipe=id，vars改要填的值，一次完成。②没有记录就看observation把能确定的步骤合成一次batch（可带url先打开再操作）：type/select/set_slider/hover→click菜单/drag，最后用wait text或name校验结果；表单直接fill fields=[{name:字段名,value:值}]，submitName填提交按钮名。③不要一回合只做一个动作，不要每步后再snapshot（操作已自带observation）。成功的步骤会按role+名称自动记住；完成多步任务时在最后那次调用加remember="简短标题"，下次同一页就能一步replay。replay失败说明页面改版：看返回的observation改用batch，成功后带remember覆盖。recipes列出本页记录，forget删除过期记录。【细节】ref在同一文档内稳定，失效时用locate按role/name定位，不猜坐标；snapshot可用since传snapshotId省略未变内容，可传ref或selector只观察局部，scope=page看屏幕外控件。select优先用快照options里的value，也可传text匹配显示文字；read单独读取正文。scroll加selector/ref和dy可滚动表格等内部容器。batch内每步重新定位并检查遮挡，失败会返回已完成部分和failedStep，先看新观察再继续，不能整批重发。open默认等待DOM可操作，不等广告和图片；动态内容用wait selector/name和waitFor=visible/hidden/enabled，避免固定sleep。set_slider用sliderValue直接设原生range滑杆并回读，不要猜坐标。move/hover控制浏览器内独立鼠标；drag从ref/selector/name或x/y拖到toRef/toSelector/toName或toX/toY，用于滑块、Canvas、选中文字。click默认快速定位，input=native或提供坐标、button、clickCount时走原生指针。坐标是当前可见网页的CSS像素，不能用全页截图坐标。遇到无法处理的原生控件，停止并说明卡点，不自动转桌面。页面弹出的确认框/提示框（confirm/alert/prompt）会按 dialog 自动答：默认确定，dialog=dismiss 取消，prompt 填 promptText；弹了什么写在结果的 dialogs 里，不用为此换别的浏览器。ChatGPT协作时写操作会拒绝，不要强行重试。不要并发发多个独立写操作。serve用于本地项目预览（127.0.0.1）；stop_serve/serve_logs仅管理本会话服务。eval仍只允许本地页面；操控其他应用用computer。') + uploadGuide,
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
-        action: {type: 'string', enum: desk ? ['fast',...APP_BROWSER_ACTIONS.filter(a=>!['window','vpn','eval'].includes(a))] : APP_BROWSER_ACTIONS},
+        cancelDownload:{type:'boolean'}, ...fileFields, action: {type: 'string', enum: desk ? ['fast',...APP_BROWSER_ACTIONS.filter(a=>!['window','vpn','eval'].includes(a))] : APP_BROWSER_ACTIONS},
         ...(desk ? {...fastProperties(native),engine:{type:'string', enum:[native,'chromium','auto'],description:'首次打开默认系统内核。续做传原 tabId，切换内核不会带上登录状态。'}} : {}),
         url: {type: 'string'}, focus: {type: 'boolean'}, maxChars: {type: 'integer', minimum: 1, maximum: 100_000},
         fullPage: {type: 'boolean'}, ref: {type: 'string'}, selector: {type: 'string'},
@@ -979,10 +1083,10 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
         ...(!desk ? {dialog: {type: 'string', enum: ['accept', 'dismiss']}, promptText: {type: 'string'}} : {}),
         toRef: {type:'string'},toSelector: {type:'string'},toX: {type:'number'},toY: {type:'number'},
         toName:{type:'string'},toRole:{type:'string'},toExact:{type:'boolean'},
-        durationMs: {type:'integer',minimum:100,maximum:1500},input: {type:'string',enum:['auto','native']},
+        ...gestures, durationMs: {type:'integer',minimum:100,maximum:1500},input: {type:'string',enum:['auto','native']},
         sliderValue:{type:'number'},
         button: {type:'string',enum:['left','right']},clickCount: {type:'integer',minimum:1,maximum:3},dx:{type:'number'},
-        key: {type: 'string', enum: ['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']},
+        key: {type: 'string', enum: ['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',...(windowsInput?['Home','End','a','b','i','u','z','y']:[])]},
         dy: {type: 'number'}, ms: {type: 'integer', minimum: 0, maximum: 15_000}, js: {type: 'string'},
         path: {type: 'string'}, dir: {type: 'string'}, command: {type: 'string'}, cwd: {type: 'string'},
         port: {type: 'integer', minimum: 1, maximum: 65535}, pid: {type: 'integer', minimum: 1},
@@ -1001,11 +1105,11 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
         waitFor: {type:'string',enum:['visible','hidden','attached','detached','enabled']},
         targetTimeoutMs: {type: 'integer', minimum: 0, maximum: 5000},
         steps: {type: 'array', minItems: 1, maxItems: 12, items: {type: 'object', additionalProperties: false,
-          properties: {action:{type:'string',enum:[...BATCH_ACTIONS]},ref:{type:'string'},selector:{type:'string'},name:{type:'string'},role:{type:'string'},exact:{type:'boolean'},
-            x:{type:'number'},y:{type:'number'},toRef:{type:'string'},toSelector:{type:'string'},toX:{type:'number'},toY:{type:'number'},durationMs:{type:'integer',minimum:100,maximum:1500},input:{type:'string',enum:['auto','native']},button:{type:'string',enum:['left','right']},clickCount:{type:'integer',minimum:1,maximum:3},dx:{type:'number'},
+          properties: {...fileFields,action:{type:'string',enum:[...BATCH_ACTIONS]},ref:{type:'string'},selector:{type:'string'},name:{type:'string'},role:{type:'string'},exact:{type:'boolean'},
+            x:{type:'number'},y:{type:'number'},toRef:{type:'string'},toSelector:{type:'string'},toX:{type:'number'},toY:{type:'number'},...gestures,durationMs:{type:'integer',minimum:100,maximum:1500},input:{type:'string',enum:['auto','native']},button:{type:'string',enum:['left','right']},clickCount:{type:'integer',minimum:1,maximum:3},dx:{type:'number'},
             sliderValue:{type:'number'},
             toName:{type:'string'},toRole:{type:'string'},toExact:{type:'boolean'},
-            text:{type:'string'},value:{type:'string'},submit:{type:'boolean'},key:{type:'string',enum:['Enter','Escape','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']},dy:{type:'number'},waitFor:{type:'string',enum:['visible','hidden','attached','detached','enabled']},ms:{type:'integer',minimum:0,maximum:15000},targetTimeoutMs:{type:'integer',minimum:0,maximum:5000}},required:['action']}},
+            text:{type:'string'},value:{type:'string'},submit:{type:'boolean'},key:{type:'string',enum:['Enter','Escape','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',...(windowsInput?['Home','End','a','b','i','u','z','y']:[])]},dy:{type:'number'},waitFor:{type:'string',enum:['visible','hidden','attached','detached','enabled']},ms:{type:'integer',minimum:0,maximum:15000},targetTimeoutMs:{type:'integer',minimum:0,maximum:5000}},required:['action']}},
       }, required: ['action'],
     },
     prepareBeforeToolCallParams(params, meta = {}) {
@@ -1017,6 +1121,8 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
       return params;
     },
     async execute(_toolCallId, params = {}, signal) {
+      const epoch=servers.taskEpoch?.signal;
+      if(epoch)signal=signal?AbortSignal.any([signal,epoch]):epoch;
       const memory = servers.memory ||= new BrowserSiteMemory('');
       const route = desktopRoute(activeContext, servers);
       if (desk && !route) return toolResult(failure('没有取得当前会话标识，未操作任何网页。'));
@@ -1025,9 +1131,20 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
       const ownerKey = sessionOwner(activeContext);
       let owner = ownerKey;
       let tabId = params.tabId;
-      const request = async (action, fields, options) => {
-        const {deskOwner:_owner, deskMode:_mode, deskGuard:_guard, ...safe} = fields;
-        if (!route) return servers.request(action, safe, options);
+      const request = (action,fields,options) => {
+        const {fileSubmit:_submit,fileAudit:_audit,...safe}=fields;
+        if(action==='download')return downloadRequest(activeContext,safe,nativeRequest,options);
+        if(action==='upload')return uploadRequest(activeContext,safe,nativeRequest,options);
+        if(['upload_status','submit_files','cancel_upload'].includes(action))return uploadStatus(activeContext,safe,nativeRequest,options);
+        return nativeRequest(action,safe,options);
+      };
+      const nativeRequest = async (action, fields, options) => {
+        const {deskOwner:_owner, deskMode:_mode, deskGuard:_guard, independentInput:_virtual, ...safe} = fields;
+        if(virtualInput(action,safe)){
+          if(!route||!servers.systemBrowser)throw Error('独立输入需要 Windows 内置后台网页。');
+          safe.independentInput=true;
+        }
+        if (!route) return servers.request(action, servers.backgroundOnly ? {...safe,focus:false} : safe, options);
         const reply = await servers.request(action, {...safe, ...route, tabId, focus:false,
           engine: ['open','tab'].includes(action) ? params.engine : undefined}, options);
         if (reply.ok && (action==='close'||(action==='tab'&&fields.op==='close'))) {
@@ -1059,8 +1176,9 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
       const runSteps = async (steps, {url, limit = 12, recipe} = {}) => {
         if (!Array.isArray(steps) || !steps.length || steps.length > limit) throw new Error(`批量操作需要1至${limit}个步骤。`);
         for (const step of steps) {
-          if (!step || !BATCH_ACTIONS.has(step.action)) throw new Error('batch只支持同页click/type/select/press/scroll/wait/move/hover/drag/set_slider。');
+          if (!step || !BATCH_ACTIONS.has(step.action)) throw new Error('batch只支持同页upload/click/type/select/press/scroll/wait/move/hover/drag/set_slider。');
           validateNativeAction(step.action, step);
+          if(virtualInput(step.action,step)&&(!route||!servers.systemBrowser))throw Error('独立输入需要 Windows 内置后台网页。');
         }
         if (url !== undefined && !(typeof url === 'string' && url.trim())) throw new Error('打开网页需要 url。');
         const completed = [], deadline = AbortSignal.timeout(Math.min(30000, Math.max(1, params.timeout_ms || (url ? 25000 : 15000))));
@@ -1100,6 +1218,7 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
       };
       try {
         const action = String(params.action || '');
+        validateHold(action, params);
         if (action === 'fast' && route) {
           let viewport;
           const fast = await runFast(params, {
@@ -1168,13 +1287,16 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
         // Saved steps for this page ride along with the first observation of it.
         let known;
         if (trail.key && trail.announced !== trail.key) { known = memory.known(owner); trail.announced = trail.key; }
-        const message = action === 'screenshot' ? '浏览器截图已保存，用 image 工具查看。' : known ? '已打开。这一页有记住的操作（known），能用就直接 replay。'
+        const message = result.input==='cdp' && result.verified===false ? '已投递网页输入，效果未核实。用 snapshot 或 screenshot 确认，不重放。'
+          : action === 'screenshot' ? '浏览器截图已保存，用 image 工具查看。' : known ? '已打开。这一页有记住的操作（known），能用就直接 replay。'
           : action === 'vpn' && typeof result.message === 'string' && result.message ? result.message
           : result.nodeSwitched?.message ? `已打开。${result.nodeSwitched.message}` : 'App 浏览器操作已完成。';
         const hint = route && deskAdvice(result);
         return toolResult(saved({...result, ...(known ? {known} : {}), ok: true, message:hint || message}));
       } catch (error) {
-        return toolResult(failure(ownBrowserOnly(error instanceof Error ? error.message : 'App 浏览器调用失败，请检查后重试。', servers.environment)));
+        const message=error instanceof Error ? error.message : 'App 浏览器调用失败，请检查后重试。';
+        return toolResult(failure(!inApp(servers.environment) && servers.backgroundOnly && /改用 browser 工具/.test(message)
+          ? '内置浏览器连接不可用，停止网页操作，不转系统浏览器或桌面。' : ownBrowserOnly(message, servers.environment)));
       }
     },
   };
@@ -1196,14 +1318,18 @@ export function blockOldBrowser(toolName, environment = process.env) {
 }
 export function registerAppBrowserLifecycle(api, options = {}) {
   const servers = new AppBrowserServers(options);
+  // Only the authenticated agent route is background-only. Legacy host
+  // preview calls outside the agent keep their existing explicit opener.
+  servers.backgroundOnly=servers.systemBrowser;
   servers.analyse = browserAnalyst(() => runtimeConfig(api));
   if (servers.environment.PINKIE_BROWSER_DESK === '1') {
     api.on?.('before_prompt_build', (event, ctx) => {
-      if (desktopRoute(ctx || {},servers)) return browserTurnHint(event?.prompt);
+      if (desktopRoute(ctx || {},servers) && (!servers.backgroundOnly || appBrowserAvailable(servers.environment))) return browserTurnHint(event?.prompt);
     });
   }
   // 登录只在 App 自己的浏览器里存一份。内核的 browser 会另开一个窗口、另一套登录，用户就得重登一遍。
-  api.on?.('before_tool_call', event => blockOldBrowser(event?.toolName, servers.environment));
+  api.on?.('before_tool_call', event => blockOldBrowser(event?.toolName, servers.environment) ??
+    (options.systemBrowser === true && String(event?.toolName || '').toLowerCase() === 'browser' ? {block: true, blockReason: ONE_BROWSER} : undefined));
   api.on?.('session_end', (event, ctx) => { servers.memory.flushSession(sessionOwner(ctx) || sessionOwner(event), true); return servers.cleanupSession(event, ctx); });
   // Turn end is when an unsaved, successful trail is kept for next time.
   api.on?.('agent_end', (event, ctx) => { try { servers.memory.flushSession(sessionOwner(ctx) || sessionOwner(event)); } catch {} });

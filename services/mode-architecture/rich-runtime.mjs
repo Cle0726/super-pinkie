@@ -19,9 +19,28 @@ const SESSION = /^agent:[a-z0-9_-]+:.{1,500}$/i;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const MAX_APP = 512 * 1024;
 
-export const RICH_RULES = `聊天已支持富回复，按需使用，短答照常说话。三步以上的长任务先调用 plan_update，开始/完成一项时更新同一份清单；完成状态必须有实际结果。
+export const RICH_RULES = `聊天已支持富回复，按需使用，短答照常说话。要动手做几步的活先调用 plan_update，开始/完成一项时更新同一份清单；完成状态必须有实际结果。
 按钮/表单用 ui JSON 代码块，图表用 chart，流程用 mermaid，公式用 $…$，追问用 followups。要做可运行的计算器、小游戏或交互图解时，用 app 代码块输出完整的自包含 HTML（可有内联 CSS/JS）。小应用在隔离框架里运行，没有文件、账号、网络权限；不引用 CDN，不假装能直接保存文件或调用模型。应用名写在 <title> 里。页面自带碧琪的配色和控件样式，会跟着白天/夜间变：直接用原生 button、input、select、table 和 class="card"、"row"、"stack"、"muted"、"big"，主要按钮加 class="primary"；要颜色就用 var(--pk-accent)、var(--pk-pink)、var(--pk-fg)、var(--pk-mute)、var(--pk-line)、var(--pk-panel)，不写死白底黑字、阴影和字体，不设 body 背景。
 用户让设定时任务时用现有 cron 工具：先查已有任务避免重复，写明时区和投递目标；不替用户新增未请求的周期任务。深度研究使用 pinkie-deep-research 技能，先读来源、核对关键结论，交付带来源的报告。`;
+
+// 干活打不打计划以前看运气：聊天模式的手册没提清单，这里也只有富回复说明里夹着的半句。
+// 单独成段，只给看得到计划卡、又有人设手册的四个对话模式；Metre 的固定开销有上限，靠手册和工具说明。
+export const PLAN_RULES = '\n【干活先列计划】要动手做两步以上的活（改文件、做出成品、跑命令、操作电脑、查几处资料再整理），动手前先调 plan_update 列出步骤：2 到 8 步，每步写清做什么、怎样算做完。列完直接开工（当前设置要求先等用户点头时除外）。做完一项、核对过就马上标完成，下一项标进行中；计划变了就改清单；收尾前不能留着做完了却没勾的项。步骤只写进清单，不在回复里再抄一遍。聊天、回答问题、查一下就能答的不列。';
+export const planRulesFor = key => (/^agent:(?:main|thinking|project|learning):/.test(String(key)) ? PLAN_RULES + '\n' : '');
+
+export const PLAN_TOOL_DESCRIPTION = '干活用的实时清单，用户在聊天里看得到进度。'
+  + '什么时候用：要动手做两步以上的活（改文件、做出成品、跑命令、操作电脑、查几处再整理），或用户一次交代了几件事——动手前先列。'
+  + '不用：聊天、回答问题、一步就完的小事。'
+  + '怎么写：2 到 8 步，每步一句话，写清做什么、怎样算做完；第一步直接标 in_progress。'
+  + '怎么维护：每次传完整清单；同时最多一项 in_progress；做完并核对过立刻标 completed 再开下一项，不攒到最后一起勾；发现新步骤就加上，作废的删掉；没做成的不标完成。';
+
+// 工具结果里带一句下一步，模型才不会列完就忘了勾。
+export function planNextHint(plan) {
+  const open = planOpenItems(plan);
+  if (!open.length) return '清单都完成了，核对过就直接交结果。';
+  const current = open.find(item => item.status === 'in_progress') || open[0];
+  return `还有 ${open.length} 项没完成。做完「${current.text}」并核对过，就马上再调一次 plan_update 勾掉它。`;
+}
 
 // 模式手册有几万字，「结论先行」埋在中间，聊天模式也没写过长度，回复就又长又绕。
 // 每轮放在说明的最后，模型最听得进。12-28 用 DS4.1 对比十道日常题：中位 357 字 → 207 字，明说要详细的照样写够。
@@ -569,12 +588,13 @@ export function registerRichRuntime(api, options = {}) {
 
   api.registerTool?.(ctx => getActiveMetreLock()?.isLockedSession?.(ctx?.sessionKey) ? null : ({
     name: 'plan_update', label: '更新工作计划',
-    description: '三步以上的长任务用这个工具维护一张实时清单。传入完整列表，每项用 pending、in_progress 或 completed；同时最多一项进行中。做完实际工作才标 completed。短答不用。',
+    description: PLAN_TOOL_DESCRIPTION,
     parameters: {type: 'object', additionalProperties: false, properties: {title: {type: 'string'}, explanation: {type: 'string'}, items: {type: 'array', minItems: 1, maxItems: 20, items: {type: 'object', additionalProperties: false, properties: {id: {type: 'string'}, text: {type: 'string'}, status: {type: 'string', enum: ['pending', 'in_progress', 'completed']}}, required: ['text', 'status']}}}, required: ['items']},
     async execute(toolCallId, params) {
       try {
         getActiveMetreLock()?.assertSessionAllowed?.(ctx?.sessionKey);
-        return reply(store.updatePlan(ctx.sessionKey, params, {...ctx, toolCallId}));
+        const plan = store.updatePlan(ctx.sessionKey, params, {...ctx, toolCallId});
+        return reply({...plan, next: planNextHint(plan)});
       }
       catch (error) { return {...reply({error: safeError(error)}), isError: true}; }
     },
@@ -594,7 +614,7 @@ export function registerRichRuntime(api, options = {}) {
     // Metre 与 roles 角色子会话不给富回复说明（固定开销预算）。
     if (key.startsWith('agent:metre:') || key.startsWith('agent:roles:')) return turn ? {appendContext: turn} : undefined;
     return {
-      appendSystemContext: RICH_RULES + openUiHint(event?.prompt, key) + (key.startsWith('agent:unrestricted:') ? '\n无限模式只用组件展示结果，不用 ui 表单或选择按钮让用户确认、挑方案；沿用当前模式规则直接执行。' : '') + REPLY_SHAPE,
+      appendSystemContext: planRulesFor(key) + RICH_RULES + openUiHint(event?.prompt, key) + (key.startsWith('agent:unrestricted:') ? '\n无限模式只用组件展示结果，不用 ui 表单或选择按钮让用户确认、挑方案；沿用当前模式规则直接执行。' : '') + REPLY_SHAPE,
       ...(turn ? {appendContext: turn} : {}),
     };
   }, {priority: -11000});

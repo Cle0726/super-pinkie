@@ -287,6 +287,11 @@ test('retained stage uses the native classifier for a synthetic historical comma
       detail: {callId: 'm5_call_exec_2', trace: {command: 'git push origin HEAD'}},
     })));
     // The current native timeline uses process cards, not the older activity-group layout.
+    // A finished run starts folded into one line; its rows exist once it is opened.
+    const process = p.locator('details.pinkie-process').first();
+    await process.waitFor();
+    assert.equal(await process.evaluate(el => el.open), false);
+    await process.locator('> summary').click();
     const row = p.locator('.pinkie-process .chat-tool-msg-summary[data-tool-kind="git"]');
     await row.waitFor({state: 'attached', timeout: 10000});
     assert.equal(await row.evaluate(el => window.__pinkieToolKind.rowCallId(el)), 'm5_call_exec_2');

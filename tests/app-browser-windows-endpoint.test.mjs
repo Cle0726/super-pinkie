@@ -1,10 +1,11 @@
+import './fixtures/enable-pc-duet.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {AppBrowserServers, createAppBrowserTool, WINDOWS_APP_BROWSER_NOTE, WINDOWS_INAPP_BROWSER_NOTE, appBrowserEndpoint} from '../services/mode-architecture/app-browser.mjs';
+import {AppBrowserServers, createAppBrowserTool, WINDOWS_APP_BROWSER_NOTE, WINDOWS_INAPP_BROWSER_NOTE, appBrowserEndpoint, requestAppBrowser} from '../services/mode-architecture/app-browser.mjs';
 
 // Windows: the App's own browser window is reached through a loopback port
 // named in an endpoint file; without that file the tool falls back to the
@@ -120,4 +121,48 @@ test('vpn / tab / window go to the Windows browser and the description teaches t
   assert.equal(refused.ok, false);
   assert.match(refused.reason, /只有 Windows 版/);
   assert.equal(seen.length, 3);
+});
+
+test('draft timeout on the real local browser transport cancels once and rechecks without replaying',async t=>{
+  const home=tempHome(t);
+  const seen=[],tabId='fixture',url='https://example.test/draft';
+  const field={name:'标题',value:'仅草稿'};
+  let value='';
+  const server=net.createServer(socket=>{
+    socket.on('error',()=>{});
+    socket.setEncoding('utf8');
+    let buf='';
+    socket.on('data',chunk=>{
+      buf+=chunk;
+      if(!buf.includes('\n'))return;
+      const req=JSON.parse(buf.split('\n')[0]);
+      seen.push(req.action);
+      if(req.action==='cancel')return socket.end();
+      assert.equal(req.tabId,tabId);
+      assert.equal(req.focus,false);
+      if(req.action==='type'){
+        value=req.draftWrite.value;
+        return; // apply the mutation but drop its acknowledgement
+      }
+      assert.equal(req.action,'snapshot');
+      const elements=[{name:field.name,role:'textbox',ref:'c',draftReady:true,value}];
+      socket.end(JSON.stringify({id:req.id,ok:true,result:{tabId,url,snapshotId:'doc:'+seen.length,elements}})+'\n');
+    });
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const endpointFile=path.join(home,'endpoint.json');
+  fs.writeFileSync(endpointFile,JSON.stringify({host:'127.0.0.1',port:server.address().port,token:'x'.repeat(48)}));
+  const environment={PINKIE_BROWSER_DESK:'1',PINKIE_APP_BROWSER_ENDPOINT:JSON.stringify({v:1,endpointFile})};
+  const servers=new AppBrowserServers({environment,memoryFile:'',homeDirectory:home});
+  t.after(()=>servers.dispose());
+  servers.request=(op,params,opts)=>requestAppBrowser(op,params,{...opts,environment,timeoutMs:op==='type'?250:3000});
+  const tool=createAppBrowserTool({sessionKey:'agent:main:fixture'},{servers});
+  const r=await tool.execute('a',{action:'fast',template:'draft',tabId,url,fields:[field]});
+  assert.equal(r.isError,true);
+  assert.deepEqual(r.details.pages[0].recheck,{fieldIndex:1,state:'matched'});
+  assert.equal(r.details.pages[0].written,0);
+  assert.equal(value,field.value);
+  assert.deepEqual(seen.filter(op=>op!=='cancel'),['snapshot','type','snapshot']);
+  assert.equal(seen.filter(op=>op==='cancel').length,1);
 });
