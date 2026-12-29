@@ -388,6 +388,8 @@ def attachment_tour():
                 press('Show roots')
             if has('Downloads'):
                 press('Downloads')
+        # 弹下来的通知会盖住选择器顶上的确认键。
+        adb('shell', 'settings', 'put', 'global', 'heads_up_notifications_enabled', '0')
         item = wait(prefix, '文件选择器中的 ' + filename, 20)
         # On a grid a tap on the thumbnail opens a preview. Long press to select
         # the document, then confirm the selection in the system action bar.
@@ -871,7 +873,22 @@ say('use the computer')
 small = wait('^电脑小窗口$', '小窗口自己出来', 60); time.sleep(1.5); shot('6-mini'); print('✓ 碧琪一动电脑，小窗口就出来')
 # Exercise both directions while the desktop task is still running. After handback it
 # can finish between two accessibility reads, legitimately removing the whole tray.
-press('展开电脑')
+# 顶栏还在滑下来时按坐标会点偏，点进全屏。两次读到同一个位置再按。
+def steady(name):
+    previous = None
+    def same():
+        nonlocal previous
+        node = next((n for n in nodes() if label(n) == name), None)
+        if node is None:
+            return False
+        still = box(node) == previous
+        previous = box(node)
+        return still
+    until(same, name + ' 位置稳定', 35)
+    press(name)
+
+
+steady('展开电脑')
 fold = wait('^收起电脑$', '展开后显示收起键')
 time.sleep(1.5); shot('6a-expanded'); tap(fold)
 wait('^展开电脑$', '收起后显示展开键')
