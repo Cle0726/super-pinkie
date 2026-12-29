@@ -186,11 +186,16 @@ class Pipe:
     def req(self, payload):
         self.proc.stdin.write(json.dumps(payload) + "\n")
         self.proc.stdin.flush()
-        line = self.proc.stdout.readline()
-        if not line:
-            err = self.proc.stderr.read()
-            raise RuntimeError(f"pipe closed unexpectedly: {err}")
-        return json.loads(line)
+        while True:
+            line = self.proc.stdout.readline()
+            if not line:
+                err = self.proc.stderr.read()
+                raise RuntimeError(f"pipe closed unexpectedly: {err}")
+            text = line.strip()
+            if text.startswith("{"):
+                return json.loads(text)
+            if text:
+                print(f"[pipe-diag] {text}", flush=True)
 
     def close(self):
         try:

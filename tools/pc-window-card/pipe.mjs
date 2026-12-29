@@ -42,7 +42,7 @@ function makeLaunch(){
     let src=readFileSync(source,'utf8');
     const a=src.replace(
       'if(!SetWindowDisplayAffinity(card.Handle,0x11)) {',
-      'if(false && !SetWindowDisplayAffinity(card.Handle,0x11)) {'
+      'bool skipAffinity=true; if(!skipAffinity && !SetWindowDisplayAffinity(card.Handle,0x11)) {'
     );
     if(a===src)throw Error('visual affinity patch mismatch');
     const b=a.replace(
