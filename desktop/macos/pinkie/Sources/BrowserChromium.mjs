@@ -161,8 +161,7 @@ async function independent(slot,p,deadline) {
           throw Error('拖动目标已变化，请重新观察。');
         continue;
       }
-      if(event.release)release=event.release;
-      else release=undefined;
+      if(event.params.type!=='dragOver')release=event.release;
       await send(event);
     }
   } finally {

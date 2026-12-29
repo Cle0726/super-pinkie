@@ -57,6 +57,24 @@ class BoundedGesture(unittest.TestCase):
                 independent(self, self.tab, {'action': 'drag'}, time.monotonic()+2)
             self.assertEqual([e['type'] for e in self.trace], ['mousePressed', 'mouseReleased'])
 
+    def test_html_drag_cancels_after_interrupted_motion_but_never_repeats_drop(self):
+        self.tab.desk = SimpleNamespace(check=lambda: None, interrupted=False, dialog=False)
+        def drag_event(kind):
+            return dict(method='dispatchDragEvent', params={'type': kind})
+        enter = dict(drag_event('dragEnter'), release=drag_event('dragCancel'))
+        self._retrying = lambda *args: {'events': [enter, drag_event('dragOver'), drag_event('drop')]}
+        self.core.CallDevToolsProtocolMethodAsync = lambda method, payload: json.loads(payload)['type']
+        for interrupted, expected in [('dragOver', 'dragCancel'), ('drop', 'drop')]:
+            self.trace.clear()
+            def fail(kind):
+                self.trace.append(kind)
+                if kind == interrupted:
+                    raise TimeoutError('lost receipt')
+            self.after = fail
+            with self.assertRaises(TimeoutError):
+                independent(self, self.tab, {'action': 'drag'}, time.monotonic()+2)
+            self.assertEqual(self.trace, ['dragEnter', 'dragOver', expected])
+
     def test_independent_input_requires_verified_text(self):
         self.tab.desk = SimpleNamespace(check=lambda: None, interrupted=False, dialog=False)
         self._retrying = lambda *args: {'events': [{'method': 'insertText', 'params': {'text': 'abc'}}], 'ref': 'a'}

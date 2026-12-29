@@ -133,7 +133,7 @@ def one(i, rows):
         execute("notepad-right-drag",pad,lambda:(text(pad),"abcdef"),button="right",
                 path=[point(20,15),point(105,20)],keys=["Alt"])
         execute("no-scroll",pad,lambda:(gui.SendMessage(edit(pad),0xce,0,0),0),
-                path=[point(40,60)],input=dict(kind="wheel",delta=-120),expect=sample(100,120,"000000"))
+                path=[point(40,60)],input=dict(kind="wheel",delta=-120),expect=sample(100,120,"#000000"))
 
 
 passed = [person.round(i,lambda rows:one(i,rows)) for i in range(5)]

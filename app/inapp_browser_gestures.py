@@ -118,7 +118,8 @@ def independent(host, tab, body, deadline):
             if tab.core is not core:
                 raise RuntimeError("原网页已断开。")
             pending = core.CallDevToolsProtocolMethodAsync("Input." + method, json.dumps(event["params"]))
-            release = event.get("release")  # Lost acknowledgement must not replay up or drop.
+            if event["params"].get("type") != "dragOver":
+                release = event.get("release")
             return pending
         host._await(host._on_ui(issue), 1 if cleanup else max(.1, deadline - time.monotonic()))
 
