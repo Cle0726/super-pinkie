@@ -11,7 +11,7 @@ test('进阶调节第一次反向 Tab 不落到背景，关闭仍回工作区入
     try {
       page.setDefaultTimeout(7000);
       const entry = page.locator('#pinkie-power-entry');
-      const dialog = page.getByRole('dialog', {name: '电脑够快，就别省着啦', exact: true});
+      const dialog = page.getByRole('dialog', {name: /^(电脑够快，就别省着啦|进阶调节)$/}); // 新旧两版面板
       const close = dialog.getByRole('button', {name: '关闭进阶调节', exact: true});
       const done = dialog.getByRole('button', {name: '好了', exact: true});
       const focused = loc => loc.evaluate(el => el === document.activeElement);
