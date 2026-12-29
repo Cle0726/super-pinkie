@@ -2,7 +2,7 @@
 const flat = content => typeof content === 'string' ? content : (content || []).map(part => part.text || '').join('\n');
 export async function replyAsModel(body, res, decide) {
   const messages = body.messages || [], at = messages.findLastIndex(item => item.role === 'user');
-  const got = await decide({said: flat(messages[at]?.content), called: messages.slice(at + 1).filter(item => item.role === 'tool').length, messages});
+  const got = await decide({said: flat(messages[at]?.content), called: messages.slice(at + 1).filter(item => item.role === 'tool').length, messages, tools: (body.tools || []).map(item => item.function?.name)});
   const piece = (delta, finish = null) => res.write(`data: ${JSON.stringify({id: 'x', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [{index: 0, delta, finish_reason: finish}]})}\n\n`);
   res.writeHead(200, {'Content-Type': 'text/event-stream'});
   if (got.hang) return piece({role: 'assistant', content: '正在做'});
