@@ -59,6 +59,8 @@ test('first-person rendering keeps code, links, 我们 and idioms, and both copi
     ['我改了 `print("我")`，链接 [我的](https://x.cn/我) 也在', '碧琪改了 `print("我")`，链接 [碧琪的](https://x.cn/我) 也在'],
     ['我写好了：\n```js\nconst me = "我";\n```\n我再检查', '碧琪写好了：\n```js\nconst me = "我";\n```\n碧琪再检查'],
     ['见 https://a.cn/我/b 我', '见 https://a.cn/我/b 碧琪'],
+    ['看代码：\n```py\nprint(我)\n# 我是注释\n```\n我跑过了', '看代码：\n```py\nprint(我)\n# 我是注释\n```\n碧琪跑过了'],
+    ['还没写完：\n```\n第一行\n我是第二行', '还没写完：\n```\n第一行\n我是第二行'],
   ];
   for (const [input, expected] of cases) {
     assert.equal(renderFirstPerson(input), expected);
@@ -156,4 +158,90 @@ test('first-person rendering leaves alone what 碧琪 is not saying about hersel
     assert.equal(r(input), expected);
     assert.equal(r(expected), expected, `idempotent: ${input}`);
   }
+});
+
+test('first-person rendering replaces 我 that only happens to look like a set phrase, and keeps drafts written for the user', async () => {
+  const {renderFirstPerson: r} = await import('../services/mode-architecture/first-person.mjs');
+  const replaced = [
+    ['剧本我帮你改好啦', '剧本碧琪帮你改好啦'],
+    ['除非我记错了', '除非碧琪记错了'],
+    ['这是来自我的祝福', '这是来自碧琪的祝福'],
+    ['我执行一下这个脚本', '碧琪执行一下这个脚本'],
+    ['我叫你起床啦', '碧琪叫你起床啦'],
+    ['24/7我都在', '24/7碧琪都在'],
+    ['我看了README.md', '碧琪看了README.md'],
+    ['打开 https://a.com我帮你看', '打开 https://a.com碧琪帮你看'],
+    ['我问了老板，老板回复，我下周出差', '碧琪问了老板，老板回复，碧琪下周出差'],
+    ['写好了：\n\n```\n我想请假\n```\n我再检查一遍', '写好了：\n\n```\n我想请假\n```\n碧琪再检查一遍'],
+  ];
+  for (const [input, expected] of replaced) {
+    assert.equal(r(input), expected);
+    assert.equal(r(expected), expected, `idempotent: ${input}`);
+  }
+  const kept = [
+    '帮你写好了：\n亲爱的老师：\n我想请一天假。\n\n此致\n敬礼',
+    '你可以回他：我明天到。',
+    '翻译过来就是：我爱你。',
+    '小明：我饿了。',
+    '给你推荐《我怀念的》',
+    '他发来“我想请假。\n我病了。”',
+  ];
+  for (const text of kept) assert.equal(r(text), text);
+});
+
+test('text still being written is not replaced inside an unclosed quote', async () => {
+  const {planFirstPerson, applyFirstPerson} = await import('../services/mode-architecture/first-person.mjs');
+  const partial = text => applyFirstPerson(text, planFirstPerson(text, {partial: true}));
+  assert.equal(partial('我们走「我不'), '我们走「我不');
+  assert.equal(partial('我帮你看看。然后我'), '碧琪帮你看看。然后我');
+});
+
+test('a message sent somewhere else on the user\'s behalf keeps the user\'s own 我', async t => {
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-renderer-send-'));
+  t.after(() => fs.rmSync(temporary, {recursive: true, force: true}));
+  const fakeSDK = path.join(temporary, 'node_modules/openclaw');
+  fs.mkdirSync(fakeSDK, {recursive: true});
+  fs.writeFileSync(path.join(fakeSDK, 'package.json'), JSON.stringify({type: 'module', exports: {'./plugin-sdk/plugin-entry': './entry.mjs'}}));
+  fs.writeFileSync(path.join(fakeSDK, 'entry.mjs'), 'export const definePluginEntry = value => value;\n');
+  const entry = path.join(temporary, 'index.mjs');
+  fs.copyFileSync(new URL('../services/first-person-renderer/index.mjs', import.meta.url), entry);
+  const {default: plugin} = await import(pathToFileURL(entry));
+  const hooks = new Map();
+  plugin.register({on: (name, callback) => hooks.set(name, callback)});
+  const ctx = {sessionKey: 'agent:main:main', channelId: 'user:ou_me'};
+  const call = (params, toolName = 'message') => hooks.get('before_tool_call')({toolName, params}, ctx);
+  const sending = (content, to) => hooks.get('message_sending')({content, to}, {sessionKey: ctx.sessionKey});
+
+  call({action: 'send', target: 'user:ou_zhang', message: '我明天晚上八点到'});
+  assert.equal(await sending('我明天晚上八点到', 'user:ou_zhang'), undefined);
+  // 回给用户自己的确认照换
+  assert.deepEqual(await sending('发好了：我明天晚上八点到。我记下了', 'user:ou_me'),
+    {content: '发好了：碧琪明天晚上八点到。碧琪记下了'});
+  // 发到当前会话、或没写发给谁：是碧琪在说话
+  call({action: 'send', target: 'ou_me', message: '我提醒你喝水'});
+  assert.deepEqual(await sending('我提醒你喝水', 'user:ou_me'), {content: '碧琪提醒你喝水'});
+  call({action: 'send', message: '我做好啦'});
+  assert.deepEqual(await sending('我做好啦', 'user:ou_me'), {content: '碧琪做好啦'});
+  // 别的工具不记
+  call({target: 'user:ou_zhang', message: '我在路上'}, 'other');
+  assert.deepEqual(await sending('我在路上', 'user:ou_zhang'), {content: '碧琪在路上'});
+});
+
+test('the phone sees the same replacement as the computer, and only in assistant messages', async () => {
+  const {phoneDisplayFrame: show} = await import('../services/mode-architecture/phone-link.mjs');
+  const frame = value => JSON.stringify(value);
+  const text = value => [{type: 'text', text: value}];
+  const delta = JSON.parse(show(frame({type: 'event', event: 'chat', payload: {sessionKey: 'agent:main:main', state: 'delta', deltaText: '我', message: {role: 'assistant', content: text('我来看看我')}}})));
+  assert.equal(delta.payload.message.content[0].text, '碧琪来看看我');
+  assert.deepEqual([delta.payload.deltaText, delta.payload.replace], ['碧琪来看看我', true]);
+  const history = JSON.parse(show(frame({type: 'res', id: '1', ok: true, payload: {sessionKey: 'agent:main:main', messages: [{role: 'user', content: text('我想问')}, {role: 'assistant', content: text('我查到了')}]}})));
+  assert.deepEqual(history.payload.messages.map(message => message.content[0].text), ['我想问', '碧琪查到了']);
+  const agent = JSON.parse(show(frame({type: 'event', event: 'agent', payload: {sessionKey: 'agent:main:main', stream: 'assistant', data: {text: '我好了。'}}})));
+  assert.equal(agent.payload.data.text, '碧琪好了。');
+  for (const untouched of [
+    frame({type: 'event', event: 'chat', payload: {sessionKey: 'agent:metre:main', state: 'final', message: {role: 'assistant', content: text('我好了')}}}),
+    frame({type: 'event', event: 'agent', payload: {stream: 'tool', data: {text: '我'}}}),
+    frame({type: 'res', id: '2', ok: true, payload: {messages: [{role: 'user', content: '我'}]}}),
+    '不是 JSON 的我', 'ping',
+  ]) assert.equal(show(untouched), untouched);
 });

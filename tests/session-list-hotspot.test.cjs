@@ -52,9 +52,9 @@ function mountSidebar() {
   document.createElement = tag => new Node(tag, document);
   document.createElementNS = (_, tag) => document.createElement(tag);
   document.documentElement.hasAttribute = name => document.documentElement.attributes.has(name);
-  const window = {addEventListener() {}, dispatchEvent() {}};
+  const window = {addEventListener() {}, dispatchEvent() {}}, timers = [];
   vm.runInNewContext(source, {window, document, navigator: {platform: 'Linux'},
-    setTimeout: () => 0, clearTimeout() {}, setInterval() {}, console});
+    setTimeout: (fn, ms) => { timers.push({fn, ms}); return timers.length; }, clearTimeout() {}, setInterval() {}, console});
   // 原生侧栏区块：Lit 画的原生会话列表一直挂着，碧琪的列表另起一个宿主节点。
   const section = document.createElement('section');
   section.id = 'sidebar';
@@ -70,7 +70,7 @@ function mountSidebar() {
       ? {sessions: [{key, label: '侧栏搜索入口检查', lastMessagePreview: '好', updatedAt: Date.now()}]}
       : method === 'pinkie.session.lineage' ? {children: {}, states: {}} : {rows: {}},
     toast: message => toasts.push(message)};
-  return {section, key, toasts, api, render: () => window.PinkieSessionList.render(section, api)};
+  return {section, key, toasts, api, timers, invalidate: () => window.PinkieSessionList.invalidate(), render: () => window.PinkieSessionList.render(section, api)};
 }
 
 function assertShortcutsAboveList(section, why) {
@@ -202,3 +202,52 @@ test('a rendered message id that differs from the history entry id is matched th
    assert.equal(h.toasts[0], '\u4f1a\u8bdd\u5217\u8868\u6682\u672a\u5237\u65b0\uff1a'+expected);
   }
  });
+
+test('电脑慢、第一次没读到列表时不显示成空的，会自己再读到为止', async () => {
+  const h = mountSidebar(), answer = h.api.gwRequest, waits = [];
+  let down = true;
+  h.api.gwRequest = async (method, params, timeout) => {
+    if (method === 'sessions.list') { waits.push(timeout); if (down) throw new Error('gateway timeout'); }
+    return answer(method, params);
+  };
+  h.render(); await settle(); await settle();
+  assert.equal(waits[0], 60_000, '读列表给足时间');
+  assert.match(h.section.querySelector('.laolao-group__empty').textContent, /正在读取/, '没读到不能说成暂无会话');
+  h.timers.shift().fn(); await settle(); await settle();
+  assert.equal(h.toasts.length, 1, '反复没读到只提示一次');
+  assert.ok(h.timers[0].ms > 3000, '越等越久，不压垮慢电脑');
+  down = false;
+  h.timers.shift().fn(); await settle(); await settle();
+  assert.ok(h.section.querySelector(`[data-session-key="${h.key}"]`), '读到后记录回来');
+});
+
+test('读列表期间来了新消息，也先把读到的记录显示出来', async () => {
+  const h = mountSidebar(), answer = h.api.gwRequest;
+  let release, reads = 0;
+  h.api.gwRequest = async (method, params) => {
+    if (method === 'sessions.list' && ++reads === 1) await new Promise(resolve => { release = resolve; });
+    else if (method === 'sessions.list') await new Promise(() => {});
+    return answer(method, params);
+  };
+  h.render(); await settle();
+  h.invalidate(); release(); await settle(); await settle();
+  assert.ok(h.section.querySelector(`[data-session-key="${h.key}"]`), '不能因为标旧就把整份列表扔掉');
+  assert.equal(reads, 2, '接着读新的');
+});
+
+test('回答结束后，预览和元数据都没读到，对话也不会从列表里消失', async () => {
+  const h = mountSidebar(), blank = 'agent:main:dashboard:blank';
+  let run = {hasActiveRun: true, status: 'running', startedAt: 1000};
+  h.api.gwRequest = async method => {
+    if (method === 'sessions.list') return {sessions: [{key: h.key, updatedAt: Date.now(), ...run}, {key: blank, updatedAt: Date.now()}]};
+    if (method === 'pinkie.session.title.metadata') throw new Error('gateway timeout');
+    return {children: {}, states: {}};
+  };
+  const shown = key => Boolean(h.section.querySelector(`[data-session-key="${key}"]`));
+  h.render(); await settle(); await settle();
+  assert.ok(shown(h.key), '进行中看得见');
+  run = {hasActiveRun: false, status: 'done', startedAt: 1000, endedAt: 2000};
+  h.invalidate(); await settle(); await settle();
+  assert.ok(shown(h.key), '结束后还在');
+  assert.ok(!shown(blank), '从没发过话的空白对话仍不进列表');
+});

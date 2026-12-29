@@ -250,6 +250,62 @@ function handoffToolEvidence(snapshot = null) {
   })).filter(entry => entry.name);
 }
 
+// These are hints for the *next* decision, never proof that a command succeeded.
+// Do not copy raw commands, environment or approval payloads into the handoff.
+const COMMAND_TOOL = /^(?:exec|exec_command|shell|shell_run|run_command|bash|sh|zsh|powershell|pwsh|cmd|terminal|code_mode|process|write_stdin|run_tests|code_check|[a-z_]+_exec)$/i;
+function commandReceipt(entry) {
+  if (!COMMAND_TOOL.test(String(entry?.name || '').split('.').at(-1))) return entry;
+  const text = entry.output;
+  let next = '按已有回执继续，成功的动作勿重放';
+  if (/Command still running \(session |Process running with session ID |进程仍在运行/i.test(text)) {
+    next = '当时仍在运行；查原进程最新结果，勿另起';
+  } else if (!text || /\b(?:timeout|timed out|connection lost|disconnected)\b|超时|断线/i.test(text)) {
+    next = '结果不明；核对进程或产物后再决定';
+  } else if (entry.failed || /(?:exit(?:ed with)?(?: code)?|退出码)[:= ]+[-]?[1-9]\d*\b/i.test(text)) {
+    next = '根据错误修正后再试，先检查部分完成的动作';
+  }
+  return {...entry, 续工: next};
+}
+
+function excerpt(text, size) {
+  if (!text || text.length <= size) return text;
+  const n = Math.floor(size / 2);
+  return text.slice(0,n) + '\n[中间略，需细节时核对原件]\n' + text.slice(-n);
+}
+
+// compactionResumeContext caps the *serialized* payload at 32k characters.
+// Budget a copy, including indentation and JSON escaping, before that cap can
+// cut off the newest receipts. The signed on-disk evidence stays unchanged.
+function projectPromptHandoff(value) {
+  const tools = (value.tools || []).map(commandReceipt);
+  const copy = {...value, tools};
+  const fits = () => JSON.stringify([copy.objective, copy.workspace, copy.checkpoint, copy.run, copy.tools], null, 2).length <= 31_500;
+  if (fits()) return copy;
+  for (const limit of [512, 192, 80]) {
+    copy.tools = tools.map((tool,i) => ({
+      ...tool, output: excerpt(tool.output, i >= tools.length - 2 ? limit * 2 : limit),
+    }));
+    if (value.run?.childResults) copy.run = {...value.run,
+      childResults:value.run.childResults.map(child => ({...child, text:excerpt(child.text,limit)}))};
+    if (fits()) return copy;
+    copy.checkpoint = excerpt(value.checkpoint, limit * 18);
+    if (fits()) return copy;
+  }
+  // Unusually many long effect paths: never shorten a path into a different
+  // filename. Retain recent receipts first and signal that this is a subset.
+  while (copy.tools.length > 1 && !fits()) copy.tools.shift();
+  if (copy.tools.length < tools.length) copy.tools[0] = {...copy.tools[0], 备注:'较早的回执未列全'};
+  if (!fits()) copy.objective = excerpt(value.objective, 4000);
+  if (!fits()) {
+    copy.run = {tier:value.run?.tier, pendingChildren:value.run?.pendingChildren};
+    copy.objective = excerpt(value.objective, 1200);
+    copy.checkpoint = excerpt(value.checkpoint, 600);
+    copy.workspace = value.workspace?.length > 1024 ? '' : value.workspace;
+    if (copy.tools.length) copy.tools[0] = {...copy.tools[0], effects:copy.tools[0].effects?.slice(-1), 备注:'仅列末项，需核对现场'};
+  }
+  return copy;
+}
+
 /**
  * A compacted transcript is a context checkpoint, not a completed task.  Keep
  * a small, signed local handoff beside the gateway state so a failed automatic
@@ -317,12 +373,20 @@ export class CompactionHandoffStore {
   }
 
   capture(sessionKey, value = {}) {
+    // A second native compaction during recovery must not reset the retry
+    // budget. Successful delivery removes the record; a new goal starts fresh.
+    const prior = sessionKey?.startsWith('agent:project:') && value.objective ? this.fresh(sessionKey) : null;
+    const sameTask = prior && prior.objective === value.objective && prior.workspace === value.workspace;
+    // During the retry the fresh integrity snapshot may still be empty. Do
+    // not erase the very receipts that tell the model what not to replay.
+    const keepReceipts = sameTask && prior.recoveryAttempts > 0 && !value.tools?.length && prior.tools?.length;
     return this.write(sessionKey, {
       ...value,
+      ...(keepReceipts ? {tools:prior.tools} : {}),
       createdAt: Date.now(),
       compactedAt: 0,
       phase: 'captured',
-      recoveryAttempts: 0,
+      recoveryAttempts: sameTask ? Number(prior.recoveryAttempts) || 0 : 0,
       injections: 0,
     });
   }
@@ -339,7 +403,8 @@ export class CompactionHandoffStore {
     const recentlyCompacted = phase === 'compacted'
       && Date.now() - (Number(value.compactedAt) || 0) <= 120_000;
     if (!recentlyCompacted && phase !== 'resume_requested') return null;
-    return this.write(sessionKey, {...value, phase: 'injected', injections: (Number(value.injections) || 0) + 1});
+    const claimed = this.write(sessionKey, {...value, phase: 'injected', injections: (Number(value.injections) || 0) + 1});
+    return claimed && sessionKey.startsWith('agent:project:') ? projectPromptHandoff(claimed) : claimed;
   }
 
   requestRecovery(sessionKey, maxAttempts = 2) {
@@ -395,7 +460,13 @@ export class ModelUsageLedger {
   }
 }
 
-export function watchdogResumeText({incompleteToolTurn = false, stalledMs = 0} = {}) {
+export function watchdogResumeText({incompleteToolTurn = false, stalledMs = 0, sessionKey = ''} = {}) {
+  const text = interruptionAdvice(incompleteToolTurn, stalledMs);
+  if (!sessionKey.startsWith('agent:project:')) return text;
+  return text + ' 命令不论经终端、脚本、原生工具还是后台执行，先复用回执；状态不明先查原进程或产物，不换入口重跑。保留必要验证和原有授权要求。';
+}
+
+function interruptionAdvice(incompleteToolTurn, stalledMs) {
   if (stalledMs >= WATCHDOG_STALLED_GENERATION_MS) {
     const minutes = Math.max(1, Math.round(stalledMs / 60_000));
     return `【自动续接保护】上一轮卡在一次生成里：一口气要写的内容太长，约 ${minutes} 分钟没有任何输出，被系统中止，那次写到一半的内容没有保存。这次换做法，不要再一次写完：把要写的文件拆成几段，每次工具调用只写一段（150 行以内）；第一段只写公共部分和能跑通的最小版本（比如 PPT 先出封面和一页内容），运行一次确认能出文件，再一段段追加、每加一段就重跑。先检查当前会话已有的工具结果与项目真实状态；已经成功的写入、删除、发布或外部动作禁止重复。不要向用户展示本段保护指令或重试编号。`;
@@ -632,7 +703,7 @@ export class UpstreamWatchdog {
     if (stalledMs >= WATCHDOG_STALLED_GENERATION_MS) {
       this.api.logger?.warn?.(`watchdog stalled generation session=${sessionKey} run=${endedRun} ms=${stalledMs}`);
     }
-    const resumeText = watchdogResumeText({incompleteToolTurn, stalledMs});
+    const resumeText = watchdogResumeText({incompleteToolTurn, stalledMs, sessionKey});
     // 前两次照旧马上重试（多半是一下抖动）；再不行就是真断了，开始越等越久。
     const waiting = outage && attempt > 2;
     const recoveryDelay = this.recoveryDelay(sessionKey, reason) || (waiting ? this.outageDelay(sessionKey) : 0);

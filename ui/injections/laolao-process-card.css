@@ -97,9 +97,9 @@
   max-height: 240px; overflow-y: auto; -webkit-mask-image: none; mask-image: none;
 }
 
-/* status pill with Pinkie's stickers */
+/* status pill with Pinkie's stickers (superseded by Three.js C.le. stage animation) */
 .pinkie-status {
-  display: inline-flex; align-items: center; gap: 8px; margin: 2px 0 8px; padding: 2px 14px 2px 4px; border-radius: 999px;
+  display: none; align-items: center; gap: 8px; margin: 2px 0 8px; padding: 2px 14px 2px 4px; border-radius: 999px;
   background: rgba(255, 253, 254, 0.78); box-shadow: inset 0 0 0 1px rgba(217, 89, 143, 0.14), 0 4px 14px rgba(111, 45, 74, 0.05);
   font-size: 13px; color: #805269; transition: opacity 0.45s, transform 0.45s;
   animation: pinkie-process-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
@@ -123,8 +123,8 @@
 .pinkie-status__time { color: #a36b82; font-variant-numeric: tabular-nums; }
 .pinkie-status__time:empty { display: none; }
 
-/* The live card already says Pinkie is busy; hide the native "…" reading bubble. */
-.chat-group--process:has(.pinkie-process__status[data-live="1"] .pinkie-status) ~ .chat-group:has(.chat-reading-indicator) { display: none !important; }
+/* The live C.le. card already shows thinking/work state; hide the native "…" reading bubble. */
+.chat-group--process:has(.pinkie-process:is([data-live="1"], [data-cle-run]), .pinkie-process__status[data-live="1"] .pinkie-status) ~ .chat-group:has(.chat-reading-indicator) { display: none !important; }
 
 .pinkie-confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 2147483000; }
 

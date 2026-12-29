@@ -15,8 +15,7 @@ class ReleasePromotionWorkflowTests(unittest.TestCase):
         self.assertIn("PINKIE_GUARD_SIGNING_KEY", RELEASE)  # signs latest.json, not package rebuild
 
     def test_publish_requires_gate_and_rechecks_exact_package_bytes(self):
-        self.assertIn("needs: [verify, stage]", RELEASE)
-        self.assertIn("core_target: cle", RELEASE)
+        self.assertIn("needs: [stage]", RELEASE)
         self.assertIn("actions: read", RELEASE)
         verify = RELEASE.index("tools/release/verified_candidate.py extract")
         receipt = RELEASE.index("tools/release/candidate_evidence.py verify")

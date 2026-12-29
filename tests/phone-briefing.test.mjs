@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createBriefing, createBriefingTool, isBriefingRun} from '../services/mode-architecture/phone-briefing.mjs';
 import {isWatchRun, registerPhoneWork} from '../services/mode-architecture/phone-work.mjs';
+import {createPhoneService} from '../services/mode-architecture/phone-service.mjs';
+import {createLinkServer, createRelay, openStore} from '../services/cloud-link/server.mjs';
 
 function localMs(year, month, day, hour, minute) {
   return new Date(year, month - 1, day, hour, minute, 0, 0).getTime();
@@ -65,7 +68,7 @@ test('briefing: fires once per slot per day, catches up after sleep within 2h, a
   assert.equal(r.sent.length, 1);
   assert.equal(r.sent[0].key, 'pinkie-briefing:2026-12-24:morning');
   assert.match(r.sent[0].message, /每日早报[\s\S]*把作品发给组委会[\s\S]*QQ 比赛群/);
-  assert.deepEqual(r.notes, [{kind: 'briefing', title: '早报到了', session: 'agent:main:main'}]);
+  assert.deepEqual(r.notes, [{kind: 'done', title: '早报到了', session: 'agent:main:main'}]);
   assert.ok(!JSON.stringify(r.notes).includes('组委会'), '提醒经中转不带具体内容');
 
   // Same morning after restart: never fires twice.
@@ -123,4 +126,25 @@ test('briefing: registered via phone-work with expected RPC scopes and phone-gat
   enabled = true;
   assert.ok(factory({sessionKey: 'agent:main:main'}));
   assert.equal(factory({sessionKey: 'agent:metre:main'}), null, '不碰 Metre 工具表');
+});
+
+test('briefing: the link service takes the reminder and the phone can read it', async t => {
+  const store = openStore(':memory:');
+  // Only the HTTP routes are used, so no socket library is needed.
+  const link = createLinkServer({store, relay: createRelay({base: 'http://relay.invalid'}), WebSocketServer: class { clients = new Set(); }, log: () => {}});
+  const port = await new Promise(resolve => link.server.listen(0, '127.0.0.1', () => resolve(link.server.address().port)));
+  t.after(async () => { await link.close(); store.close(); });
+  const signedIn = platform => {
+    const token = crypto.randomBytes(32).toString('base64url');
+    store.s.add.run(platform, 1, platform, platform, '1', 1, '', crypto.createHash('sha256').update(token).digest('hex'), Date.now());
+    return token;
+  };
+  const computer = signedIn('windows'), phone = signedIn('android');
+  const service = createPhoneService({readState: () => ({linkToken: computer}), base: `http://127.0.0.1:${port}`, slot: {}});
+
+  const r = rig(t);
+  await r.make().run({slot: 'morning'});
+  assert.equal(await service.notify(r.notes[0]), true, '连接服务拒收了早报提醒');
+  const response = await fetch(`http://127.0.0.1:${port}/pinkie/v1/events`, {headers: {'X-Pinkie-Link': phone}});
+  assert.deepEqual((await response.json()).events.map(event => [event.kind, event.title]), [['done', '早报到了']]);
 });

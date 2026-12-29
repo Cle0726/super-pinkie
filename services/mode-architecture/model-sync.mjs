@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {withVisionInput} from './model-setup.mjs';
+import {MODEL_CATALOG_LIMIT, OFFICIAL_ID, officialModelId, withVisionInput, workingContext} from './model-setup.mjs';
 
 const POLL_MS = 5 * 60_000;
 const MIN_REQUEST_GAP_MS = 30_000;
@@ -10,7 +10,7 @@ const MEDIA_ID = /(?:^|[-_/])(?:image|imagine|video|veo|audio|tts|speech|embeddi
 // Keep the default's scope consistent with the startup migration in setup.py.
 const NON_CHAT_VISION_ID = /imagine|image|video|veo-|embed|tts|whisper|speech|audio|transcri|rerank|moderation|search/i;
 // 从 ID 认出它是哪个模型（和 ui/injections/laolao-model-picker.js 的 idBrand 同一套规则，测试守着两边一致）。
-// 认不出名字的上游模型（比如 auto、copilot-search-a、memory4-dream）不自动加进模型列表：11-16 用户「当找不到模型名时就不要显示出来了」。
+// 仅第三方自动发现依赖名字识别；官方目录的别名可以没有品牌或版本号。
 const KNOWN_MODEL = /^(?:(?:gemini|gemma|veo|claude|codex|gpt|o1|o3|o4|grok|groq|deepseek|mistral|kimi|moonshot|glm|zai|llama|ollama|minimax|doubao|perplexity|hunyuan|spark|space-bunny|tab)|(?:qwen|qwq)\d*|hy\d+[a-z]*)(?:[-_.:]|$)|^(?:mimo|step)[-_.]|^generalv\d|^4\.0ultra$/i;
 // 名单里没有的牌子，只要名字带版本号（typhoon-v2.5、phi-4、yi-34b）就是个真模型，照样收，归在「其他模型」。
 // 12-23 用户加了讯飞 Spark，因为不在名单里被悄悄跳过。没有版本号的（auto、smart、copilot-search-a）和上游的备用线路仍然不收。
@@ -93,11 +93,11 @@ function isAutoDiscoveredGpt6(entry) {
 }
 
 // Explicit upstream capabilities are authoritative; missing fields stay unknown.
-export function upstreamReasoningCapabilities(payload) {
-  const ids = new Set(chatModelIds(payload)), result = new Map();
+export function upstreamReasoningCapabilities(payload, ids = new Set(chatModelIds(payload))) {
+  const result = new Map();
   const allowed = new Set(['none', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'adaptive', 'max', 'ultra']);
   for (const entry of payload.data) {
-    if (!ids.has(entry.id)) continue;
+    if (!ids.has(entry?.id) || entry.available === false) continue;
     const raw = entry.supported_reasoning_efforts ?? entry.reasoning_efforts
       ?? entry.compat?.supportedReasoningEfforts ?? entry.capabilities?.reasoning?.efforts;
     if (!Array.isArray(raw) || !raw.length || raw.length > 10
@@ -121,19 +121,39 @@ function isVerifiedTextOnlyGpt6(entry) {
     && [JSON.stringify(GPT6_EFFORTS),JSON.stringify(GPT6_EFFORTS.slice(0,-1))].includes(JSON.stringify(entry.compat?.supportedReasoningEfforts));
 }
 
-export function chatModelIds(payload) {
-  if (!Array.isArray(payload?.data) || payload.data.length > 500) throw new Error('上游模型列表格式不正确');
-  return [...new Set(payload.data.map((entry) => entry?.id)
-    .filter((id) => typeof id === 'string' && id.length <= 128 && MODEL_ID.test(id) && !MEDIA_ID.test(id)))];
+function validChatId(id, providerId) {
+  return (providerId === OFFICIAL_ID ? officialModelId(id) : typeof id === 'string' && id.length <= 128 && MODEL_ID.test(id))
+    && !MEDIA_ID.test(id);
+}
+
+export function chatModelIds(payload, providerId) {
+  if (!Array.isArray(payload?.data) || payload.data.length > MODEL_CATALOG_LIMIT) throw new Error('上游模型列表格式不正确');
+  return [...new Set(payload.data.filter(entry => entry?.available !== false && validChatId(entry?.id, providerId))
+    .map(entry => entry.id))];
+}
+
+// A label is presentation only. Never replace the route, a curated name, or a user edit.
+function officialLabels(payload, ids) {
+  const labels = new Map();
+  for (const row of payload.data) {
+    if (!ids.has(row?.id) || row.available === false || labels.has(row.id)) continue;
+    for (const raw of [row.display_name, row.displayName, row.name]) {
+      const label = typeof raw === 'string' ? raw.trim() : '';
+      if (label && label !== row.id && label.length <= 160 && !/[<>\p{Cc}\p{Bidi_Control}]/u.test(label)) {
+        labels.set(row.id, label);
+        break;
+      }
+    }
+  }
+  return labels;
 }
 
 // Read total-window metadata only. Output limits and input limits are separate
 // budgets, and an ID advertised without a window must keep its local settings.
-export function upstreamContextWindows(payload) {
-  const ids = new Set(chatModelIds(payload));
+export function upstreamContextWindows(payload, ids = new Set(chatModelIds(payload))) {
   const windows = new Map();
   for (const entry of payload.data) {
-    if (!ids.has(entry?.id)) continue;
+    if (!ids.has(entry?.id) || entry.available === false) continue;
     const values = ['context_window', 'context_length', 'contextWindow', 'contextLength']
       .map((key) => entry[key]).filter((value) => typeof value === 'number'
         && Number.isSafeInteger(value) && value > 0 && value <= 100_000_000);
@@ -145,22 +165,25 @@ export function upstreamContextWindows(payload) {
   return windows;
 }
 
-export function newModelEntries(current, ids, {verifiedGpt6 = false, verifiedWorkBuddy = false, contextWindows = new Map(), explicitId} = {}) {
+export function newModelEntries(current, ids, {verifiedGpt6 = false, verifiedWorkBuddy = false, contextWindows = new Map(), explicitId, providerId, labels} = {}) {
   const known = new Set(current.map((entry) => entry.id));
-  return ids.filter((id) => !known.has(id) && (recognizedModelId(id) || id === explicitId)).map((id) => {
+  const official = providerId === OFFICIAL_ID;
+  return ids.filter((id) => !known.has(id) && (official || recognizedModelId(id) || id === explicitId)).map((id) => {
+    const name = official ? labels?.get(id) || id : modelName(id);
     const base = id.replace(EFFORT_SUFFIX, '');
     const sibling = current.find((entry) => entry.id === base)
       || current.find((entry) => entry.id !== id && entry.id.replace(EFFORT_SUFFIX, '') === base);
     const context = contextWindows.get(id);
     const contextFields = context ? {contextWindow: context, contextTokens: context} : {};
-    if (sibling) return {...structuredClone(sibling), id, name: modelName(id), reasoning: true, ...contextFields};
+    if (sibling) return {...structuredClone(sibling), id, name, reasoning: true,
+      contextTokens: sibling.contextWindow || sibling.contextTokens, ...contextFields};
     // Reasoning is a transport capability: always pass it through. Providers
     // that do not return reasoning simply produce no thinking block; guessing
     // "false" from an unfamiliar ID would hide real reasoning_content.
     const verified = verifiedGpt6 && VERIFIED_GPT6.test(id);
     const workBuddy = verifiedWorkBuddy && id.startsWith('workbuddy/');
     return {
-      id, name: modelName(id), reasoning: true,
+      id, name, reasoning: true,
       input: verified ? ['text', 'image'] : ['text'], contextWindow: 128000, contextTokens: 128000, ...contextFields,
       ...(verified ? {compat: {supportedReasoningEfforts: [...GPT6_EFFORTS]}} : workBuddy ? {compat: workBuddyThinkingCompat()} : {}),
     };
@@ -228,11 +251,16 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         signal: AbortSignal.timeout(10_000),
       });
       const payload = await readLimitedJson(response);
-      const catalog = chatModelIds(payload);
+      const catalog = chatModelIds(payload, name);
       if (explicitId && !catalog.includes(explicitId)) throw Error('该上游未返回指定的聊天模型。');
       const ids = explicitId ? [explicitId] : catalog;
-      const contextWindows = upstreamContextWindows(payload);
-      const declaredEfforts = upstreamReasoningCapabilities(payload);
+      const allowed = new Set(ids);
+      const contextWindows = upstreamContextWindows(payload, allowed);
+      const declaredEfforts = upstreamReasoningCapabilities(payload, allowed);
+      const labels = name === OFFICIAL_ID ? officialLabels(payload, allowed) : new Map();
+      const nameUpdates = (explicitId ? [] : provider.models || []).filter(entry =>
+        (!entry.name || entry.name === entry.id) && labels.has(entry.id)
+      ).map(entry => ({id: entry.id, before: entry.name, label: labels.get(entry.id)}));
       const reasoningPending = (provider.models || []).flatMap(entry => {
         if (!noReasoningCompat(entry) || !ids.includes(entry.id) || disabledReasoning(name, entry.id)) return [];
         const generated=[modelName(entry.id),modelName(entry.id).replace(/^GPT-/, 'GPT ')].includes(entry.name);
@@ -245,8 +273,9 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         // 自定义窗口只能往小调：比上游真实窗口还大时，请求会超出上游单帧上限，压缩后仍反复越线。
         const custom = hasCustomContext(name, entry.id) ? capOverrides[`${name}/${entry.id}`].contextWindow : undefined;
         if (custom !== undefined && !(window && window < custom)) return [];
-        return window && (entry.contextWindow !== window || entry.contextTokens !== window)
-          ? [{id: entry.id, window, beforeWindow: entry.contextWindow, beforeTokens: entry.contextTokens, customWindow: custom}] : [];
+        const tokens = workingContext(window, capOverrides[`${name}/${entry.id}`]?.contextLimit);
+        return window && (entry.contextWindow !== window || entry.contextTokens !== tokens)
+          ? [{id: entry.id, window, tokens, beforeWindow: entry.contextWindow, beforeTokens: entry.contextTokens, customWindow: custom}] : [];
       });
       // This account's clekk GPT-6 endpoints were verified with reasoning_effort.
       // A different provider advertising the same ID is not proof its key can invoke it.
@@ -265,7 +294,8 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
       const imagePending = verifiedGpt6 ? (provider.models || [])
         .filter((entry) => ids.includes(entry.id) && isVerifiedTextOnlyGpt6(entry) && !disabledVision(name, entry.id)) : [];
       const known = new Set((provider.models || []).map((entry) => entry.id));
-      const additions = newModelEntries(provider.models || [], ids, {explicitId, verifiedGpt6, verifiedWorkBuddy, contextWindows}).map(entry => {
+      const additions = newModelEntries(provider.models || [], ids, {providerId: name, labels, explicitId, verifiedGpt6, verifiedWorkBuddy, contextWindows}).map(entry => {
+        if (entry.contextWindow) entry.contextTokens = workingContext(entry.contextWindow, capOverrides[`${name}/${entry.id}`]?.contextLimit);
         if (name === 'mm') entry.compat = {supportsPromptCacheKey: true, ...entry.compat};
         const vision = capOverrides[`${name}/${entry.id}`]?.vision;
         // Discovery runs after setup.py, so new loopback models need the same
@@ -279,13 +309,13 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         return {name,available:1, additions,legacy:[],imagePending:[],workBuddyPending:[],autoThinkingPending:[],
           reasoningPending:[],contextUpdates:[],contextUpdated:0,contextCapped:[],unnamed:0,baseUrl:provider.baseUrl};
       }
-      return {name, baseUrl:provider.baseUrl, available: ids.length, unnamed: ids.filter((id) => !known.has(id) && !recognizedModelId(id)).length,
-        additions,
+      return {name, baseUrl:provider.baseUrl, available: ids.length, unnamed: name === OFFICIAL_ID ? 0 : ids.filter((id) => !known.has(id) && !recognizedModelId(id)).length,
+        additions, nameUpdates,
         legacy, imagePending, workBuddyPending, autoThinkingPending, reasoningPending, contextUpdates, contextUpdated: 0, contextCapped: []};
     }));
     const successes = results.filter((result) => result.status === 'fulfilled').map((result) => result.value);
     if (!successes.length) throw results[0].reason;
-    const changes = successes.filter((result) => result.additions.length || result.legacy.length || result.imagePending.length || result.workBuddyPending.length || result.autoThinkingPending.length || result.reasoningPending.length || result.contextUpdates.length);
+    const changes = successes.filter((result) => result.additions.length || result.nameUpdates?.length || result.legacy.length || result.imagePending.length || result.workBuddyPending.length || result.autoThinkingPending.length || result.reasoningPending.length || result.contextUpdates.length);
     if (changes.length) {
       await api.runtime.config.mutateConfigFile({
         base: 'source', afterWrite: {mode: 'auto'},
@@ -329,6 +359,10 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
               entry.reasoning = true;
               entry.compat = {...entry.compat, supportsReasoningEffort: true, supportedReasoningEfforts: change.efforts};
             }
+            for (const update of result.nameUpdates || []) {
+              const entry = models.find(model => model.id === update.id);
+              if (entry && entry.name === update.before) entry.name = update.label;
+            }
             result.contextUpdated = 0;
             result.contextCapped = [];
             for (const update of contextUpdates) {
@@ -336,7 +370,7 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
               // A concurrent configuration edit wins; the next poll can reconcile it.
               if (!entry || entry.contextWindow !== update.beforeWindow || entry.contextTokens !== update.beforeTokens) continue;
               entry.contextWindow = update.window;
-              entry.contextTokens = update.window;
+              entry.contextTokens = update.tokens;
               result.contextUpdated++;
               if (update.customWindow !== undefined) {
                 const notice = `${name}/${update.id} 自定义上下文窗口 ${update.customWindow} 超过上游声明的 ${update.window}，已按上游取 ${update.window}`;
@@ -376,8 +410,7 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
     async catalog({providerId,explicitId}={}) {
       if (providerId!==undefined && (typeof providerId!=='string' || !providerId.trim() || providerId!==providerId.trim()))
         throw Error('请提供已配置的服务商标识。');
-      if (explicitId!==undefined && (!providerId || typeof explicitId!=='string' || explicitId.length>128 ||
-          !MODEL_ID.test(explicitId) || MEDIA_ID.test(explicitId)))
+      if (explicitId!==undefined && (!providerId || !validChatId(explicitId, providerId)))
         throw Error('添加时必须指定已配置的服务商和准确的聊天模型 ID。');
       // Never reuse a cached count as evidence of a user-requested write.
       try { return await run({providerId, explicitId, chat:true}); }

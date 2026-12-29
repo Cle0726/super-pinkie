@@ -16,6 +16,7 @@ any scenario fails, which is what the release gate uses.
 """
 
 import argparse
+import contextlib
 import json
 import locale
 import os
@@ -137,6 +138,45 @@ def capture_native_ui(exe, env, out, label, pid):
     if result.returncode:
         raise RuntimeError(f"packaged WebView2 UI capture failed: {result.returncode}")
     return {"passed": True, "engine": "packaged WebView2", "views": ["home", "chat", "cards", "sidebar", "learning", "power"]}
+
+
+def app_windows(pid):
+    import win32gui
+    import win32process
+    found = []
+
+    def visit(handle, _):
+        if (win32gui.IsWindowVisible(handle) and not win32gui.GetWindow(handle, 4)
+                and win32process.GetWindowThreadProcessId(handle)[1] == pid):
+            found.append(handle)
+
+    win32gui.EnumWindows(visit, None)
+    return found
+
+
+@contextlib.contextmanager
+def app_window_minimized(pid):
+    """Keep the App's own window down while Edge drives a second copy of the UI.
+
+    The runner has no GPU, so each visible copy paints on the CPU. Two copies took
+    all four cores and left the gateway about a tenth of one, which stalled mode
+    switches for minutes. A real user has one window; it is restored afterwards for
+    the packaged WebView2 capture.
+    """
+    import win32gui
+    handles = app_windows(pid)
+    if not handles:
+        raise RuntimeError("the App window was not found, so it could not be minimized")
+    for handle in handles:
+        win32gui.ShowWindow(handle, 6)  # SW_MINIMIZE
+    log(f"minimized {len(handles)} App window(s) for the Edge pass")
+    try:
+        yield
+    finally:
+        for handle in handles:
+            if win32gui.IsWindow(handle):
+                win32gui.ShowWindow(handle, 9)  # SW_RESTORE
+        time.sleep(3)
 
 
 def http_ready(url=GATEWAY):
@@ -430,6 +470,29 @@ def drive_ui(out, label, release=False):
                     prompt["error"] = str(error)
                 result["feedback_prompt"] = prompt
                 log(f"[{label}] feedback prompt: ok={prompt['ok']}")
+            # On a fresh profile with no configured model key, the full-screen
+            # desktop account gate appears after splash (and after feedback
+            # onboarding in release builds). Verify it renders and dismiss via
+            # the skip action before exercising mode switching.
+            gate = {"seen": False, "dismissed": False}
+            try:
+                gate_node = page.locator("#pinkie-account-gate")
+                if gate_node.count() == 0:
+                    try:
+                        page.wait_for_selector("#pinkie-account-gate", state="visible", timeout=8_000)
+                    except Exception:
+                        pass
+                if gate_node.count() > 0 and gate_node.is_visible():
+                    gate["seen"] = True
+                    gate["view"] = gate_node.get_attribute("data-view") or ""
+                    page.screenshot(path=str(out / f"{label}-account-gate.png"))
+                    page.click('#pinkie-account-gate [data-action="skip"]', timeout=10_000)
+                    page.wait_for_selector("#pinkie-account-gate", state="detached", timeout=15_000)
+                    gate["dismissed"] = True
+            except Exception as error:
+                gate["error"] = str(error)
+            result["account_gate"] = gate
+            log(f"[{label}] account gate: seen={gate['seen']} dismissed={gate['dismissed']}")
             # A plugin may fail to register without a visible load error. Ask
             # the real gateway for two read-only methods supplied by it.
             # In the user (release) build Metre stays behind the developer
@@ -500,7 +563,7 @@ def drive_ui(out, label, release=False):
                 try:
                     page.click(".laolao-mode-switcher", timeout=15_000)
                     page.wait_for_selector(".laolao-mode-menu__option", timeout=10_000)
-                    page.locator(".laolao-mode-menu__option").nth(index).click(timeout=10_000)
+                    page.locator(".laolao-mode-menu__option").nth(index).click(timeout=20_000, no_wait_after=True)
                     deadline = time.monotonic() + 40
                     state = None
                     while time.monotonic() < deadline:
@@ -740,7 +803,8 @@ def scenario(label, exe, profile, out, old_exe=None, *, metre_roles=False):
                     if not all(receipt["preservedUserFiles"].values()):
                         raise RuntimeError("the packaged update modified fixture user data")
                 summary["metre_roles"] = receipt
-            summary["ui"] = drive_ui(out, label, release=bool(release))
+            with app_window_minimized(process.pid):
+                summary["ui"] = drive_ui(out, label, release=bool(release))
             summary["service_health"] = service_health()
             summary["native_ui"] = capture_native_ui(exe, env, out, label, process.pid)
     except Exception as error:

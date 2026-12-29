@@ -86,7 +86,7 @@ class WindowsSignedUpdateTest(unittest.TestCase):
             {"name": self.name, "browser_download_url": url}, {"name": self.name + ".sha256", "browser_download_url": url + ".sha256"}]}
         bodies = {UPDATE_API_URL: json.dumps(release).encode(), url: self.payload, url + ".sha256": f"{self.digest}  {self.name}".encode()}
         if latest is not None:
-            bodies[f"https://github.com/Cle0726/super-pinkie/releases/download/v{self.version}/latest.json"] = json.dumps(latest).encode()
+            bodies["https://github.com/Cle0726/super-pinkie/releases/latest/download/latest.json"] = json.dumps(latest).encode()
 
         def opener(request, timeout=0):
             if request.full_url not in bodies:
@@ -108,12 +108,15 @@ class WindowsSignedUpdateTest(unittest.TestCase):
         for latest in (None, self.latest(),  # 没有 latest.json / 没签名
                        {**signed_latest(self.temporary.name, self.pem, self.latest()), "version": "9.8.8"}):
             with self.subTest(latest=bool(latest)):
+                updater = self.updater(True, latest)
+                self.assertTrue(updater.check(force=True)["temporaryError"])
+                self.assertFalse(updater.prepare()["ready"])
                 with self.assertRaisesRegex(ValueError, GUARD_UPDATE_REFUSED):
-                    self.updater(True, latest).prepare()
+                    updater._require_signed({"version": self.version, "name": self.name, "signedManifest": latest}, self.digest)
                 shutil.rmtree(Path(self.temporary.name) / "release")
         # 包被换了：签名清单里的哈希不是这个包的
         latest = signed_latest(self.temporary.name, self.pem, self.latest(sha="0" * 64))
-        with self.assertRaisesRegex(ValueError, GUARD_UPDATE_REFUSED):
+        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
             self.updater(True, latest).prepare()
         self.assertFalse((self.state / "updates" / self.version / self.name).exists())
 

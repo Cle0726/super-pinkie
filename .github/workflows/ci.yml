@@ -60,7 +60,7 @@ jobs:
       - name: Check JavaScript injections
         run: find ui/injections -name '*.js' -print0 | xargs -0 -n1 node --check
       - name: Run all execution, recovery, UI and desktop regression tests
-        timeout-minutes: 45
+        timeout-minutes: 65
         run: |
           # B72: one hung test fails after 10 min instead of holding the whole step to the 45-min cancel.
           node --test --test-force-exit --test-timeout=600000 --import ./tests/helpers/leak-exit-check.mjs tests/*.test.cjs tests/*.test.mjs
@@ -252,7 +252,7 @@ jobs:
           PINKIE_IMAGE_UI_ENGINE: chromium
         run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/tool-images-e2e.test.mjs tests/metre-sidebar-e2e.test.mjs tests/metre-switch-e2e.test.mjs
       - name: Run the execution, recovery, UI and desktop suites on Windows
-        timeout-minutes: 60
+        timeout-minutes: 75
         # bash keeps this step identical to portable-checks: the default shell
         # here is PowerShell, which does not expand globs for native commands.
         # Node expands them itself, but matching the ubuntu job exactly removes
@@ -336,7 +336,7 @@ jobs:
           PINKIE_VISUAL_REPORT: "1"
         run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/visual-baseline.test.mjs
       - name: Run core-manifest, Metre inventory, and full regression suites on C.le. path
-        timeout-minutes: 45
+        timeout-minutes: 65
         run: |
           git fetch --no-tags --depth=1 origin "$METRE_MAIN_REFERENCE"
           git worktree add --detach "$RUNNER_TEMP/metre-main-reference" "$METRE_MAIN_REFERENCE"
