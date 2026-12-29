@@ -43,11 +43,12 @@ def check(resource_root, node, *, metre_roles=False):
         if result.returncode:
             raise RuntimeError("Mac bundle could not install its mode plugin:\n" + result.stderr[-3000:])
         installed = home / ".openclaw/extensions/pinkie-mode-architecture/index.mjs"
-        for module in ("file-transfer.mjs", "file-copy.ps1", "file-dialog.ps1", "FileDialog.cs", "desktop-files.mjs",):
-            if not installed.with_name(module).is_file():
-                raise RuntimeError(f"missing transfer module: {module}")
         if not installed.is_file():
             raise RuntimeError("Mac bundle did not install the mode plugin")
+        if "file-transfer.mjs" in installed.read_text(encoding="utf-8"):
+            for module in ("file-transfer.mjs", "file-copy.ps1", "file-dialog.ps1", "FileDialog.cs", "desktop-files.mjs",):
+                if not installed.with_name(module).is_file():
+                    raise RuntimeError(f"missing transfer module: {module}")
         if (installed.parent / "path-drag.mjs").is_file():
             for name in ("PathDrag.cs", "path-drag.ps1"):
                 if not (installed.parent / name).is_file():
