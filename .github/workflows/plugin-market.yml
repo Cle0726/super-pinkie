@@ -1,0 +1,68 @@
+name: Plugin market walk
+
+# Real core, real Pinkie UI, a real community plugin from GitHub; only the model is a stub.
+# Switch on -> permissions -> install -> called in a chat -> switch off -> uninstall.
+on:
+  workflow_dispatch:
+    inputs:
+      core_run: {description: cle-core run whose core package to use (empty = released core), default: ''}
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CORE_RUN: ${{ inputs.core_run }}
+      WORK: /tmp/plugin-market
+      PINKIE_NPM_REGISTRY: https://registry.npmjs.org
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.20.0"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the core, the Pinkie UI and a browser
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$WORK"
+          npm install --prefix "$WORK/deps" --no-save --no-package-lock --no-audit --no-fund ws@8.23.0 \
+            "playwright@$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")" &
+          deps=$!
+          if [[ "$CORE_RUN" =~ ^[0-9]+$ ]]; then
+            gh run download "$CORE_RUN" -R Cle0726/cle-core -n cle-core-pack-linux -D "$WORK/pack"
+            tgz="$(find "$WORK/pack" -name '*.tgz' | head -1)"
+            version="$(tar -xzOf "$tgz" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0)).version")"
+            node --input-type=module -e "import {installLockedTarball} from './tools/core/locked-install.mjs'; import {spawnSync} from 'node:child_process'; const [tarball, prefixDir, coreVersion] = process.argv.slice(1); installLockedTarball({tarball, prefixDir, coreVersion, registry: process.env.PINKIE_NPM_REGISTRY, runNpm: args => { if (spawnSync('npm', args, {stdio: 'inherit'}).status) throw new Error('npm failed'); }})" "$tgz" "$WORK/core" "$version"
+          else
+            node tools/core/manifest.mjs install --core cle --prefix "$WORK/core"
+          fi
+          wait "$deps"
+          "$WORK/deps/node_modules/.bin/playwright" install --with-deps chromium
+          ui="$WORK/core/node_modules/openclaw/dist/control-ui"
+          python tools/ui-parity/bundle.py install --root . --control-ui "$ui"
+          node tools/assets/stamp.mjs --root . --control-ui "$ui"
+      - name: Walk
+        run: |
+          export NODE_PATH="$WORK/deps/node_modules"
+          mkfifo "$WORK/in"; (sleep infinity > "$WORK/in") &
+          node tools/phone-e2e/stack.mjs --core "$WORK/core/node_modules/openclaw" --work "$WORK" --plain 8480 < "$WORK/in" > "$WORK/stack.log" 2>&1 &
+          for i in $(seq 1 120); do [ -f "$WORK/ready.json" ] && break; sleep 2; done
+          cat "$WORK/stack.log"; test -f "$WORK/ready.json"
+          node tools/plugin-market/walk.mjs --work "$WORK" --out "$WORK/shots"
+      - if: always()
+        run: tail -n 60 "$WORK/gateway.log" "$WORK/stack.log" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: plugin-market-shots
+          path: /tmp/plugin-market/shots
+          if-no-files-found: ignore
+          retention-days: 7
