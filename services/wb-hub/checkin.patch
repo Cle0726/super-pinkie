@@ -1,0 +1,229 @@
+--- a/wb_accounts.py
++++ b/wb_accounts.py
+@@ -1,6 +1,7 @@
+ import base64
+ import json
+ import os
++import re
+ import ssl
+ import threading
+ import time
+@@ -188,6 +189,9 @@
+         self.cooldown_until = float(data.get("cooldownUntil") or 0)
+         self.credits = data.get("credits") or None
+         self.last_checkin = data.get("lastCheckin") or None
++        self.auto_checkin = data.get("autoCheckin", True) is not False
++        # 最近一次签到：{"at": 秒, "ok": bool, "msg": str, "day": "YYYY-MM-DD", "tries": 当天第几次}
++        self.checkin_log = data.get("checkin") or None
+ 
+     def to_dict(self):
+         return {
+@@ -207,6 +211,8 @@
+             "cooldownUntil": self.cooldown_until,
+             "credits": self.credits,
+             "lastCheckin": self.last_checkin,
++            "autoCheckin": self.auto_checkin,
++            "checkin": self.checkin_log,
+         }
+ 
+     def public(self):
+@@ -230,6 +236,8 @@
+             "file": os.path.basename(self.path) if self.path else None,
+             "credits": self.credits,
+             "lastCheckin": self.last_checkin,
++            "autoCheckin": self.auto_checkin,
++            "checkin": self.checkin_log,
+             "canCheckin": True,
+             "machineId": derive_id(self.uid, "machine"),
+             "sessionId": derive_id(self.uid, "session"),
+@@ -358,9 +366,35 @@
+         today_str = time.strftime("%Y-%m-%d")
+         return not str(self.last_checkin).startswith(today_str)
+ 
++    def checkin_due(self):
++        """自动签到现在该不该签：开着、今天没签成、今天没试满 3 次、离上次失败满 1 小时。"""
++        if not self.auto_checkin or not self.can_checkin():
++            return False
++        log = self.checkin_log or {}
++        if log.get("ok") or log.get("day") != time.strftime("%Y-%m-%d"):
++            return True
++        return log.get("tries", 0) < 3 and time.time() - log.get("at", 0) >= 3600
++
+     def checkin(self):
+         if self.realm not in ("cn", "intl"):
+             return {"ok": False, "error": "checkin is only available for CN/intl realm accounts"}
++        result = self._checkin_call()
++        today = time.strftime("%Y-%m-%d")
++        before = self.checkin_log or {}
++        self.checkin_log = {
++            "at": int(time.time()),
++            "ok": bool(result.get("ok")),
++            "msg": str(result.get("error") or result.get("msg") or "")[:80],
++            "day": today,
++            "tries": before.get("tries", 0) + 1 if before.get("day") == today else 1,
++        }
++        if result.get("ok"):
++            self.last_checkin = time.strftime("%Y-%m-%d %H:%M:%S")
++        if self.path and os.path.exists(os.path.dirname(self.path)):
++            self.save(os.path.dirname(self.path))
++        return result
++
++    def _checkin_call(self):
+         cfg = get_realm_config(self.realm)
+         url = cfg["billing_upstream"] + CHECKIN_PATH
+         headers = self.headers(purpose="billing")
+@@ -368,17 +402,11 @@
+             payload = http_json(url, data=b"{}", method="POST", headers=headers, timeout=15)
+             code = payload.get("code", -1)
+             msg = payload.get("msg") or "ok"
+-            self.last_checkin = time.strftime("%Y-%m-%d %H:%M:%S")
+-            if self.path and os.path.exists(os.path.dirname(self.path)):
+-                self.save(os.path.dirname(self.path))
+             return {"ok": (code == 0 or code == 10001), "code": code, "msg": msg, "data": payload.get("data")}
+         except urllib.error.HTTPError as exc:
+             try:
+                 body = json.loads(exc.read().decode("utf-8") or "{}")
+                 if body.get("code") == 10001:
+-                    self.last_checkin = time.strftime("%Y-%m-%d %H:%M:%S")
+-                    if self.path and os.path.exists(os.path.dirname(self.path)):
+-                        self.save(os.path.dirname(self.path))
+                     return {"ok": True, "code": 10001, "msg": body.get("msg") or "already checked in"}
+                 return {"ok": False, "error": body.get("msg") or ("HTTP %d" % exc.code)}
+             except Exception:
+@@ -423,7 +451,10 @@
+             tot_remain += remain
+             tot_used += used
+             tot_size += size
+-            packages.append({"name": pkg_name, "remain": remain, "used": used, "size": size})
++            cyclic = a.get("CycleCapacitySize", 0) > 0
++            packages.append({"name": pkg_name, "remain": remain, "used": used, "size": size,
++                             "cycleEnd": a.get("CycleEndTime") if cyclic else None,
++                             "endsAt": a.get("PackageEndTime") or a.get("DeductionEndTime")})
+         self.credits = {
+             "remain": tot_remain,
+             "used": tot_used,
+@@ -532,6 +563,8 @@
+                     account.credits = existing.credits
+                 if not account.last_checkin and existing.last_checkin:
+                     account.last_checkin = existing.last_checkin
++                account.auto_checkin = existing.auto_checkin
++                account.checkin_log = account.checkin_log or existing.checkin_log
+                 self.accounts[self.accounts.index(existing)] = account
+             else:
+                 self.accounts.append(account)
+@@ -554,6 +587,44 @@
+         account.save(self.dir)
+         return account.public()
+ 
++    def import_records(self, records, overwrite=False):
++        """中控台导入。已有的号默认跳过；覆盖时保留停用、自动签到这些本地设置。"""
++        results = []
++        for data in records:
++            account = None
++            try:
++                data = {key: data.get(key) for key in ("uid", "nickname", "accessToken", "refreshToken", "expiresAt", "domain", "realm", "enterpriseId") if data.get(key)}
++                account = Account(dict(data, source="import", platform="CLI"))
++            except Exception:
++                pass
++            if account is None or not account.access_token or not re.match(r"^[\w.@-]{1,128}$", account.uid or ""):
++                results.append({"uid": getattr(account, "uid", ""), "state": "bad"})
++                continue
++            with self._lock:
++                existing = self.get(account.uid)
++                if existing is not None and not overwrite:
++                    results.append({"uid": account.uid, "state": "skipped"})
++                    continue
++                if existing is not None:
++                    account.enabled = existing.enabled
++                    account.nickname = account.nickname or existing.nickname
++                self.add(account)
++            results.append({"uid": account.uid, "state": "added" if existing is None else "updated"})
++        return results
++
++    def export_records(self, uids=None):
++        with self._lock:
++            keep = ("uid", "nickname", "domain", "realm", "enterpriseId", "accessToken", "refreshToken", "expiresAt")
++            return [{key: value for key, value in a.to_dict().items() if key in keep}
++                    for a in self.accounts if uids is None or a.uid in uids]
++
++    def set_auto_checkin(self, uid, on):
++        account = self.get(uid)
++        if account is None: return None
++        account.auto_checkin = bool(on)
++        account.save(self.dir)
++        return account.public()
++
+     def set_all_enabled(self, enabled, realm=None):
+         with self._lock:
+             for account in self.accounts:
+@@ -685,7 +756,7 @@
+         })
+         self.add(account)
+         if realm in ("cn", "intl"):
+-            try: account.checkin()
++            try: account.checkin_due() and account.checkin()
+             except Exception: pass
+         with self._lock: self.logins.pop(state, None)
+         return {"status": "ok", "account": account.public()}
+@@ -727,7 +798,7 @@
+         })
+         self.add(account)
+         if detected_realm in ("cn", "intl"):
+-            try: account.checkin()
++            try: account.checkin_due() and account.checkin()
+             except Exception: pass
+         return account
+ 
+--- a/wb_scheduler.py
++++ b/wb_scheduler.py
+@@ -141,7 +141,7 @@
+ 
+             # 2. 每日签到（国内+国际版）；猫猫旅行仅国内版
+             if acc.realm in ("cn", "intl"):
+-                if acc.can_checkin():
++                if acc.checkin_due():
+                     self.log(f"检测到国内版账号 [{uid8}] 今日尚未签到，执行自动签到...")
+                     res = acc.checkin()
+                     if res.get("ok"):
+--- a/wb_proxy.py
++++ b/wb_proxy.py
+@@ -2722,6 +2722,22 @@
+                 "pool_uids": [a.uid for a in POOL.accounts],
+             })
+ 
++        if path == "/accounts/import":
++            records = payload.get("accounts")
++            if not isinstance(records, list) or len(records) > 500 or not all(isinstance(r, dict) for r in records):
++                return self._error(400, "accounts must be a list of objects", "invalid_request_error")
++            results = POOL.import_records(records, bool(payload.get("overwrite")))
++            log("imported %d accounts" % sum(r["state"] in ("added", "updated") for r in results))
++            return self._json(200, {"results": results})
++
++        if path == "/accounts/export":
++            uids = payload.get("uids")
++            if uids is not None and not isinstance(uids, list):
++                return self._error(400, "uids must be a list", "invalid_request_error")
++            out = POOL.export_records(None if uids is None else set(map(str, uids)))
++            log("exported %d accounts" % len(out))
++            return self._json(200, {"accounts": out})
++
+         if path == "/accounts/refresh":
+             uid = payload.get("uid")
+             targets = [POOL.get(uid)] if uid else list(POOL.accounts)
+@@ -2738,10 +2754,14 @@
+             uid = payload.get("uid")
+             if not uid:
+                 return self._error(400, "uid required")
+-            updated = POOL.set_enabled(uid, bool(payload.get("enabled")))
++            updated = None
++            if "autoCheckin" in payload:
++                updated = POOL.set_auto_checkin(uid, bool(payload.get("autoCheckin")))
++            if "enabled" in payload or "autoCheckin" not in payload:
++                updated = POOL.set_enabled(uid, bool(payload.get("enabled")))
++                log("account %s %s" % (uid[:8], "enabled" if payload.get("enabled") else "disabled"))
+             if updated is None:
+                 return self._error(404, "no such account")
+-            log("account %s %s" % (uid[:8], "enabled" if payload.get("enabled") else "disabled"))
+             return self._json(200, {"account": updated})
+ 
+         if path == "/accounts/set-all":
