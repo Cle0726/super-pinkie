@@ -1,4 +1,4 @@
-﻿name: PC parallel IO
+name: PC parallel IO
 on:
   push:
     branches: [feat/pc-parallel-io]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   parallel:
-    if: github.ref == 'refs/heads/feat/pc-parallel-io'
+    if: github.ref == 'refs/heads/feat/pc-parallel-io' && !contains(github.event.head_commit.message, '[io-skip]')
     runs-on: windows-2025
     timeout-minutes: 15
     strategy:

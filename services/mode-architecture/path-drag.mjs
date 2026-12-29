@@ -49,7 +49,7 @@ export function dragPlan(a,src,dst) {
     assert(Object.hasOwn(fields,operation));
     only(input,['kind',...fields[operation]]);
     assert(!a.button||operation==='click');
-    if(operation==='click'||operation==='wheel')assert(a.expect,'???????????? expect ???');
+    if(operation==='click'||operation==='wheel')assert(a.expect,'点击和滚轮需指定操作后的 expect 像素。');
     else assert(!a.expect);
     if(operation==='text'){
       content=input.text;
@@ -141,7 +141,7 @@ export async function pathDrag(driver,action,args,owner,end,send=invoke){
   const ok=receipt.confirmed===true && !driver.cancel?.aborted;
   const note=ok?'已回读目标状态。':
     receipt.reason==='user_input'||driver.cancel?.aborted?'用户接管，已停止。先检查结果，不补做。':
-    receipt.reason==='background_unsupported'?'?????????????????????????????????':
+    receipt.reason==='background_unsupported'?'目标不支持后台输入或结果无法确认。只读核实，不重发、不自动借前台。':
     receipt.reason==='foreground_required'?'此路径没有可用后台接口，尚未操作。需要用户同意借用前台。':
     receipt.sent?'尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。':'未发出拖动，请重新核对窗口。';
   return {...receipt,ok,image,note};

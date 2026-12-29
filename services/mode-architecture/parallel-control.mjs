@@ -275,10 +275,13 @@ function planForIntent(prompt,platform) {
       /做|制作|编排|生成|新建|修改|调整|换主题|改稿|修复|加动画|排版|导出/.test(text) &&
       !/网页|网站|浏览器|如何|怎么|能否|只读|只看|禁止|不要|不用|别|只解释|在线文档|发送给/.test(text))
     return {kind:'file',dedicated:true,hint:'【演示文稿】用 computer 的 ppt 批量编辑副本，outputFile 须全新。按页检查 objects、warnings 与预览，核对动画顺序和切换。'};
+  if(platform==='win32' && /后台|遮挡|不抢/.test(text) && /记事本|原生窗口|后台窗口/.test(text) &&
+      /输入|选区|滚轮|点击|画线/.test(text) && !/网页|浏览器|密码|只读|只看|微信|QQ|验证码|付款/.test(text))
+    return {kind:'desktop',dedicated:true,hint:'优先后台控件接口。遮挡窗口用 window_path_view 取图，再用 window_path 的 input 指定单点输入或选区。核对回执，不自动借前台。'};
   if(platform==='win32' && /框选|拖动|拖拽|拖到/.test(text) &&
       /框选|跨窗|分隔条|时间轴|滑块|控制点|修饰键|多段|画布|资源管理器|按住.{0,8}(Ctrl|Shift|Alt)/i.test(text) &&
       !/网页|网站|浏览器|只看|只读|如何|怎么|微信|QQ|密码|付款/.test(text))
-    return {kind:'desktop',dedicated:true,hint:'先用 window_path_view 取图，window_path 优先控件接口。只在用户同意时借前台，打断或未确认时停止并复查。'};
+    return {kind:'desktop',dedicated:true,hint:'先用 window_path_view 取图，window_path 优先控件接口。被遮挡时可用后台消息，按预期像素 expect 核实。只在用户同意时借前台，打断或未确认时停止并复查。'};
   if(/\.(?:csv|tsv|xlsx)\b|Excel 导出的 Unicode/i.test(text)&&
      !/https?:\/\/|网页|网站|官网|浏览器|在线表格|网盘|在线文档|发送给|只解释|如何|怎么|能否|禁止操作/.test(text)){
     const act=/移动整行|重排|移到.{0,40}(?:之前|之后|前面|后面)/.test(text)?'sheet_move':
@@ -349,7 +352,7 @@ function planForIntent(prompt,platform) {
   if(platform==='win32'&&/陌生|新版|改版|换了|改名|新软件|新程序|新界面/.test(instruction)&&/表单|填表|填写|填入/.test(instruction))
     return {kind:'desktop',dedicated:true,hint:'【界面重新核对】先用 window_probe 确认当前窗口，传 window_form preview_only:true 制定只读计划，仅可传用户已确认的 aliases。重名、失效、已有内容或切换对象就停止；不要重放旧流程或已完成的步骤。'+PARALLEL_NOTICE};
   if(/拖动|拖拽|拖到/.test(instruction)&&!observeOnly.test(instruction)&&!readIntent.test(instruction))
-    return {kind:'desktop',dedicated:true,hint:'【窗口内拖动】先定位唯一窗口取图；window_drag 按住左键移动，duration_ms 只是移动时间。后台长按用有 PinkieHold1 接入的 window_hold_drag，传 route 和 hold_ms。已获准借前台的复杂路径可另用 window_path_view 与 window_path。画面变化或已发出动作就停下核对。'+PARALLEL_NOTICE};
+    return {kind:'desktop',dedicated:true,hint:'【窗口内拖动】先定位唯一窗口取图；window_drag 按住左键移动，duration_ms 只是移动时间。后台长按用有 PinkieHold1 接入的 window_hold_drag，传 route 和 hold_ms。复杂路径用 window_path_view 与 window_path，优先后台控件或消息。画面变化或已发出动作就停下核对。'+PARALLEL_NOTICE};
   const task = /表单|填写|填入|填表|填好/.test(text) ? '按唯一标题与字段名用 window_form 一次填入并回读，不提交。' :
     /进度|完成了没|状态|报错|检查|盯着/.test(text) ? '查多个窗口用 window_status；单窗口可用 get_window_state，后续 since:"latest"，不点确认或关闭弹窗。' :
     /未读|消息|回复/.test(text) ? '先核对窗口、账号与对象，只读未读；仅在确认当前会话后用 window_form 填草稿，不按回车。' :

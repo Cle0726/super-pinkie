@@ -86,3 +86,60 @@ def drag(host, tab, body, plan, deadline, identity):
     finally:
         if pressed:
             send("mouseReleased", last)
+
+
+def independent(host, tab, body, deadline):
+    """Execute the guarded isolated-world plan on the original WebView only."""
+    core, nav, task = tab.core, tab.nav_id, tab.desk
+    op = body["action"]
+    plan = host._retrying(tab, dict(body, action="independent-input", operation=op), deadline, body.get("id"))
+    if plan.get("reason") or not plan.get("events"):
+        raise RuntimeError(plan.get("reason") or "网页输入目标无效。")
+
+    def check():
+        task.check()
+        if (tab.core is not core or tab.desk is not task or nav != tab.nav_id or task.interrupted
+                or task.dialog or time.monotonic() >= deadline or body.get("id") in host.cancelled):
+            raise RuntimeError("网页已变化或操作已取消，请核实后再继续。")
+
+    def send(event, cleanup=False):
+        method = event["method"]
+        if method not in ("dispatchMouseEvent", "dispatchDragEvent", "dispatchKeyEvent", "insertText"):
+            raise RuntimeError("不支持此网页输入。")
+
+        def issue():
+            if not cleanup:
+                check()
+            if tab.core is not core:
+                raise RuntimeError("原网页已断开。")
+            return core.CallDevToolsProtocolMethodAsync("Input." + method, json.dumps(event["params"]))
+        host._await(host._on_ui(issue), 1 if cleanup else max(.1, deadline - time.monotonic()))
+
+    release = None
+    try:
+        for event in plan["events"]:
+            check()
+            if "wait" in event:
+                until = time.monotonic() + event["wait"]/1000
+                while time.monotonic() < until:
+                    check()
+                    time.sleep(max(0, min(.025, until-time.monotonic())))
+                if event.get("stable") and not host._run_control(
+                        tab, dict(body, action="drag-check", plan=plan["plan"]), deadline).get("stable"):
+                    raise RuntimeError("拖动目标已变化，请重新观察。")
+                continue
+            if event.get("release"):
+                release = event["release"]
+            if not event.get("release") and release:
+                check()
+                release = None  # A lost up/drop receipt must never replay it.
+            send(event)
+    finally:
+        if release and tab.core is core:
+            send(release, True)
+    check()
+    if op == "type":
+        value = host._run_control(tab, dict(action="input-check", ref=plan["ref"], text=body["text"]), deadline)
+        if not value.get("verified"):
+            raise RuntimeError("未核对到预期文本，请先观察网页，不重发。")
+    return {"input": "cdp", "dispatched": op, "verified": op == "type"}

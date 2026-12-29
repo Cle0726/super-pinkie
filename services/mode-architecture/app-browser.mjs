@@ -91,7 +91,7 @@ const DESK_GUIDE = [
   '继续、用户交还或忘了进度，先 {"action":"status"} 看本会话 tabs 的标题、地址、引擎、暂停和加载状态。用 snapshot + tabId 观察原页。tab 的 op 可为 list/new/switch/close。不要关闭别的任务。',
   '定位优先 ref 或 name，失效就用 locate。read 读正文。输入用 type 的 text，select 用 value。已知步骤可一次 batch，示例 {"action":"batch","steps":[{"action":"type","name":"关键词","text":"示例"},{"action":"click","name":"查找"},{"action":"wait","text":"搜索结果"}]}。wait 等目标网页文字，不要等输入框值。看 completed，不能重发已完成的步骤。',
   '控件难找就 screenshot 查看后按 viewport 的 CSS 坐标点击。hover、drag、scroll、set_slider 都在网页内进行。服务预览用 serve，文件用 show_file。',
-  ...(pcDuetEnabled() ? ['长按拖动用 drag，例 {"action":"drag","ref":"起点引用","toRef":"终点引用","holdMs":800,"durationMs":450}。先在起点按住，再移动并松开。读页面核实落点，不重复不确定的拖动。'] : []),
+  ...(pcDuetEnabled() ? ['独立输入用 type、press、scroll 加 input=native。press 可加 modifiers:["Ctrl"] 和 key=a。drag 可加 via:[{x,y,ms,pause}]、modifiers，HTML 拖放传 dragText。用 snapshot 或 screenshot 核对。长按拖动用 drag，例 {"action":"drag","ref":"起点引用","toRef":"终点引用","holdMs":800,"durationMs":450}。先在起点按住，再移动并松开。读页面核实落点，不重复不确定的拖动。'] : []),
   '已记住的步骤在 known 或 recipes 中。核对页面和意图吻合再 replay，用 vars 提供本次输入。完成并验证后可 remember 保存。失败先观察变化，避免盲目重复。',
   '需要登录、验证码、支付、提交或删除时请本人在侧边栏地球按钮靠近顶部点接管。paused 或 manual 时停下，交还后重新 snapshot。结果未核实就不报成功。'
 ].join('\n');
@@ -771,6 +771,7 @@ export class BrowserSiteMemory {
   }
 
   record(owner, step) {
+    if (step && virtualInput(step.action,step)){this.trail(owner).overflow=true;return;}
     if (!RECORDED_ACTIONS.has(step?.action)) return;
     const trail = this.trail(owner);
     if (!trail.key || trail.steps.length >= MAX_RECIPE_STEPS) { trail.overflow = !!trail.key; return; }
@@ -949,7 +950,44 @@ export class BrowserSiteMemory {
 }
 
 const holdSchema = {type:'integer',minimum:0,maximum:5000,description:'仅 drag：在起点按住左键等待的毫秒数，默认 0。durationMs 单独控制随后移动的时间。'};
+const virtualFields={
+  holdMs:holdSchema,
+  via:{type:'array',minItems:1,maxItems:32,items:{type:'object',additionalProperties:false,required:['x','y'],
+    properties:{x:{type:'number'},y:{type:'number'},ms:{type:'integer',minimum:40,maximum:1500},pause:{type:'integer',minimum:0,maximum:3000}}}},
+  modifiers:{type:'array',maxItems:3,items:{type:'string',enum:['Ctrl','Shift','Alt']}},
+  dragText:{type:'string',minLength:1,maxLength:1024}
+};
+function virtualInput(action,p){
+  return p.via!==undefined||p.modifiers!==undefined||p.dragText!==undefined||
+    (p.input==='native'&&['type','press','scroll'].includes(action));
+}
+function validateVirtual(action,p){
+  if(!virtualInput(action,p))return;
+  requireDuet();
+  const fail=()=>{throw Error('独立输入参数无效，请检查路径、按键与目标。');};
+  if(!['click','drag','type','press','scroll'].includes(action))fail();
+  const mods=p.modifiers??[];
+  if(!Array.isArray(mods)||new Set(mods).size!==mods.length||mods.some(k=>!['Ctrl','Shift','Alt'].includes(k)))fail();
+  if(action==='type'&&(p.submit||p.draftWrite||mods.length||!p.text||p.text.length>8192))fail();
+  if(action==='press'&&/^[abiuyz]$/.test(p.key)&&!mods.includes('Ctrl'))fail();
+  if(action==='scroll'&&(![p.dx??0,p.dy??0].every(n=>Number.isFinite(n)&&Math.abs(n)<=10000)||
+    !(p.selector||p.ref||p.name||[p.x,p.y].every(n=>Number.isFinite(n)&&n>=0))))fail();
+  if(p.dragText!==undefined&&(action!=='drag'||typeof p.dragText!=='string'||!p.dragText.length||p.dragText.length>1024))fail();
+  if(p.via!==undefined){
+    if(action!=='drag'||!Array.isArray(p.via)||!p.via.length||p.via.length>32)fail();
+    let total=(p.holdMs??0)+(p.durationMs??320);
+    for(const pt of p.via){
+      if(!pt||Object.keys(pt).some(k=>!['x','y','ms','pause'].includes(k))||
+         ![pt.x,pt.y].every(n=>Number.isFinite(n)&&n>=0))fail();
+      const ms=pt.ms??200,pause=pt.pause??0;
+      if(!Number.isInteger(ms)||ms<40||ms>1500||!Number.isInteger(pause)||pause<0||pause>3000)fail();
+      total+=ms+pause;
+    }
+    if(total>12000)fail();
+  }
+}
 function validateHold(action, params) {
+  validateVirtual(action,params);
   if (params.holdMs!==undefined || params.draftWrite!==undefined) requireDuet();
   if (params.hold_ms!==undefined || (params.holdMs!==undefined && (action!=='drag' ||
       !Number.isInteger(params.holdMs) || params.holdMs<0 || params.holdMs>holdSchema.maximum)))
@@ -1001,7 +1039,7 @@ function validateNativeAction(action, params) {
     if (params.durationMs!==undefined&&(!Number.isInteger(params.durationMs)||params.durationMs<100||params.durationMs>1500)) throw new Error('拖拽时间范围为 100 到 1500 毫秒。');
   }
   if(action==='set_slider'){target();if(!Number.isFinite(params.sliderValue))throw new Error('set_slider需要有限的sliderValue目标数值。');}
-  if (action === 'press' && !['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(params.key)) {
+  if (action === 'press' && !(virtualInput(action,params)&&/^(Home|End|[abiuyz])$/.test(params.key)) && !['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(params.key)) {
     throw new Error('按键只支持回车、退出、制表和方向键，请填写 Enter、Escape、Tab 或 ArrowUp/Down/Left/Right。');
   }
   if (action === 'scroll' && !Number.isFinite(params.dy) && !Number.isFinite(params.dx) && !params.ref && !params.selector) throw new Error('滚动需要 dx/dy、ref 或 selector。');
@@ -1039,10 +1077,10 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
         ...(!desk ? {dialog: {type: 'string', enum: ['accept', 'dismiss']}, promptText: {type: 'string'}} : {}),
         toRef: {type:'string'},toSelector: {type:'string'},toX: {type:'number'},toY: {type:'number'},
         toName:{type:'string'},toRole:{type:'string'},toExact:{type:'boolean'},
-        ...(pcDuetEnabled()?{holdMs:holdSchema}:{}), durationMs: {type:'integer',minimum:100,maximum:1500},input: {type:'string',enum:['auto','native']},
+        ...(pcDuetEnabled()?virtualFields:{}), durationMs: {type:'integer',minimum:100,maximum:1500},input: {type:'string',enum:['auto','native']},
         sliderValue:{type:'number'},
         button: {type:'string',enum:['left','right']},clickCount: {type:'integer',minimum:1,maximum:3},dx:{type:'number'},
-        key: {type: 'string', enum: ['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']},
+        key: {type: 'string', enum: ['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',...(pcDuetEnabled()?['Home','End','a','b','i','u','z','y']:[])]},
         dy: {type: 'number'}, ms: {type: 'integer', minimum: 0, maximum: 15_000}, js: {type: 'string'},
         path: {type: 'string'}, dir: {type: 'string'}, command: {type: 'string'}, cwd: {type: 'string'},
         port: {type: 'integer', minimum: 1, maximum: 65535}, pid: {type: 'integer', minimum: 1},
@@ -1062,10 +1100,10 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
         targetTimeoutMs: {type: 'integer', minimum: 0, maximum: 5000},
         steps: {type: 'array', minItems: 1, maxItems: 12, items: {type: 'object', additionalProperties: false,
           properties: {action:{type:'string',enum:[...BATCH_ACTIONS]},ref:{type:'string'},selector:{type:'string'},name:{type:'string'},role:{type:'string'},exact:{type:'boolean'},
-            x:{type:'number'},y:{type:'number'},toRef:{type:'string'},toSelector:{type:'string'},toX:{type:'number'},toY:{type:'number'},...(pcDuetEnabled()?{holdMs:holdSchema}:{}),durationMs:{type:'integer',minimum:100,maximum:1500},input:{type:'string',enum:['auto','native']},button:{type:'string',enum:['left','right']},clickCount:{type:'integer',minimum:1,maximum:3},dx:{type:'number'},
+            x:{type:'number'},y:{type:'number'},toRef:{type:'string'},toSelector:{type:'string'},toX:{type:'number'},toY:{type:'number'},...(pcDuetEnabled()?virtualFields:{}),durationMs:{type:'integer',minimum:100,maximum:1500},input:{type:'string',enum:['auto','native']},button:{type:'string',enum:['left','right']},clickCount:{type:'integer',minimum:1,maximum:3},dx:{type:'number'},
             sliderValue:{type:'number'},
             toName:{type:'string'},toRole:{type:'string'},toExact:{type:'boolean'},
-            text:{type:'string'},value:{type:'string'},submit:{type:'boolean'},key:{type:'string',enum:['Enter','Escape','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']},dy:{type:'number'},waitFor:{type:'string',enum:['visible','hidden','attached','detached','enabled']},ms:{type:'integer',minimum:0,maximum:15000},targetTimeoutMs:{type:'integer',minimum:0,maximum:5000}},required:['action']}},
+            text:{type:'string'},value:{type:'string'},submit:{type:'boolean'},key:{type:'string',enum:['Enter','Escape','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',...(pcDuetEnabled()?['Home','End','a','b','i','u','z','y']:[])]},dy:{type:'number'},waitFor:{type:'string',enum:['visible','hidden','attached','detached','enabled']},ms:{type:'integer',minimum:0,maximum:15000},targetTimeoutMs:{type:'integer',minimum:0,maximum:5000}},required:['action']}},
       }, required: ['action'],
     },
     prepareBeforeToolCallParams(params, meta = {}) {
@@ -1088,7 +1126,11 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
       let owner = ownerKey;
       let tabId = params.tabId;
       const request = async (action, fields, options) => {
-        const {deskOwner:_owner, deskMode:_mode, deskGuard:_guard, ...safe} = fields;
+        const {deskOwner:_owner, deskMode:_mode, deskGuard:_guard, independentInput:_virtual, ...safe} = fields;
+        if(virtualInput(action,safe)){
+          if(!route||!servers.systemBrowser)throw Error('独立输入需要 Windows 内置后台网页。');
+          safe.independentInput=true;
+        }
         if (!route) return servers.request(action, servers.backgroundOnly ? {...safe,focus:false} : safe, options);
         const reply = await servers.request(action, {...safe, ...route, tabId, focus:false,
           engine: ['open','tab'].includes(action) ? params.engine : undefined}, options);
@@ -1123,6 +1165,7 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
         for (const step of steps) {
           if (!step || !BATCH_ACTIONS.has(step.action)) throw new Error('batch只支持同页click/type/select/press/scroll/wait/move/hover/drag/set_slider。');
           validateNativeAction(step.action, step);
+          if(virtualInput(step.action,step)&&(!route||!servers.systemBrowser))throw Error('独立输入需要 Windows 内置后台网页。');
         }
         if (url !== undefined && !(typeof url === 'string' && url.trim())) throw new Error('打开网页需要 url。');
         const completed = [], deadline = AbortSignal.timeout(Math.min(30000, Math.max(1, params.timeout_ms || (url ? 25000 : 15000))));
