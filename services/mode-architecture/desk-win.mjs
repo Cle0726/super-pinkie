@@ -86,7 +86,7 @@ function Find-Els($w, [string]$name, [string]$type) {
 }
 function Run-Step($s) {
   switch ($s.op) {
-    'windows' { return @{ windows = @(Get-Wins | ForEach-Object { @{ title = $_.title; app = $_.app } }) } }
+    'windows' { return @{ windows = @(Get-Wins | ForEach-Object { @{ title = $_.title; app = $_.app; pid = $_.pid; window_id = $_.handle.ToInt64() } }) } }
     { $_ -in @('ui_click','ui_set','open_app','open','close_app','focus','window_set','keys','type','click','clipboard_set','clipboard_get') } {
       throw 'BACKGROUND_UNAVAILABLE: foreground and global input disabled'
     }

@@ -53,6 +53,7 @@ const WINDOWS_GUIDE = [
   '操作这台 Windows 电脑上已经打开、支持后台动作的软件：查看、点按、打字、滚动、拖动。不抢用户的鼠标和焦点。',
   '除已授权的 window_path 外，'+PARALLEL_NOTICE,
   '只在能力不确定时用 control_profile 检查驱动、提示层和内置浏览器配置，不读屏、不唤醒软件。',
+  '传文件给联系人、填写打开窗口用 computer_flow 的 send_files、choose_files。网页附件用 app_browser upload。',
   '网页任务走 app_browser；常规桌面写入必须给 pid、window_id，delivery_mode 只能是 background。',
   '1. 已知完整窗口标题时直接 get_window_state {window_title:"完整标题"}，自动定位唯一窗口并返回 pid、window_id 和控件，默认不带图；找不到或重名再用 list_windows。',
   '2. get_window_state {pid, window_id, query?} 看控件和截图。每个控件一行，编号是 "<snapshot_id>:<行号>"，填到 element_token。再看同一个窗口加 since:"latest"，只回变化。',

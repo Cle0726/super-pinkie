@@ -53,7 +53,7 @@ def plugin_imports():
 def source_problems():
     problems = []
     listed = setup_copy_list()
-    for module in ("file-transfer.mjs",):
+    for module in ("file-transfer.mjs", "file-dialog.ps1", "FileDialog.cs", "desktop-files.mjs",):
         if module not in listed:
             problems.append(f"missing transfer module: {module}")
     if not (ROOT / "app/inapp_browser_upload.py").is_file():

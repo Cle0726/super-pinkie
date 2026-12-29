@@ -87,7 +87,10 @@ def main():
         try:
             manager.start()
             site = "http://127.0.0.1:" + str(server.server_port)
-            subprocess.run(["node", "tools/file-upload/engines.mjs", site, tmp], timeout=300, check=True)
+            engines = subprocess.run(["node", "tools/file-upload/engines.mjs", site, tmp], timeout=300)
+            from desktop import desktop
+            desktop(site,Path(tmp).resolve(),received)
+            engines.check_returncode()
         finally:
             manager.shutdown()
             server.shutdown()

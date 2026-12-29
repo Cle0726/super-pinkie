@@ -1,3 +1,4 @@
+import {desktopFiles,desktopGuide,desktopFields,fileOps} from './desktop-files.mjs';
 import {pcDuetEnabled, requireDuet} from './pc-duet.mjs';
 // computer_flow：操控电脑上的软件（Mac 和 Windows 的 App / exe 都行），不用每次现写脚本。
 //
@@ -367,10 +368,11 @@ function validateTemplate(owner,steps) {
 export function createDeskTool(ctx, {store = new FlowStore(), platform = process.platform, runner} = {}) {
   const mac = platform === 'darwin';
   const owner=ctx?.sessionKey || ctx || store;
+  let transferContext=ctx;
   return {
     name: 'computer_flow', label: '操控软件',
-    description: !mac && !pcDuetEnabled() ?
-      'Windows computer_flow 仅可只读查看 windows、ui、wait_window、wait、screenshot。已存流程仅可运行只读步骤。写入请使用已核对窗口的 computer。' : !mac ? [
+    description: (mac?'':desktopGuide) + (!mac && !pcDuetEnabled() ?
+      'Windows computer_flow 的常规步骤仅可只读查看 windows、ui、wait_window、wait、screenshot。已存流程仅可运行只读步骤。写入请使用已核对窗口的 computer。' : !mac ? [
       'Windows computer_flow：后台读取或按控件名批量操作，不用编写脚本。'+PARALLEL_NOTICE,
       '网页只用 app_browser。do=run，steps 每步 op 为 windows（列窗口）、ui {window,filter?}（查看真实控件和支持的动作）、ui_set {window,name,value,previous?}（已有内容只有在已确认 previous 与当前值一致时才替换）、ui_click {window,name}、wait_window {window,timeout?}、wait {ms}、screenshot（全屏）。',
       '窗口用唯一完整标题，控件用准确名称或 id，重名需核对 type 或 index。需要窗口截图或窗口按键时优先 computer；没打开的软件请用户先打开。',
@@ -388,20 +390,36 @@ export function createDeskTool(ctx, {store = new FlowStore(), platform = process
       '怎么又快又准：先 windows / ui 看清真实的窗口名和控件名（一轮），然后把整件事的步骤一次发完（一轮），最后看结果或截图确认（一轮）。按名字点控件，不猜坐标。软件刚打开要等窗口：open_app 后面跟一步 wait_window。',
       '用法二，存成流程：一串步骤跑通之后，do="save_flow"（name、steps、note）存到这台电脑上；会变的内容写成 {{变量}}（如 {{联系人}}、{{内容}}）。下次同样的事 do="run_flow"（name、vars）一步重放。do="flows" 看这台电脑上已经存了哪些，动手前先看一眼有没有现成的。do="delete_flow" 删掉坏了的。流程重放失败（软件更新了、按钮改名了）时，用 ui 看一下现在的名字，改好步骤再 save_flow 覆盖。',
       '发送消息、提交、付款、删除这类对外或不可恢复的最后一步，先问用户；密码和验证码让用户自己输。',
-    ].join('\n'),
+    ].join('\n')),
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
-        do: {type: 'string', enum: ['run', 'flows', 'save_flow', 'run_flow', 'delete_flow'], description: '默认 run'},
+        ...(mac?{}:desktopFields),
+        do: {type: 'string', enum: [...(mac?[]:fileOps),'run', 'flows', 'save_flow', 'run_flow', 'delete_flow'], description: '默认 run'},
         steps: {type: 'array', maxItems: MAX_STEPS, items: {type: 'object', additionalProperties: true, properties: {op: {type: 'string', enum: mac ? DESK_OPS : pcDuetEnabled() ? WINDOWS_FLOW_OPS : WINDOWS_FLOW_OPS.filter(op=>!['ui_click','ui_set'].includes(op))}}, required: ['op']}, description: 'run 和 save_flow 用：按顺序做的动作'},
         name: {type: 'string', description: 'save_flow / run_flow / delete_flow 用：流程的名字'},
         vars: {type: 'object', additionalProperties: true, description: 'run_flow 用：流程里 {{变量}} 的值'},
         note: {type: 'string', description: 'save_flow 用：一句话说明这个流程做什么、什么时候用'},
       },
     },
+    prepareBeforeToolCallParams(params,meta={}){
+      const trusted=meta.hookContext||meta;
+      transferContext={...ctx,sessionKey:trusted.sessionKey||ctx?.sessionKey,sessionId:trusted.sessionId||ctx?.sessionId,
+        runId:trusted.runId||ctx?.runId};
+      return params;
+    },
     async execute(toolCallId, params = {}, signal) {
       try {
         const action = params.do || 'run';
+        if(!mac&&fileOps.includes(action)){
+          const controller=new AbortController();
+          const cancel=()=>controller.abort();
+          running.add(cancel);
+          try{
+            const outcome=await desktopFiles(transferContext,params,signal?AbortSignal.any([controller.signal,signal]):controller.signal);
+            return reply(JSON.stringify(outcome),outcome);
+          } finally {running.delete(cancel);}
+        }
         if (action === 'flows') {
           const flows = store.list({platform});
           if (!flows.length) return reply('这台电脑上还没有存过流程。一串步骤跑通之后用 save_flow 存下来，下次就能一步重放。', {flows: []});

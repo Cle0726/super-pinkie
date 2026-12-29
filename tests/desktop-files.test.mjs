@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {transfers,rememberTransfer} from '../services/mode-architecture/file-transfer.mjs';
+import {desktopFiles} from '../services/mode-architecture/desktop-files.mjs';
+import {createDeskTool} from '../services/mode-architecture/desk.mjs';
+
+function setup(t){
+  const dir=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'desktop-file-')));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const file=path.join(dir,'合同 01.txt');
+  fs.writeFileSync(file,'private content');
+  const tasks=new Map();
+  let record;
+  const say=text=>{
+    record={transferText:text,transferHome:dir,userOrigin:true,paths:new Set(),sessionKey:'test',sessionId:'a'};
+    rememberTransfer(tasks,record,dir);
+  };
+  say('把 '+file+' 发给赵小明');
+  transfers.bind({record:()=>({record})},null,{full:true});
+  const p={do:'send_files',window_id:52,window_title:'聊天软件',pid:33,recipient:'赵小明',files:[file]};
+  return {say,p};
+}
+test('Windows 文件操作默认开放，不能以缺失或错误窗口身份填文件',async t=>{
+  const {p}=setup(t);
+  const tool=createDeskTool({}, {platform:'win32',store:{}});
+  const ops=tool.parameters.properties.do.enum;
+  assert.ok(ops.includes('send_files')&&ops.includes('choose_files'));
+  let count=0;
+  await assert.rejects(desktopFiles({},{...p,do:'choose_files'},null,()=>count++),/准确编号/);
+  assert.equal(count,0);
+  await assert.rejects(desktopFiles({},p,null,async q=>{assert.equal(q.operation,'probe');throw Error('会话不符');}),/不符/);
+  await assert.rejects(desktopFiles({},{...p,recipient:'王同学'},null,()=>count++),/收件人/);
+  assert.equal(count,0);
+});
+for(const result of ['sent','uncertain'])test(result+' 跨轮不重发，回执无路径和内容',async t=>{
+  const {p,say}=setup(t);
+  let count=0;
+  const run=async q=>{
+    if(q.operation==='probe')return 'verified';
+    count++;
+    assert.equal(q.clipboard,false);assert.equal(q.hashes[0].length,64);
+    if(result!=='sent')throw Error('未确认发送');
+    return result;
+  };
+  const first=desktopFiles({},p,undefined,run);
+  if(result==='sent')assert.doesNotMatch(JSON.stringify(await first),/desktop-file-|private content/);
+  else await assert.rejects(first,/未确认/);
+  say('好了，你继续');
+  await assert.rejects(desktopFiles({},p,undefined,run),/禁止重发/);
+  assert.equal(count,1);
+});

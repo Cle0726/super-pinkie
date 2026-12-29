@@ -221,6 +221,7 @@ async function resolveLocal(record,input,task,ctx,signal){
 }
 
 export const transfers = {
+  userNamed(record,name){return (record.transferTask?.inputs||[safeText(record.transferText)]).some(s=>s.includes(name));},
   bind(delivery,manager,trust) {Object.assign(this,{delivery,manager,trust});},
   source(ctx) {
     const rec=this.delivery?.record({},ctx)?.record;
