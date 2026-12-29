@@ -38,8 +38,9 @@ async function answer({said, called, messages}) {
   if (draft) return {text: draft[1]};
   // 一口气开十几个，看名单很长时的样子。
   if (said.includes('many rooms')) return called < 18 ? {tool: 'phone_room', args: {action: 'open', title: `事项 ${called + 1}`, about: '占位'}} : {text: '开了一批。'};
+  if (said.includes('long room')) return called ? {text: `开好了：\n\n${linkOf()}\n\n这件事在里面单独聊。`} : {tool: 'phone_room', args: {action: 'open', title: '关于下学期交换项目的申请材料和时间安排整理', about: '把交换项目的材料清单和截止日期列出来，缺什么提醒我。'}};
   const newRoom = said.includes('new room') ? '港赛' : said.includes('homework room') ? '作业' : '';
-  if (newRoom) return called ? {text: `开好了：\n\n${linkOf()}\n\n这件事在里面单独聊。`} : {tool: 'phone_room', args: {action: 'open', title: newRoom, about: `${newRoom}的事`}};
+  if (newRoom) return called ? {text: `开好了：\n\n${linkOf()}\n\n这件事在里面单独聊。`} : {tool: 'phone_room', args: {action: 'open', title: newRoom, about: newRoom === '港赛' ? '把港赛的评分表、往届一等奖作品和答辩时间理清楚，周五前给出分工。' : `${newRoom}的事`}};
   if (said.includes('room progress')) {
     if (!called) return {tool: 'phone_room', args: {action: 'list'}};
     const rooms = JSON.parse(flat(messages.at(-1).content)).rooms;
