@@ -17,6 +17,10 @@ FILE_SUFFIXES = frozenset({
 ALLOWED_CONFIG = (
     {"path": "/session", "change": "added"},
     {"path": "/session/reset/mode", "change": "added"},
+    # v2.5.60: setup.py raises session.maintenance retention so 30-day pruning never deletes chats (#1369),
+    # and updates agents.list (update_plan deny rule #1356 and disabled-by-default phone agent #1330).
+    {"path": "/session/maintenance", "change": "added"},
+    {"path": "/agents/list", "change": "modified"},
 )
 
 
