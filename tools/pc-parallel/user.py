@@ -18,8 +18,8 @@ from PIL import ImageGrab
 
 u = c.windll.user32
 u.SetProcessDPIAware()
-proof = Path("proof")
-proof.mkdir(exist_ok=True)
+proof = Path("proof") / os.getenv("IO_SUITE", "")
+proof.mkdir(parents=True, exist_ok=True)
 
 
 def windows():
@@ -31,7 +31,9 @@ def windows():
 def launch(command, name):
     old = set(windows())
     p = subprocess.Popen(command)
-    for _ in range(100):
+    for attempt in range(100):
+        if name == "Notepad" and attempt in (20, 50) and p.poll() is not None:
+            p = subprocess.Popen(command)
         time.sleep(.12)
         for h in windows():
             if h not in old and (gui.GetClassName(h) == name or gui.GetWindowText(h) == name):

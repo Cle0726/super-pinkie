@@ -221,6 +221,24 @@ public sealed class PathDrag {
         var rect=el.Current.BoundingRectangle;
         Require(el.Current.IsEnabled && !el.Current.IsPassword && rect.Contains(start.X,start.Y),"control_changed");
         Guard(false);
+        // The WinForms RangeValue provider can activate its parent even
+        // when covered. Use its HWND for delivery and verify only the thumb.
+        if(pattern=="range" || pattern=="message"){
+            IntPtr h=Child(path[0]);
+            Require(Owned(h),"control_changed");
+            string cls=ClassOf(h);
+            if(cls=="msctls_trackbar32" || cls.StartsWith("WindowsForms10.msctls_trackbar32.",StringComparison.Ordinal)){
+                Require(String.IsNullOrEmpty(automationId) || el.Current.NativeWindowHandle==h.ToInt32(),"control_changed");
+                Require(value==Math.Truncate(value) && value>=unchecked((int)Message(h,0x401,0,0)) &&
+                        value<=unchecked((int)Message(h,0x402,0,0)),"range");
+                route="TBM_SETPOS"; Guard(false); sent=true;
+                Message(h,0x405,1,(int)value);
+                Wait(80,false);
+                reading=unchecked((int)Message(h,0x400,0,0)); confirmed=reading==value;
+                return true;
+            }
+            Require(pattern!="message","background_unsupported");
+        }
         if(pattern=="range" && el.TryGetCurrentPattern(RangeValuePattern.Pattern,out provider)){
             var range=(RangeValuePattern)provider;
             Require(!range.Current.IsReadOnly && value>=range.Current.Minimum && value<=range.Current.Maximum,"range");
@@ -231,14 +249,6 @@ public sealed class PathDrag {
             var scroll=(ScrollPattern)provider;
             route="Scroll"; Guard(false); sent=true; scroll.SetScrollPercent(-1,value); Wait(80,false);
             reading=scroll.Current.VerticalScrollPercent; confirmed=Math.Abs(reading-value)<.1; return true;
-        }
-        if(pattern=="message" && el.Current.ClassName=="msctls_trackbar32"){
-            var handle=new IntPtr(el.Current.NativeWindowHandle); IntPtr pos;
-            Require(handle!=IntPtr.Zero && GetAncestor(handle,2)==source.Handle,"control_changed");
-            route="TBM_SETPOS"; Guard(false); sent=true;
-            Require(SendMessageTimeout(handle,0x405,new IntPtr(1),new IntPtr((int)value),2,300,out pos)!=IntPtr.Zero &&
-                SendMessageTimeout(handle,0x400,IntPtr.Zero,IntPtr.Zero,2,300,out pos)!=IntPtr.Zero,"message_timeout");
-            reading=pos.ToInt32(); confirmed=reading==value; return true;
         }
         if(el.TryGetCurrentPattern(TransformPattern.Pattern,out provider)){
             var transform=(TransformPattern)provider;

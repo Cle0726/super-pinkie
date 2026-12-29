@@ -83,6 +83,8 @@ def one(i, rows):
         should_send = name=="no-scroll"
         good = r.get("ok") if not blocked else (not r.get("ok") and r.get("sent") is should_send
                                                 and r.get("reason")=="background_unsupported")
+        if name=="slider":
+            good = good and r.get("route")=="TBM_SETPOS"
         error = max(abs(x-y) for x,y in zip(actual,wanted)) if isinstance(actual,(list,tuple)) else int(actual!=wanted)
         ok = bool(good and not error and covered)
         row = dict(name=name, ok=ok, covered=covered, request=args, ms=round(1000*(time.monotonic()-started)),

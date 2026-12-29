@@ -1,4 +1,4 @@
-﻿import {createServer} from 'node:http';
+import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {copyFileSync,readFileSync} from 'node:fs';
 import {createInterface} from 'node:readline';
@@ -23,7 +23,7 @@ async function run(i){
   if(!open.tabId||open.engine!==engine||!open.background)throw Error('expected background '+engine);
   tabId=open.tabId;
   const rows=[];
-  const shot=async name=>copyFileSync((await act({action:'screenshot',fullPage:true})).path,'proof/'+i+'-'+name+'.png');
+  const shot=async name=>copyFileSync((await act({action:'screenshot',fullPage:true})).path,'proof/'+(process.env.IO_SUITE?engine+'/':'')+i+'-'+name+'.png');
   await shot('before');
   for(const [name,wanted,p] of [
     ['sort','BA',{action:'drag',selector:'#a',toSelector:'#b',dragText:'A',durationMs:200}],

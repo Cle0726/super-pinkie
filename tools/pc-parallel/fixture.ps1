@@ -22,7 +22,10 @@ public class DrawingPad:PictureBox {
         }
         if(m.Msg==512 && (m.WParam.ToInt32()&1)!=0){
             using(var g=Graphics.FromImage(Image))
-            using(var pen=new Pen(Color.Navy,7))g.DrawLine(pen,last,p);
+            using(var pen=new Pen(Color.Navy,7)){
+                pen.StartCap=pen.EndCap=System.Drawing.Drawing2D.LineCap.Round;
+                g.DrawLine(pen,last,p);
+            }
             last=p;Refresh();return;
         }
         if(m.Msg==522){
