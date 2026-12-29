@@ -22,7 +22,7 @@ test('common settings page follows in-app navigation without waiting for the tim
   const tabs = [0, 1].map((index) => ({childNodes: [], getAttribute: () => String(selected === index)}));
   const toggle = {querySelectorAll: () => tabs};
   const document = {
-    readyState: 'complete', addEventListener() {}, querySelectorAll: () => [],
+    readyState: 'complete', documentElement: {}, addEventListener() {}, querySelectorAll: () => [],
     querySelector: (selector) => (selector === '.config-view-toggle' && onSettingsPage ? toggle : null),
     body: {
       setAttribute(name, value) { attributes.set(name, value); writes += 1; },
@@ -31,15 +31,15 @@ test('common settings page follows in-app navigation without waiting for the tim
   };
   const window = {
     location: {pathname: '/chat', search: ''}, addEventListener() {},
-    Pinkie: {domWatch: {poll() {}, watch(selector, handler) { watched = {selector, handler}; }}},
+    Pinkie: {domWatch: {poll() {}, createObserver: (handler) => ({watch(target, options) { watched = {target, options, handler}; }})}},
   };
   const source = fs.readFileSync(path.join(__dirname, '..', 'ui/injections/laolao-settings-user.js'), 'utf8')
     .replace('buildPage();', 'Object.assign(state, labels);');
   vm.runInNewContext(source, {window, document, labels}, {filename: 'laolao-settings-user.js'});
 
   assert.ok(watched, '要登记页面结构监视');
-  assert.ok(watched.selector.includes('.config-view-toggle'), '进设置时要能触发');
-  assert.ok(watched.selector.includes('#laolao-user-settings:not([hidden])'), '离开设置时要能触发');
+  // 只看节点增删：动画每帧改的 style / 文字不该叫醒它。
+  assert.deepEqual(JSON.parse(JSON.stringify(watched.options)), {childList: true});
   const step = (expectedHidden, what) => {
     watched.handler();
     assert.equal(rootHidden, expectedHidden, what);
@@ -50,6 +50,12 @@ test('common settings page follows in-app navigation without waiting for the tim
     watched.handler();
     assert.equal(writes, before, what + '：视图没变就不动');
   };
+
+  // 不在设置页时，页面怎么变都不查页面、不写页面。
+  const query = document.querySelector;
+  document.querySelector = () => { throw new Error('不在设置页不该查页面'); };
+  watched.handler();
+  document.querySelector = query;
 
   window.location.pathname = '/settings/general';
   onSettingsPage = true;
