@@ -296,9 +296,18 @@ def parse_git_progress(text):
     return {'stage': 'download', 'downloaded': received, 'total': None, 'bytesPerSecond': speed, 'etaSeconds': None}
 
 
+def transfer_environment():
+    env = {**os.environ, 'GIT_TERMINAL_PROMPT': '0'}
+    if ROUTE == 'official' and guard_release_build():
+        # Let the existing background controller try its alternate route on a stall.
+        env.setdefault('GIT_HTTP_LOW_SPEED_LIMIT', '10240')
+        env.setdefault('GIT_HTTP_LOW_SPEED_TIME', '60')
+    return env
+
+
 def run_progress(command):
     process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                               env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'})
+                               env=transfer_environment())
     buffer = bytearray()
     selector = selectors.DefaultSelector()
     selector.register(process.stderr, selectors.EVENT_READ)
@@ -404,8 +413,8 @@ def prepare():
             else:
                 branch, old = ('release' if tag else 'main'), ''
                 staging = Path(tempfile.mkdtemp(prefix='pinkie-repository-', dir=UPDATES))
-                # 国内线路只拉最新一版（--depth 1）：完整历史经加速代理太大，容易半路被掐断；以后的 fetch 照常快进。
-                shallow = ['--depth', '1'] if GIT_ROUTE else []
+                # 首次按正式版标签克隆时，两条线路都只拉这一版。已有仓库仍按原规则快进。
+                shallow = ['--depth', '1'] if GIT_ROUTE or (tag and guard_release_build()) else []
                 run_progress(['git'] + GIT_ROUTE + ['clone','--progress',*shallow,'--branch',tag or branch,'--single-branch',DEFAULT_REMOTE,str(staging)])
                 if tag:
                     # 按 tag 克隆是游离的 HEAD；建一个本地 release 分支，下次更新照常快进。
