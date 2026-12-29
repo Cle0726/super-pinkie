@@ -130,7 +130,6 @@ jobs:
           (cd dist && sha256sum "$winzip" > "$winzip.sha256" && sha256sum "$winexe" > "$winexe.sha256")
       - name: Describe every release file in latest.json
         run: |
-          git archive --format=zip --output="dist/super-pinkie-full-${GITHUB_REF_NAME#v}.zip" HEAD
           python3 tools/release/release_notes.py body "$GITHUB_REF_NAME" > release-body.md
           # 发布签名：tag 指向的提交（tag 推送时 GITHUB_SHA 就是它；再核对一遍 tag 本身）。
           commit="$(git rev-parse HEAD)"

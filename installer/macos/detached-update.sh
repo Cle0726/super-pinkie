@@ -29,6 +29,16 @@ progress_status() {
   printf '{"step":%s,"total":5,"text":"%s","state":"%s"}\n' "$1" "$2" "${3:-running}" > "$file" 2>/dev/null || true
 }
 
+# While the App is being swapped the old copy sits next to it under this name.
+PREVIOUS_APP=""
+restore_previous_app() {
+  if [[ -n "$PREVIOUS_APP" && -d "$PREVIOUS_APP" ]]; then
+    rm -rf "$APP_PATH"
+    mv "$PREVIOUS_APP" "$APP_PATH" || return 1
+  fi
+  PREVIOUS_APP=""
+}
+
 reopen_app() {
   if [[ -d "$APP_PATH" ]]; then
     /usr/bin/open "$APP_PATH" >/dev/null 2>&1 || true
@@ -146,7 +156,7 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   exit 0
 fi
 trap cleanup EXIT
-trap 'notify "更新已中断，正在打开现有版本"; reopen_app; exit 1' HUP INT TERM
+trap 'restore_previous_app || true; notify "更新已中断，正在打开现有版本"; reopen_app; exit 1' HUP INT TERM
 
 echo "$(date '+%F %T') detached update started; old pid=$CURRENT_PID app=$APP_PATH"
 
@@ -174,9 +184,78 @@ if [[ "$APP_PATH" == "$ORIGINAL_APP_PATH" ]] && ! stop_exact_clekk_gateway; then
   exit 1
 fi
 
+# The plain menu entry on a release build uses the same signed package as the
+# dialog: stage it here, then continue as a prepared update.
+release_root="$ORIGINAL_APP_PATH/Contents/Resources/SuperPinkie"
+if [[ "${3:-}" != "--prepared" ]] && grep -Eq '"guard": *true' "$release_root/build-info.json" 2>/dev/null; then
+  worker="$release_root/installer/macos/stage-git-update.py"
+  progress_status 2 "正在下载新版本" || true
+  if ! "${PINKIE_PYTHON_BIN:-/usr/bin/python3}" "$worker" prepare; then
+    echo "package staging failed"
+    notify "更新没有下载完成，旧版没有被改动"
+    progress_status 2 "这次没有装上" failed || true
+    reopen_app
+    exit 1
+  fi
+  if [[ ! -f "$STATE_ROOT/updates/prepared-git.json" ]]; then
+    echo "already on the latest release"
+    notify "已经是最新版"
+    progress_status 5 "已经是最新版" done || true
+    reopen_app
+    exit 0
+  fi
+  set -- "$CURRENT_PID" "$ORIGINAL_APP_PATH" --prepared "$worker"
+fi
+
 # New dialog: the source was fetched while the App was still open. The worker
 # rechecks the exact repo, branch, old HEAD and staged commit before advancing
 # anything, so a checkout edited during the download cannot be overwritten.
+# A release build is replaced as a whole. The new copy is moved next to the old
+# one and checked there first, so the swap itself is two renames.
+install_package() {
+  local staged="$1" incoming
+  incoming="$(dirname "$APP_PATH")/.pinkie-incoming-$$.app"
+  if ! mv "$staged" "$incoming" || ! /usr/bin/codesign --verify --deep --strict "$incoming"; then
+    rm -rf "$incoming"
+    return 1
+  fi
+  if [[ -d "$APP_PATH" ]]; then
+    PREVIOUS_APP="$(dirname "$APP_PATH")/.pinkie-previous-$$.app"
+    if ! mv "$APP_PATH" "$PREVIOUS_APP"; then
+      PREVIOUS_APP=""
+      rm -rf "$incoming"
+      return 1
+    fi
+  fi
+  if ! mv "$incoming" "$APP_PATH" || ! /usr/bin/codesign --verify --deep --strict "$APP_PATH"; then
+    rm -rf "$incoming" "$APP_PATH"
+    return 1
+  fi
+  retire_checkout_jobs
+  rm -rf "$PREVIOUS_APP"
+  PREVIOUS_APP=""
+  case "$(dirname "$staged")" in
+    "$STATE_ROOT"/updates/pinkie-package-*) rm -rf "$(dirname "$staged")" ;;
+  esac
+}
+
+# Earlier source-based updates registered login jobs that run scripts from the
+# old checkout. The first would paint the old UI over this App, the second would
+# keep an old voice server on its port. The App ships both itself.
+retire_checkout_jobs() {
+  local label script plist backup
+  backup="$STATE_ROOT/backups/checkout-launchagents-$(date +%Y%m%d-%H%M%S)"
+  for label in com.super-pinkie.reapply com.super-pinkie.tts; do
+    script="installer/macos/apply-theme.sh"
+    [[ "$label" != *.tts ]] || script="services/tts/edge_tts_server.py"
+    plist="$HOME/Library/LaunchAgents/$label.plist"
+    if [[ -f "$plist" && ! -L "$plist" ]] && grep -Fq "$script" "$plist"; then
+      /bin/launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+      mkdir -p "$backup" && mv "$plist" "$backup/" || true
+    fi
+  done
+}
+
 if [[ "${3:-}" == "--prepared" ]]; then
   worker="${4:-}"
   python="${PINKIE_PYTHON_BIN:-/usr/bin/python3}"
@@ -185,6 +264,22 @@ if [[ "${3:-}" == "--prepared" ]]; then
     echo "prepared update validation failed"
     notify "暂存更新已变化，本次没有安装；请重新打开更新窗口"
     progress_status 4 "这次没有装上" failed || true
+    reopen_app
+    exit 1
+  fi
+  PACKAGE_PATH="$(printf '%s' "$prepared_result" | "$python" -c 'import json,sys; v=json.load(sys.stdin)["value"]; print(v["app"] if v.get("kind")=="package" else "")')"
+  if [[ -n "$PACKAGE_PATH" ]]; then
+    if install_package "$PACKAGE_PATH"; then
+      echo "$(date '+%F %T') package update completed"
+      notify "更新完成，正在重新打开"
+      progress_status 5 "正在打开新版本" done || true
+      reopen_app
+      exit 0
+    fi
+    echo "$(date '+%F %T') package swap failed; previous App kept"
+    restore_previous_app || true
+    notify "更新失败，已保留或恢复旧版"
+    progress_status 5 "这次没有装上" failed || true
     reopen_app
     exit 1
   fi
