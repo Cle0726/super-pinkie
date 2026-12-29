@@ -24,7 +24,7 @@ def prepare_stage(*, run, jobs, artifacts, repository, commit, run_id, version,
     for label in ("windows", "macos", "acceptance", "assets", "stage"):
         (work / label).mkdir()
     packages = [
-        ("windows-release", "windows", [names["windows_portable"], names["windows_onefile"]]),
+        ("windows-release", "windows", [names["windows_portable"], names["windows_onefile"], names["windows_setup"]]),
     ]
     if platforms == "all":
         packages.append(("macos-release", "macos", [names["macos"]]))
@@ -47,6 +47,7 @@ def prepare_stage(*, run, jobs, artifacts, repository, commit, run_id, version,
     originals = {
         "windows_portable": work / "windows" / names["windows_portable"],
         "windows_onefile": work / "windows" / names["windows_onefile"],
+        "windows_setup": work / "windows" / names["windows_setup"],
     }
     if platforms == "all":
         originals["macos"] = work / "macos" / names["macos"]

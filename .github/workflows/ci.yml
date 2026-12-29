@@ -134,6 +134,8 @@ jobs:
           echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
       - name: Verify self-contained bundle contract
         run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/self-contained-app.test.cjs tests/native-glass.test.cjs tests/macos-ci-contract.test.cjs
+      - name: Replace a signed App package with the real updater
+        run: python3 -m unittest tests/macos_package_update_test.py
       - name: Check native keyboard isolation, WebKit recovery and Chromium handoff
         timeout-minutes: 6
         run: |
