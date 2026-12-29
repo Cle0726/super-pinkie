@@ -11,6 +11,7 @@ import {fileURLToPath} from 'node:url';
 import {startWorker} from '../../services/mode-architecture/live-screen.mjs';
 import {createCuaComputerTool} from '../../services/mode-architecture/computer-tool.mjs';
 import {pcDuetEnabled} from '../../services/mode-architecture/pc-duet.mjs';
+import {agentHalo} from '../../services/mode-architecture/windows-halo.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS,'true'); assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
 assert.equal(process.env.PINKIE_PC_DUET,undefined,'must run with shipped defaults'); assert.equal(pcDuetEnabled(),true);
@@ -63,6 +64,10 @@ async function suite(app,target,read,spot,pad) {
 
 const which=process.argv[2]; let server, child;
 try {
+  // 网关启动时会预热提示边框；云端第一次编译要半分钟。
+  const began=Date.now(); agentHalo.warm({standby:true});
+  while(!agentHalo.ready&&Date.now()-began<120_000)await sleep(250);
+  console.log('halo ready',agentHalo.ready,Date.now()-began,'ms'); if(!agentHalo.ready)throw Error('halo never became ready');
   if (which==='native') {
     const out=path.join(dir,'state.json'), read=()=>{ try{return JSON.parse(fs.readFileSync(out,'utf8'))}catch{return null} };
     child=spawn('powershell.exe',['-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',here('./fixture.ps1'),out],{windowsHide:true,stdio:'inherit'});
