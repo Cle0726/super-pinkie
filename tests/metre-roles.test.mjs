@@ -23,6 +23,7 @@ import {sessionHintBlock} from '../services/mode-architecture/session-hints.mjs'
 import {registerMetreMemory} from '../services/mode-architecture/metre-memory.mjs';
 import modeArchitecturePlugin, {CompletionIntegrityGuard, modeForContext} from '../services/mode-architecture/index.mjs';
 import crypto from 'node:crypto';
+import {REPLY_SHAPE} from '../services/mode-architecture/rich-runtime.mjs';
 import {collect, collectBaseline, portableBaselineSample, verifyBaseline} from '../tools/metre/inject-inventory.mjs';
 
 const METRE = 'agent:metre:dashboard:boss';
@@ -1107,9 +1108,13 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
       sample.total += added;
     }
   }
+  // 12-28：五个模式每轮末尾加「这条怎么回」，Metre 不加。正文也钉死，免得以后改动混过去。
+  assert.equal(sha(REPLY_SHAPE), '7730b8faabfa3e27068d8235bfb8c3ff5adf3aa78ce3b0f35771c3a6745a8bdc', 'REPLY_SHAPE changed: compare real replies again, then update this digest');
+  const richEnd = /先读来源、核对关键结论，交付带来源的报告。(?:\n无限模式只用组件展示结果[^\n]*)?/;
   for (const entry of [...Object.values(expected.modes), expected.metre].filter(Boolean)) {
     for (const sample of entry.samples) {
-      const text = sample.text.replaceAll('碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）');
+      const text = sample.text.replaceAll('碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）')
+        .replace(richEnd, end => entry === expected.metre ? end : end + REPLY_SHAPE);
       const longer = text.length - sample.text.length;
       Object.assign(sample, {pluginChars: sample.pluginChars + longer, total: sample.total + longer, sha256: sha(text), text});
     }
