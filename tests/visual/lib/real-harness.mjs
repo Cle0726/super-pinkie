@@ -1331,6 +1331,9 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
     const where = describeRequest(origin, req.url());
     const errorText = req.failure()?.errorText || 'failed';
     noteRequestFailure(errorText); // B55: log the TCP table once, only on ERR_NO_BUFFER_SPACE
+    // The mode switcher replaces an avatar's src while the first picture is still loading, and the
+    // browser cancels that request. A picture that is missing or broken fails with another error or a 4xx.
+    if (errorText === 'net::ERR_ABORTED' && req.resourceType() === 'image') return;
     if (where) failedRequests.push(`${req.method()} ${where}: ${errorText}`);
   });
   page.on('response', (res) => {
