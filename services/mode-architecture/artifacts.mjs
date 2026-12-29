@@ -512,7 +512,7 @@ function registerPhoneDesk(api, store, allowed) {
       : event.result?.details?.preview === true && OFFICE_TOOLS.includes(event.params?.action) ? '表格预检完成，未生成文件'
       : event.result?.details?.verified === true && OFFICE_TOOLS.includes(event.params?.action)
         ? !event.result.details.created ? '文件相同，未重复生成'
-          : event.params.action === 'sheet_drafts' ? '草稿已生成，未发送' : '已生成并核对表格'
+          : event.params.action === 'ppt' ? '已保存并回读演示文稿' : event.params.action === 'sheet_drafts' ? '草稿已生成，未发送' : '已生成并核对表格'
       : row.action === '保存并核对文件' ? (event.result?.details?.saveStamp ? '已检测到文件更新' : '核对文件状态')
       : row.action === '查看电脑画面' ? '已查看画面，分析下一步'
       : row.action === '填写内容' ? '已填写，等待下一步' : '检查操作结果';

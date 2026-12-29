@@ -1,0 +1,136 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {execFile} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {requireDuet} from './pc-duet.mjs';
+
+const limit=96*1024*1024;
+function ensure(ok,message){if(!ok)throw new RangeError(message);}
+function local(root,name,ext){
+  ensure(typeof name==='string' && name===name.trim() && name.length<=140 && !name.startsWith('.') &&
+    !/[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(name) && !/^(?:con|prn|aux|nul|com\d|lpt\d)\./i.test(name)
+    && ext.test(name),'文件需为工作区根目录内的有效文件名。');
+  return path.join(root,name);
+}
+function snapshot(file){
+  const a=fs.lstatSync(file);
+  ensure(a.isFile() && a.nlink===1 && a.size<=limit,'输入必须是独立普通文件且不超过 96 MB。');
+  const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
+  try{
+    const data=fs.readFileSync(fd),b=fs.fstatSync(fd);
+    ensure(a.ino===b.ino && a.dev===b.dev && a.mtimeMs===b.mtimeMs && a.size===data.length,'输入已改变。');
+    return data;
+  }finally{fs.closeSync(fd);}
+}
+const types={picture:/\.(png|jpe?g|bmp)$/i,replace:/\.(png|jpe?g|bmp)$/i,media:/\.(mp4|wav|mp3|m4a)$/i,theme:/\.thmx$/i};
+const operations='slide delete duplicate order layout master placeholder text shape set remove picture replace crop align distribute layer group ungroup merge connector table chart data smartart theme palette animate transition notes link media inspect'.split(' ');
+function run(dir,signal,end){
+  ensure(process.platform==='win32','演示文稿接口需要 Windows。');
+  const file=fileURLToPath(new URL('./presentation.ps1',import.meta.url));
+  const bin=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+  return new Promise((resolve,reject)=>{
+    // Cooperative stop between COM calls. Killing PowerShell would bypass Close/Quit.
+    const cancel=()=>fs.writeFileSync(path.join(dir,'stop'),'');
+    const timer=setTimeout(cancel,Math.max(1,end-Date.now()));
+    signal?.addEventListener('abort',cancel,{once:true});
+    execFile(bin,['-NoLogo','-NoProfile','-NonInteractive','-STA','-File',file,dir],
+      {windowsHide:true,cwd:dir,maxBuffer:1024*1024},(err)=>{
+        clearTimeout(timer);signal?.removeEventListener('abort',cancel);
+        try{
+          if(err)throw err;
+          resolve(JSON.parse(fs.readFileSync(path.join(dir,'receipt.json'),'utf8').replace(/^\uFEFF/,'')));
+        }catch{reject(new RangeError('演示程序没有回执，请检查安装和进程状态。'));}
+      });
+  });
+}
+export async function presentation(params,workspace,signal,execute=run){
+  let dir,step=0;
+  try{
+    requireDuet();
+    ensure(typeof workspace==='string' && path.isAbsolute(workspace),'需要工作区。');
+    const root=fs.realpathSync(workspace);
+    const {input_file,steps,pdf=false,preview_page=1}=params.arguments||{};
+    ensure(Array.isArray(steps)&&steps.length>0&&steps.length<=200 && JSON.stringify(steps).length<=512000,'每批提交 1–200 步。');
+    const output=local(root,params.outputFile,/\.pptx$/i);
+    const stem=path.basename(output).slice(0,-5);
+    const target=path.join(root,stem+'.pages');
+    const pdfFile=path.join(root,stem+'.pdf');
+    ensure(![output,target,...(pdf?[pdfFile]:[])].some(f=>fs.existsSync(f)),'同名文件或预览目录已存在，请换名。');
+    const end=Date.now()+Math.min(600000,Math.max(1000,Number(params.timeout_ms)||180000));
+    function check(){ensure(!signal?.aborted&&Date.now()<end,'已取消或超时，未交付。');}
+    check();
+    dir=fs.mkdtempSync(path.join(os.tmpdir(),'pinkie-ppt-'));
+    const copies=new Map();
+    function copy(name,ext){
+      const file=local(root,name,ext);
+      if(!copies.has(file)){
+        const tmp=path.join(dir,'asset'+copies.size+path.extname(file));
+        fs.writeFileSync(tmp,snapshot(file),{flag:'wx'});
+        copies.set(file,tmp);
+      }
+      return copies.get(file);
+    }
+    const input=input_file===undefined?null:copy(input_file,/\.pptx$/i);
+    const batch=steps.map((s,i)=>{
+      step=i+1;
+      ensure(operations.includes(s?.op),'未知操作。');
+      ensure(s.op!=='link'||(typeof s.url==='string' && /^https:\/\/[^\s]+$/i.test(s.url)),'只可设置 HTTPS 链接。');
+      const file=Object.hasOwn(types,s.op)?copy(s.file,types[s.op]):undefined;
+      return {...s,file};
+    });
+    step=0;
+    fs.writeFileSync(path.join(dir,'job.json'),JSON.stringify({input,steps:batch,pdf:pdf===true}));
+    check();
+    const receipt=await execute(dir,signal,end);
+    if(!receipt.ok)return receipt;
+    check();
+    for(const [source,tmp] of copies)ensure(snapshot(source).equals(snapshot(tmp)),'来源文件已变化，停止交付。');
+    const names=receipt.pages.map((_,i)=>'slide-'+(i+1)+'.png');
+    const files=receipt.engine==='pptx'?[]:names;
+    const staged=fs.mkdtempSync(path.join(root,'.presentation-'));
+    const links=[];
+    try{
+      for(const file of files)fs.writeFileSync(path.join(staged,file),snapshot(path.join(dir,file)),{flag:'wx'});
+      const deliver=(from,to)=>{
+        check();
+        const data=snapshot(path.join(dir,from));
+        const tmp=path.join(staged,from);
+        fs.writeFileSync(tmp,data,{flag:'wx'});
+        fs.linkSync(tmp,to);
+        links.push([to,fs.statSync(tmp).ino]);
+        fs.unlinkSync(tmp);
+        ensure(snapshot(to).equals(data),'输出回读不一致。');
+      };
+      if(pdf)deliver('result.pdf',pdfFile);
+      deliver('result.pptx',output);
+      const stat=fs.statSync(output);
+      const preview=files[preview_page-1]||files[0];
+      const image=preview?snapshot(path.join(staged,preview)).toString('base64'):undefined;
+      check();
+      if(files.length){
+        fs.mkdirSync(target);
+        const folder=fs.lstatSync(target);
+        try{
+          for(const name of files){
+            const file=path.join(target,name);
+            fs.linkSync(path.join(staged,name),file);
+            links.push([file,fs.statSync(path.join(staged,name)).ino]);
+          }
+        }catch(e){
+          for(const [f,ino] of links)if(fs.lstatSync(f).ino===ino)fs.unlinkSync(f);
+          links.length=0;
+          if(fs.lstatSync(target).ino===folder.ino)fs.rmdirSync(target);
+          throw e;
+        }
+      }
+      return {...receipt,action:'ppt',image,created:true,verified:true,saveStamp:[stat.size,stat.mtimeMs,stat.ctimeMs].join(':'),
+        previews:files.map(n=>path.join(stem+'.pages',n)),pdf:pdf?path.basename(pdfFile):undefined};
+    }catch(e){
+      for(const [f,ino] of links)if(fs.existsSync(f)&&fs.lstatSync(f).ino===ino)fs.unlinkSync(f);
+      throw e;
+    }finally{fs.rmSync(staged,{recursive:true,force:true});}
+  }catch(e){
+    return {ok:false,step,error:e instanceof RangeError?e.message:'无法读取或安全另存，请核对文件名、占用和可用空间。'};
+  }finally{if(dir)fs.rmSync(dir,{recursive:true,force:true,maxRetries:3});}
+}

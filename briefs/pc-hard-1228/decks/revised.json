@@ -1,0 +1,298 @@
+{
+ "height": 540,
+ "pages": [
+  {
+   "effects": [],
+   "id": 256,
+   "master": "Office 主题​​",
+   "warnings": [],
+   "objects": [
+    {
+     "id": 2,
+     "name": "topic",
+     "type": 17,
+     "x": 60,
+     "y": 84,
+     "w": 830,
+     "h": 89,
+     "rotation": 0,
+     "z": 1,
+     "text": "校园图书交换日",
+     "size": 49
+    },
+    {
+     "id": 3,
+     "name": "sub",
+     "type": 17,
+     "x": 60,
+     "y": 211,
+     "w": 800,
+     "h": 75,
+     "rotation": 0,
+     "z": 2,
+     "text": "让闲置的书找到新读者",
+     "size": 26
+    },
+    {
+     "id": 4,
+     "name": "line",
+     "type": 1,
+     "x": 60,
+     "y": 52,
+     "w": 82,
+     "h": 8,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "section",
+     "type": 17,
+     "x": 60,
+     "y": 465,
+     "w": 605,
+     "h": 36,
+     "rotation": 0,
+     "z": 4,
+     "text": "BOOK SWAP    /    01",
+     "size": 16
+    }
+   ],
+   "layout": "空白",
+   "transition": 0,
+   "page": 1
+  },
+  {
+   "effects": [],
+   "id": 258,
+   "master": "Office 主题​​",
+   "warnings": [],
+   "objects": [
+    {
+     "id": 2,
+     "name": "plan",
+     "type": 17,
+     "x": 60,
+     "y": 95,
+     "w": 855,
+     "h": 91,
+     "rotation": 0,
+     "z": 1,
+     "text": "带一本书，换一本书",
+     "size": 42
+    },
+    {
+     "id": 3,
+     "name": "details",
+     "type": 17,
+     "x": 60,
+     "y": 217,
+     "w": 845,
+     "h": 200,
+     "rotation": 0,
+     "z": 2,
+     "text": "14:00    到入口登记，领取交换卡\n15:00    按书架分类自由交换\n16:00    分享新书，归还交换卡",
+     "size": 25
+    },
+    {
+     "id": 4,
+     "name": "line",
+     "type": 1,
+     "x": 60,
+     "y": 52,
+     "w": 82,
+     "h": 8,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "section",
+     "type": 17,
+     "x": 60,
+     "y": 465,
+     "w": 605,
+     "h": 36,
+     "rotation": 0,
+     "z": 4,
+     "text": "BOOK SWAP    /    02",
+     "size": 16
+    }
+   ],
+   "layout": "空白",
+   "transition": 0,
+   "page": 2
+  },
+  {
+   "effects": [],
+   "id": 257,
+   "master": "Office 主题​​",
+   "warnings": [],
+   "objects": [
+    {
+     "id": 2,
+     "name": "end",
+     "type": 17,
+     "x": 60,
+     "y": 164,
+     "w": 855,
+     "h": 118,
+     "rotation": 0,
+     "z": 1,
+     "text": "周五下午，图书馆见",
+     "size": 45
+    },
+    {
+     "id": 3,
+     "name": "line",
+     "type": 1,
+     "x": 60,
+     "y": 52,
+     "w": 82,
+     "h": 8,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    },
+    {
+     "id": 4,
+     "name": "section",
+     "type": 17,
+     "x": 60,
+     "y": 465,
+     "w": 605,
+     "h": 36,
+     "rotation": 0,
+     "z": 3,
+     "text": "BOOK SWAP    /    03",
+     "size": 16
+    }
+   ],
+   "layout": "空白",
+   "transition": 0,
+   "page": 3
+  }
+ ],
+ "ok": true,
+ "width": 960,
+ "steps": [
+  {
+   "step": 1,
+   "warnings": [
+    "overlap/2/3"
+   ],
+   "page": 1,
+   "count": 3,
+   "objects": 2,
+   "op": "palette"
+  },
+  {
+   "step": 2,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 2,
+   "op": "set"
+  },
+  {
+   "step": 3,
+   "warnings": [],
+   "page": 1,
+   "count": 3,
+   "objects": 2,
+   "op": "set"
+  },
+  {
+   "step": 4,
+   "warnings": [],
+   "page": 2,
+   "count": 3,
+   "objects": 2,
+   "op": "order"
+  },
+  {
+   "step": 5,
+   "warnings": [],
+   "page": 1,
+   "count": 3,
+   "objects": 2,
+   "op": "set"
+  },
+  {
+   "step": 6,
+   "warnings": [],
+   "page": 1,
+   "count": 3,
+   "objects": 3,
+   "op": "shape"
+  },
+  {
+   "step": 7,
+   "warnings": [],
+   "page": 1,
+   "count": 3,
+   "objects": 4,
+   "op": "text"
+  },
+  {
+   "step": 8,
+   "warnings": [],
+   "page": 2,
+   "count": 3,
+   "objects": 2,
+   "op": "set"
+  },
+  {
+   "step": 9,
+   "warnings": [],
+   "page": 2,
+   "count": 3,
+   "objects": 3,
+   "op": "shape"
+  },
+  {
+   "step": 10,
+   "warnings": [],
+   "page": 2,
+   "count": 3,
+   "objects": 4,
+   "op": "text"
+  },
+  {
+   "step": 11,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 1,
+   "op": "set"
+  },
+  {
+   "step": 12,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 2,
+   "op": "shape"
+  },
+  {
+   "step": 13,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 3,
+   "op": "text"
+  }
+ ],
+ "engine": "PowerPoint",
+ "action": "ppt",
+ "created": true,
+ "verified": true,
+ "saveStamp": "39568:1798505713508.2356:1798505713508.2356",
+ "previews": [
+  "revised.pages\\slide-1.png",
+  "revised.pages\\slide-2.png",
+  "revised.pages\\slide-3.png"
+ ]
+}

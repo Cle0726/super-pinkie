@@ -1,0 +1,1414 @@
+{
+ "height": 540,
+ "pages": [
+  {
+   "effects": [],
+   "id": 256,
+   "master": "Office 主题​​",
+   "warnings": [],
+   "objects": [
+    {
+     "id": 2,
+     "name": "eyebrow",
+     "type": 17,
+     "x": 52,
+     "y": 40,
+     "w": 870,
+     "h": 32,
+     "rotation": 0,
+     "z": 1,
+     "text": "信息设计    /    课程实验报告                                      COLOR STUDY     01",
+     "size": 16
+    },
+    {
+     "id": 3,
+     "name": "title",
+     "type": 17,
+     "x": 52,
+     "y": 108,
+     "w": 880,
+     "h": 98,
+     "rotation": 0,
+     "z": 2,
+     "text": "颜色如何引导视线？",
+     "size": 55
+    },
+    {
+     "id": 4,
+     "name": "subtitle",
+     "type": 17,
+     "x": 52,
+     "y": 218,
+     "w": 825,
+     "h": 50,
+     "rotation": 0,
+     "z": 3,
+     "text": "用一次读图实验，比较三种强调方式",
+     "size": 24
+    },
+    {
+     "id": 6,
+     "name": "色彩习作",
+     "type": 13,
+     "x": 52,
+     "y": 287,
+     "w": 401,
+     "h": 225,
+     "rotation": 0,
+     "z": 4,
+     "text": ""
+    },
+    {
+     "id": 7,
+     "name": "credit",
+     "type": 17,
+     "x": 568,
+     "y": 363,
+     "w": 340,
+     "h": 43,
+     "rotation": 0,
+     "z": 5,
+     "text": "视觉传达实验室",
+     "size": 23
+    },
+    {
+     "id": 8,
+     "name": "scope",
+     "type": 17,
+     "x": 568,
+     "y": 414,
+     "w": 350,
+     "h": 38,
+     "rotation": 0,
+     "z": 6,
+     "text": "课堂示例数据  ·  每组 20 人",
+     "size": 17
+    }
+   ],
+   "layout": "空白",
+   "transition": 0,
+   "page": 1
+  },
+  {
+   "effects": [],
+   "id": 257,
+   "master": "Office 主题​​",
+   "warnings": [],
+   "objects": [
+    {
+     "id": 2,
+     "name": "section",
+     "type": 17,
+     "x": 52,
+     "y": 34,
+     "w": 620,
+     "h": 31,
+     "rotation": 0,
+     "z": 1,
+     "text": "视觉传达实验室     /     信息设计",
+     "size": 15
+    },
+    {
+     "id": 3,
+     "name": "folio",
+     "type": 17,
+     "x": 808,
+     "y": 34,
+     "w": 120,
+     "h": 30,
+     "rotation": 0,
+     "z": 2,
+     "text": "02    /    06",
+     "size": 15
+    },
+    {
+     "id": 4,
+     "name": "rule",
+     "type": 1,
+     "x": 52,
+     "y": 74,
+     "w": 856,
+     "h": 1,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "headline",
+     "type": 17,
+     "x": 52,
+     "y": 94,
+     "w": 855,
+     "h": 64,
+     "rotation": 0,
+     "z": 4,
+     "text": "先看三秒，再指出最高的那根柱子",
+     "size": 34
+    },
+    {
+     "id": 6,
+     "name": "label0",
+     "type": 17,
+     "x": 52,
+     "y": 196,
+     "w": 256,
+     "h": 51,
+     "rotation": 0,
+     "z": 5,
+     "text": "同色",
+     "size": 24
+    },
+    {
+     "id": 7,
+     "name": "bar00",
+     "type": 1,
+     "x": 52,
+     "y": 345,
+     "w": 30,
+     "h": 60,
+     "rotation": 0,
+     "z": 6,
+     "text": ""
+    },
+    {
+     "id": 8,
+     "name": "bar01",
+     "type": 1,
+     "x": 96,
+     "y": 318,
+     "w": 30,
+     "h": 87,
+     "rotation": 0,
+     "z": 7,
+     "text": ""
+    },
+    {
+     "id": 9,
+     "name": "bar02",
+     "type": 1,
+     "x": 140,
+     "y": 282,
+     "w": 30,
+     "h": 123,
+     "rotation": 0,
+     "z": 8,
+     "text": ""
+    },
+    {
+     "id": 10,
+     "name": "bar03",
+     "type": 1,
+     "x": 184,
+     "y": 331,
+     "w": 30,
+     "h": 74,
+     "rotation": 0,
+     "z": 9,
+     "text": ""
+    },
+    {
+     "id": 11,
+     "name": "bar04",
+     "type": 1,
+     "x": 228,
+     "y": 324,
+     "w": 30,
+     "h": 81,
+     "rotation": 0,
+     "z": 10,
+     "text": ""
+    },
+    {
+     "id": 12,
+     "name": "axis0",
+     "type": 1,
+     "x": 52,
+     "y": 405,
+     "w": 208,
+     "h": 1,
+     "rotation": 0,
+     "z": 11,
+     "text": ""
+    },
+    {
+     "id": 13,
+     "name": "label1",
+     "type": 17,
+     "x": 348,
+     "y": 196,
+     "w": 256,
+     "h": 51,
+     "rotation": 0,
+     "z": 12,
+     "text": "单色强调",
+     "size": 24
+    },
+    {
+     "id": 14,
+     "name": "bar10",
+     "type": 1,
+     "x": 348,
+     "y": 345,
+     "w": 30,
+     "h": 60,
+     "rotation": 0,
+     "z": 13,
+     "text": ""
+    },
+    {
+     "id": 15,
+     "name": "bar11",
+     "type": 1,
+     "x": 392,
+     "y": 318,
+     "w": 30,
+     "h": 87,
+     "rotation": 0,
+     "z": 14,
+     "text": ""
+    },
+    {
+     "id": 16,
+     "name": "bar12",
+     "type": 1,
+     "x": 436,
+     "y": 282,
+     "w": 30,
+     "h": 123,
+     "rotation": 0,
+     "z": 15,
+     "text": ""
+    },
+    {
+     "id": 17,
+     "name": "bar13",
+     "type": 1,
+     "x": 480,
+     "y": 331,
+     "w": 30,
+     "h": 74,
+     "rotation": 0,
+     "z": 16,
+     "text": ""
+    },
+    {
+     "id": 18,
+     "name": "bar14",
+     "type": 1,
+     "x": 524,
+     "y": 324,
+     "w": 30,
+     "h": 81,
+     "rotation": 0,
+     "z": 17,
+     "text": ""
+    },
+    {
+     "id": 19,
+     "name": "axis1",
+     "type": 1,
+     "x": 348,
+     "y": 405,
+     "w": 208,
+     "h": 1,
+     "rotation": 0,
+     "z": 18,
+     "text": ""
+    },
+    {
+     "id": 20,
+     "name": "label2",
+     "type": 17,
+     "x": 644,
+     "y": 196,
+     "w": 256,
+     "h": 51,
+     "rotation": 0,
+     "z": 19,
+     "text": "多色强调",
+     "size": 24
+    },
+    {
+     "id": 21,
+     "name": "bar20",
+     "type": 1,
+     "x": 644,
+     "y": 345,
+     "w": 30,
+     "h": 60,
+     "rotation": 0,
+     "z": 20,
+     "text": ""
+    },
+    {
+     "id": 22,
+     "name": "bar21",
+     "type": 1,
+     "x": 688,
+     "y": 318,
+     "w": 30,
+     "h": 87,
+     "rotation": 0,
+     "z": 21,
+     "text": ""
+    },
+    {
+     "id": 23,
+     "name": "bar22",
+     "type": 1,
+     "x": 732,
+     "y": 282,
+     "w": 30,
+     "h": 123,
+     "rotation": 0,
+     "z": 22,
+     "text": ""
+    },
+    {
+     "id": 24,
+     "name": "bar23",
+     "type": 1,
+     "x": 776,
+     "y": 331,
+     "w": 30,
+     "h": 74,
+     "rotation": 0,
+     "z": 23,
+     "text": ""
+    },
+    {
+     "id": 25,
+     "name": "bar24",
+     "type": 1,
+     "x": 820,
+     "y": 324,
+     "w": 30,
+     "h": 81,
+     "rotation": 0,
+     "z": 24,
+     "text": ""
+    },
+    {
+     "id": 26,
+     "name": "axis2",
+     "type": 1,
+     "x": 644,
+     "y": 405,
+     "w": 208,
+     "h": 1,
+     "rotation": 0,
+     "z": 25,
+     "text": ""
+    },
+    {
+     "id": 27,
+     "name": "instruction",
+     "type": 17,
+     "x": 52,
+     "y": 450,
+     "w": 853,
+     "h": 50,
+     "rotation": 0,
+     "z": 26,
+     "text": "三组看到的数据和排列完全相同，只有颜色不同。",
+     "size": 19
+    }
+   ],
+   "layout": "空白",
+   "transition": 0,
+   "page": 2
+  },
+  {
+   "effects": [],
+   "id": 258,
+   "master": "Office 主题​​",
+   "warnings": [],
+   "objects": [
+    {
+     "id": 2,
+     "name": "section",
+     "type": 17,
+     "x": 52,
+     "y": 34,
+     "w": 620,
+     "h": 31,
+     "rotation": 0,
+     "z": 1,
+     "text": "视觉传达实验室     /     信息设计",
+     "size": 15
+    },
+    {
+     "id": 3,
+     "name": "folio",
+     "type": 17,
+     "x": 808,
+     "y": 34,
+     "w": 120,
+     "h": 30,
+     "rotation": 0,
+     "z": 2,
+     "text": "03    /    06",
+     "size": 15
+    },
+    {
+     "id": 4,
+     "name": "rule",
+     "type": 1,
+     "x": 52,
+     "y": 74,
+     "w": 856,
+     "h": 1,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "headline",
+     "type": 17,
+     "x": 52,
+     "y": 94,
+     "w": 855,
+     "h": 64,
+     "rotation": 0,
+     "z": 4,
+     "text": "单色强调组答对了 18 次",
+     "size": 34
+    },
+    {
+     "id": 6,
+     "name": "答对人数",
+     "type": 3,
+     "x": 52,
+     "y": 182,
+     "w": 525,
+     "h": 294,
+     "rotation": 0,
+     "z": 5,
+     "text": "",
+     "series": [
+      {
+       "categories": [
+        "同色",
+        "单色强调",
+        "多色强调"
+       ],
+       "values": [
+        13,
+        18,
+        15
+       ],
+       "name": "答对人数"
+      }
+     ]
+    },
+    {
+     "id": 7,
+     "name": "metric",
+     "type": 17,
+     "x": 622,
+     "y": 205,
+     "w": 287,
+     "h": 100,
+     "rotation": 0,
+     "z": 6,
+     "text": "90%",
+     "size": 68
+    },
+    {
+     "id": 8,
+     "name": "caption",
+     "type": 17,
+     "x": 626,
+     "y": 313,
+     "w": 278,
+     "h": 38,
+     "rotation": 0,
+     "z": 7,
+     "text": "单色强调组正确率",
+     "size": 20
+    },
+    {
+     "id": 9,
+     "name": "comparison",
+     "type": 17,
+     "x": 626,
+     "y": 371,
+     "w": 284,
+     "h": 75,
+     "rotation": 0,
+     "z": 8,
+     "text": "比同色组高 25 个百分点。",
+     "size": 18
+    }
+   ],
+   "layout": "空白",
+   "transition": 0,
+   "page": 3
+  },
+  {
+   "effects": [],
+   "id": 259,
+   "master": "Office 主题​​",
+   "warnings": [],
+   "objects": [
+    {
+     "id": 2,
+     "name": "section",
+     "type": 17,
+     "x": 52,
+     "y": 34,
+     "w": 620,
+     "h": 31,
+     "rotation": 0,
+     "z": 1,
+     "text": "视觉传达实验室     /     信息设计",
+     "size": 15
+    },
+    {
+     "id": 3,
+     "name": "folio",
+     "type": 17,
+     "x": 808,
+     "y": 34,
+     "w": 120,
+     "h": 30,
+     "rotation": 0,
+     "z": 2,
+     "text": "04    /    06",
+     "size": 15
+    },
+    {
+     "id": 4,
+     "name": "rule",
+     "type": 1,
+     "x": 52,
+     "y": 74,
+     "w": 856,
+     "h": 1,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "headline",
+     "type": 17,
+     "x": 52,
+     "y": 94,
+     "w": 855,
+     "h": 64,
+     "rotation": 0,
+     "z": 4,
+     "text": "正确率提高，答题也更快",
+     "size": 34
+    },
+    {
+     "id": 6,
+     "name": "分组数据",
+     "type": 19,
+     "x": 52,
+     "y": 185,
+     "w": 856,
+     "h": 212,
+     "rotation": 0,
+     "z": 5,
+     "text": "",
+     "cells": [
+      [
+       "呈现方式",
+       "答对人数",
+       "正确率",
+       "用时中位数"
+      ],
+      [
+       "同色",
+       "13 / 20",
+       "65%",
+       "4.8 秒"
+      ],
+      [
+       "单色强调",
+       "18 / 20",
+       "90%",
+       "3.1 秒"
+      ],
+      [
+       "多色强调",
+       "15 / 20",
+       "75%",
+       "4.2 秒"
+      ]
+     ]
+    },
+    {
+     "id": 7,
+     "name": "source",
+     "type": 17,
+     "x": 52,
+     "y": 442,
+     "w": 855,
+     "h": 46,
+     "rotation": 0,
+     "z": 6,
+     "text": "计时从图表出现开始，到参与者第一次作答为止。",
+     "size": 18
+    }
+   ],
+   "layout": "空白",
+   "transition": 0,
+   "page": 4
+  },
+  {
+   "effects": [],
+   "id": 260,
+   "master": "Office 主题​​",
+   "warnings": [],
+   "objects": [
+    {
+     "id": 2,
+     "name": "section",
+     "type": 17,
+     "x": 52,
+     "y": 34,
+     "w": 620,
+     "h": 31,
+     "rotation": 0,
+     "z": 1,
+     "text": "视觉传达实验室     /     信息设计",
+     "size": 15
+    },
+    {
+     "id": 3,
+     "name": "folio",
+     "type": 17,
+     "x": 808,
+     "y": 34,
+     "w": 120,
+     "h": 30,
+     "rotation": 0,
+     "z": 2,
+     "text": "05    /    06",
+     "size": 15
+    },
+    {
+     "id": 4,
+     "name": "rule",
+     "type": 1,
+     "x": 52,
+     "y": 74,
+     "w": 856,
+     "h": 1,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "headline",
+     "type": 17,
+     "x": 52,
+     "y": 94,
+     "w": 855,
+     "h": 64,
+     "rotation": 0,
+     "z": 4,
+     "text": "只给需要注意的部分上色",
+     "size": 34
+    },
+    {
+     "id": 7,
+     "name": "色序示例",
+     "type": 13,
+     "x": 52,
+     "y": 188,
+     "w": 465,
+     "h": 262,
+     "rotation": 0,
+     "z": 5,
+     "text": ""
+    },
+    {
+     "id": 8,
+     "name": "first",
+     "type": 17,
+     "x": 559,
+     "y": 190,
+     "w": 346,
+     "h": 45,
+     "rotation": 0,
+     "z": 6,
+     "text": "01    先定问题",
+     "size": 23
+    },
+    {
+     "id": 9,
+     "name": "q",
+     "type": 17,
+     "x": 559,
+     "y": 241,
+     "w": 346,
+     "h": 53,
+     "rotation": 0,
+     "z": 7,
+     "text": "读者需要比较哪两个数？",
+     "size": 18
+    },
+    {
+     "id": 10,
+     "name": "second",
+     "type": 17,
+     "x": 559,
+     "y": 314,
+     "w": 346,
+     "h": 45,
+     "rotation": 0,
+     "z": 8,
+     "text": "02    再减颜色",
+     "size": 23
+    },
+    {
+     "id": 11,
+     "name": "tip",
+     "type": 17,
+     "x": 559,
+     "y": 366,
+     "w": 346,
+     "h": 86,
+     "rotation": 0,
+     "z": 9,
+     "text": "把次要信息调成灰色，\n为重点保留一种高对比色。",
+     "size": 18
+    }
+   ],
+   "layout": "空白",
+   "transition": 0,
+   "page": 5
+  },
+  {
+   "effects": [],
+   "id": 261,
+   "master": "Office 主题​​",
+   "warnings": [],
+   "objects": [
+    {
+     "id": 2,
+     "name": "kicker",
+     "type": 17,
+     "x": 52,
+     "y": 50,
+     "w": 725,
+     "h": 36,
+     "rotation": 0,
+     "z": 1,
+     "text": "06    /    实验小结",
+     "size": 18
+    },
+    {
+     "id": 3,
+     "name": "takeaway",
+     "type": 17,
+     "x": 48,
+     "y": 144,
+     "w": 887,
+     "h": 97,
+     "rotation": 0,
+     "z": 2,
+     "text": "一道问题，留一种强调色。",
+     "size": 48
+    },
+    {
+     "id": 4,
+     "name": "accent",
+     "type": 1,
+     "x": 52,
+     "y": 272,
+     "w": 140,
+     "h": 8,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "next",
+     "type": 17,
+     "x": 52,
+     "y": 321,
+     "w": 840,
+     "h": 107,
+     "rotation": 0,
+     "z": 4,
+     "text": "下次实验把颜色换成标注和纹理，\n检查色觉差异是否会改变结果。",
+     "size": 25
+    }
+   ],
+   "layout": "空白",
+   "transition": 0,
+   "page": 6
+  }
+ ],
+ "ok": true,
+ "width": 960,
+ "steps": [
+  {
+   "step": 1,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 2,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 0,
+   "op": "palette"
+  },
+  {
+   "step": 3,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 1,
+   "op": "text"
+  },
+  {
+   "step": 4,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 2,
+   "op": "text"
+  },
+  {
+   "step": 5,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 3,
+   "op": "text"
+  },
+  {
+   "step": 6,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 4,
+   "op": "picture"
+  },
+  {
+   "step": 7,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 5,
+   "op": "text"
+  },
+  {
+   "step": 8,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 6,
+   "op": "text"
+  },
+  {
+   "step": 9,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 6,
+   "op": "notes"
+  },
+  {
+   "step": 10,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 11,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 1,
+   "op": "text"
+  },
+  {
+   "step": 12,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 2,
+   "op": "text"
+  },
+  {
+   "step": 13,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 3,
+   "op": "shape"
+  },
+  {
+   "step": 14,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "text"
+  },
+  {
+   "step": 15,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 5,
+   "op": "text"
+  },
+  {
+   "step": 16,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 6,
+   "op": "shape"
+  },
+  {
+   "step": 17,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 7,
+   "op": "shape"
+  },
+  {
+   "step": 18,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 8,
+   "op": "shape"
+  },
+  {
+   "step": 19,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 9,
+   "op": "shape"
+  },
+  {
+   "step": 20,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 10,
+   "op": "shape"
+  },
+  {
+   "step": 21,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 11,
+   "op": "shape"
+  },
+  {
+   "step": 22,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 12,
+   "op": "text"
+  },
+  {
+   "step": 23,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 13,
+   "op": "shape"
+  },
+  {
+   "step": 24,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 14,
+   "op": "shape"
+  },
+  {
+   "step": 25,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 15,
+   "op": "shape"
+  },
+  {
+   "step": 26,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 16,
+   "op": "shape"
+  },
+  {
+   "step": 27,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 17,
+   "op": "shape"
+  },
+  {
+   "step": 28,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 18,
+   "op": "shape"
+  },
+  {
+   "step": 29,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 19,
+   "op": "text"
+  },
+  {
+   "step": 30,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 20,
+   "op": "shape"
+  },
+  {
+   "step": 31,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 21,
+   "op": "shape"
+  },
+  {
+   "step": 32,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 22,
+   "op": "shape"
+  },
+  {
+   "step": 33,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 23,
+   "op": "shape"
+  },
+  {
+   "step": 34,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 24,
+   "op": "shape"
+  },
+  {
+   "step": 35,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 25,
+   "op": "shape"
+  },
+  {
+   "step": 36,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 26,
+   "op": "text"
+  },
+  {
+   "step": 37,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 38,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 1,
+   "op": "text"
+  },
+  {
+   "step": 39,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 2,
+   "op": "text"
+  },
+  {
+   "step": 40,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 3,
+   "op": "shape"
+  },
+  {
+   "step": 41,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 4,
+   "op": "text"
+  },
+  {
+   "step": 42,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 5,
+   "op": "chart"
+  },
+  {
+   "step": 43,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 6,
+   "op": "text"
+  },
+  {
+   "step": 44,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 7,
+   "op": "text"
+  },
+  {
+   "step": 45,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 8,
+   "op": "text"
+  },
+  {
+   "step": 46,
+   "warnings": [],
+   "page": 4,
+   "count": 4,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 47,
+   "warnings": [],
+   "page": 4,
+   "count": 4,
+   "objects": 1,
+   "op": "text"
+  },
+  {
+   "step": 48,
+   "warnings": [],
+   "page": 4,
+   "count": 4,
+   "objects": 2,
+   "op": "text"
+  },
+  {
+   "step": 49,
+   "warnings": [],
+   "page": 4,
+   "count": 4,
+   "objects": 3,
+   "op": "shape"
+  },
+  {
+   "step": 50,
+   "warnings": [],
+   "page": 4,
+   "count": 4,
+   "objects": 4,
+   "op": "text"
+  },
+  {
+   "step": 51,
+   "warnings": [],
+   "page": 4,
+   "count": 4,
+   "objects": 5,
+   "op": "table"
+  },
+  {
+   "step": 52,
+   "warnings": [],
+   "page": 4,
+   "count": 4,
+   "objects": 6,
+   "op": "text"
+  },
+  {
+   "step": 53,
+   "warnings": [],
+   "page": 5,
+   "count": 5,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 54,
+   "warnings": [],
+   "page": 5,
+   "count": 5,
+   "objects": 1,
+   "op": "text"
+  },
+  {
+   "step": 55,
+   "warnings": [],
+   "page": 5,
+   "count": 5,
+   "objects": 2,
+   "op": "text"
+  },
+  {
+   "step": 56,
+   "warnings": [],
+   "page": 5,
+   "count": 5,
+   "objects": 3,
+   "op": "shape"
+  },
+  {
+   "step": 57,
+   "warnings": [],
+   "page": 5,
+   "count": 5,
+   "objects": 4,
+   "op": "text"
+  },
+  {
+   "step": 58,
+   "warnings": [],
+   "page": 5,
+   "count": 5,
+   "objects": 5,
+   "op": "picture"
+  },
+  {
+   "step": 59,
+   "warnings": [],
+   "page": 5,
+   "count": 5,
+   "objects": 6,
+   "op": "text"
+  },
+  {
+   "step": 60,
+   "warnings": [],
+   "page": 5,
+   "count": 5,
+   "objects": 7,
+   "op": "text"
+  },
+  {
+   "step": 61,
+   "warnings": [],
+   "page": 5,
+   "count": 5,
+   "objects": 8,
+   "op": "text"
+  },
+  {
+   "step": 62,
+   "warnings": [],
+   "page": 5,
+   "count": 5,
+   "objects": 9,
+   "op": "text"
+  },
+  {
+   "step": 63,
+   "warnings": [],
+   "page": 6,
+   "count": 6,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 64,
+   "warnings": [],
+   "page": 6,
+   "count": 6,
+   "objects": 1,
+   "op": "text"
+  },
+  {
+   "step": 65,
+   "warnings": [],
+   "page": 6,
+   "count": 6,
+   "objects": 2,
+   "op": "text"
+  },
+  {
+   "step": 66,
+   "warnings": [],
+   "page": 6,
+   "count": 6,
+   "objects": 3,
+   "op": "shape"
+  },
+  {
+   "step": 67,
+   "warnings": [],
+   "page": 6,
+   "count": 6,
+   "objects": 4,
+   "op": "text"
+  },
+  {
+   "step": 68,
+   "warnings": [],
+   "page": 6,
+   "count": 6,
+   "objects": 4,
+   "op": "notes"
+  }
+ ],
+ "engine": "PowerPoint",
+ "action": "ppt",
+ "created": true,
+ "verified": true,
+ "saveStamp": "95533:1798505692624.4497:1798505692624.4497",
+ "previews": [
+  "course.pages\\slide-1.png",
+  "course.pages\\slide-2.png",
+  "course.pages\\slide-3.png",
+  "course.pages\\slide-4.png",
+  "course.pages\\slide-5.png",
+  "course.pages\\slide-6.png"
+ ],
+ "pdf": "course.pdf"
+}

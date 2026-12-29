@@ -47,7 +47,7 @@ export function startupControlProfile(environment=process.env,driver=windowsDriv
 // 用户从手机上接管时，正在做的一串动作马上停。
 export const interruptComputer = (slot = globalThis) => slot[SLOT]?.stop('用户接管了电脑，这串动作停在中间。等交还后重新看画面再继续。');
 
-const OFFICE_GUIDE = '跨软件只用用户指定的工作区根目录文件，禁止读取私人聊天或代发。computer 的 arguments 传 input_file、channel=wechat|qq；chat_sheet 另传 layout=lines（姓名：消息）或 timestamp（姓名 日期 时间换行正文），.txt 转 .xlsx；sheet_drafts 另传 recipient=收件人列名、template（含 {{列名}}），Windows 简单单页 .xlsx 或 Excel/WPS 导出的 .csv、.tsv 或 Unicode 制表符 .txt 转未发送 .txt。默认 UTF-8/带 BOM 的 UTF-16LE，已知旧中文编码才传 encoding=gb18030。顶层 outputFile 填新文件名，不覆盖、不操控窗口。';
+const OFFICE_GUIDE = 'Windows 演示文稿用 ppt，outputFile 填全新 .pptx，arguments 填 input_file?、steps:[{op:"slide"},{op:"text",page:1,x:60,y:80,w:600,h:60,text:"标题",size:32}]、pdf?、preview_page?。页从 1 起，坐标为磅。改副本，按页回读，检查 warnings 和预览。' + '跨软件只用用户指定的工作区根目录文件，禁止读取私人聊天或代发。computer 的 arguments 传 input_file、channel=wechat|qq；chat_sheet 另传 layout=lines（姓名：消息）或 timestamp（姓名 日期 时间换行正文），.txt 转 .xlsx；sheet_drafts 另传 recipient=收件人列名、template（含 {{列名}}），Windows 简单单页 .xlsx 或 Excel/WPS 导出的 .csv、.tsv 或 Unicode 制表符 .txt 转未发送 .txt。默认 UTF-8/带 BOM 的 UTF-16LE，已知旧中文编码才传 encoding=gb18030。顶层 outputFile 填新文件名，不覆盖、不操控窗口。';
 const TABLE_GUIDE = '表格仅用工作区内指定的简单 CSV、TSV、Excel Unicode .txt 或 Windows 单表 .xlsx。用 arguments.input_file、key（唯一编号列名）；sheet_compare 输出差异，sheet_fill 仅按编号补空格且有冲突整批停止，另给 other_file、other_key、mapping:[{from:"对照列",to:"主表列"}]。sheet_move 整行重排，传 move_keys（按期望顺序的编号字符串数组）及 before_key 或 after_key。只读用 preview_only:true，不填 outputFile；执行必须把顶层 outputFile 指定为新的 .xlsx 数据副本，不保留原格式，不发送。';
 const WINDOWS_GUIDE = [
   '操作这台 Windows 电脑上已经打开、支持后台动作的软件：查看、点按、打字、滚动、拖动。不抢用户的鼠标和焦点。',
@@ -302,7 +302,10 @@ export function createCuaComputerTool(
           if(!probe&&!preview)throw Error('需要工作区内有效的输出文件名。');
           progress(onUpdate,'checking_file','正在核对文件、字段和输出…');
           const receipt=await officeBridge(params,context.workspaceDir,signal);
-          return computerToolResult(receipt,!receipt.ok);
+          const {image,...details}=receipt;
+          const reply=computerToolResult(details,!receipt.ok);
+          if(image)reply.content.push({type:'image',mimeType:'image/png',data:image});
+          return reply;
         }
         async function finish(result) {
           if (!probe || result.isError) return result;

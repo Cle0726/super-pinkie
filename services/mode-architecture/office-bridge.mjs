@@ -2,6 +2,7 @@ import {requireDuet, disablePcDuet} from './pc-duet.mjs';
 // Local interchange only. No scraping, application profile access, clipboard,
 // window activation, chat send or Office automation. Inputs must be explicit
 // exports in the current workspace. Reports contain counts, never cell values.
+import {presentation} from './presentation.mjs';
 import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
@@ -11,7 +12,7 @@ import {createRequire} from 'node:module';
 import {resolveGatewayCliEntry} from './mode-constants.mjs';
 
 export const SHEET_TOOLS=Object.freeze(['sheet_compare','sheet_fill','sheet_move']);
-export const OFFICE_TOOLS=Object.freeze(['chat_sheet','sheet_drafts',...SHEET_TOOLS]);
+export const OFFICE_TOOLS=Object.freeze(['chat_sheet','sheet_drafts',...SHEET_TOOLS,'ppt']);
 const LIMIT=1024*1024;
 const MAX_ROWS=500;
 const stop=message=>{throw new RangeError(message);};
@@ -353,6 +354,7 @@ export async function officeBridge(params,workspaceDir,signal){
     requireDuet();
     check(signal);
     const {action,arguments:args,outputFile}=params;
+    if(action==='ppt')return presentation(params,workspaceDir,signal);
     if(SHEET_TOOLS.includes(action)){
       if(typeof workspaceDir!=='string'||!path.isAbsolute(workspaceDir))stop('需要当前工作区。');
       return await tableOperation(params,fs.realpathSync(workspaceDir),signal);
