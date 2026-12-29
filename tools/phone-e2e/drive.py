@@ -205,6 +205,16 @@ def until(check, what, seconds=30):
     raise SystemExit(f'没等到：{what}；电脑那边现在是 {pc_state()}')
 
 
+def stack_cmd(command):
+    result = work / 'reply.json'
+    result.unlink(missing_ok=True)
+    with open(work / 'in', 'w') as pipe:
+        pipe.write(command + '\n')
+    until(result.exists, command)
+    if not json.loads(result.read_text()).get('ok'):
+        raise SystemExit('连接控制失败 ' + command)
+
+
 def launch():
     adb('shell', 'am', 'force-stop', APP)
     adb('shell', 'am', 'start', '-W', '-n', HOME)
@@ -425,18 +435,20 @@ def attachment_tour():
         adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file://' + remote)
         time.sleep(2)
         press('加图片或文件'); press('文件')
-        time.sleep(2)
         stem = filename.split('.')[0]
         prefix = stem[:8]
+        # Wait for the system file picker to open before checking whether the file is in Recent.
+        wait(r'Show roots|Recent|Downloads|' + re.escape(prefix), '系统文件选择器打开', 25)
         if not any(prefix in label(n) for n in nodes()):
-            # Recent can omit zero-byte files. Use the Downloads root in DocumentsUI.
+            # Recent can omit newly pushed or zero-byte files on Android 14. Use the Downloads root in DocumentsUI.
             if any('Show roots' in label(n) for n in nodes()):
                 press('Show roots')
-            if has('Downloads'):
+                press('Downloads', seconds=15, scroll=True)
+            elif has('Downloads'):
                 press('Downloads')
         # 弹下来的通知会盖住选择器顶上的确认键。
         adb('shell', 'settings', 'put', 'global', 'heads_up_notifications_enabled', '0')
-        item = wait(prefix, '文件选择器中的 ' + filename, 20)
+        item = wait(prefix, '文件选择器中的 ' + filename, 25)
         # On a grid a tap on the thumbnail opens a preview. Long press to select
         # the document, then confirm the selection in the system action bar.
         x0, y0, x1, y1 = box(item)
@@ -1176,29 +1188,29 @@ wait('最后一句', '断线前的对话还在', 30); shot('7d-back')
 say('are you back'); wait('我回来了', '连回以后接着能用', 60); print('✓ 连回以后接着能用')
 wait('碧琪到啦', '手机上看到的自称换成了碧琪', 10); print('✓ 手机上看到的自称是碧琪')
 
-# 电脑不在的时候，待办和记忆照样能看能记。
-(work / 'reply.json').unlink(missing_ok=True)
-with open(work / 'in', 'w') as pipe:
-    pipe.write('outage 150\n')
+# 电脑不在的时候，待办、记忆和手机直连照样能用（只断电脑连接，保留云端直连接口）。
+stack_cmd('link-down')
 wait('^正在连接电脑$', '电脑离线', 40)
 offline_clip = start_clip('40-offline')
-menu(); press('待办'); time.sleep(1.5); shot('40a-todos-offline')
-press('(?:记一件|新建)'); verified_input('什么事', 'offline errand'); press('保存')
-wait('offline errand', '没连电脑记下待办'); time.sleep(1); shot('40b-todo-kept')
-press('返回'); time.sleep(1.5)
-if has('展开工具栏'): press('展开工具栏')
-press('记忆'); time.sleep(1.5); shot('40c-memory-offline')
-press('新增记忆'); verified_input('记什么', 'offline note'); press('保存')
-wait('offline note', '没连电脑记下记忆'); time.sleep(1); shot('40d-memory-kept')
-press('聊天'); time.sleep(1)
-# 固定保留：手机直连发一句话。只在手机上跑的路径，电脑端单测照不出来（出过一发就崩）。
-press('手机直连 ›'); wait('^手机直连$', '转到直连')
-verified_input('和 Pinkie 聊聊…', 'direct hello')
-adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE'); time.sleep(.5)
-press('发送'); wait('直连收到', '手机直连发一句话有回复', 60); shot('40e-direct-send')
-finish_clip(offline_clip)
-until(lambda: (work / 'reply.json').exists(), '服务器恢复', 220)
-wait('^电脑在线$', '离线走查后自动连回', 60); print('✓ 没连电脑时待办和记忆能用')
+try:
+    menu(); press('待办'); time.sleep(1.5); shot('40a-todos-offline')
+    press('(?:记一件|新建)'); verified_input('什么事', 'offline errand'); press('保存')
+    wait('offline errand', '没连电脑记下待办'); time.sleep(1); shot('40b-todo-kept')
+    press('返回'); time.sleep(1.5)
+    if has('展开工具栏'): press('展开工具栏')
+    press('记忆'); time.sleep(1.5); shot('40c-memory-offline')
+    press('新增记忆'); verified_input('记什么', 'offline note'); press('保存')
+    wait('offline note', '没连电脑记下记忆'); time.sleep(1); shot('40d-memory-kept')
+    press('聊天'); time.sleep(1)
+    # 固定保留：手机直连发一句话。只在手机上跑的路径，电脑端单测照不出来（出过一发就崩）。
+    press('手机直连 ›'); wait('^手机直连$', '转到直连')
+    verified_input('和 Pinkie 聊聊…', 'direct hello')
+    adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE'); time.sleep(.5)
+    press('发送'); wait('直连收到', '手机直连发一句话有回复', 60); shot('40e-direct-send')
+finally:
+    finish_clip(offline_clip)
+    stack_cmd('link-up')
+wait('^电脑在线$', '离线走查后自动连回', 65); print('✓ 没连电脑时待办和记忆能用')
 
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); time.sleep(2); shot('8-reopened'); print('✓ 重开 App 直接就能用')
