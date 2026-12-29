@@ -115,7 +115,8 @@ def press(handle, control=1):
     import win32gui
 
     # The only button of an OK message box has id 1 or 2 depending on the Windows build,
-    # and WM_COMMAND may be ignored, so find the button itself and click it.
+    # and BM_CLICK is dropped when the dialog is not active, so notify the dialog via
+    # WM_COMMAND with the real button id and fall back to BM_CLICK if still visible.
     buttons = {}
 
     def visit(child, _):
@@ -124,8 +125,14 @@ def press(handle, control=1):
         return True
 
     win32gui.EnumChildWindows(handle, visit, None)
-    button = buttons.get(control) or (next(iter(buttons.values())) if len(buttons) == 1 else None)
-    need(button, f"no button {control} among {sorted(buttons)}")
+    ctrl_id = control if control in buttons else (next(iter(buttons)) if len(buttons) == 1 else None)
+    need(ctrl_id is not None, f"no button {control} among {sorted(buttons)}")
+    button = buttons[ctrl_id]
+    win32gui.PostMessage(handle, win32con.WM_COMMAND, ctrl_id, button)
+    for _ in range(10):
+        if not win32gui.IsWindow(handle):
+            return
+        time.sleep(0.2)
     win32gui.PostMessage(button, win32con.BM_CLICK, 0, 0)
 
 
@@ -213,7 +220,11 @@ def blocked(app, out, name):
         shot(out, f"blocked-{name}")
         need(not http_ready(), f"{name}: the gateway started anyway")
         press(dialog["handle"])
-        process.wait(timeout=60)
+        try:
+            process.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            shot(out, f"timeout-{name}")
+            raise
         time.sleep(5)
         need(not http_ready(), f"{name}: the gateway started after the notice")
     finally:
