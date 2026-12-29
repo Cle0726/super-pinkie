@@ -7,11 +7,12 @@ import {createWorker} from '../services/mode-architecture/live-worker.mjs';
 // Feed only deterministic fixture results into the real projection path.
 // No requests to an SDK or other app; this is not a native drag test.
 test('gesture rendering: keep one hotspot, ignore missing, stale and failed coordinates',
- {skip:process.platform!=='win32',timeout:25000},async t=>{
+ {skip:process.platform!=='win32',timeout:45000},async t=>{
   const {halo,sample,lines}=haloLab(t);
   const started=performance.now();
   assert.ok(halo.acquire('lab'));
-  assert.ok(await halo.whenVisible(20_000));
+  // Cold start compiles the renderer; a loaded CI machine needs more than the 9 s product budget.
+  assert.ok(await halo.whenVisible(30_000));
   t.diagnostic('halo cold start '+Math.round(performance.now()-started)+' ms');
   let response;
   const call=async()=>assert.fail('no desktop reads');

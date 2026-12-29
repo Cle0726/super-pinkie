@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Diagnostics;
 using System.Threading;
+using Windows.Graphics;
 using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX;
 using Windows.Graphics.DirectX.Direct3D11;
@@ -43,6 +44,8 @@ public sealed class WindowCapture : IDisposable {
     Direct3D11CaptureFramePool pool;
     GraphicsCaptureSession session;
     GraphicsCaptureItem item;
+    SizeInt32 size;
+    volatile bool closed;
     long last=-1;
     public static Tuple<Func<Bitmap>,Action> Open(IntPtr hwnd) {
         if(!GraphicsCaptureSession.IsSupported())throw new NotSupportedException();
@@ -53,20 +56,26 @@ public sealed class WindowCapture : IDisposable {
             var p=factory.CreateForWindow(hwnd,ref iid);
             try { reader.item=(GraphicsCaptureItem)Marshal.GetObjectForIUnknown(p); }
             finally { Marshal.Release(p); }
+            reader.size=reader.item.Size;
+            if(reader.size.Width<=0 || reader.size.Height<=0)throw new InvalidOperationException();
+            reader.item.Closed+=(s,e)=>{ reader.closed=true; };
             reader.device=Device();
             reader.pool=Direct3D11CaptureFramePool.CreateFreeThreaded(reader.device,
-                DirectXPixelFormat.B8G8R8A8UIntNormalized,2,reader.item.Size);
+                DirectXPixelFormat.B8G8R8A8UIntNormalized,2,reader.size);
             reader.session=reader.pool.CreateCaptureSession(reader.item);
             try { reader.session.IsCursorCaptureEnabled=false; } catch(MissingMethodException) {}
+            try { reader.session.IsBorderRequired=false; } catch {}
             reader.session.StartCapture();
             return Tuple.Create<Func<Bitmap>,Action>(reader.Next,reader.Dispose);
         } catch { reader.Dispose(); throw; }
     }
     Bitmap Next() {
+        if(closed)throw new ObjectDisposedException("WindowCapture");
         var watch=Stopwatch.StartNew();
+        int budget=last<0?350:120;
         Direct3D11CaptureFrame frame=null;
         try {
-            while(watch.ElapsedMilliseconds<350) {
+            while(!closed && watch.ElapsedMilliseconds<budget) {
                 var next=pool.TryGetNextFrame();
                 if(next==null) {
                     if(frame!=null)break;
@@ -76,32 +85,41 @@ public sealed class WindowCapture : IDisposable {
                 if(frame!=null)frame.Dispose();
                 frame=next;
             }
+            if(closed)throw new ObjectDisposedException("WindowCapture");
             if(frame==null || frame.SystemRelativeTime.Ticks<=last)return null;
             last=frame.SystemRelativeTime.Ticks;
             double age=Stopwatch.GetTimestamp()*1000.0/Stopwatch.Frequency-last/10000.0;
-            if(age>600)return null;
+            if(age>1500)return null;
             int w=frame.ContentSize.Width,h=frame.ContentSize.Height;
             if(w<=0 || h<=0 || (long)w*h>24000000)throw new InvalidOperationException();
+            if(w!=size.Width || h!=size.Height) {
+                size=frame.ContentSize;
+                pool.Recreate(device,DirectXPixelFormat.B8G8R8A8UIntNormalized,2,size);
+            }
             var pending=SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface);
-            while(pending.Status==Windows.Foundation.AsyncStatus.Started) {
-                if(watch.ElapsedMilliseconds>800){pending.Cancel();return null;}
-                Thread.Sleep(2);
-            }
-            using(var copy=pending.GetResults())
-            using(var buffer=copy.LockBuffer(BitmapBufferAccessMode.Read))
-            using(var reference=buffer.CreateReference()) {
-                if(copy.PixelWidth!=w || copy.PixelHeight!=h)throw new InvalidOperationException();
-                IntPtr pixels; uint length;
-                ((MemoryAccess)reference).GetBuffer(out pixels,out length);
-                var plane=buffer.GetPlaneDescription(0);
-                if(plane.StartIndex<0 || plane.Stride<w*4 || plane.StartIndex+(long)plane.Stride*h>length)
-                    throw new InvalidOperationException();
-                using(var view=new Bitmap(w,h,plane.Stride,PixelFormat.Format32bppRgb,IntPtr.Add(pixels,plane.StartIndex)))
-                    return new Bitmap(view);
-            }
+            try {
+                while(pending.Status==Windows.Foundation.AsyncStatus.Started) {
+                    if(closed || watch.ElapsedMilliseconds>800){pending.Cancel();return null;}
+                    Thread.Sleep(2);
+                }
+                using(var copy=pending.GetResults())
+                using(var buffer=copy.LockBuffer(BitmapBufferAccessMode.Read))
+                using(var reference=buffer.CreateReference()) {
+                    int cw=Math.Min(w,copy.PixelWidth),ch=Math.Min(h,copy.PixelHeight);
+                    if(cw<=0 || ch<=0)return null;
+                    IntPtr pixels; uint length;
+                    ((MemoryAccess)reference).GetBuffer(out pixels,out length);
+                    var plane=buffer.GetPlaneDescription(0);
+                    if(plane.StartIndex<0 || plane.Stride<cw*4 || plane.StartIndex+(long)plane.Stride*ch>length)
+                        throw new InvalidOperationException();
+                    using(var view=new Bitmap(cw,ch,plane.Stride,PixelFormat.Format32bppRgb,IntPtr.Add(pixels,plane.StartIndex)))
+                        return new Bitmap(view);
+                }
+            } finally { try { pending.Close(); } catch {} }
         } finally { if(frame!=null)frame.Dispose(); }
     }
     public void Dispose() {
+        closed=true;
         try { if(session!=null)session.Dispose(); }
         finally {
             try { if(pool!=null)pool.Dispose(); }

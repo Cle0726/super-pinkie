@@ -106,7 +106,7 @@ async function runWindows(driver, action, args, timeoutMs, signal, update, show,
     const {pid,window_id}=args;
     if(![pid,window_id].every(n=>Number.isSafeInteger(n)&&n>0) || Object.keys(args).some(k=>!['pid','window_id'].includes(k)))
       throw Error('仅接受已核对窗口的 pid、window_id。');
-    const status=await relayOwner.driver.capture?.({pid,window_id}) || 'unavailable';
+    const status=await relayOwner.driver.capture?.({pid,window_id},end-Date.now()) || 'unavailable';
     const ok=status==='wgc'||status==='print';
     return computerToolResult({ok,status,note:ok?'已在本机显示窗口。':
       ({closed:'窗口已关闭。',minimized:'窗口已最小化。',protected:'窗口受保护。'})[status]||'暂时无法捕获窗口。'},!ok);

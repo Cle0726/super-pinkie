@@ -305,8 +305,8 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
   }
   return {run, stop, ...(pointer?{card:halo.card,receipt:halo.receipt,
     getBarrier:()=>halo.barrier, isPaused:()=>halo.paused,
-    capture:async target=>{
-      if(!halo.held || !await halo.whenVisible() || halo.paused)return 'unavailable';
+    capture:async (target,timeoutMs=20_000)=>{
+      if(!halo.held || !await halo.whenVisible(Math.min(20_000,Math.max(1000,timeoutMs))) || halo.paused)return 'unavailable';
       return halo.card(target,true);
     }}:{}), activity:stage=>{ if (pointer) halo.activity?.(stage); }, get epoch(){return epoch;}, get interruption(){return interrupted.signal;}};
 }

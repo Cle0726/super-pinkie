@@ -46,7 +46,7 @@ class WindowsRuntimeFilesTests(unittest.TestCase):
 
     def test_rejects_bundled_duet_labs(self):
         for base in ("", "_internal"):
-            for relative in ("tools/live-driver", "tools/pc-parallel", "tests/fixtures"):
+            for relative in ("tools/live-driver", "tools/pc-parallel", "tools/pc-window-card", "tests/fixtures"):
                 with self.subTest(base=base, relative=relative), tempfile.TemporaryDirectory() as tmp:
                     package, _ = self._migrated_core_package(tmp)
                     (package / base / relative).mkdir(parents=True)

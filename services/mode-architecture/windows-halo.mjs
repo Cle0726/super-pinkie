@@ -18,7 +18,9 @@ const point = p => [p?.x,p?.y].every(v => Number.isFinite(v) && Math.abs(v)<1e6)
 
 const cardTarget = t => [t?.pid,t?.window_id].every(n=>Number.isSafeInteger(n)&&n>0) && t.pid<=0xffffffff
   ? t.pid+' '+t.window_id : '';
-const cardActions=new Set(['read','typing','click','scroll','drag','key','ctrlw','select','adjust']);
+const cardActions=new Set(['read','typing','click','scroll','drag','key','ctrlw','ctrls','ctrlc','ctrlv','ctrlz','ctrla','enter','esc','tab','select','adjust']);
+const fixedKeys=new Map([['ctrl+w','ctrlw'],['ctrl+s','ctrls'],['ctrl+c','ctrlc'],['ctrl+v','ctrlv'],
+  ['ctrl+z','ctrlz'],['ctrl+a','ctrla'],['enter','enter'],['return','enter'],['esc','esc'],['escape','esc'],['tab','tab']]);
 export function receiptCode(tool,result) {
   if (!result || result.isError || result.ok===false || result.error || result.mayHaveExecuted ||
       result.verification==='unconfirmed')return;
@@ -40,8 +42,10 @@ export function receiptCode(tool,result) {
   if(/not verified|unconfirmed|not performed|failed|background_unavailable/i.test(message))return;
   if(tool==='get_window_state')return result.data?.window_id?'read':undefined;
   if(!message && result.ok!==true && result.data?.ok!==true)return;
-  if(tool==='hotkey' || tool==='press_key')
-    return /\b(?:pressed|sent)(?: hotkey)?[: ]+ctrl\+w\b/i.test(message)?'ctrlw':'key';
+  if(tool==='hotkey' || tool==='press_key') {
+    const m=/\b(?:pressed|sent)(?: hotkey)?[: ]+(ctrl\+[wscvza]|enter|return|esc|escape|tab)\b/i.exec(message);
+    return (m && fixedKeys.get(m[1].toLowerCase())) || 'key';
+  }
   if(tool==='type_text' || tool==='set_value')return 'typing';
   if(['click','double_click','right_click'].includes(tool))return 'click';
   if(tool==='scroll'||tool==='drag')return tool;
@@ -70,7 +74,7 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
     return new Promise(resolve=>{
       const id=++sequence;
       const done=status=>{clearTimeout(timer);pending=null;resolve(status);};
-      const timer=setTimeout(()=>done('unavailable'),4000);
+      const timer=setTimeout(()=>done('unavailable'),12000);
       pending={id,done};
       writeLine('card '+id+' '+key);
     });

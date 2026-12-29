@@ -12,7 +12,7 @@ import tempfile
 
 def check(resource_root, node, *, metre_roles=False):
     root = Path(resource_root).resolve()
-    for relative in ("tools/live-driver", "tools/pc-parallel", "tests/fixtures"):
+    for relative in ("tools/live-driver", "tools/pc-parallel", "tools/pc-window-card", "tests/fixtures"):
         if (root / relative).exists():
             raise RuntimeError(f"test-only directory in Mac package: {relative}")
     setup = root / "services/mode-architecture/setup.py"
@@ -49,6 +49,8 @@ def check(resource_root, node, *, metre_roles=False):
             for name in ("PathDrag.cs", "path-drag.ps1"):
                 if not (installed.parent / name).is_file():
                     raise RuntimeError(f"Missing window input worker: {name}")
+        if (installed.parent / "PinkieHalo.cs").is_file() and not (installed.parent / "WindowCapture.cs").is_file():
+            raise RuntimeError("Missing window capture provider: WindowCapture.cs")
         command = 'import {pathToFileURL} from "node:url"; await import(pathToFileURL(process.argv[1]));'
         result = subprocess.run([str(node), "--input-type=module", "-e", command, str(installed)],
                                 env=env, capture_output=True, text=True, timeout=60)

@@ -491,7 +491,7 @@ public sealed class PathDrag {
                     // Keep both stable briefly, without delaying release on takeover.
                     if(finishReady){
                         var drain=Stopwatch.StartNew();
-                        while(!external && !cancelled && drain.ElapsedMilliseconds<160 &&
+                        while(!external && !cancelled && (stopSignal==null || !stopSignal.WaitOne(0)) && drain.ElapsedMilliseconds<160 &&
                               GetForegroundWindow()==source.Handle){
                             Application.DoEvents(); Thread.Sleep(4);
                         }

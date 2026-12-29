@@ -43,6 +43,7 @@ public sealed class PinkieHalo {
                 var pt=new Point((short)pos,(short)(pos>>16));
                 if(m.Msg==0x21){m.Result=new IntPtr(3);return;}
                 if(m.Msg==0x202){cardTap(pt);return;}
+                if(m.Msg==0x20){Cursor.Current=Cursors.Hand;m.Result=new IntPtr(1);return;}
             }
             if(tap!=null) {
                 if(m.Msg==0x21) { m.Result=new IntPtr(3); return; } // MA_NOACTIVATE
@@ -432,9 +433,14 @@ public sealed class PinkieHalo {
     void Toggle() {
         if(taken)return;
         if(!paused && !held)return;
-        if(!paused && stopSignal!=null)stopSignal.Set();
-        Report(paused?"resume":"pause");
-        SetPaused(!paused);
+        if(!paused) {
+            if(stopSignal!=null)stopSignal.Set();
+            Report("pause");
+            SetPaused(true);
+        } else {
+            SetPaused(false);
+            Report("resume");
+        }
     }
     bool writing;
     int homeY;
@@ -631,7 +637,7 @@ public sealed class PinkieHalo {
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr w);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w,out Rect r);
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int left,top,right,bottom; }
-    [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr w,out uint flags);
+    [DllImport("user32.dll",SetLastError=true)] static extern bool GetWindowDisplayAffinity(IntPtr w,out uint flags);
     [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr w,uint flags);
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr w,IntPtr dc,uint flags);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr w,uint flags);
@@ -641,7 +647,10 @@ public sealed class PinkieHalo {
         {"closed","窗口已关闭"},{"minimized","窗口已最小化"},{"protected","窗口受保护"},
         {"unavailable","无法捕获窗口"},{"paused","已暂停"},{"taken","已接管"},
         {"typing","正在输入"},{"click","已点击"},{"scroll","已滚动"},{"drag","已拖动"},
-        {"key","已按键"},{"ctrlw","已按下 Ctrl+W"},{"select","已选择"},{"adjust","已调整"},
+        {"key","已按键"},{"ctrlw","已按下 Ctrl+W"},{"ctrls","已按下 Ctrl+S"},
+        {"ctrlc","已按下 Ctrl+C"},{"ctrlv","已按下 Ctrl+V"},{"ctrlz","已按下 Ctrl+Z"},
+        {"ctrla","已按下 Ctrl+A"},{"enter","已按下 Enter"},{"esc","已按下 Esc"},
+        {"tab","已按下 Tab"},{"select","已选择"},{"adjust","已调整"},
         {"read","已查看窗口"},{"",""}
     };
     static string CheckCard(IntPtr h,uint pid) {
@@ -649,7 +658,11 @@ public sealed class PinkieHalo {
         if(GetWindowThreadProcessId(h,out owner)==0 || pid!=owner || GetAncestor(h,2)!=h)return "closed";
         if(IsIconic(h))return "minimized";
         if(!LayerShown(h))return "unavailable";
-        if(SensitiveTarget(h,pid) || (GetWindowDisplayAffinity(h,out flags) && flags!=0))return "protected";
+        if(GetWindowDisplayAffinity(h,out flags)) { if(flags!=0)return "protected"; }
+        else if(Marshal.GetLastWin32Error()==5)return "protected";
+        if(SensitiveTarget(h,pid)) {
+            return GetWindowThreadProcessId(h,out owner)==0 || pid!=owner ? "closed" : "protected";
+        }
         return "";
     }
     static Bitmap PrintCard(IntPtr h) {
@@ -662,7 +675,7 @@ public sealed class PinkieHalo {
         try {
             using(var g=Graphics.FromImage(bitmap)) {
                 var dc=g.GetHdc();
-                try {ok=PrintWindow(h,dc,2);}
+                try {ok=PrintWindow(h,dc,2) || PrintWindow(h,dc,0);}
                 finally {g.ReleaseHdc(dc);}
             }
             return ok?bitmap:null;
@@ -696,6 +709,7 @@ public sealed class PinkieHalo {
     sealed class CardFrame : IDisposable {
         internal Bitmap image;
         internal string status="unavailable";
+        internal bool keep;
         internal long at;
         public void Dispose(){if(image!=null)image.Dispose();}
     }
@@ -732,7 +746,8 @@ public sealed class PinkieHalo {
             var target=requested;
             if(target==null){cardWake.WaitOne(500);continue;}
             Tuple<Func<Bitmap>,Action> stream=null;
-            bool tryWgc=open!=null;
+            bool tryWgc=open!=null,wgcActive=false;
+            int wgcMiss=0;
             try {
                 while(!quit && target==requested) {
                     long start=watch.ElapsedMilliseconds;
@@ -745,16 +760,27 @@ public sealed class PinkieHalo {
                             try {
                                 if(stream==null)stream=open(h);
                                 frame=stream.Item1();
+                                if(frame!=null){wgcActive=true;wgcMiss=0;}
+                                else if(!wgcActive && ++wgcMiss>=2)tryWgc=false;
                             } catch(UnauthorizedAccessException) { state="protected"; }
-                            catch { tryWgc=false; }
+                            catch {
+                                if(stream!=null){try{stream.Item2();}catch{} stream=null;}
+                                tryWgc=false; wgcActive=false;
+                            }
                         }
                         bool frameFromWgc=frame!=null;
-                        if(frame==null && state=="" && target==requested) {
+                        if(frame==null && state=="" && target==requested && wgcActive) {
+                            state=CheckCard(h,target.pid);
+                            if(state==""){output.status="wgc";output.keep=true;}
+                            else output.status=state;
+                        }
+                        if(frame==null && !output.keep && state=="" && target==requested) {
                             state=CheckCard(h,target.pid);
                             if(state=="")frame=PrintCard(h);
                         }
                         using(frame) {
                             if(state!="")output.status=state;
+                            else if(output.keep) {}
                             else if(frame!=null && target==requested && watch.ElapsedMilliseconds-start<1200) {
                                 state=CheckCard(h,target.pid);
                                 if(state=="") {
@@ -778,13 +804,19 @@ public sealed class PinkieHalo {
             while(!quit && target==requested)cardWake.WaitOne(500);
         }
     }
+    // Style entry point for the desktop corner card. All dimensions in DIPs.
+    const float CardWidth=296f,CardHeight=244f,CardGap=16f,CardRadius=18f,CardViewRadius=10f;
+    static readonly Color CardPlum=Color.FromArgb(51,34,57);
+    static readonly Color CardRose=Color.FromArgb(255,183,210);
+    static readonly Color CardRim=Color.FromArgb(110,255,213,229);
     static Rectangle CardPlacement(Rectangle work,float dpi) {
-        float scale=Math.Min(dpi,Math.Min(work.Width/320f,work.Height/270f));
-        int gap=(int)Math.Round(16*scale),w=(int)Math.Round(296*scale),h=(int)Math.Round(244*scale);
+        float scale=Math.Min(dpi,Math.Min(work.Width/(CardWidth+24f),work.Height/(CardHeight+26f)));
+        int gap=(int)Math.Round(CardGap*scale),w=(int)Math.Round(CardWidth*scale),h=(int)Math.Round(CardHeight*scale);
         return new Rectangle(work.Right-gap-w,work.Bottom-gap-h,w,h);
     }
     Rectangle Placement() {
         IntPtr m=MonitorFromWindow(currentCard.hwnd,2);
+        if(m==IntPtr.Zero)m=MonitorFromPoint(Point.Empty,2);
         var info=new MonitorInfo {size=Marshal.SizeOf(typeof(MonitorInfo))};
         if(!GetMonitorInfo(m,ref info))return cardBounds;
         var r=info.work;
@@ -799,19 +831,16 @@ public sealed class PinkieHalo {
         path.AddArc(x+w-d,y+h-d,d,d,0,90);path.AddArc(x,y+h-d,d,d,90,90);
         path.CloseFigure();return path;
     }
-    // Style entry point for the desktop corner card. All dimensions in DIPs.
     Bitmap CardArt() {
         var img=Blank(cardBounds.Width,cardBounds.Height);
-        var rose=Color.FromArgb(255,183,210);
-        var plum=Color.FromArgb(51,34,57);
-        using(var g=Art(img,cardBounds.Width/296f))
-        using(var shape=RoundCard(1,1,294,242,18))
-        using(var viewport=RoundCard(12,36,272,153,10))
-        using(var body=new SolidBrush(contrast?SystemColors.Window:plum))
+        using(var g=Art(img,cardBounds.Width/CardWidth))
+        using(var shape=RoundCard(1,1,CardWidth-2,CardHeight-2,CardRadius))
+        using(var viewport=RoundCard(12,36,272,153,CardViewRadius))
+        using(var body=new SolidBrush(contrast?SystemColors.Window:CardPlum))
         using(var ink=new SolidBrush(contrast?SystemColors.WindowText:Color.White))
-        using(var accent=new SolidBrush(contrast?SystemColors.Highlight:rose))
-        using(var dark=new SolidBrush(contrast?SystemColors.HighlightText:plum))
-        using(var borderPen=new Pen(contrast?SystemColors.WindowText:Color.FromArgb(110,255,213,229)))
+        using(var accent=new SolidBrush(contrast?SystemColors.Highlight:CardRose))
+        using(var dark=new SolidBrush(contrast?SystemColors.HighlightText:CardPlum))
+        using(var borderPen=new Pen(contrast?SystemColors.WindowText:CardRim))
         using(var font=new Font("Microsoft YaHei UI",13,FontStyle.Regular,GraphicsUnit.Pixel))
         using(var bold=new Font("Microsoft YaHei UI",14,FontStyle.Bold,GraphicsUnit.Pixel))
         using(var fmt=new StringFormat {LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap}) {
@@ -866,22 +895,41 @@ public sealed class PinkieHalo {
             SetPaused(true);
         } else if(index==2 && paused) {
             taken=false;
-            Report("back");
             SetPaused(false);
+            Report("back");
         }
     }
     void ShowCard(string[] parts,long now) {
         uint pid;long hwnd;int id;
-        if(!held || paused || parts.Length!=4 || !Int32.TryParse(parts[1],out id) ||
-            !UInt32.TryParse(parts[2],out pid) || !Int64.TryParse(parts[3],out hwnd) || hwnd<=0)return;
-        if(currentCard==null || currentCard.pid!=pid || currentCard.hwnd.ToInt64()!=hwnd || id!=0) {
-            CloseCard();
-            currentCard=new CardTarget{pid=pid,hwnd=new IntPtr(hwnd),since=now};
-            try {using(var p=Process.GetProcessById((int)pid))currentCard.name=p.ProcessName;}catch{}
-            nextCardCheck=0;
-            Request(currentCard);
+        if(parts.Length!=4 || !Int32.TryParse(parts[1],out id))return;
+        if(!held || paused || !UInt32.TryParse(parts[2],out pid) || !Int64.TryParse(parts[3],out hwnd) || hwnd<=0) {
+            if(id!=0)Report("capture "+id+" unavailable");
+            return;
         }
+        if(currentCard!=null && currentCard.pid==pid && currentCard.hwnd.ToInt64()==hwnd) {
+            if(id!=0) {
+                var state=CheckCard(currentCard.hwnd,currentCard.pid);
+                if(state!="") {
+                    ClearFrame();cardStatus=state;
+                    if(state=="closed" || state=="protected")Request(null);
+                    Report("capture "+id+" "+state);
+                } else if(shownCard!=null && shownCard.image!=null && (cardStatus=="wgc" || cardStatus=="print") && now-shownCard.at<=1000) {
+                    Report("capture "+id+" "+cardStatus);
+                } else {
+                    requestNumber=id;
+                    if(requested==null)Request(currentCard);
+                    else cardWake.Set();
+                }
+            }
+            return;
+        }
+        CloseCard();
+        currentCard=new CardTarget{pid=pid,hwnd=new IntPtr(hwnd),since=now};
+        try {using(var p=Process.GetProcessById((int)pid))currentCard.name=p.ProcessName;}catch{}
+        if(String.IsNullOrEmpty(currentCard.name))currentCard.name="窗口";
+        nextCardCheck=0;
         if(id!=0)requestNumber=id;
+        Request(currentCard);
     }
     void DrawCard(long now) {
         if(currentCard==null)return;
@@ -901,11 +949,18 @@ public sealed class PinkieHalo {
             CardFrame fresh;
             lock(cardLock){fresh=pendingCard;pendingCard=null;}
             if(fresh!=null) {
-                ClearFrame();
-                shownCard=fresh;cardStatus=fresh.status;
-                if(fresh.image!=null) {
+                if(fresh.keep && shownCard!=null && shownCard.image!=null && shownCard.status=="wgc") {
                     var state=CheckCard(currentCard.hwnd,currentCard.pid);
-                    if(state!=""){ClearFrame();cardStatus=state;}
+                    if(state=="")shownCard.at=fresh.at;
+                    else { ClearFrame();cardStatus=state; }
+                    fresh.Dispose();
+                } else {
+                    ClearFrame();
+                    shownCard=fresh;cardStatus=fresh.status;
+                    if(fresh.image!=null) {
+                        var state=CheckCard(currentCard.hwnd,currentCard.pid);
+                        if(state!=""){ClearFrame();cardStatus=state;}
+                    }
                 }
             }
             if((shownCard!=null && shownCard.image!=null && now-shownCard.at>1000) ||
@@ -913,16 +968,17 @@ public sealed class PinkieHalo {
                 ClearFrame();cardStatus="unavailable";
             }
         }
-        if(!cardDirty || cardBounds.IsEmpty)return;
-        cardDirty=false;
-        if(card==null) {
-            card=new Surface(cardBounds.X,cardBounds.Y,CardArt(),null,CardTap);
-            // Exclude the local preview from desktop capture, including phone frames.
-            if(!SetWindowDisplayAffinity(card.Handle,0x11)) {
-                ClearFrame();cardStatus="protected";Request(null);card.Set(CardArt());
-            }
-        } else {card.position=cardBounds.Location;card.Set(CardArt());}
-        card.Draw(1);
+        if(cardDirty && !cardBounds.IsEmpty) {
+            cardDirty=false;
+            if(card==null) {
+                card=new Surface(cardBounds.X,cardBounds.Y,CardArt(),null,CardTap);
+                // Exclude the local preview from desktop capture, including phone frames.
+                if(!SetWindowDisplayAffinity(card.Handle,0x11)) {
+                    ClearFrame();cardStatus="protected";Request(null);card.Set(CardArt());
+                }
+            } else {card.position=cardBounds.Location;card.Set(CardArt());}
+            card.Draw(1);
+        }
         if(requestNumber!=0 && cardStatus!="") {
             Report("capture "+requestNumber+" "+cardStatus);
             requestNumber=0;
@@ -953,8 +1009,7 @@ public sealed class PinkieHalo {
             }
             return;
         }
-        if(text=="hide"){CloseCard();taken=false;}
-        if(text=="hide") {active=false;held=false;releasing=false;CloseLayers();return;}
+        if(text=="hide") {CloseCard();taken=false;active=false;held=false;releasing=false;CloseLayers();return;}
         if(text=="paused") { SetPaused(true);return; }
         if(paused) { if(text=="release" || text=="stop")held=false; return; }
         if(parts.Length==2 && parts[0]=="stage") { if(held)Stage(parts[1],now); return; }
@@ -1086,8 +1141,8 @@ public sealed class PinkieHalo {
             }));
             pipe.IsBackground=true;pipe.Start();
             hud.timer.Interval=15;hud.timer.Tick+=hud.Tick;hud.timer.Start();
-            Console.WriteLine("ready");Console.Out.Flush();
             hud.ArmStop();
+            Console.WriteLine("ready");Console.Out.Flush();
             try {Application.Run();}
             finally {
                 hud.stopSignal.Set();hud.stopSignal.Dispose();
