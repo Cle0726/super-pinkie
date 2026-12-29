@@ -102,17 +102,24 @@ def independent(host, tab, body, deadline):
                 or task.dialog or time.monotonic() >= deadline or body.get("id") in host.cancelled):
             raise RuntimeError("网页已变化或操作已取消，请核实后再继续。")
 
+    check()
+    if time.monotonic() + sum(e.get("wait", 0) for e in plan["events"])/1000 >= deadline:
+        raise TimeoutError("剩余时间不足，未发送网页输入。")
+
     def send(event, cleanup=False):
         method = event["method"]
         if method not in ("dispatchMouseEvent", "dispatchDragEvent", "dispatchKeyEvent", "insertText"):
             raise RuntimeError("不支持此网页输入。")
 
         def issue():
+            nonlocal release
             if not cleanup:
                 check()
             if tab.core is not core:
                 raise RuntimeError("原网页已断开。")
-            return core.CallDevToolsProtocolMethodAsync("Input." + method, json.dumps(event["params"]))
+            pending = core.CallDevToolsProtocolMethodAsync("Input." + method, json.dumps(event["params"]))
+            release = event.get("release")  # Lost acknowledgement must not replay up or drop.
+            return pending
         host._await(host._on_ui(issue), 1 if cleanup else max(.1, deadline - time.monotonic()))
 
     release = None
@@ -128,11 +135,6 @@ def independent(host, tab, body, deadline):
                         tab, dict(body, action="drag-check", plan=plan["plan"]), deadline).get("stable"):
                     raise RuntimeError("拖动目标已变化，请重新观察。")
                 continue
-            if event.get("release"):
-                release = event["release"]
-            if not event.get("release") and release:
-                check()
-                release = None  # A lost up/drop receipt must never replay it.
             send(event)
     finally:
         if release and tab.core is core:

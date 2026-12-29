@@ -53,7 +53,8 @@ def plugin_imports():
 def source_problems():
     problems = []
     listed = setup_copy_list()
-    for name in sorted(plugin_imports()):
+    # PowerShell compiles the adjacent C# worker at runtime, outside JS imports.
+    for name in sorted(plugin_imports() | {"PathDrag.cs"}):
         if not plugin_source(name).exists():
             problems.append(f"mode plugin imports {name}, which does not exist")
         elif not name.startswith("vendor/") and name not in listed:
@@ -95,7 +96,7 @@ def migrated_core_problems(openclaw):
 def package_problems(package):
     package = Path(package)
     for base in (package, package / "_internal"):
-        for relative in ("tools/live-driver", "tests/fixtures"):
+        for relative in ("tools/live-driver", "tools/pc-parallel", "tests/fixtures"):
             if (base / relative).exists():
                 return [f"test-only directory in Windows package: {relative}"]
     roots = [p.parent for p in package.rglob("node_modules/openclaw/openclaw.mjs")]

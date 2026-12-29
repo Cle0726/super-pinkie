@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
-from inapp_browser_gestures import drag  # noqa: E402
+from inapp_browser_gestures import drag, independent  # noqa: E402
 
 
 class BoundedGesture(unittest.TestCase):
@@ -40,6 +40,30 @@ class BoundedGesture(unittest.TestCase):
     def perform(self, timeout=2, **fields):
         drag(self, self.tab, dict(action='drag', id='g', durationMs=100, **fields),
              dict(x=10, y=10, to=dict(x=70, y=40)), time.monotonic()+timeout, self.identity)
+
+    def test_independent_input_releases_only_once_on_lost_receipt(self):
+        self.tab.desk = SimpleNamespace(check=lambda: None, interrupted=False, dialog=False)
+        up = dict(method='dispatchMouseEvent', params={'type': 'mouseReleased'})
+        down = dict(method='dispatchMouseEvent', params={'type': 'mousePressed'}, release=up)
+        self._retrying = lambda *args: {'events': [down, up]}
+        for fail_at in ('mousePressed', 'mouseReleased'):
+            self.trace.clear()
+
+            def fail(event):
+                if event['type'] == fail_at:
+                    raise TimeoutError('lost receipt')
+            self.after = fail
+            with self.assertRaises(TimeoutError):
+                independent(self, self.tab, {'action': 'drag'}, time.monotonic()+2)
+            self.assertEqual([e['type'] for e in self.trace], ['mousePressed', 'mouseReleased'])
+
+    def test_independent_input_requires_verified_text(self):
+        self.tab.desk = SimpleNamespace(check=lambda: None, interrupted=False, dialog=False)
+        self._retrying = lambda *args: {'events': [{'method': 'insertText', 'params': {'text': 'abc'}}], 'ref': 'a'}
+        self.core.CallDevToolsProtocolMethodAsync = lambda method, payload: self.trace.append(method)
+        with self.assertRaisesRegex(RuntimeError, '预期文本'):
+            independent(self, self.tab, {'action': 'type', 'text': 'abc'}, time.monotonic()+2)
+        self.assertEqual(self.trace, ['Input.insertText'])
 
     def test_invalid_hold_never_moves(self):
         for value in (True, -1, 5001, 0.2, '600', None):

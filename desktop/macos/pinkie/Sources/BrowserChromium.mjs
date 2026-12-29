@@ -141,6 +141,9 @@ async function independent(slot,p,deadline) {
   let result=await dom(slot,args);
   while(result.retryable){check();await delay(60);result=await dom(slot,args);}
   if(!result.events?.length)throw Error(result.reason||'网页输入目标无效。');
+  check();
+  if(performance.now()+result.events.reduce((total,e)=>total+(e.wait||0),0)>=deadline)
+    throw Error('剩余时间不足，未发送网页输入。');
   let release;
   const send=event=>{
     if(!['dispatchMouseEvent','dispatchDragEvent','dispatchKeyEvent','insertText'].includes(event.method))

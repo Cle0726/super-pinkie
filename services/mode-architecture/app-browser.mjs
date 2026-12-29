@@ -91,7 +91,7 @@ const DESK_GUIDE = [
   '继续、用户交还或忘了进度，先 {"action":"status"} 看本会话 tabs 的标题、地址、引擎、暂停和加载状态。用 snapshot + tabId 观察原页。tab 的 op 可为 list/new/switch/close。不要关闭别的任务。',
   '定位优先 ref 或 name，失效就用 locate。read 读正文。输入用 type 的 text，select 用 value。已知步骤可一次 batch，示例 {"action":"batch","steps":[{"action":"type","name":"关键词","text":"示例"},{"action":"click","name":"查找"},{"action":"wait","text":"搜索结果"}]}。wait 等目标网页文字，不要等输入框值。看 completed，不能重发已完成的步骤。',
   '控件难找就 screenshot 查看后按 viewport 的 CSS 坐标点击。hover、drag、scroll、set_slider 都在网页内进行。服务预览用 serve，文件用 show_file。',
-  ...(pcDuetEnabled() ? ['独立输入用 type、press、scroll 加 input=native。press 可加 modifiers:["Ctrl"] 和 key=a。drag 可加 via:[{x,y,ms,pause}]、modifiers，HTML 拖放传 dragText。用 snapshot 或 screenshot 核对。长按拖动用 drag，例 {"action":"drag","ref":"起点引用","toRef":"终点引用","holdMs":800,"durationMs":450}。先在起点按住，再移动并松开。读页面核实落点，不重复不确定的拖动。'] : []),
+  ...(pcDuetEnabled() ? ['长按拖动用 drag，例 {"action":"drag","ref":"起点引用","toRef":"终点引用","holdMs":800,"durationMs":450}。先在起点按住，再移动并松开。读页面核实落点，不重复不确定的拖动。'] : []),
   '已记住的步骤在 known 或 recipes 中。核对页面和意图吻合再 replay，用 vars 提供本次输入。完成并验证后可 remember 保存。失败先观察变化，避免盲目重复。',
   '需要登录、验证码、支付、提交或删除时请本人在侧边栏地球按钮靠近顶部点接管。paused 或 manual 时停下，交还后重新 snapshot。结果未核实就不报成功。'
 ].join('\n');
@@ -1061,11 +1061,14 @@ let defaultServers;
 export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new AppBrowserServers()} = {}) {
   let activeContext = sessionContext(ctx);
   const native = servers.systemBrowser ? 'webview2' : 'webkit';
+  const windowsInput=servers.systemBrowser && pcDuetEnabled() && !!desktopRoute(activeContext,servers);
+  const gestures=windowsInput?virtualFields:pcDuetEnabled()?{holdMs:holdSchema}:{};
+  const windowsGuide=windowsInput?'独立输入用 type、press、scroll 加 input=native。press 可加 modifiers:["Ctrl"] 和 key=a。drag 可加 via:[{x,y,ms,pause}]、modifiers，HTML 拖放传 dragText。用 snapshot 或 screenshot 核对。':'';
   const desk = !!desktopRoute(activeContext, servers) || (!sessionOwner(activeContext) && servers.environment?.PINKIE_BROWSER_DESK === '1');
   return {
     name: 'app_browser',
     label: 'App 浏览器',
-    description: desk ? (servers.systemBrowser ? DESK_GUIDE.replace('Mac 内置','Windows 内置').replace('WebKit','WebView2') : DESK_GUIDE) : (servers.systemBrowser ? (appBrowserAvailable(servers.environment) ? WINDOWS_INAPP_BROWSER_NOTE : servers.backgroundOnly ? '内置浏览器未连接，不打开系统浏览器。' : WINDOWS_APP_BROWSER_NOTE) : '') + '所有模式共用的内置悬浮浏览器，操作用户当前看得到的页面。【最快路径，少回合】①open拿精简observation；结果里有known（这一页以前成功过的操作）就直接replay recipe=id，vars改要填的值，一次完成。②没有记录就看observation把能确定的步骤合成一次batch（可带url先打开再操作）：type/select/set_slider/hover→click菜单/drag，最后用wait text或name校验结果；表单直接fill fields=[{name:字段名,value:值}]，submitName填提交按钮名。③不要一回合只做一个动作，不要每步后再snapshot（操作已自带observation）。成功的步骤会按role+名称自动记住；完成多步任务时在最后那次调用加remember="简短标题"，下次同一页就能一步replay。replay失败说明页面改版：看返回的observation改用batch，成功后带remember覆盖。recipes列出本页记录，forget删除过期记录。【细节】ref在同一文档内稳定，失效时用locate按role/name定位，不猜坐标；snapshot可用since传snapshotId省略未变内容，可传ref或selector只观察局部，scope=page看屏幕外控件。select优先用快照options里的value，也可传text匹配显示文字；read单独读取正文。scroll加selector/ref和dy可滚动表格等内部容器。batch内每步重新定位并检查遮挡，失败会返回已完成部分和failedStep，先看新观察再继续，不能整批重发。open默认等待DOM可操作，不等广告和图片；动态内容用wait selector/name和waitFor=visible/hidden/enabled，避免固定sleep。set_slider用sliderValue直接设原生range滑杆并回读，不要猜坐标。move/hover控制浏览器内独立鼠标；drag从ref/selector/name或x/y拖到toRef/toSelector/toName或toX/toY，用于滑块、Canvas、选中文字。click默认快速定位，input=native或提供坐标、button、clickCount时走原生指针。坐标是当前可见网页的CSS像素，不能用全页截图坐标。遇到文件弹窗或无法处理的原生控件，停止并说明卡点，不自动转桌面。页面弹出的确认框/提示框（confirm/alert/prompt）会按 dialog 自动答：默认确定，dialog=dismiss 取消，prompt 填 promptText；弹了什么写在结果的 dialogs 里，不用为此换别的浏览器。ChatGPT协作时写操作会拒绝，不要强行重试。不要并发发多个独立写操作。serve用于本地项目预览（127.0.0.1）；stop_serve/serve_logs仅管理本会话服务。eval仍只允许本地页面；操控其他应用用computer。',
+    description: desk ? (servers.systemBrowser ? windowsGuide+DESK_GUIDE.replace('Mac 内置','Windows 内置').replace('WebKit','WebView2') : DESK_GUIDE) : (servers.systemBrowser ? (appBrowserAvailable(servers.environment) ? WINDOWS_INAPP_BROWSER_NOTE : servers.backgroundOnly ? '内置浏览器未连接，不打开系统浏览器。' : WINDOWS_APP_BROWSER_NOTE) : '') + '所有模式共用的内置悬浮浏览器，操作用户当前看得到的页面。【最快路径，少回合】①open拿精简observation；结果里有known（这一页以前成功过的操作）就直接replay recipe=id，vars改要填的值，一次完成。②没有记录就看observation把能确定的步骤合成一次batch（可带url先打开再操作）：type/select/set_slider/hover→click菜单/drag，最后用wait text或name校验结果；表单直接fill fields=[{name:字段名,value:值}]，submitName填提交按钮名。③不要一回合只做一个动作，不要每步后再snapshot（操作已自带observation）。成功的步骤会按role+名称自动记住；完成多步任务时在最后那次调用加remember="简短标题"，下次同一页就能一步replay。replay失败说明页面改版：看返回的observation改用batch，成功后带remember覆盖。recipes列出本页记录，forget删除过期记录。【细节】ref在同一文档内稳定，失效时用locate按role/name定位，不猜坐标；snapshot可用since传snapshotId省略未变内容，可传ref或selector只观察局部，scope=page看屏幕外控件。select优先用快照options里的value，也可传text匹配显示文字；read单独读取正文。scroll加selector/ref和dy可滚动表格等内部容器。batch内每步重新定位并检查遮挡，失败会返回已完成部分和failedStep，先看新观察再继续，不能整批重发。open默认等待DOM可操作，不等广告和图片；动态内容用wait selector/name和waitFor=visible/hidden/enabled，避免固定sleep。set_slider用sliderValue直接设原生range滑杆并回读，不要猜坐标。move/hover控制浏览器内独立鼠标；drag从ref/selector/name或x/y拖到toRef/toSelector/toName或toX/toY，用于滑块、Canvas、选中文字。click默认快速定位，input=native或提供坐标、button、clickCount时走原生指针。坐标是当前可见网页的CSS像素，不能用全页截图坐标。遇到文件弹窗或无法处理的原生控件，停止并说明卡点，不自动转桌面。页面弹出的确认框/提示框（confirm/alert/prompt）会按 dialog 自动答：默认确定，dialog=dismiss 取消，prompt 填 promptText；弹了什么写在结果的 dialogs 里，不用为此换别的浏览器。ChatGPT协作时写操作会拒绝，不要强行重试。不要并发发多个独立写操作。serve用于本地项目预览（127.0.0.1）；stop_serve/serve_logs仅管理本会话服务。eval仍只允许本地页面；操控其他应用用computer。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -1077,10 +1080,10 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
         ...(!desk ? {dialog: {type: 'string', enum: ['accept', 'dismiss']}, promptText: {type: 'string'}} : {}),
         toRef: {type:'string'},toSelector: {type:'string'},toX: {type:'number'},toY: {type:'number'},
         toName:{type:'string'},toRole:{type:'string'},toExact:{type:'boolean'},
-        ...(pcDuetEnabled()?virtualFields:{}), durationMs: {type:'integer',minimum:100,maximum:1500},input: {type:'string',enum:['auto','native']},
+        ...gestures, durationMs: {type:'integer',minimum:100,maximum:1500},input: {type:'string',enum:['auto','native']},
         sliderValue:{type:'number'},
         button: {type:'string',enum:['left','right']},clickCount: {type:'integer',minimum:1,maximum:3},dx:{type:'number'},
-        key: {type: 'string', enum: ['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',...(pcDuetEnabled()?['Home','End','a','b','i','u','z','y']:[])]},
+        key: {type: 'string', enum: ['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',...(windowsInput?['Home','End','a','b','i','u','z','y']:[])]},
         dy: {type: 'number'}, ms: {type: 'integer', minimum: 0, maximum: 15_000}, js: {type: 'string'},
         path: {type: 'string'}, dir: {type: 'string'}, command: {type: 'string'}, cwd: {type: 'string'},
         port: {type: 'integer', minimum: 1, maximum: 65535}, pid: {type: 'integer', minimum: 1},
@@ -1100,10 +1103,10 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
         targetTimeoutMs: {type: 'integer', minimum: 0, maximum: 5000},
         steps: {type: 'array', minItems: 1, maxItems: 12, items: {type: 'object', additionalProperties: false,
           properties: {action:{type:'string',enum:[...BATCH_ACTIONS]},ref:{type:'string'},selector:{type:'string'},name:{type:'string'},role:{type:'string'},exact:{type:'boolean'},
-            x:{type:'number'},y:{type:'number'},toRef:{type:'string'},toSelector:{type:'string'},toX:{type:'number'},toY:{type:'number'},...(pcDuetEnabled()?virtualFields:{}),durationMs:{type:'integer',minimum:100,maximum:1500},input:{type:'string',enum:['auto','native']},button:{type:'string',enum:['left','right']},clickCount:{type:'integer',minimum:1,maximum:3},dx:{type:'number'},
+            x:{type:'number'},y:{type:'number'},toRef:{type:'string'},toSelector:{type:'string'},toX:{type:'number'},toY:{type:'number'},...gestures,durationMs:{type:'integer',minimum:100,maximum:1500},input:{type:'string',enum:['auto','native']},button:{type:'string',enum:['left','right']},clickCount:{type:'integer',minimum:1,maximum:3},dx:{type:'number'},
             sliderValue:{type:'number'},
             toName:{type:'string'},toRole:{type:'string'},toExact:{type:'boolean'},
-            text:{type:'string'},value:{type:'string'},submit:{type:'boolean'},key:{type:'string',enum:['Enter','Escape','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',...(pcDuetEnabled()?['Home','End','a','b','i','u','z','y']:[])]},dy:{type:'number'},waitFor:{type:'string',enum:['visible','hidden','attached','detached','enabled']},ms:{type:'integer',minimum:0,maximum:15000},targetTimeoutMs:{type:'integer',minimum:0,maximum:5000}},required:['action']}},
+            text:{type:'string'},value:{type:'string'},submit:{type:'boolean'},key:{type:'string',enum:['Enter','Escape','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',...(windowsInput?['Home','End','a','b','i','u','z','y']:[])]},dy:{type:'number'},waitFor:{type:'string',enum:['visible','hidden','attached','detached','enabled']},ms:{type:'integer',minimum:0,maximum:15000},targetTimeoutMs:{type:'integer',minimum:0,maximum:5000}},required:['action']}},
       }, required: ['action'],
     },
     prepareBeforeToolCallParams(params, meta = {}) {

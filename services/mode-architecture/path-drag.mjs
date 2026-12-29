@@ -46,7 +46,7 @@ export function dragPlan(a,src,dst) {
     assert(!undo&&!a.borrow&&!dst&&!a.highlight&&!a.control&&!mods.length&&a.path?.length===1);
     operation=input?.kind;
     const fields={text:['text'],select:['start','end'],key:['key'],click:[],wheel:['delta']};
-    assert(Object.hasOwn(fields,operation));
+    assert(typeof operation==='string'&&Object.hasOwn(fields,operation));
     only(input,['kind',...fields[operation]]);
     assert(!a.button||operation==='click');
     if(operation==='click'||operation==='wheel')assert(a.expect,'点击和滚轮需指定操作后的 expect 像素。');
@@ -132,7 +132,7 @@ export async function pathDrag(driver,action,args,owner,end,send=invoke){
   const plan=dragPlan(args,source,destination);
   assert(end-Date.now()>plan.duration+3000,'操作剩余时间不足。');
   cache.clear();
-  driver.activity?.('dragging');
+  driver.activity?.(plan.operation==='text'?'typing':plan.operation?'executing':'dragging');
   const {data,...receipt}=await send({...plan,source,destination,deadline:end,preview:true},driver.cancel);
   // Never take another screenshot after releasing the desktop to the user.
   const image=receipt.sent && data && !driver.cancel?.aborted &&

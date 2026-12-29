@@ -1172,8 +1172,89 @@ final class BrowserControlController {
         el.dispatchEvent(new InputEvent('input',{bubbles:true,composed:true,inputType:'insertText',data:d.value}));
         return {draftWritten:true};
       }
+      // Generated only in the session's isolated world. The two CDP transports
+      // consume the same bounded list, with no caller-supplied method names.
+      function inputPlan(p){
+        const op=p.operation, events=[];
+        const mods=p.modifiers||[];
+        if(!Array.isArray(mods)||mods.some(k=>!['Ctrl','Shift','Alt'].includes(k)))return {reason:'修饰键无效。'};
+        const modifiers=mods.reduce((m,k)=>m|({Alt:1,Ctrl:2,Shift:8}[k]),0);
+        const mouse=(type,{x,y},extra={})=>({method:'dispatchMouseEvent',params:{type,x,y,modifiers,...extra}});
+        if(op==='type'||op==='press'){
+          const current=op==='press'&&!p.ref&&!p.selector&&!p.name;
+          const el=current?document.activeElement:resolve(p).el;
+          if(!el||el.disabled||el.readOnly||el.type==='password'||/one-time-code|cc-number|cc-csc/.test(el.autocomplete))
+            return {reason:'输入目标不可用，请接管。'};
+          if(!current){
+            el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+            if(!pointerInfo(el))return {reason:'输入控件被遮挡。'};
+            el.focus({preventScroll:true});
+          }
+          if(el.ownerDocument.activeElement!==el||!el.isConnected||sensitive({...p,ref:refFor(el)}))
+            return {reason:'网页焦点已变化，请接管。'};
+          const ref=refFor(el);
+          if(op==='type'){
+            if(!el.matches('textarea,input[type=text],input:not([type]),input[type=search],input[type=tel],input[type=url]')||
+              p.submit||!p.text||p.text.length>8192)return {reason:'独立输入需要普通文本框和非空文字。'};
+            el.select();
+            if(el.ownerDocument.activeElement!==el||el.selectionStart!==0||el.selectionEnd!==el.value.length)
+              return {reason:'文本框选区已变化。'};
+            events.push({method:'insertText',params:{text:p.text}});
+            return {events,ref};
+          }
+          const key=p.key, vk={Enter:13,Escape:27,Tab:9,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,
+            Home:36,End:35,a:65,b:66,i:73,u:85,z:90,y:89}[key];
+          if(!Number.isInteger(vk)||(key.length===1&&!(modifiers&2)))return {reason:'不支持此网页快捷键。'};
+          const spec={key,code:key.length===1?'Key'+key.toUpperCase():key,windowsVirtualKeyCode:vk,modifiers};
+          const release={method:'dispatchKeyEvent',params:{...spec,type:'keyUp'}};
+          events.push({method:'dispatchKeyEvent',params:{...spec,type:'rawKeyDown'},release},release);
+          return {events,ref};
+        }
+        const plan=pointerPlan(p);
+        if(plan.reason)return plan;
+        const {x,y,to}=plan;
+        if(op==='scroll'){
+          events.push(mouse('mouseWheel',plan,{deltaX:p.dx||0,deltaY:p.dy||0}));
+          return {events};
+        }
+        events.push(mouse('mouseMoved',plan));
+        const button=p.button||'left',buttons=button==='right'?2:1;
+        const up=(pt,count=1)=>mouse('mouseReleased',pt,{button,buttons:0,clickCount:count});
+        const down=count=>({...mouse('mousePressed',plan,{button,buttons,clickCount:count}),release:up(plan,count)});
+        if(op==='click'){
+          for(let i=1;i<=(p.clickCount||1);i++)events.push(down(i),up(plan,i));
+          return {events};
+        }
+        if(op!=='drag'||!to)return {reason:'无法定位终点。'};
+        const data={items:[{mimeType:'text/plain',data:p.dragText}],dragOperationsMask:1};
+        const html=typeof p.dragText==='string';
+        const drag=(type,{x,y})=>({method:'dispatchDragEvent',params:{type,x,y,data,modifiers}});
+        const cancel=drag('dragCancel',plan);
+        events.push(html?{...drag('dragEnter',plan),release:cancel}:down(1));
+        let from={x,y};
+        if(p.holdMs)events.push({wait:p.holdMs,stable:true});
+        for(const pt of [...(p.via||[]),{x:to.x,y:to.y,ms:p.durationMs??320}]){
+          if(!Number.isFinite(pt.x)||!Number.isFinite(pt.y)||pt.x<0||pt.y<0||pt.x>=innerWidth||pt.y>=innerHeight||
+             sensitive({operation:'drag',x:pt.x,y:pt.y}))return {reason:'路径超出可见区域或需要本人接管。'};
+          const ms=pt.ms??200,n=Math.max(2,Math.ceil(ms/24));
+          for(let i=1;i<=n;i++){
+            const pos={x:from.x+(pt.x-from.x)*i/n,y:from.y+(pt.y-from.y)*i/n};
+            events.push({wait:ms/n});
+            events.push(html?drag('dragOver',pos):{...mouse('mouseMoved',pos,{button,buttons}),release:up(pos)});
+          }
+          if(pt.pause)events.push({wait:pt.pause});
+          from=pt;
+        }
+        events.push(html?drag('drop',to):up(to));
+        return {events,plan};
+      }
       function action(p) {
         if (p.deskGuard && sensitive(p)) return {reason:'这一步需要本人确认，请在「网页」点接管并手动完成，交还后重新观察。',code:'handoff'};
+        if(p.deskGuard && p.action==='independent-input')return inputPlan(p);
+        if(p.deskGuard && p.action==='input-check'){
+          const el=state.refs.get(p.ref);
+          return {verified:!!el?.isConnected && el.value===p.text};
+        }
         if(p.action==='type' && p.draftWrite)return applyDraft(p);
         if(p.action==='pointer-plan')return pointerPlan(p);
         if(p.action==='drag-check')return dragCheck(p);
