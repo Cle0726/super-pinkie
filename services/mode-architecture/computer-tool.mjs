@@ -302,9 +302,10 @@ export function createCuaComputerTool(
           if(!probe&&!preview)throw Error('需要工作区内有效的输出文件名。');
           progress(onUpdate,'checking_file','正在核对文件、字段和输出…');
           const receipt=await officeBridge(params,context.workspaceDir,signal);
-          const {image,...details}=receipt;
+          const {image,moreImages=[],...details}=receipt;
           const reply=computerToolResult(details,!receipt.ok);
           if(image)reply.content.push({type:'image',mimeType:'image/png',data:image});
+          for(const data of moreImages)reply.content.push({type:'image',mimeType:'image/png',data});
           return reply;
         }
         async function finish(result) {

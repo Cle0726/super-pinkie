@@ -1,0 +1,42 @@
+{
+  "sourceUnchanged": true,
+  "engine": "PowerPoint",
+  "verified": [
+    {
+      "page": 1,
+      "bytes": 61899,
+      "matched": true,
+      "warnings": []
+    },
+    {
+      "page": 2,
+      "bytes": 28003,
+      "matched": true,
+      "warnings": []
+    },
+    {
+      "page": 3,
+      "bytes": 34092,
+      "matched": true,
+      "warnings": []
+    },
+    {
+      "page": 4,
+      "bytes": 36015,
+      "matched": true,
+      "warnings": []
+    },
+    {
+      "page": 5,
+      "bytes": 63473,
+      "matched": true,
+      "warnings": []
+    },
+    {
+      "page": 6,
+      "bytes": 17379,
+      "matched": true,
+      "warnings": []
+    }
+  ]
+}

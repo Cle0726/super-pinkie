@@ -96,7 +96,9 @@ export async function presentation(params,workspace,signal,execute=run){
     ensure(Object.keys(params.arguments||{}).every(k=>['input_file','steps','pdf','preview_page'].includes(k)),'演示文稿参数无效。');
     const {input_file,steps,pdf=false,preview_page}=params.arguments||{};
     ensure(Array.isArray(steps)&&steps.length>0&&steps.length<=200 && JSON.stringify(steps).length<=512000,'每批提交 1–200 步。');
-    ensure(typeof pdf==='boolean' && (preview_page===undefined || Number.isInteger(preview_page) && preview_page>=1),'请核对 pdf 和预览页。');
+    const requested=preview_page===undefined?[]:Array.isArray(preview_page)?preview_page:[preview_page];
+    ensure(typeof pdf==='boolean' && (preview_page===undefined || requested.length>=1 && requested.length<=8 &&
+      new Set(requested).size===requested.length && requested.every(n=>Number.isInteger(n)&&n>=1)),'预览请指定 1–8 个不同的正整数页码。');
     const output=local(root,params.outputFile,/\.pptx$/i);
     const stem=path.basename(output).slice(0,-5);
     const target=path.join(root,stem+'.pages');
@@ -143,6 +145,11 @@ export async function presentation(params,workspace,signal,execute=run){
     for(const [source,tmp] of copies)ensure(snapshot(source).equals(snapshot(tmp)),'来源文件已变化，停止交付。');
     const names=receipt.pages.map((_,i)=>'slide-'+(i+1)+'.png');
     const files=receipt.engine==='pptx'?[]:names;
+    ensure(requested.every(n=>n<=names.length),'指定的预览页超出成品页数，未交付。');
+    const last=receipt.steps?.at(-1)?.page;
+    const previewPages=!files.length?[]:requested.length?requested:[files[last-1]?last:1];
+    ensure(previewPages.reduce((size,n)=>size+fs.lstatSync(path.join(dir,files[n-1])).size,0)<=32*1024*1024,
+      '预览合计超过 32 MB，请减少预览页。');
     const staged=fs.mkdtempSync(path.join(root,'.presentation-'));
     const links=[];
     try{
@@ -160,15 +167,14 @@ export async function presentation(params,workspace,signal,execute=run){
       if(pdf)deliver('result.pdf',pdfFile);
       deliver('result.pptx',output);
       const stat=fs.statSync(output);
-      const requested=preview_page??receipt.steps?.at(-1)?.page??1;
-      const preview=files[requested-1]||files[0];
-      const image=preview?snapshot(path.join(staged,preview)).toString('base64'):undefined;
+      const [image,...moreImages]=previewPages.map(n=>snapshot(path.join(staged,files[n-1])).toString('base64'));
       check();
       if(files.length){
         fs.mkdirSync(target);
         const folder=fs.lstatSync(target);
         try{
           for(const name of files){
+            check();
             const file=path.join(target,name);
             fs.linkSync(path.join(staged,name),file);
             links.push([file,fs.statSync(path.join(staged,name)).ino]);
@@ -181,7 +187,7 @@ export async function presentation(params,workspace,signal,execute=run){
         }
       }
       return {...receipt,...(receipt.engine==='WPS'?{note:'未安装 PowerPoint，已用 WPS 接口。'}:{}),action:'ppt',image,created:true,verified:true,saveStamp:[stat.size,stat.mtimeMs,stat.ctimeMs].join(':'),
-        previewPage:preview?files.indexOf(preview)+1:undefined,previews:files.map(n=>path.join(stem+'.pages',n)),pdf:pdf?path.basename(pdfFile):undefined};
+        previewPage:previewPages[0],previewPages,moreImages,previews:files.map(n=>path.join(stem+'.pages',n)),pdf:pdf?path.basename(pdfFile):undefined};
     }catch(e){
       for(const [f,ino] of links)if(fs.existsSync(f)&&fs.lstatSync(f).ino===ino)fs.unlinkSync(f);
       throw e;

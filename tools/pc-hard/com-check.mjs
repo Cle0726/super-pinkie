@@ -101,6 +101,55 @@ out.release()`],{cwd:workspaceDir,windowsHide:true});
   fs.copyFileSync(path.join(workspaceDir,'interactive.pptx'),proof+'interactive.pptx');
   fs.copyFileSync(path.join(workspaceDir,'interactive.pages/slide-1.png'),proof+'interactive.png');
 }
+async function theme(){
+  // Author the test theme from scratch in a separate, hidden instance.
+  execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-STA','-Command',`
+    $ErrorActionPreference='Stop'
+    if(Get-Process POWERPNT,wpp -ErrorAction SilentlyContinue){throw 'busy'}
+    $p=New-Object -ComObject PowerPoint.Application
+    if($p.Visible -ne 0 -or $p.Presentations.Count){throw 'busy'}
+    try{
+      $deck=$p.Presentations.Add(0)
+      $slide=$deck.Slides.Add(1,12)
+      $slide.Design.SlideMaster.Theme.ThemeColorScheme.Colors(5).RGB=0x5C4433
+      $deck.SaveAs((Join-Path $PWD 'unique.thmx'),31)
+    }finally{
+      if($deck){$deck.Saved=-1;$deck.Close()}
+      if(!$p.Visible -and !$p.Presentations.Count){$p.Quit()}
+    }`],{cwd:workspaceDir,windowsHide:true});
+  await new Promise(resolve=>setTimeout(resolve,2000));
+  const r=await run('theme',[slide,{op:'theme',file:'unique.thmx'},shape('block',150)]);
+  assert.equal(r.ok,true);
+  const accent=execFileSync('python',['-c',`from zipfile import ZipFile
+from xml.etree import ElementTree as ET
+with ZipFile("theme.pptx") as z:
+    root=ET.fromstring(z.read("ppt/theme/theme1.xml"))
+    print(root.find(".//{*}accent1/{*}srgbClr").get("val"))`],{cwd:workspaceDir,windowsHide:true,encoding:'utf8'}).trim();
+  assert.equal(accent,'33445C');
+  fs.writeFileSync(proof+'theme.json',JSON.stringify({engine:r.engine,steps:r.steps,accent},null,2)+'\n');
+}
+async function previews(){
+  const name='course.pptx',source=path.join(workspaceDir,name);
+  fs.copyFileSync(proof+'decks/'+name,source);
+  const before=fs.readFileSync(source);
+  const pages=[1,2,3,4,5,6];
+  const reply=await tool.execute('inspect-pages',{action:'ppt',outputFile:'proof.pptx',arguments:{
+    input_file:name,preview_page:pages,steps:pages.map(page=>({...inspect,page}))}});
+  assert.equal(reply.details.ok,true,reply.details.error);
+  assert.equal(reply.details.engine,'PowerPoint');
+  assert.deepEqual(reply.details.previewPages,pages);
+  assert.equal(reply.content.length,7);
+  assert.ok(!reply.content[0].text.includes('iVBORw0'));
+  const verified=pages.map(n=>{
+    const frame=reply.content[n];
+    assert.equal(frame.type,'image');
+    const png=fs.readFileSync(path.join(workspaceDir,reply.details.previews[n-1]));
+    assert.ok(png.equals(Buffer.from(frame.data,'base64')));
+    return {page:n,bytes:png.length,matched:true,warnings:reply.details.pages[n-1].warnings};
+  });
+  assert.ok(before.equals(fs.readFileSync(source)));
+  fs.writeFileSync(proof+'previews.json',JSON.stringify({sourceUnchanged:true,engine:reply.details.engine,verified},null,2)+'\n');
+}
 async function failure(){
   const r=await run('failure',[slide,shape('x',50),{op:'set',id:'absent',x:100},{op:'delete'}]);
   assert.equal(r.ok,false);assert.equal(r.step,3);assert.equal(r.steps.length,2);
@@ -109,7 +158,7 @@ async function failure(){
 }
 try{
   for(const [i,name] of ['a.png','b.png'].entries())fs.copyFileSync(proof+'decks/course.pages/slide-'+(i+1)+'.png',path.join(workspaceDir,name));
-  for(const check of [geometry,failure,features,smartart,interactive]){
+  for(const check of [geometry,failure,features,smartart,interactive,previews,theme]){
     if(!process.argv[2]||process.argv[2]===check.name){
       await check();
       await new Promise(resolve=>setTimeout(resolve,1600));

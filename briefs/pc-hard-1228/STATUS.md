@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-最新本机隔离复测 111/111，见 retest.txt，使用隔离 Playwright 依赖及无头 Chrome，无基线变更。第七轮 Explorer 卡在检出超过 16 分钟，取消旧任务，其余结果已存 drag/round-7.jsonl。第八轮 52427371021，Explorer、网页和系统滑块已过，待收全部证据。
+工具已支持 preview_page 按顺序传 1–8 个页码，隐藏 PowerPoint 六页图片逐字节核对通过，外部 THMX 强调色 33445C 读回通过，见 previews.json、theme.json。最新本机隔离复测 120/120，见 retest.txt，使用隔离 Playwright 依赖及无头 Chrome，无基线变更。第七轮 Explorer 卡在检出超过 16 分钟，取消旧任务，其余结果已存 drag/round-7.jsonl。第八轮 52427371021，Explorer、网页和系统滑块已过，待收全部证据。
 
 云端 52426721035 补跑四项 4/4，通过记录 cloud-regression.txt。隐藏 COM 实测对象点击触发要用 InteractiveSequences，已修正写入并回读。interactive.pptx、interactive.json、interactive.png 证明形状 2 触发形状 3 和自制无声 MP4 嵌入，未放映。下一步收第七八轮并汇总。
 

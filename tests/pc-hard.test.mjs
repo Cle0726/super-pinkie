@@ -120,6 +120,14 @@ test('PPT bridge refuses aliases, unsafe media, invalid steps, cancellation and 
   assert.equal(result.ok,false);assert.equal(fs.readFileSync(path.join(dir,out),'utf8'),'competitor');
   assert.equal(fs.existsSync(path.join(dir,'final.pages')),false);
   fs.unlinkSync(path.join(dir,out));
+  const preview=preview_page=>invoke({...base,outputFile:'review.pptx',arguments:{...base.arguments,preview_page}},fake);
+  for(const bad of [[],[1,1],[0,1],3,[1,2,3,4,5,6,7,8,9]]){
+    assert.equal((await preview(bad)).ok,false);
+    assert.equal(fs.existsSync(path.join(dir,'review.pptx')),false);
+  }
+  const review=await preview([2,1]);
+  assert.deepEqual(review.previewPages,[2,1]);
+  assert.deepEqual([review.image,...review.moreImages].map(data=>Buffer.from(data,'base64').toString()),['second','png']);
   const valid=await invoke(base,fake);
   assert.equal(valid.verified,true);assert.equal(valid.previews.length,2);assert.equal(valid.previewPage,2);
   assert.equal(Buffer.from(valid.image,'base64').toString(),'second');
