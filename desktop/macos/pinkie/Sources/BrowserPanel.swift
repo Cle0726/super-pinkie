@@ -389,6 +389,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         guard !folded && window?.isVisible == true && !(manual && selected?.web != nil) else { return }
         timer = Timer.scheduledTimer(withTimeInterval:manual ? 0.13 : 0.48,repeats:true) { [weak self] _ in self?.capture() }
     }
+    func hideWorkTab() { if !manual { window?.close() } }
     @objc private func hide() { window?.close() }
     func windowWillClose(_ notification:Notification) {
         if let tab = selected, tab.manual { releaseTab(tab,paused:true,closing:true) }

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {inspectArtifact, PREVIEW_FILES, PREVIEW_TEXT} from './artifact-inspect.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -20,6 +21,8 @@ const KIND = {html: 'html', htm: 'html', md: 'doc', markdown: 'doc', pdf: 'doc',
 // Source files and plain text are works only when explicitly delivered. Never
 // start collecting arbitrary edits to a workspace's code or configuration.
 const DELIVERY_TEXT = new Set('txt json js mjs cjs ts tsx jsx css scss py swift go rs rb c h cpp hpp java kt sql sh bash zsh yaml yml xml'.split(' '));
+for (const ext of PREVIEW_TEXT) DELIVERY_TEXT.add(ext);
+const deliveredType = ext => DELIVERY_TEXT.has(ext) || PREVIEW_FILES.has(ext);
 export const KINDS = Object.freeze([...new Set(Object.values(KIND))]);
 const BINARY_MIME = {
   pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -34,7 +37,7 @@ const MAKE_TOOLS = /^(?:image_generate|image_gen|generate_image|imagegen|video_g
 const PATH_KEYS = ['path', 'file_path', 'filePath', 'target', 'destination', 'dest', 'outputPath', 'output_path', 'output'];
 
 const extOf = file => path.extname(file).slice(1).toLowerCase();
-export const kindOf = file => KIND[extOf(file)] || (DELIVERY_TEXT.has(extOf(file)) ? 'doc' : '');
+export const kindOf = file => KIND[extOf(file)] || (deliveredType(extOf(file)) ? 'doc' : '');
 const inside = (root, target) => Boolean(root) && (target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep));
 export function artifactId(file, platform = process.platform) {
   const normal = path.resolve(file);
@@ -185,7 +188,7 @@ export class ArtifactStore {
 
   recordDelivery({files, sessionKey, runId}) {
     if (!agentOf(sessionKey) || isTempKey(sessionKey)) return;
-    for (const file of files.filter(file => ARTIFACT_EXTS.has(extOf(file)) || DELIVERY_TEXT.has(extOf(file))).slice(0, 20)) {
+    for (const file of files.filter(file => ARTIFACT_EXTS.has(extOf(file)) || deliveredType(extOf(file))).slice(0, 20)) {
       this.record({file, sessionKey, runId, source:'delivery'});
     }
   }
@@ -195,7 +198,7 @@ export class ArtifactStore {
   record({file, sessionKey = '', runId = '', source = 'tool'}) {
     if (!file) return null;
     if (!ARTIFACT_EXTS.has(extOf(file)) &&
-        !(['delivery', 'restore'].includes(source) && DELIVERY_TEXT.has(extOf(file)))) return null;
+        !(['delivery', 'restore'].includes(source) && deliveredType(extOf(file)))) return null;
     let stat;
     try { stat = fs.statSync(file); } catch { return null; }
     if (!stat.isFile()) return null;
@@ -283,8 +286,9 @@ export class ArtifactStore {
     return {ok: true, items: page, cursor: start + size < items.length ? String(start + size) : null};
   }
   item(id) {
-    const item = this.load().items[String(id || '')];
-    if (!item) throw new Error('作品库里没有这件作品');
+    const items = this.load().items;
+    const item = typeof id === 'string' && Object.hasOwn(items, id) && items[id];
+    if (!item || item.id !== id) throw new Error('作品库里没有这件作品');
     return item;
   }
   get(id) { return {ok: true, item: this.view(this.item(id))}; }
@@ -328,7 +332,7 @@ export class ArtifactStore {
     const text = DELIVERY_TEXT.has(ext) || ['html', 'htm', 'md', 'markdown', 'csv', 'tsv', 'svg'].includes(ext);
     const limit = text ? 1024 * 1024 : 64 * 1024 * 1024;
     if (size > limit) return {ok: true, tooLarge: true, size, v: version.v};
-    if (!text && !BINARY_MIME[ext]) return {ok: true, unsupported: true, size, v: version.v};
+    if (!text && !BINARY_MIME[ext] && !PREVIEW_FILES.has(ext)) return {ok: true, unsupported: true, size, v: version.v};
     if (!Number.isSafeInteger(offset) || offset < 0 || (offset && (text || offset >= size))) throw new Error('预览位置无效');
     const buffer = Buffer.alloc(text ? size : Math.min(384 * 1024, size - offset));
     const fd = fs.openSync(file, 'r');
@@ -338,7 +342,26 @@ export class ArtifactStore {
     const next = offset + buffer.length;
     return text
       ? {ok: true, v: version.v, size, mime: ext === 'svg' ? 'image/svg+xml' : 'text/plain', encoding: 'utf8', data: buffer.toString('utf8')}
-      : {ok: true, v: version.v, size, mime: BINARY_MIME[ext], ...(next < size ? {next} : {}), encoding: 'base64', data: buffer.toString('base64')};
+      : {ok: true, v: version.v, size, mime: BINARY_MIME[ext] || 'application/octet-stream', ...(next < size ? {next} : {}), encoding: 'base64', data: buffer.toString('base64')};
+  }
+  async inspect({id, v, entry, offset}) {
+    const item = this.item(id);
+    const version = v == null ? item.versions.at(-1) : item.versions.find(row => row.v === Number(v));
+    if (!version) throw new Error('没有这个版本');
+    const file = this.versionPath(item.id, version.v).path;
+    const ext = extOf(item.path);
+    const expected = file === version.snapshot ? path.join(fs.realpathSync.native(this.root), item.id, `${version.v}.${ext}`) : item.path;
+    if (artifactId(fs.realpathSync.native(file), this.platform) !== artifactId(expected, this.platform)) throw new Error('原文件位置已变化');
+    if (typeof entry !== 'undefined' && (typeof entry !== 'string' || entry.length > 512)) throw new Error('无效的文件名');
+    if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0)) throw new Error('预览位置无效');
+    return inspectArtifact({file, ext, entry, offset, size:version.size, sha256:version.sha256});
+  }
+  rename(id, title) {
+    const item = this.item(id);
+    if (typeof title !== 'string' || !title.trim() || title.length > 180 || /[\p{Cc}\p{Cf}]/u.test(title)) throw new Error('请换个作品名称');
+    item.title = title.trim();
+    this.save();
+    return this.get(id);
   }
   remove(id) {
     const data = this.load();
@@ -377,6 +400,8 @@ export function registerArtifacts(api, {root, phoneAllowed, stateDir = openclawS
   method('pinkie.artifacts.get', ({id}) => store.get(id));
   method('pinkie.artifacts.version', ({id, v}) => store.versionPath(id, v));
   method('pinkie.artifacts.restore', ({id, v, key}) => store.restore(id, v, {sessionKey: key}));
+  method('pinkie.artifacts.inspect', params => store.inspect(params));
+  method('pinkie.artifacts.rename', ({id, title}) => store.rename(id, title));
   method('pinkie.artifacts.remove', ({id}) => store.remove(id));
   method('pinkie.artifacts.read', ({id, v, offset}) => store.read(id, v, offset));
   // after_tool_call's ctx carries no workspace; remember the one the tool

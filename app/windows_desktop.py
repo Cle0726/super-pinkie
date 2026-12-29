@@ -105,7 +105,9 @@ DEFAULT_APP_DOCUMENT_EXTENSIONS = frozenset({
     "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "epub",
     "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tif", "tiff", "bmp", "svg", "psd", "ai",
     "mp4", "mov", "m4v", "webm", "mkv", "avi", "mp3", "m4a", "wav", "aac", "flac",
-    "srt", "ass", "vtt", "zip",
+    "srt", "ass", "vtt", "zip", "7z", "rar", "tar", "gz", "tgz", "ogg", "ico", "avif",
+    "wps", "dps", "et", "ofd", "stl", "obj", "glb", "dwg", "sketch", "xmind",
+    "ttf", "otf", "woff", "woff2", "eml", "msg", "ics", "vcf",
 })
 
 
