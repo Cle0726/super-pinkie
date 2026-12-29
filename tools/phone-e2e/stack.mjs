@@ -80,7 +80,6 @@ function fakeDesktop(width, height) {
 
 // 账号服务：只实现登录要用到的几个接口。
 const accounts = {tokens: [], next: 1};
-let rejectNextDirect = true;
 const relayServer = http.createServer(async (req, res) => {
   const chunks = []; for await (const chunk of req) chunks.push(chunk);
   const body = chunks.length ? JSON.parse(Buffer.concat(chunks) || '{}') : {}, at = `${req.method} ${req.url.split('?')[0]}`;
@@ -98,8 +97,8 @@ const relayServer = http.createServer(async (req, res) => {
   if (at === 'POST /api/user/login') return ['studio', 'new@example.com'].includes(body.username) && body.password === PASSWORD ? reply({access_token: 'e2e-account-token-0123456789', user: {id: 1, username: 'studio'}}) : reply(null, 200, {success: false});
   if (at === 'POST /api/user/auth/logout') return reply(null);
   if (at === 'GET /v1/models') return reply([{id: 'deepseek-v4.1-flash'}]);
-  if (at === 'POST /v1/chat/completions' && rejectNextDirect && body.messages?.at(-1)?.content === 'retry direct') {
-    rejectNextDirect = false;
+  // 手机会自己换备用模型，只拒一次看不到「没有完成」：有 direct-down 标记时每一次都拒。
+  if (at === 'POST /v1/chat/completions' && body.messages?.at(-1)?.content === 'retry direct' && fs.existsSync(path.join(work, 'direct-down'))) {
     return refuse(503, 'UNAVAILABLE', '请重试。');
   }
   if (at === 'POST /v1/chat/completions') return await replyAsModel(body, res, answer);
