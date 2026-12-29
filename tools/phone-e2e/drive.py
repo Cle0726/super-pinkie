@@ -2,7 +2,7 @@
 
   python3 tools/phone-e2e/drive.py <work> <apk>        电脑侧由 stack.mjs 起，屏幕是 $DISPLAY 上的虚拟桌面
 """
-import json, os, re, subprocess, sys, time, xml.etree.ElementTree as ET
+import json, os, re, ssl, subprocess, sys, time, urllib.request, xml.etree.ElementTree as ET
 from pathlib import Path
 
 work, apk = Path(sys.argv[1]), sys.argv[2]
@@ -151,6 +151,37 @@ def press(name, **kw):
     tap(wait(f'^{name}$', f'按钮 {name}', **kw))
 
 
+def extra(what, steps):
+    """样张上有、主流程走不到的状态：拍不到就照实写一行，回到首页接着走，不让整轮中断。"""
+    try:
+        steps()
+    except SystemExit as stop:
+        print(f'✗ 没拍到 {what}：{stop}', flush=True)
+        for _ in range(4):
+            if has('菜单'):
+                return
+            adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
+        launch(); wait('^菜单$', '回到首页', 90)
+
+
+def flagged(flag, steps):
+    """测试电脑读这个标记文件来换一种回答；用完一定删掉。"""
+    (work / flag).touch()
+    try:
+        steps()
+    finally:
+        (work / flag).unlink(missing_ok=True)
+
+
+def add_computer(name):
+    """同一账号再登记一台没开机的电脑，只在隔离的测试连接服务里。"""
+    request = urllib.request.Request('https://127.0.0.1:8443/pinkie/v1/devices', method='POST',
+                                     data=json.dumps({'name': name, 'platform': 'windows'}).encode(),
+                                     headers={'Content-Type': 'application/json', 'Authorization': 'Bearer e2e-account-token-0123456789'})
+    with urllib.request.urlopen(request, context=ssl._create_unverified_context(), timeout=30) as answer:
+        answer.read()
+
+
 def pc_state():
     try:
         return json.loads((work / 'form.json').read_text())
@@ -280,6 +311,12 @@ def letter_tour():
     if has('Plus'):
         press('Plus'); time.sleep(1); shot('12c-ticket')
     press('返回'); time.sleep(1)
+
+    def used_up():
+        menu(); wait('本周用量已用完', '用量用尽'); press('升级'); wait('本周用完了', '额度恢复时间'); time.sleep(1); shot('12-plans-out'); press('返回'); time.sleep(1)
+
+    if not COMPACT:
+        extra('会员用完', lambda: flagged('spent', used_up))
     menu(); press('每日早晚报 ›', scroll=True)
     wait('^早晚报$', '早晚报'); time.sleep(3); shot('34-post')
     if has('每日早晚报') and not has('早报'):
@@ -287,12 +324,15 @@ def letter_tour():
         if has('早报'):
             press('早报'); time.sleep(1); shot('34c-post-clock')
             press('取消'); time.sleep(1)
-            if COMPACT:
+
+            def envelope():
                 press('(?:送信|现在送)', scroll=True)
                 wait('^送早报$', '选择要送的信', scroll=True); shot('34d-post-select')
                 press('送早报'); wait('看全文', '收到主会话的早报', 45)
-                shot('34e-envelope'); tap(wait('看全文', '信封')); time.sleep(1); shot('34f-open')
+                time.sleep(2); shot('34e-envelope'); tap(wait('看全文', '信封')); time.sleep(1); shot('34f-open')
                 adb('shell', 'input', 'swipe', '500', '1700', '500', '600', '350')
+
+            extra('早报信封', envelope)
             press('每日早晚报', scroll=True)
     press('返回'); time.sleep(1)
     menu(); press('资料 ›'); wait('^(?:我的资料|资料|个人资料)$', '资料页')
@@ -429,7 +469,7 @@ def works_tour():
     wait(r'^招新海报-第二版\.png$', '作品列表中的图片')
     wait('物理实验报告', '多行文件名')
     wait('版本 2', '更新后的作品版本')
-    time.sleep(2); shot('31a-works')
+    time.sleep(2); shot('31a-works'); shot('30-work-files')
     press(r'招新海报-第二版\.png')
     wait('^作品预览$', '图片通过电脑分块传输后能预览')
     time.sleep(1); shot('31b-preview')
@@ -603,7 +643,7 @@ def gesture_tour():
         mark('fast left')
         adb('shell', flick(.84, .20))
         title('工作台')
-        shot('30-work')
+        shot('30-gesture-work')
         mark('interrupt')
         adb('shell', flick(.82, .21, 160) + '; sleep .045; ' + flick(.17, .91, 155))
         time.sleep(2.2)
@@ -695,6 +735,10 @@ def gesture_tour():
         share('images/media', 'deckshot.png', 'image/png', '/sdcard/held.png')
         until(lambda: any(label(n).endswith('.jpg') for n in nodes()) and has('notes.txt'), '图片和文件都进输入栏')
         shot('34-files-ready')
+        adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
+        tap(wait('^让 Pinkie 做点什么$', '输入栏')); time.sleep(3); shot('34b-files-keyboard')
+        adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
+        adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
         send('gesture files')
         wait('图文已收到', '图片、文件和说明一起发送', 60)
         wait('^图片$', '气泡中有图片')
@@ -729,26 +773,29 @@ def gesture_tour():
         mark('link down')
         link('link-down')
         wait('^正在连接电脑$', '电脑连接中断')
-        wait('^重发$', '断线后气泡可重试', 30)
+        wait('^重试 ›$', '断线后气泡可重试', 30)
+        wait('^没发出去$', '气泡下写着没发出去')
         single('retry desktop')
         mark('desktop failed')
         shot('32-desktop-failed')
         press('手机直连 ›')
         wait('^手机直连$', '转到直连')
+        time.sleep(1.5); shot('39e-direct-empty')
         send('retry direct', '和 Pinkie 聊聊…')
-        wait('^重发$', '直连失败气泡')
+        wait('^这条没有完成$', '直连回复中断的信笺')
+        wait('^重试$', '信笺上的重试')
         shot('32-direct-failed')
         mark('retry direct')
-        press('重发')
+        press('重试')
         wait('手机重试成功', '直连重试')
         single('retry direct')
         mark('direct answered')
         shot('32-direct-ok')
         link('link-up')
         wait('^电脑在线$', '电脑恢复', 65)
-        wait('^重发$', '失败气泡在恢复后仍在')
+        wait('^重试 ›$', '失败气泡在恢复后仍在')
         mark('retry desktop')
-        press('重发')
+        press('重试 ›')
         wait('电脑重试成功', '电脑重试')
         single('retry desktop')
         shot('32-desktop-ok')
@@ -866,6 +913,15 @@ if COMPACT:
     attachment_tour()
     print('小屏大字走查通过')
     sys.exit(0)
+def desk_history_states():
+    if has('展开工具栏'):
+        press('展开工具栏')
+    press('工作台'); wait('做过的', '做过的任务'); time.sleep(2); shot('30d-work-history')
+    press('摘录'); time.sleep(1.5); shot('32a-clippings')
+    press('任务'); press('聊天'); time.sleep(1.5)
+
+
+extra('做过的任务和摘录', desk_history_states)
 desk_clip = start_clip('02-window')
 if RECORD:
     (work / 'checking-window').touch()
@@ -1026,6 +1082,16 @@ return_clip = start_clip('03-return')
 say('tell me slowly')
 first = label(wait('开头一句', '慢慢说的回复', 60)); shot('7a-writing')
 live = '最后一句' not in first
+
+
+def desk_at_work():
+    if has('展开工具栏'):
+        press('展开工具栏')
+    press('工作台'); wait('^正在做$', '正在做的任务'); time.sleep(1); shot('30c-work-running')
+    press('聊天'); time.sleep(1)
+
+
+extra('正在做的任务', desk_at_work)
 wait('最后一句', '慢慢说的回复说完', 60); time.sleep(2); shot('7b-written')
 finish_clip(return_clip)
 print('✓ 回复边写边显示' if live else '· 回复是写完才一次出来的（内核还没带边写边显示）')
@@ -1037,6 +1103,16 @@ if not live and os.environ.get('LIVE_REPLY') == 'true':
 with open(work / 'in', 'w') as pipe:
     pipe.write('outage 40\n')
 wait('^正在连接电脑$', '断开以后看得出来在连', 40); time.sleep(2); shot('7c-outage')
+
+
+def desk_offline():
+    if has('展开工具栏'):
+        press('展开工具栏')
+    press('工作台'); wait('重新连接', '工作台断线'); time.sleep(1); shot('30e-work-offline')
+    press('聊天'); time.sleep(1)
+
+
+extra('工作台断线', desk_offline)
 until(lambda: (work / 'reply.json').exists(), '服务器恢复', 90); back = time.time()
 wait('^电脑在线$', '服务器恢复后 40 秒内手机自己连回电脑', 40); print(f'✓ 服务器恢复后 {time.time() - back:.0f} 秒手机自己连回')
 wait('最后一句', '断线前的对话还在', 30); shot('7d-back')
@@ -1069,6 +1145,26 @@ wait('^电脑在线$', '离线走查后自动连回', 60); print('✓ 没连电�
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); time.sleep(2); shot('8-reopened'); print('✓ 重开 App 直接就能用')
 press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
+def two_computers():
+    add_computer('书房电脑')
+    menu(); press('电脑', scroll=True); wait('书房电脑', '第二台电脑'); time.sleep(1.5); shot('10b-computers-two'); press('返回'); time.sleep(1.5)
+
+
+def newer_version():
+    menu(); press('检查更新', scroll=True); wait('^更新$', '更新页'); wait(r'2\.5\.99', '查到新版本', 40); time.sleep(2); shot('36-update-new')
+    press('返回'); time.sleep(1.5)
+
+
+def plans_unreadable():
+    launch(); wait('^电脑在线$', '重开 App', 90)
+    press('菜单'); time.sleep(2); press('(?:升级|会员 ›)'); wait('^重试$', '会员读不到', 40); time.sleep(1); shot('12-plans-fail')
+    press('返回'); time.sleep(1.5)
+
+
+extra('两台电脑', two_computers)
+extra('有新版本', lambda: flagged('newer', newer_version))
+extra('会员读不到', lambda: flagged('member-down', plans_unreadable))
+launch(); wait('^电脑在线$', '退出前回到首页', 90)
 press('菜单'); press('退出登录', scroll=True); press('确认退出', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); time.sleep(1.5); shot('41-signed-out'); print('✓ 退出登录')
 if has('注册'):
     to_code_step('new@example.com'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')

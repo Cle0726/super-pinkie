@@ -103,11 +103,18 @@ const relayServer = http.createServer(async (req, res) => {
     return refuse(503, 'UNAVAILABLE', '请重试。');
   }
   if (at === 'POST /v1/chat/completions') return await replyAsModel(body, res, answer);
+  // 手机更新的本地替身：有 newer 标记时才有一个新版本，平时和「这个发布里没有安卓包」一样回 404。
+  if (at === 'GET /update/latest/download/phone-latest.json') {
+    if (!fs.existsSync(path.join(work, 'newer'))) return reply(null, 404);
+    return answerAs(200, {schema: 1, version: '2.5.99', notes: ['信笺页换了新样子', '左右横滑换页', '一件事开一个子聊天'],
+      android: {versionCode: 2_000_000_000, file: 'super-pinkie-android-2.5.99.apk', size: 48_000_000, sha256: 'a'.repeat(64), certs: ['b'.repeat(64)]}});
+  }
   if (at === 'GET /api/usage/token/') return reply({user_quota: {total_available: 5_000_000}});
   // 会员用的订阅接口（管理员身份）：这个账号是 Plus，本周用了 86%，手机上能看到快用完的提示。
   if (req.headers.authorization === 'Bearer e2e-admin-token') {
     const day = 86_400, now = Math.floor(Date.now() / 1000);
     if (at === 'GET /api/subscription/admin/plans') return reply(['free', 'plus', 'pro', 'max'].map((name, i) => ({plan: {id: i + 1, title: `pinkie-${name}`}})));
+    if (at === 'GET /api/subscription/admin/users/1/subscriptions' && fs.existsSync(path.join(work, 'member-down'))) return reply(null, 500);
     if (at === 'GET /api/subscription/admin/users/1/subscriptions') return reply([{subscription: {plan_id: 2, status: 'active', end_time: now + 30 * day, next_reset_time: now + 3 * day, amount_total: 100, amount_used: fs.existsSync(path.join(work, 'spent')) ? 100 : 86}}]);
     return reply(null, 404);
   }
