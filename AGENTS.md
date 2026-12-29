@@ -31,6 +31,12 @@
   - 区域负责检查：`node --test tests/ui-region-ownership.test.mjs`
   - 视觉与热点回归：`node --test tests/visual-baseline.test.mjs tests/hotspot-ui-regression.test.mjs`
 
+## 4.1 看图默认开启（已定死，不得回退）
+- **所有聊天模型默认 `input: ["text","image"]`**，包括 `official`（`api.cle0726.cv`）和远程渠道；只有用户明确设置 `vision: false` 才关。严禁改回“只有 loopback/clekk 或 `MODEL_META` 里的模型才看图”。涉及文件：`official-service.mjs`、`model-sync.mjs`、`model-setup.mjs`、`services/mode-architecture/setup.py`、`app/super_pinkie.py`；旧的纯文本 `official` 模型同步时必须自动升级。
+- **服务端兜底**在 `feat/control-center-upgrade` 的 `services/control-center/model-router.mjs`（`KNOWN_VISION_BLIND`、`LIGHTWEIGHT_VISION_CHAIN`、`classifyAttemptFailure`）和 `model-catalog-meta.mjs`：带图请求遇到不支持看图的小模型，只对这一轮无感切到能看图的免费模型，纯文字照常直连原模型，不冷却原模型。
+- **新增模型或渠道后必须实测**：用 64×64 以上的真实 PNG（1×1 会被部分模型拒收）逐个发图，没认出图的加进 `KNOWN_VISION_BLIND`。
+- 对应复发测试（改动前后都必须绿）：`tests/model-sync.test.mjs`、`tests/model-setup.test.mjs`、`tests/official-service.test.mjs`、`tests/mode_architecture_setup_test.py`、`tests/model-router.test.mjs`。
+
 ## 5. 合并与发版权限
 - **合并**：计划内批次自查通过、CI 全绿、满足 `CONCURRENCY.md` 4.3 全部条件即可由 AI 自动合并（禁止 `--admin`，禁止强推 `main`）。
 - **拍板即备发版（用户 2026-12-27）**：用户点头的改动，合并的那个 PR 就带上 `VERSION` 和 `desktop/windows/release-notes.md` 的新版本；合进 main 后 `release-prepare.yml` 自动打包并跑完全部发版检查，不等用户再说「发布」。
