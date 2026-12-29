@@ -114,8 +114,19 @@ def press(handle, control=1):
     import win32con
     import win32gui
 
-    # A message box with only OK ignores WM_COMMAND 1, so click the button itself.
-    win32gui.PostMessage(win32gui.GetDlgItem(handle, control), win32con.BM_CLICK, 0, 0)
+    # The only button of an OK message box has id 1 or 2 depending on the Windows build,
+    # and WM_COMMAND may be ignored, so find the button itself and click it.
+    buttons = {}
+
+    def visit(child, _):
+        if win32gui.GetClassName(child) == "Button" and win32gui.IsWindowVisible(child):
+            buttons[win32gui.GetDlgCtrlID(child)] = child
+        return True
+
+    win32gui.EnumChildWindows(handle, visit, None)
+    button = buttons.get(control) or (next(iter(buttons.values())) if len(buttons) == 1 else None)
+    need(button, f"no button {control} among {sorted(buttons)}")
+    win32gui.PostMessage(button, win32con.BM_CLICK, 0, 0)
 
 
 def app_processes(app):
