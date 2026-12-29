@@ -21,7 +21,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from app.windows_desktop import GUARD_UPDATE_REFUSED, UPDATE_API_URL, WindowsUpdater
+from app.windows_desktop import UPDATE_API_URL, WindowsUpdater
 from app.windows_update_guard import guard_bundle_identity, guard_release_build
 
 MB = 1024 * 1024
@@ -29,7 +29,7 @@ VERSION = "9.8.7"
 NAME = f"super-pinkie-windows-{VERSION}.exe"
 EXE_URL = f"https://github.com/Cle0726/super-pinkie/releases/download/v{VERSION}/{NAME}"
 SUM_URL = EXE_URL + ".sha256"
-LATEST_URL = f"https://github.com/Cle0726/super-pinkie/releases/download/v{VERSION}/latest.json"
+LATEST_URL = "https://github.com/Cle0726/super-pinkie/releases/latest/download/latest.json"
 BUCKET = "https://mirror.example.cn/super-pinkie/"
 
 
@@ -216,8 +216,8 @@ class CleInstalledUpdateTests(unittest.TestCase):
         self.build_info({"guard": True, "channel": "release", "version": "2.5.1", "commit": "a" * 40})
         opener, calls = self.official(b"o" * (2 * MB))
         updater = self.updater(opener)
-        with self.assertRaisesRegex(ValueError, GUARD_UPDATE_REFUSED):
-            updater.prepare()
+        self.assertTrue(updater.prepare()["temporaryError"])
+        self.assertNotIn(UPDATE_API_URL, calls, "不能把未验签的 API 结果当作新版")
         self.assertIn(LATEST_URL, calls)
         self.assertNotIn(EXE_URL, calls, "签名不覆盖就不下包")
         self.assertIsNone(updater.prepared)
