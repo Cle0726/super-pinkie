@@ -4,8 +4,9 @@
         --portable super-pinkie-windows-X-portable.zip --old OLDER-portable.zip --out DIR [--expect-block]
 
 Uses the real user profile, registry and Start Menu, so it only runs on CI.
---expect-block is for release candidates: a changed persona, a deleted signature
-and a changed checker must each stop the App before its gateway starts.
+--expect-block is for release candidates: a changed persona, deleted signature,
+changed checker, node or core file and an added module must each stop the App
+before its gateway starts, and the untouched package must never be stopped.
 """
 
 import argparse
@@ -13,6 +14,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -160,6 +162,37 @@ def persona(app):
     return next(iter(sorted(app.glob("_internal/**/personas/chat/AGENTS.md"))))
 
 
+def guard_log():
+    path = LOCAL / "SuperPinkie/logs/guard.log"
+    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+
+def never_blocked(app, report, name):
+    """The untouched package survives its own full background check, not only the start."""
+    def latest():
+        return guard_log().rpartition("package quick check ok")[2]
+    until(lambda: "package full check ok" in latest(), 420, f"{name}: the full package check never finished")
+    log = latest()
+    need("blocked" not in log and "failed" not in log and "unreadable" not in log, f"{name}: {log[-400:]}")
+    need(http_ready(), f"{name}: the App closed itself")
+    report["package_check"] = re.findall(r"package (\w+) check ok in ([\d.]+)s", guard_log())
+
+
+def poisoned_environment(marker):
+    """What someone would set to run their own code inside, or point the App at, another core."""
+    hook = marker.with_name("hook.cjs")
+    hook.write_text(f"require('fs').writeFileSync({json.dumps(str(marker))}, 'ran')", encoding="utf-8")
+    elsewhere = str(marker.with_name("elsewhere"))
+    return {**os.environ, "NODE_OPTIONS": f'--require "{hook.as_posix()}"', "OPENCLAW_ROOT": elsewhere, "OPENCLAW_STATE_DIR": elsewhere,
+            "OPENCLAW_CONFIG_PATH": elsewhere + "/openclaw.json", "UR_PROMPTS_DIR": elsewhere}
+
+
+def flipped(data):
+    """Same size, different content: only a hash can tell."""
+    middle = len(data) // 2
+    return data[:middle] + bytes([data[middle] ^ 1]) + data[middle + 1:]
+
+
 def blocked(app, out, name):
     process = subprocess.Popen([str(app / EXE)], cwd=str(app))
     try:
@@ -250,8 +283,32 @@ def walk(args, out, report):
     checks["reinstall_over_older_running_copy"] = True
 
     if args.expect_block:
+        never_blocked(app, report, "reinstall")
+        checks["untouched_package_not_blocked"] = True
+        kill_app(app)
+        marker = out / "injected.txt"
+        subprocess.Popen([str(app / EXE)], cwd=str(app), env=poisoned_environment(marker))
+        opened(app)
+        need(not marker.exists() and not marker.with_name("elsewhere").exists(), "outside settings reached the core")
+        checks["outside_settings_ignored"] = True
         kill_app(app)
         internal = app / "_internal"
+        kernel = internal / "runtime/node_modules/openclaw"
+        for name, path, check in (("node", internal / "runtime/bin/node.exe", "changed_node_blocked"),
+                                  ("kernel", next(iter(sorted(kernel.glob("dist/*.js")))), "changed_kernel_blocked"),
+                                  ("manifest", internal / "package-files.sig", "changed_package_signature_blocked")):
+            original = path.read_bytes()
+            path.write_bytes(flipped(original))
+            blocked(app, out, name)
+            path.write_bytes(original)
+            checks[check] = True
+        planted = kernel / "node_modules/planted/index.js"
+        planted.parent.mkdir()
+        planted.write_text("", encoding="utf-8")
+        blocked(app, out, "planted")
+        planted.unlink()
+        planted.parent.rmdir()
+        checks["added_code_blocked"] = True
         for name, path, check in (("persona", persona(app), "changed_persona_blocked"),
                                   ("signature", internal / "guard-manifest.sig", "missing_signature_blocked"),
                                   ("checker", internal / "installer/guard/guard.mjs", "changed_checker_blocked")):

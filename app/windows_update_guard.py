@@ -432,6 +432,14 @@ def format_guard_alert(payload):
     count = int(payload.get("count") or GUARD_STRIKE_LIMIT)
     limit = int(payload.get("limit") or GUARD_STRIKE_LIMIT)
 
+    if payload.get("blocked") is True and payload.get("incomplete") is True:
+        title = "安全检查没有完成，这次先不打开"
+        body = "可能是磁盘或安全软件占用了文件。\n\n请稍后重新打开；还是不行就到官网 cle0726.cv 重新下载安装，你的记忆、设置和项目都还在。"
+        return title, body, True, True
+    if payload.get("package") is True:
+        title = "碧琪的安装文件不完整或被改动过，不能继续使用"
+        body = "请到官网 cle0726.cv 重新下载安装，你的记忆、设置和项目都还在。"
+        return title, body, True, True
     if payload.get("blocked") is True:
         title = "碧琪的安装包被改动过，不能继续使用"
         body = "安装包里的人设或签名和官方版本不一样。\n\n请到官网 cle0726.cv 重新下载安装，你的记忆、设置和项目都还在。"

@@ -1,7 +1,20 @@
 """正式版 exe 里编进的标记和校验器指纹（build-win.ps1 生成 pinkie_release_build）；源码和开发包里没有。"""
 import hashlib
 import json
-import uuid
+
+
+class GuardBlocked(Exception):
+    """正式版这次不给用；payload 交给 format_guard_alert。"""
+    def __init__(self, **payload):
+        super().__init__(str(payload.get("reason") or "blocked"))
+        self.payload = {"blocked": True, **payload}
+
+
+def blocked_payload(error):
+    if isinstance(error, GuardBlocked):
+        return error.payload
+    # PackageUnreadable：没读完，不能说成被改过。
+    return {"blocked": True, "incomplete": True} if type(error).__name__ == "PackageUnreadable" else {"blocked": True, "package": True}
 
 
 def compiled_release():
@@ -22,14 +35,9 @@ def guarded_bundle(root):
         return False
 
 
-def block_changed_guard(guard, release, state_root):
-    """校验器自己被删或被换：没法再信它的结论，直接留下「不给用」的提示。"""
+def guard_changed(guard, release):
+    """校验器自己被删或被换：没法再信它的结论。"""
     try:
-        if hashlib.sha256(guard.read_bytes()).hexdigest() == release.GUARD_SHA256:
-            return False
+        return hashlib.sha256(guard.read_bytes()).hexdigest() != release.GUARD_SHA256
     except OSError:
-        pass
-    alert = state_root / "guard" / "pending-alert.json"
-    alert.parent.mkdir(parents=True, exist_ok=True)
-    alert.write_text(json.dumps({"id": uuid.uuid4().hex, "source": "startup", "blocked": True, "nonOfficial": True}), encoding="utf-8")
-    return True
+        return True
