@@ -28,8 +28,8 @@ export async function checkNativeRoundtable(){
         try{
           const entry=page.locator('#pinkie-roundtable-entry');
           await entry.waitFor({state:'visible'});
-          const shape=await entry.evaluate(el=>({parent:el.parentElement.classList.contains('chat-workspace-rail'),tag:el.tagName,type:el.type,title:el.title,href:el.getAttribute('href'),text:el.textContent,asset:new URL(el.querySelector('img').src).pathname,modeOption:!!el.closest('.mode-option,.mode-switcher')}));
-          assert.deepEqual(shape,{parent:true,tag:'BUTTON',type:'button',title:'灵感圆桌（开发中）',href:null,text:'灵感圆桌',asset:'/laolao-roundtable-entry-v2-clean.png',modeOption:false});
+          const shape=await entry.evaluate(el=>({parent:el.parentElement.classList.contains('chat-workspace-rail'),tag:el.tagName,type:el.type,title:el.title,href:el.getAttribute('href'),text:el.textContent,icon:el.querySelector('svg.pinkie-ic')?.getAttribute('data-pinkie-ic'),images:el.querySelectorAll('img').length,modeOption:!!el.closest('.mode-option,.mode-switcher')}));
+          assert.deepEqual(shape,{parent:true,tag:'BUTTON',type:'button',title:'灵感圆桌（开发中）',href:null,text:'灵感圆桌',icon:'roundtable',images:0,modeOption:false});
           const order=()=>page.evaluate(ids=>[...document.querySelector('.chat-workspace-rail').children].map(el=>el.id).filter(id=>ids.includes(id)),ENTRY_ORDER);
           assert.deepEqual(await order(),ENTRY_ORDER);
           snaps.push(await page.locator('.chat-workspace-rail').screenshot({animations:'disabled',timeout:8000}));

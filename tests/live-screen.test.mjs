@@ -179,7 +179,7 @@ test('phone picture: Pinkie\'s own pointer is drawn in, moves on its own, and is
   assert.deepEqual([asked, jobs[0].pointer, jobs[1].pointer], [1, undefined, {x: 1, y: 2}]);
 });
 
-test('default desktop, opt-in window/browser focus, and desktop-only takeover', async () => {
+test('default desktop, opt-in window focus, automatic browser follow and desktop-only takeover', async () => {
   const jobs = [];
   const worker = {stop() {}, async run(job) {
     jobs.push(job);
@@ -202,10 +202,11 @@ test('default desktop, opt-in window/browser focus, and desktop-only takeover', 
   assert.equal(forced.source, 'desktop');
   assert.equal(jobs.at(-1).window, undefined);
 
-  // Operating the built-in browser: phone sees the browser page, and falls back to desktop if unavailable.
+  // The phone does not need to request focus for an embedded browser.
   await live.gate('app_browser', {action: 'open', url: 'https://example.com'}, 'agent:main:main');
   assert.equal((await live.status({}, phone)).working.source, 'browser');
-  assert.equal((await live.frame({}, phone)).source, 'desktop');
+  assert.equal((await live.frame({}, phone)).source, 'browser');
+  assert.equal((await live.frame({source:'desktop'},phone)).source,'browser');
   const browserFrame = await live.frame({source:'focus'}, phone);
   assert.equal(browserFrame.source, 'browser');
   assert.equal(jobs.at(-1).op, 'encode');
@@ -216,11 +217,12 @@ test('default desktop, opt-in window/browser focus, and desktop-only takeover', 
   assert.equal(taken.source, 'desktop');
   live.control({action: 'release'}, phone);
 
-  // Missing browser screenshot falls back to primary desktop seamlessly.
+  // A missing browser screenshot must never disclose unrelated desktop pixels.
   browserPng = '';
   await live.gate('app_browser', {action: 'snapshot'}, 'agent:main:main');
   const fallback = await live.frame({source:'focus'}, phone);
-  assert.equal(fallback.source, 'desktop');
+  assert.equal(fallback.source, 'browser');
+  assert.equal(jobs.at(-1).waiting,true);
 });
 
 test('worker window frame captures target window, maps pointer into window bounds, and falls back to desktop on failure', async () => {
@@ -444,6 +446,39 @@ test('desktop session prewarms halo on gateway_start and holds from first read-o
   events.length = 0;
   hooks.get('gateway_stop')();
   assert.deepEqual(events, [['cue', 'stop'], ['close']]);
+});
+
+test('a timed-out phone cannot renew control via a late frame or input, and queued writes stay blocked',async()=>{
+  for(const kind of ['input','frame','status']){
+    const {live,skip,jobs}=rig({silentMs:1000});
+    live.control({action:'take'},phone);
+    skip(1200);
+    if(kind==='status')assert.equal((await live.status({},phone)).control,null);
+    if(kind==='frame')await assert.rejects(live.frame({},phone),/离开/);
+    await assert.rejects(live.input({kind:'text',text:'fixture'},phone),/接管/);
+    assert.equal(jobs.length,0);
+    for(let i=0;i<2;i++)assert.match(await live.gate('computer',{action:'click'}),/离开/);
+    assert.equal(await live.gate('computer',{action:'get_window_state'}),undefined);
+    assert.equal(live.control({action:'take'},other).control.mine,true);
+    await assert.rejects(live.input({kind:'text',text:'fixture'},phone),/接管/);
+  }
+});
+test('manual handback invalidates outstanding input and reset denies queued requests',async()=>{
+  const pending=Promise.withResolvers();
+  let stopped=0,sent=0;
+  const {live}=rig({worker:{stop(){stopped++;},run(){sent++;return pending.promise;}}});
+  live.control({action:'take'},phone);
+  const first=live.input({kind:'text',text:'fixture'},phone);
+  await assert.rejects(live.input({kind:'text',text:'other'},phone),/等待/);
+  live.control({action:'release'},phone);
+  assert.equal(stopped,1);
+  live.control({action:'take'},phone);
+  pending.resolve();
+  await assert.rejects(first,/未确认/);
+  const old=live.gate('computer',{action:'get_window_state'});
+  live.reset();
+  assert.match(await old,/离开/);
+  assert.equal(sent,1);
 });
 
 test('the “using the computer” strip is for whole-computer control, not for her own browser', async () => {

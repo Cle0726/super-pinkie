@@ -87,11 +87,12 @@ test('Use actual driver screen positions and scroll direction, and hold halo imm
   const call=async()=>{};
   call.raw=async(name,args)=>{
     calls.push({name,args});
+    if(name==='set_agent_cursor_enabled')return {data:{session:args.session,enabled:false}};
     if(name==='get_agent_cursor_state')return {data:{enabled:false,position:{x:88,y:90}}};
     if(name==='run_steps')return {data:{steps:[
       {index:0,ok:true,tool:'click',message:'Performed UIA Invoke on [0] (screen (-50,424)).'},
       {index:1,ok:false,tool:'click',message:'screen (9,9)'},
-      {index:2,ok:true,tool:'scroll'}]}};
+      {index:2,ok:true,tool:'scroll',message:'Scrolled down (screen (88,90))'}]}};
     return {};
   };
   const worker=createWorker({call,photon:{}});
@@ -101,6 +102,12 @@ test('Use actual driver screen positions and scroll direction, and hold halo imm
   assert.deepEqual(cues,[['hold',undefined],['click',{x:-50,y:424}],['down',{x:88,y:90}]]);
   assert.deepEqual(await worker({op:'pointer'}),{x:88,y:90});
   assert.deepEqual(pointerReceipts('click',{}, {isError:true}),[]);
+  cues.length=0;
+  await worker({op:'tool',tool:'click',args:{},cue});
+  assert.deepEqual(cues,[['hold',undefined]],'do not reuse a previous SDK position');
+  const before=calls.length;
+  await worker({op:'tool',tool:'get_guide',args:{}});
+  assert.deepEqual(calls.slice(before).map(x=>x.name),['get_guide'],'guide must not reactivate SDK cursor');
   cues.length=0;
   await worker({op:'tool',tool:'get_window_state',args:{},cue});
   assert.deepEqual(cues,[['hold',undefined]]);
@@ -120,7 +127,7 @@ test('The streamed cursor reuses the same thumbnail and anchors on the glass tip
   const worker=createWorker({call:async()=>{},photon});
   for(const x of [0,100])await worker({op:'encode',pngBase64:'AA==',pointer:{x,y:35}});
   assert.equal(count,1);
-  assert.deepEqual(draws,[[30,0,34],[30,99,34]]);
+  assert.deepEqual(draws,[[20,0,34],[20,99,34]]);
 });
 
 test('The desktop ribbon ships a standalone path engraving, not a clipped avatar',()=>{
@@ -188,4 +195,29 @@ test('The Windows ribbon draws within strokes, settles once and stays still', {s
   ].join('\n');
   execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Sta','-Command',script],
     {cwd:new URL('../',import.meta.url),windowsHide:true,timeout:20000});
+});
+
+test('a failed cursor-disable receipt cannot leave two pointers or dispatch the pending desktop action',async()=>{
+  for(const mode of ['throw','refused','still-enabled','missing','other','no-session']){
+    const calls=[];
+    const call=async()=>{};
+    call.raw=async(name,args)=>{
+      calls.push(name);
+      if(calls.length===1){
+        if(mode==='throw')throw Error('lost');
+        if(mode==='refused')return {isError:true,data:{session:args.session,enabled:false}};
+        if(mode==='missing')return {};
+        if(mode==='other')return {data:{session:'another',enabled:false}};
+        if(mode==='no-session')return {data:{enabled:false}};
+        return {data:{session:args.session,enabled:true}};
+      }
+      return {data:{session:args.session,enabled:false}};
+    };
+    const worker=createWorker({call,photon:{}});
+    const read=()=>worker({op:'tool',tool:'get_window_state',args:{},cue:()=>{}});
+    await assert.rejects(read(),/驱动指针/);
+    assert.deepEqual(calls,['set_agent_cursor_enabled']);
+    await read();
+    assert.deepEqual(calls,['set_agent_cursor_enabled','set_agent_cursor_enabled','get_window_state']);
+  }
 });

@@ -15,6 +15,7 @@ import {checkRoleToolCall, formatRoleCardPrompt, isRolePluginToolAllowed, isRole
 import {registerSessionSearch} from './session-search.mjs';
 import {registerSessionBranches} from './session-branch.mjs';
 import {registerTurnCheckpoints} from './turn-checkpoints.mjs';
+import {registerTaskCopies} from './task-copies.mjs';
 import {registerSessionPrefs} from './session-prefs.mjs';
 import {registerWhiteboard} from './whiteboard-store.mjs';
 import {registerWhiteboardTool} from './whiteboard-tools.mjs';
@@ -23,7 +24,7 @@ import {registerSessionExport} from './session-export.mjs';
 import {registerSessionManage} from './session-manage.mjs';
 import {registerToolTrace} from './tool-trace.mjs';
 import {registerMetreMemory} from './metre-memory.mjs';
-import {registerMetrePlanMode} from './metre-plan-mode.mjs'; import {registerMetreWebFlag} from './metre-web-flag.mjs';
+import {registerMetrePlanMode} from './metre-plan-mode.mjs'; import {registerPermModes} from './metre-plan-mode.mjs'; import {registerMetreWebFlag} from './metre-web-flag.mjs';
 import {registerMetreBoard} from './metre-board.mjs';
 import {registerQuietMode} from './quiet-mode.mjs'; import {registerHomeLines} from './home-lines.mjs';
 import {registerArtifacts} from './artifacts.mjs';
@@ -43,7 +44,7 @@ import {sessionHintBlock, noteCompaction} from './session-hints.mjs';
 import {designDirectionBlock} from './design-directions.mjs';
 import {ensureManualLimits, repairStoredModelNames} from './config-floor.mjs';
 import {createDeskTool, deskHintBlock} from './desk.mjs';
-import {createCuaComputerTool} from './computer-tool.mjs';
+import {createCuaComputerTool, startupControlProfile} from './computer-tool.mjs';
 export {createCuaComputerTool};
 import {WORK_KINDS, WORK_ROLES, waitingSection, WORK_ROLE_LABELS, artifactPaths, classifyWorkKind, clipToolOutput, toolResultText, evidenceGaps, hasEvidenceBackedReview, independentViews, isViewRole, isWorkKind, kindLabel, kindPlanSection, kindRoles, legacyKinds, milestoneCheck, refineKinds, roleFromLabel, tierName, truncatedFinal, workRoleGate, workRoleTask, workStages} from './work-kinds.mjs';
 import {BackgroundJobs, rememberKinds, runningBackgroundJobs, softenWaitNudge} from './background-jobs.mjs';
@@ -54,7 +55,8 @@ import {ASK_USER_RULES, ASK_USER_TOOL, createAskUserTool, endsWithUserQuestion, 
 import {cleanReplyText, sanitizeAssistantMessage} from './reply-hygiene.mjs';
 import {APP_GUIDE_RULES} from './app-guide.mjs';
 import {registerModelSync} from './model-sync.mjs';
-import {createModelCapabilityTool, registerModelSetup} from './model-setup.mjs'; import {registerOfficialService} from './official-service.mjs'; import {registerTrust} from './trust.mjs';
+import {createModelCapabilityTool, registerModelSetup} from './model-setup.mjs'; import {officialBase, registerOfficialService} from './official-service.mjs'; import {registerAboutYou} from './about-you-sync.mjs'; import {registerTrust} from './trust.mjs';
+import {transfers} from './file-transfer.mjs';
 import {registerAppBrowserLifecycle} from './app-browser.mjs';
 import {createFileDelivery} from './file-delivery.mjs';
 import {PLAN_CONTROL_MARK, PlanContinuationState, RichStore, registerRichRuntime} from './rich-runtime.mjs';
@@ -426,17 +428,18 @@ function memoryToolResult(value, isError = false) {
   };
 }
 
-function createLongTermMemoryTool(memory, context = {}, getPhoneMemory = null, resolveParent = null) {
+function createLongTermMemoryTool(memory, context = {}, getPhoneMemory = null, resolveParent = null, aboutYou = () => null) {
   const mode = modeForContext(context);
   const toolContext = {...context, mode};
   return {
     name: 'clekk_memory',
     label: '独立长期记忆',
-    description: '管理当前模式、当前项目的独立长期记忆（手机端会话自动指向手机独立记忆库，不与其他模式串库）。remember 带 id 是改写那一条（改、并都用它），不带 id 是新存一条；forget 删掉过时、错了或已并掉的。存之前先 search 有没有同类的旧记录。remember/forget 只能由主会话执行；子代理仅可 search/list。不同模式使用不同物理记忆库，不会串库。',
+    description: '管理当前模式、当前项目的独立长期记忆（手机端会话自动指向手机独立记忆库，不与其他模式串库）。remember 带 id 是改写那一条（改、并都用它），不带 id 是新存一条；forget 删掉过时、错了或已并掉的。存之前先 search 有没有同类的旧记录。remember/forget 只能由主会话执行；子代理仅可 search/list。不同模式使用不同物理记忆库，不会串库。about_remember / about_forget / about_list 管另一张跨模式、跨电脑的记忆小卡片：about=name 称呼、tone 语气、habit 做事习惯、dontask 这类事别再问；只记用户亲口说的。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
-        action: {type: 'string', enum: ['remember', 'forget', 'search', 'list']},
+        action: {type: 'string', enum: ['remember', 'forget', 'search', 'list', 'about_remember', 'about_forget', 'about_list']},
+        about: {type: 'string', enum: ['name', 'tone', 'habit', 'dontask']},
         id: {type: 'string'},
         key: {type: 'string'},
         kind: {type: 'string', enum: ['identity', 'preference', 'feedback', 'decision', 'fact', 'reference']},
@@ -449,6 +452,12 @@ function createLongTermMemoryTool(memory, context = {}, getPhoneMemory = null, r
     },
     async execute(_toolCallId, params = {}) {
       try {
+        // 「记住的你」是偏好小卡片，电脑和手机会话共用，所以排在手机记忆分流前面。
+        if (String(params.action).startsWith('about_')) {
+          const about = aboutYou();
+          if (!about) throw new Error('记忆小卡片暂时不可用');
+          return memoryToolResult(about.tool(params.action, params, toolContext));
+        }
         const phoneMemory = typeof getPhoneMemory === 'function' ? getPhoneMemory() : null;
         const sessionKey = String(context.sessionKey || '');
         if (isPhoneTurn(sessionKey, {resolveParent})) {
@@ -529,7 +538,7 @@ export default {
       }
       return undefined;
     }, {priority: 99000});
-    const memory = new LongTermMemoryStore({config: pluginConfig, parentForChild: sessionKey => architecture?.resolveParent(sessionKey) || sessionKey});
+    const memory = new LongTermMemoryStore({config: pluginConfig, tidyScope: () => architecture?.aboutYou?.tidyScope(), parentForChild: sessionKey => architecture?.resolveParent(sessionKey) || sessionKey});
     const learning = new LearningInteractionStore();
     // Le Pacte（学习约定 + 每日账本 + 连续天数）：账本挂在学习存储上，由后者的
     // 作答 / 复习 / 新建笔记路径顺手记录；所有遗留存储没有 pact 时保持原行为。
@@ -614,7 +623,7 @@ export default {
       },
     }) : api;
     toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createDeliveryGuardTool(cleKk, ctx), {name: DELIVERY_GUARD_TOOL});
-    toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createLongTermMemoryTool(memory, ctx, () => officialService?.phoneMemory || null, key => architecture?.resolveParent(key) || key), {name: 'clekk_memory'});
+    toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createLongTermMemoryTool(memory, ctx, () => officialService?.phoneMemory || null, key => architecture?.resolveParent(key) || key, () => architecture.aboutYou), {name: 'clekk_memory'});
     toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createCuaComputerTool(ctx), {name: 'computer'});
     // 操控软件的现成动作：一次连做多步、按名字点控件、跑通的流程存在这台电脑上重放。Mac 和 Windows 都有。
     toolApi.registerTool?.(ctx => (!isMetreTurnLocked(null, ctx) && ['darwin', 'win32'].includes(process.platform) ? createDeskTool(ctx) : null), {name: 'computer_flow'});
@@ -623,6 +632,7 @@ export default {
     // 飞书 / 微信会话不显示实时思考（用户 11-16）；网页保持。网关起来后补一遍，之后每条聊天软件消息再补。
     const channelReasoning = createChannelReasoningGuard(api);
     api.on('gateway_start', () => { setTimeout(() => { channelReasoning.sweep().catch(() => {}); }, 8000).unref?.(); });
+    api.on('gateway_start', () => { architecture.controlProfile = startupControlProfile(); });
     const appBrowserTool = registerAppBrowserLifecycle(api);
     toolApi.registerTool?.(ctx => (isMetreTurnLocked(null, ctx) ? null : appBrowserTool(ctx)), {name: 'app_browser'});
     toolApi.registerTool?.(ctx => (isMetreTurnLocked(null, ctx) ? null : metreWording(createPinkieSearchTool(), ctx?.sessionKey)), {name: 'pinkie_search'});
@@ -670,6 +680,7 @@ export default {
     sessionLineageRef = sessionLineage;
     architecture.roleCardForSession = key => sessionLineage.roleCardForSession(key);
     registerMetreModelsTool(toolApi, sessionLineage);
+    registerTaskCopies(api, {lineage: sessionLineage, file: path.join(pinkieStateRoot(), 'sessions', 'task-copies.json')});
     registerMetreRolesTool(toolApi, sessionLineage, {lock: metreLock});
     registerSessionBranches(toolApi, {
       titles: sessionTitles, root: path.join(pinkieStateRoot(), 'sessions'), lineage: sessionLineage,
@@ -689,11 +700,12 @@ export default {
       bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json'),
       childrenRunning: async key => (await sessionLineage.list(key)).children.some(child => child.status === '运行中')});
     // Metre「先出方案」（第五批 I4）：按会话开关；开着时先写方案、批了再动手。
-    registerMetrePlanMode(toolApi, {root: path.join(pinkieStateRoot(), 'metre-plan-mode'), isLocked: key => metreLock.isLockedSession(key)}); registerMetreWebFlag(toolApi, {root: pinkieStateRoot(), isLocked: () => metreLock.isLocked()});
+    registerMetrePlanMode(toolApi, {root: path.join(pinkieStateRoot(), 'metre-plan-mode'), isLocked: key => metreLock.isLockedSession(key)}); registerPermModes(toolApi, {root: path.join(pinkieStateRoot(), 'sessions'), isLocked: key => metreLock.isLockedSession(key), parentOf: key => sessionLineage.lineage()[key]?.parentKey || architecture.resolveParent?.(key) || ''}); registerMetreWebFlag(toolApi, {root: pinkieStateRoot(), isLocked: () => metreLock.isLocked()});
     // Metre 总控台的数据（PLAN 2.12，批 5）：pinkie.metre.board 一次返回九个区块要的东西，pinkie.metre.resume 是「接着做」。
     registerMetreBoard(toolApi, {root: path.join(pinkieStateRoot(), 'metre-board'), lineage: sessionLineage, plans: planStore, modelHealth, lock: metreLock, threadEvents});
     // Metre 批 6（PLAN 2.13 后端）：Metre 是当前模式、别的模式没在跑时，心跳、学习提醒、学习资料的排队轮询都停；渠道看设置。
     registerHomeLines(toolApi, {config: pluginConfig, memory, health: modelHealth, lock: getActiveMetreLock, file: path.join(pinkieStateRoot(), 'home-lines.json')});
+    architecture.aboutYou = registerAboutYou(toolApi, {config: pluginConfig, memory, health: modelHealth, base: officialBase()});
     const quietMode = registerQuietMode(toolApi, {root: pinkieStateRoot(), nudge: prompt => Boolean(nudgeKindFromPrompt(prompt))});
     quietMode.register('learning-materials', {pause: () => globalThis.__pinkieMaterialsJobs?.pause?.(), resume: () => globalThis.__pinkieMaterialsJobs?.resume?.()});
     // 状态词「创建」和读图小框（PLAN 2.8、2.9）：写入前查路径、记下工具读过的图片
@@ -734,12 +746,15 @@ export default {
     // 输入框上方「后台工作」小面板读的就是这一份：子代理、独立解答与批评、后台命令。
     registerWorkGateway(toolApi, {reasoning, architecture, background});
     const modelSync = registerModelSync(toolApi);
-    const trust = registerTrust(toolApi, {file: path.join(pinkieStateRoot(), 'trust.json'), rpc: (...args) => gatewayAccess.rpc(...args), managed: (key, full) => Boolean(key) && !key.startsWith('agent:unrestricted:') && (!key.startsWith('agent:metre:') || full) && !isInternalExecutionSession(key), lessDefault: process.env.PINKIE_BROWSER_DESK === '1'}); const modelSetup = registerModelSetup(toolApi, modelSync); officialService = registerOfficialService(toolApi, modelSetup, {work: {settled: record => trust.settle(record), trusted: () => trust.full, access: gatewayAccess, sharedDir: pinkieStateRoot(), isBusy: key => architecture.activityFor(key).parentRunning}});
+    const trust = registerTrust(toolApi, {file: path.join(pinkieStateRoot(), 'trust.json'), rpc: (...args) => gatewayAccess.rpc(...args), managed: (key, full) => Boolean(key) && !key.startsWith('agent:unrestricted:') && (!key.startsWith('agent:metre:') || full) && !isInternalExecutionSession(key), lessDefault: process.env.PINKIE_BROWSER_DESK === '1'}); const modelSetup = registerModelSetup(toolApi, modelSync); officialService = registerOfficialService(toolApi, modelSetup, {work: {settled: record => trust.settle(record), trusted: () => trust.full, access: {...gatewayAccess, fileManager: sessionManager}, sharedDir: pinkieStateRoot(), isBusy: key => architecture.activityFor(key).parentRunning}});
+    transfers.bind(fileDelivery,sessionManager,trust);
     architecture.phoneMemory = officialService?.phoneMemory || null;
     toolApi.registerTool?.((ctx) => (isMetreTurnLocked(null, ctx) ? null : createModelCapabilityTool(modelSetup, ctx)), {name: 'pinkie_model_capability'});
     registerRichRuntime(toolApi, {cli: resolveGatewayCliEntry()});
     const workbench = registerWorkbench(toolApi);
-    registerPrFlow(toolApi, {scope: (params) => workbench.scope(params)}); // 新功能第 5 项 PR 一条龙（只在 Metre；引擎台用时再取）
+    registerPrFlow(toolApi, {scope: (params) => workbench.scope(params), autofix: { // 新功能第 5 项 PR 一条龙（只在 Metre；引擎台用时再取）；自动修在环境面板里开
+      file: path.join(pinkieStateRoot(), 'sessions', 'pr-autofix.json'), isBusy: key => { const {parentRunning, pending} = architecture.activityFor(key); return parentRunning || pending > 0; }, isLocked: key => metreLock.isLockedSession(key),
+      send: (sessionKey, message, idempotencyKey) => gatewayAccess.rpc('chat.send', {sessionKey, message, idempotencyKey, deliver: false})}});
     registerShellRun(toolApi, {stateRoot: pinkieStateRoot, openclawStateDir, config: () => runtimeConfig(api), configFile: openclawConfigPath, lock: metreLock, roleCardFor: key => architecture.roleCardForSession?.(key), activityFor: key => architecture.activityFor(key), boundRoot: key => boundProjectRoot(key, {stateRoot: pinkieStateRoot()}), rpc: (m, p) => gatewayAccess.rpc(m, p, {admin: true}), agentOf: agentFromSessionKey, log: e => api.logger?.warn?.(String(e?.message || e))}); // I6 聊天里 ! 跑命令
     const feedback = registerFeedback(toolApi, {root: resolveFeedbackRoot({stateRoot: process.env.PINKIE_STATE_ROOT || ''})});
     sharePluginState(watchdog, 'watchdog', ['failures', 'models', 'latestRuns', 'attempts', 'integrityAttempts', 'skipNextFailure', 'timers', 'gatewayBackoff', 'dispatching', 'generations', 'outcomes', 'dispatchFailures']);
@@ -751,7 +766,7 @@ export default {
     sharePluginState(integrity, 'integrity', ['runs']);
     sharePluginState(architecture, 'architecture', ['lastUserPrompts', 'active', 'lastRuns', 'recentCompaction', 'pendingByParent', 'parentByChild', 'lastChildEventAt', 'liveParentRuns', 'lastParentEventAt']);
     sharePluginState(reasoning, 'reasoning', ['completed', 'independent', 'controllers']);
-    sharePluginState(fileDelivery, 'fileDelivery', ['active', 'finals']);
+    sharePluginState(fileDelivery, 'fileDelivery', ['active', 'finals','transferTasks']);
     // 聊天里那张失败卡：这一轮为什么没成、换哪个模型能接着用。
     api.registerGatewayMethod('pinkie.model.failure', ({params, respond}) => {
       try {

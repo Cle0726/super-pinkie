@@ -1,0 +1,350 @@
+{
+ "height": 540,
+ "pages": [
+  {
+   "id": 256,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "page": 1,
+   "master": "Office 主题​​",
+   "layout": "标题幻灯片",
+   "objects": [
+    {
+     "id": 4,
+     "name": "Title 3",
+     "type": 14,
+     "x": 120,
+     "y": 88.37504,
+     "w": 720,
+     "h": 188,
+     "rotation": 0,
+     "z": 1,
+     "text": "示例",
+     "size": 36
+    },
+    {
+     "id": 5,
+     "name": "Subtitle 4",
+     "type": 14,
+     "x": 120,
+     "y": 283.625031,
+     "w": 720,
+     "h": 130.374954,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  },
+  {
+   "id": 257,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "page": 2,
+   "master": "Office 主题​​",
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 11,
+     "name": "Freeform 10",
+     "type": 5,
+     "x": 220,
+     "y": 130,
+     "w": 70,
+     "h": 60,
+     "rotation": 0,
+     "z": 1,
+     "text": ""
+    },
+    {
+     "id": 4,
+     "name": "c",
+     "type": 1,
+     "x": 220,
+     "y": 130,
+     "w": 70,
+     "h": 60,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    },
+    {
+     "id": 10,
+     "name": "image",
+     "type": 13,
+     "x": 31.2497635,
+     "y": 210,
+     "w": 297.500458,
+     "h": 169,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 12,
+     "name": "audio",
+     "type": 16,
+     "x": 680,
+     "y": 100,
+     "w": 50,
+     "h": 50,
+     "rotation": 0,
+     "z": 4,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  },
+  {
+   "id": 258,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "page": 3,
+   "master": "Office 主题​​",
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "chart",
+     "type": 3,
+     "x": 50,
+     "y": 40,
+     "w": 590,
+     "h": 298,
+     "rotation": 0,
+     "z": 1,
+     "text": "",
+     "series": [
+      {
+       "categories": [
+        "C",
+        "D"
+       ],
+       "values": [
+        7,
+        9
+       ],
+       "name": "updated"
+      }
+     ]
+    }
+   ],
+   "transition": 0
+  }
+ ],
+ "ok": true,
+ "width": 960,
+ "steps": [
+  {
+   "step": 1,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 2,
+   "op": "slide"
+  },
+  {
+   "step": 2,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 2,
+   "op": "master"
+  },
+  {
+   "step": 3,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 2,
+   "op": "layout"
+  },
+  {
+   "step": 4,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 2,
+   "op": "placeholder"
+  },
+  {
+   "step": 5,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 2,
+   "op": "duplicate"
+  },
+  {
+   "step": 6,
+   "op": "delete",
+   "count": 1
+  },
+  {
+   "step": 7,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 8,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 1,
+   "op": "shape"
+  },
+  {
+   "step": 9,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 2,
+   "op": "shape"
+  },
+  {
+   "step": 10,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 3,
+   "op": "shape"
+  },
+  {
+   "step": 11,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 3,
+   "op": "align"
+  },
+  {
+   "step": 12,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 3,
+   "op": "distribute"
+  },
+  {
+   "step": 13,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 1,
+   "op": "group"
+  },
+  {
+   "step": 14,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 3,
+   "op": "ungroup"
+  },
+  {
+   "step": 15,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "connector"
+  },
+  {
+   "step": 16,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "link"
+  },
+  {
+   "step": 17,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 3,
+   "op": "remove"
+  },
+  {
+   "step": 18,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "picture"
+  },
+  {
+   "step": 19,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "replace"
+  },
+  {
+   "step": 20,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "crop"
+  },
+  {
+   "step": 21,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 3,
+   "op": "merge"
+  },
+  {
+   "step": 22,
+   "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "media"
+  },
+  {
+   "step": 23,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 24,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 1,
+   "op": "chart"
+  },
+  {
+   "step": 25,
+   "warnings": [],
+   "page": 3,
+   "count": 3,
+   "objects": 1,
+   "op": "data"
+  }
+ ],
+ "engine": "PowerPoint",
+ "action": "ppt",
+ "created": true,
+ "verified": true,
+ "saveStamp": "92178:1798506806666.108:1798506806670.6062",
+ "previews": [
+  "features.pages\\slide-1.png",
+  "features.pages\\slide-2.png",
+  "features.pages\\slide-3.png"
+ ]
+}

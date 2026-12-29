@@ -1,0 +1,108 @@
+{
+ "height": 540,
+ "pages": [
+  {
+   "id": 256,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "page": 1,
+   "master": "Office 主题​​",
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "流程",
+     "type": 24,
+     "x": 100,
+     "y": 100,
+     "w": 650,
+     "h": 180,
+     "rotation": 0,
+     "z": 1,
+     "text": "",
+     "labels": [
+      "提出问题",
+      "收集证据",
+      "复核结论"
+     ]
+    }
+   ],
+   "transition": 0
+  }
+ ],
+ "ok": true,
+ "width": 960,
+ "steps": [
+  {
+   "step": 1,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 0,
+   "op": "slide"
+  },
+  {
+   "step": 2,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 1,
+   "op": "smartart"
+  },
+  {
+   "read": {
+    "id": 256,
+    "warnings": [],
+    "effects": [],
+    "notes": "",
+    "page": 1,
+    "master": "Office 主题​​",
+    "layout": "空白",
+    "objects": [
+     {
+      "id": 2,
+      "name": "流程",
+      "type": 24,
+      "x": 100,
+      "y": 100,
+      "w": 650,
+      "h": 180,
+      "rotation": 0,
+      "z": 1,
+      "text": "",
+      "labels": [
+       "A",
+       "B",
+       "C"
+      ]
+     }
+    ],
+    "transition": 0
+   },
+   "step": 3,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 1,
+   "op": "inspect"
+  },
+  {
+   "step": 4,
+   "warnings": [],
+   "page": 1,
+   "count": 1,
+   "objects": 1,
+   "op": "smartart"
+  }
+ ],
+ "engine": "PowerPoint",
+ "action": "ppt",
+ "created": true,
+ "verified": true,
+ "saveStamp": "44378:1798508697432.6304:1798508697433.629",
+ "previewPage": 1,
+ "previews": [
+  "smartart.pages\\slide-1.png"
+ ]
+}

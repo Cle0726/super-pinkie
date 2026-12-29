@@ -1,0 +1,282 @@
+[
+ {
+  "ok": true,
+  "state": [
+   255,
+   255,
+   255,
+   255
+  ],
+  "scale": 1,
+  "held": 55,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": true,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "lqdJqfvBso+JMPOsaEY1VIAHdU4LOLEUe4MrWNTIqsg=",
+   "after": "dH/6CT3+OXRCJhAe5HzD6yhXZcqHDVrPL+ulsQYNNnk=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "state": [
+   255,
+   255,
+   255,
+   255
+  ],
+  "scale": 1,
+  "held": 55,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": true,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "/ZkyfT/iu50O8P0WRTaltJQZz0i5pzijhJk/D3mo6fM=",
+   "after": "zngNQ4IcghzS1Nolt74G3mF19x+mROlDp/zGvePy1KA=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "state": [
+   255,
+   255,
+   255,
+   255
+  ],
+  "scale": 1,
+  "held": 55,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": true,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "/GtZtwv9XgOOTidLSbOZG/2NDGiNv51x70CQzofNq+g=",
+   "after": "bBeZkm1LaNahKZzcp5GDWEtpeFin3p60JMuGIiGJfW8=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "state": [
+   255,
+   255,
+   255,
+   255
+  ],
+  "scale": 1,
+  "held": 53,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": true,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "F9qhz5o1RU/FgeaEbd/wE1a8nSJfvETYyqzNyoOGEBA=",
+   "after": "C2vXUib2SU2iUlrSM2pBt+ZfX7bqyP8hXAi+c7ZVDRQ=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "state": [
+   255,
+   255,
+   255,
+   255
+  ],
+  "scale": 1,
+  "held": 53,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": true,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "Xp0oMLnoRMLRlEI2lpoEAqmjxdKizq7kgXnrLvKhfVE=",
+   "after": "M3oJtgTcVqCAIV7mnoaRg5UhwbKd7vNrowT+hjWTIf4=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "state": [
+   255,
+   255,
+   255,
+   255
+  ],
+  "scale": 1,
+  "held": 55,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": true,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "EFYRTCLHJu6nvi9nzVykL+Nrq6K/6huM1aC5c/5oJpE=",
+   "after": "TnLlowAuvSdcefSMTBFDSFe7LQJ02MB0wHacNVd4HWc=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "state": [
+   255,
+   255,
+   255,
+   255
+  ],
+  "scale": 1,
+  "held": 53,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": true,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "4/amNm4ZxzxIuLouvtMkH091CUYsXoLdisbxdMzyCn8=",
+   "after": "z/0FkpKi30QIw3dvW52s7HgvI4QsUTqnll75L4o19fs=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "state": [
+   255,
+   255,
+   255,
+   255
+  ],
+  "scale": 1,
+  "held": 53,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": true,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "oygx+hGbKQoOa1Paem6kAYpGRUYvito2u+pjTeHcXq4=",
+   "after": "vZB/KJPSCwulJt9YYDNMZFHzJy6bx3CqII5eifZN2zc=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "state": [
+   255,
+   255,
+   255,
+   255
+  ],
+  "scale": 1,
+  "held": 53,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": true,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "bmu0VnfCPhyxZzmW7uMOZv+8IdEDMMU6gShEk4j9mPo=",
+   "after": "wDdHNmRmPrWWKZluVepNg8Yr8zP9AaRUDG0P4IxDB5Q=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "state": [
+   255,
+   255,
+   255,
+   255
+  ],
+  "scale": 1,
+  "held": 55,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": true,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "CNWmQLRIU5QhZaZ8K5j8E4/gAzFuGpvcDSUaSbURl3w=",
+   "after": "OS7p5xCJLZ5EJO3p2BhvmtI0fI9ZNqBG6DtCUy8+X2Q=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ }
+]

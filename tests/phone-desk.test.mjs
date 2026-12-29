@@ -1,3 +1,4 @@
+import './fixtures/enable-pc-duet.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -34,7 +35,7 @@ function fixture(t, workspace = '') {
 }
 
 test('phone: an observed turn produces an immutable multi-part document, not a path', async t => {
-  const {dir, call, emit} = fixture(t);
+  const {dir, store, call, emit} = fixture(t);
   const file = path.join(dir, 'demo.pdf');
   const content = Buffer.alloc(612345, 0x51);
   emit('before_agent_run', {prompt:'private prompt'});
@@ -43,6 +44,9 @@ test('phone: an observed turn produces an immutable multi-part document, not a p
   assert.equal((await call('desk')).tasks[0].stage, '写入文件');
   fs.writeFileSync(file, content);
   emit('after_tool_call', tool);
+  // 写出来还不算作品：回复里交付了才进列表。
+  assert.equal((await call('desk')).files.length, 0);
+  store.recordDelivery({files:[file], sessionKey:session, runId:'a'});
   emit('after_tool_call', {toolName:'exec', error:'secret args'});
   emit('agent_end', {success:true});
   const board = await call('desk');
@@ -140,7 +144,7 @@ test('a GUI save cannot deliver an adjacent agent workspace or a failed click', 
 test('computer waits for delayed UI writes and returns one local receipt without replaying the action', async t => {
   const {dir, call, emit} = fixture(t);
   const file = path.join(dir,'draft.txt'), stages = [];
-  const event = {toolName:'computer',toolCallId:'gui-1',params:{action:'hotkey',outputFile:file}};
+  const event = {toolName:'computer',toolCallId:'gui-1',params:{action:'hotkey',arguments:{pid:1,window_id:2,keys:['ctrl','s']},outputFile:file}};
   let calls = 0;
   const computer = createCuaComputerTool({workspaceDir:dir},undefined,{}, {async run() {
     calls++;
@@ -162,7 +166,7 @@ test('computer waits for delayed UI writes and returns one local receipt without
 });
 test('a missing, cancelled, stale, or out-of-workspace save is not a delivery receipt', async t => {
   const {dir, call, emit} = fixture(t);
-  const params = {action:'hotkey',outputFile:'note.txt'};
+  const params = {action:'hotkey',arguments:{pid:1,window_id:2,keys:['ctrl','s']},outputFile:'note.txt'};
   const file = path.join(dir,'note.txt');
   fs.writeFileSync(file,'already here');
   assert.equal(prepareComputerSave({...params,outputFile:'../bad.txt'},dir),undefined);
@@ -279,4 +283,31 @@ test('phone chunk serves snapshots under an aliased state root (e.g. Windows 8.3
   fs.symlinkSync(decoy, snapDir, process.platform === 'win32' ? 'junction' : 'dir');
   assert.equal(await chunk({id, v: 1, offset: 0}), null);
   assert.throws(() => store.read(id, 1), /原文件位置已变化/);
+});
+
+test('Android desk displays draft intent, no send and a single recipient-safe file after replay',async t=>{
+  const {active,call,emit}=fixture(t,'workspace');
+  const client={connect:{device:{id:'duet'},client:{id:'openclaw-android'}}};
+  const board=()=>call('desk',{},client);
+  const computer=createCuaComputerTool({workspaceDir:active},undefined,{},null);
+  fs.writeFileSync(path.join(active,'plan.csv'),'姓名,地点\n测试人员,紫藤公园');
+  const params={action:'sheet_drafts',outputFile:'draft.txt',
+    arguments:{input_file:'plan.csv',recipient:'姓名',channel:'wechat',template:'{{姓名}} 到 {{地点}}'}};
+  emit('before_agent_run');
+  for(const [i,label] of ['草稿已生成，未发送','文件相同，未重复生成'].entries()){
+    const event={toolName:'computer',params,toolCallId:'draft-'+i};
+    emit('before_tool_call',event);
+    assert.equal((await board()).tasks[0].stage,'正在逐行核对并生成草稿');
+    const result=await computer.execute(event.toolCallId,params);
+    emit('after_tool_call',{...event,result});
+    assert.equal((await board()).tasks[0].stage,label);
+  }
+  const summary=await board();
+  assert.doesNotMatch(JSON.stringify(summary),/测试人员|紫藤公园|plan\.csv/);
+  assert.equal(summary.files.length,1);
+  const {id,v}=summary.files[0];
+  assert.equal(v,1);
+  const read=()=>call('chunk',{id,v,offset:0},client);
+  assert.match(Buffer.from((await read()).data,'base64').toString(),/测试人员 到 紫藤公园/);
+  assert.equal(await call('chunk',{id,v,offset:0,session:'agent:main:other'},client),null);
 });

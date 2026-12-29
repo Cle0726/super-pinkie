@@ -10,7 +10,7 @@ function fixture(folder='/projects/current'){
   const document={readyState:'loading',documentElement:{getAttribute:()=> 'project'},querySelector:sel=>sel==='.laolao-toast'?toast:null,addEventListener(){}};
   const window={WebSocket:Socket,addEventListener(){}};
   const localStorage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../ui/injections/laolao-sidebar.js'),'utf8'),{window,document,location:{href:'http://127.0.0.1:18789/?session='+key},localStorage,URL,URLSearchParams,setTimeout,clearTimeout,setInterval:()=>0,requestAnimationFrame:fn=>fn(),MutationObserver:class{observe(){}},MessageEvent:class{constructor(type,data){this.type=type;this.data=data.data;}}});
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../ui/injections/laolao-sidebar.js'),'utf8'),{window,document,location:{href:'http://127.0.0.1:18789/?session='+key},localStorage,URL,URLSearchParams,setTimeout,clearTimeout,setInterval:()=>0,requestAnimationFrame:fn=>fn(),cancelAnimationFrame(){},MutationObserver:class{observe(){}},MessageEvent:class{constructor(type,data){this.type=type;this.data=data.data;}}});
   const ws=new window.WebSocket('ws://127.0.0.1:18789/');
   const send=()=>ws.send(JSON.stringify({type:'req',id:'user-send',method:'chat.send',params:{sessionKey:key,message:'做项目'}}));
   const reply=(ok=true)=>{const request=sent.find(r=>r.method==='pinkie.project.bind');ws.dispatchEvent({data:JSON.stringify({type:'res',id:request.id,ok,payload:{binding:{root:folder}},error:{message:'目录校验失败'}})});};

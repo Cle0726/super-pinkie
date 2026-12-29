@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import {inspectArtifact, PREVIEW_FILES, PREVIEW_TEXT} from './artifact-inspect.mjs';
+import {OFFICE_TOOLS} from './office-bridge.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -8,10 +10,11 @@ import {agentOf, isInternalSessionKey, isPersona, readSessionJson, registerSessi
 import {phoneTasksFor, registerPhoneOutputs} from './phone-meter.mjs';
 import {agentForMode, isTempKey} from './session-temp.mjs';
 
-// W1 artifact index (PLAN §7). Every file Biqi writes, edits, patches or
-// generates with one of the listed extensions, inside a mode workspace, the
-// bound project folder or the media output folder, becomes one artifact with
-// a version history. Snapshots live under <plugin state>/artifacts/<id>/<v>.<ext>.
+// W1 artifact index (PLAN §7). A file becomes a work only when Biqi hands it
+// over (see file-delivery.mjs), generates it with a media tool or saves it for
+// the user. Later writes, edits and script runs inside a mode workspace, the
+// bound project folder or the media output folder only add versions to it.
+// Snapshots live under <plugin state>/artifacts/<id>/<v>.<ext>.
 // Temp sessions are never recorded.
 export const ARTIFACT_EXTS = new Set(['html', 'htm', 'md', 'markdown', 'svg', 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'docx', 'pptx', 'xlsx', 'csv', 'tsv', 'mp4', 'mov', 'webm', 'm4v', 'mp3', 'm4a', 'wav', 'avif', 'bmp']);
 export const LIMITS = Object.freeze({snapshotBytes: 20 * 1024 * 1024, versions: 50, totalBytes: 2 * 1024 * 1024 * 1024});
@@ -20,6 +23,8 @@ const KIND = {html: 'html', htm: 'html', md: 'doc', markdown: 'doc', pdf: 'doc',
 // Source files and plain text are works only when explicitly delivered. Never
 // start collecting arbitrary edits to a workspace's code or configuration.
 const DELIVERY_TEXT = new Set('txt json js mjs cjs ts tsx jsx css scss py swift go rs rb c h cpp hpp java kt sql sh bash zsh yaml yml xml'.split(' '));
+for (const ext of PREVIEW_TEXT) DELIVERY_TEXT.add(ext);
+const deliveredType = ext => DELIVERY_TEXT.has(ext) || PREVIEW_FILES.has(ext);
 export const KINDS = Object.freeze([...new Set(Object.values(KIND))]);
 const BINARY_MIME = {
   pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -31,10 +36,16 @@ const BINARY_MIME = {
 const WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'multi_edit', 'create', 'update']);
 const COMMAND = /^(?:exec|exec_command|shell|shell_run|[a-z_]+_exec)$/i;
 const MAKE_TOOLS = /^(?:image_generate|image_gen|generate_image|imagegen|video_generate|canvas|canvas_\w+)$/i;
+// The kernel already attaches what these make to the reply.
+const GENERATE_TOOLS = /^(?:image_generate|image_gen|generate_image|imagegen|video_generate)$/i;
 const PATH_KEYS = ['path', 'file_path', 'filePath', 'target', 'destination', 'dest', 'outputPath', 'output_path', 'output'];
 
 const extOf = file => path.extname(file).slice(1).toLowerCase();
-export const kindOf = file => KIND[extOf(file)] || (DELIVERY_TEXT.has(extOf(file)) ? 'doc' : '');
+export const kindOf = file => KIND[extOf(file)] || (deliveredType(extOf(file)) ? 'doc' : '');
+export const isPlainText = file => DELIVERY_TEXT.has(extOf(file));
+// Records from before works needed a handover: Biqi's own notes and plain text stay unlisted.
+const AGENT_NOTE = /[\\/]\.openclaw(?:-[^\\/]+)?[\\/]workspace(?:-[^\\/]+)?[\\/](?:(?:AGENTS|SOUL|USER|IDENTITY|TOOLS|HEARTBEAT|BOOTSTRAP|MEMORY)\.md$|memory[\\/])/i;
+const isFinished = file => ARTIFACT_EXTS.has(extOf(file)) && !AGENT_NOTE.test(file);
 const inside = (root, target) => Boolean(root) && (target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep));
 export function artifactId(file, platform = process.platform) {
   const normal = path.resolve(file);
@@ -51,7 +62,7 @@ function strings(value, seen = new Set(), depth = 0) {
 // Paths a tool call says it produced. Writers name the file in their params;
 // generators hand it back somewhere in the result.
 function computerOutput(event) {
-  if (event.toolName !== 'computer' || !['run_steps', 'click', 'hotkey', 'press_key'].includes(event.params?.action)) return '';
+  if (event.toolName !== 'computer' || !['run_steps', 'click', 'hotkey', 'press_key', ...OFFICE_TOOLS].includes(event.params?.action)) return '';
   const file = event.params?.outputFile;
   return typeof file === 'string' && file.length <= 1024 && (ARTIFACT_EXTS.has(extOf(file)) || DELIVERY_TEXT.has(extOf(file))) ? file : '';
 }
@@ -153,6 +164,58 @@ function stamp(file) {
   } catch { return ''; }
 }
 
+// Scripts on Windows often write UTF-16 or GBK; reading those as UTF-8 shows mojibake.
+function decodeText(buffer) {
+  const bom = buffer.length > 1 ? buffer.readUInt16BE(0) : 0;
+  for (const encoding of bom === 0xfffe ? ['utf-16le'] : bom === 0xfeff ? ['utf-16be'] : ['utf-8', 'gb18030']) {
+    try { return new TextDecoder(encoding, {fatal: true}).decode(buffer); } catch {}
+  }
+  return buffer.toString('utf8');
+}
+
+// A handed-over text file still has to be readable. Binary under a text name,
+// bytes no encoding explains, and text that was already mis-decoded before it
+// was saved (UTF-8 read as GBK or Latin-1) are not works.
+const READABLE_TYPES = new Set([...DELIVERY_TEXT, 'md', 'markdown', 'csv', 'tsv', 'html', 'htm', 'svg']);
+const SNIFF_BYTES = 256 * 1024;
+// Characters that UTF-8 Chinese turns into when read as GBK; all rare in real text.
+const GBK_MOJIBAKE = /[锛銆鈥鎴鐨鍛鏄鍙涓浠鍚璁鐩瀹绗妫]/g;
+const LATIN_MOJIBAKE = /[äåæçèé][\u0080-\u00bf\u0152-\u0192\u02c6-\u02dc\u2013-\u2122]{2}|[ÂÃ][\u0080-\u00bf]|â€./g;
+
+export function looksGarbledText(text) {
+  const body = String(text).replace(/\s+/g, '');
+  const share = (pattern, width = 1) => {
+    const count = (body.match(pattern) || []).length;
+    return {count, ratio: count * width / (body.length || 1)};
+  };
+  const over = ({count, ratio}, least, limit) => count >= least && ratio > limit;
+  return over(share(/\ufffd/g), 4, 0.01)
+    || over(share(/[\u0000-\u0008\u000e-\u001a\u001c-\u001f]/g), 4, 0.02)
+    || over(share(/锟斤拷|烫烫烫烫|屯屯屯屯/g, 3), 2, 0.02)
+    || over(share(GBK_MOJIBAKE), 5, 0.06)
+    || over(share(LATIN_MOJIBAKE, 2), 5, 0.15);
+}
+
+export function isGarbled(file, ext = extOf(file)) {
+  if (!READABLE_TYPES.has(ext)) return false;
+  let buffer;
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      buffer = Buffer.alloc(Math.min(SNIFF_BYTES, fs.fstatSync(fd).size));
+      buffer = buffer.subarray(0, fs.readSync(fd, buffer, 0, buffer.length, 0));
+    } finally { fs.closeSync(fd); }
+  } catch { return false; }
+  const bom = buffer.length > 1 ? buffer.readUInt16BE(0) : 0;
+  const wide = bom === 0xfffe || bom === 0xfeff;
+  if (!wide && buffer.includes(0)) return true;
+  for (const encoding of wide ? [bom === 0xfffe ? 'utf-16le' : 'utf-16be'] : ['utf-8', 'gb18030']) {
+    // stream: a character cut by the sniff limit is not an error.
+    try { return looksGarbledText(new TextDecoder(encoding, {fatal: true}).decode(buffer, {stream: true})); } catch {}
+  }
+  return true;
+}
+
 function hashFile(file) {
   const hash = createHash('sha256');
   const fd = fs.openSync(file, 'r');
@@ -172,6 +235,7 @@ export class ArtifactStore {
     this.limits = {...LIMITS, ...limits};
     this.platform = platform;
     this.cache = null;
+    this.readable = new Map();
   }
   load() {
     if (this.cache) return this.cache;
@@ -183,11 +247,14 @@ export class ArtifactStore {
   save() { writeSessionJson(this.file, this.cache); }
   snapshotPath(id, v, ext) { return path.join(this.root, id, `${v}.${ext}`); }
 
-  recordDelivery({files, sessionKey, runId}) {
+  has(file) { return Boolean(this.load().items[artifactId(file, this.platform)]); }
+
+  // source 'script' = files a command happened to change; never a new work.
+  recordDelivery({files, sessionKey, runId, source = 'delivery'}) {
     if (!agentOf(sessionKey) || isTempKey(sessionKey)) return;
-    for (const file of files.filter(file => ARTIFACT_EXTS.has(extOf(file)) || DELIVERY_TEXT.has(extOf(file))).slice(0, 20)) {
-      this.record({file, sessionKey, runId, source:'delivery'});
-    }
+    const handed = source === 'delivery';
+    const works = files.filter(file => (ARTIFACT_EXTS.has(extOf(file)) || deliveredType(extOf(file))) && (handed || this.has(file)));
+    for (const file of works.slice(0, 20)) this.record({file, sessionKey, runId, source: handed ? 'delivery' : 'tool'});
   }
 
   // One produced file → maybe one new version. Returns the item, or null when
@@ -195,10 +262,10 @@ export class ArtifactStore {
   record({file, sessionKey = '', runId = '', source = 'tool'}) {
     if (!file) return null;
     if (!ARTIFACT_EXTS.has(extOf(file)) &&
-        !(['delivery', 'restore'].includes(source) && DELIVERY_TEXT.has(extOf(file)))) return null;
+        !(['delivery', 'restore'].includes(source) && deliveredType(extOf(file)))) return null;
     let stat;
     try { stat = fs.statSync(file); } catch { return null; }
-    if (!stat.isFile()) return null;
+    if (!stat.isFile() || isGarbled(file)) return null;
     const id = artifactId(file, this.platform);
     const data = this.load();
     const sha256 = hashFile(file);
@@ -209,7 +276,9 @@ export class ArtifactStore {
       data.items[id] = item;
     }
     const last = item.versions.at(-1);
-    if (last && last.sha256 === sha256) return item;
+    const handedOver = source === 'delivery' && !item.delivered;
+    if (handedOver) item.delivered = true;
+    if (last && last.sha256 === sha256) { if (handedOver) this.save(); return item; }
     const v = (last?.v || 0) + 1;
     let snapshot = null;
     if (stat.size <= this.limits.snapshotBytes) {
@@ -233,6 +302,21 @@ export class ArtifactStore {
     const [gone] = item.versions.splice(index, 1);
     if (gone?.snapshot) { try { fs.rmSync(gone.snapshot, {force: true}); } catch {} }
   }
+  // Records made before the readability rule may point at garbled files. Judge
+  // what the library would open: the latest copy, once per content.
+  opens(item) {
+    const latest = item.versions.at(-1) || {};
+    const key = `${item.id}:${latest.sha256}`;
+    let ok = this.readable.get(key);
+    if (ok === undefined) {
+      const file = latest.snapshot && fs.existsSync(latest.snapshot) ? latest.snapshot : item.path;
+      ok = !isGarbled(file, extOf(item.path));
+      this.readable.set(key, ok);
+      if (this.readable.size > 5000) this.readable.delete(this.readable.keys().next().value);
+    }
+    return ok;
+  }
+
   // ≤ 50 versions per artifact; ≤ 2 GB of snapshots overall, oldest first.
   // The newest version of any artifact is never removed.
   prune(touched) {
@@ -271,11 +355,14 @@ export class ArtifactStore {
     const agent = mode && mode !== 'all' ? agentForMode(mode) || String(mode) : '';
     const needle = String(query || '').trim().toLowerCase();
     let items = Object.values(this.load().items)
+      // Junk collected earlier stays on disk and in the index, just unlisted.
+      .filter(item => item.delivered || isFinished(item.path))
       .filter(item => !agent || item.mode === agent)
       .filter(item => !kind || kind === 'all' || item.kind === kind)
       .filter(item => !sessionKey || item.sessionKey === sessionKey || item.versions.some(v => v.sessionKey === sessionKey))
       .filter(item => !runId || item.runId === runId || item.versions.some(v => v.runId === runId))
       .filter(item => !needle || item.title.toLowerCase().includes(needle) || item.path.toLowerCase().includes(needle))
+      .filter(item => this.opens(item))
       .sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1));
     const start = Math.max(0, Number.parseInt(cursor, 10) || 0);
     const size = Math.max(1, Math.min(200, Number(limit) || 60));
@@ -283,8 +370,9 @@ export class ArtifactStore {
     return {ok: true, items: page, cursor: start + size < items.length ? String(start + size) : null};
   }
   item(id) {
-    const item = this.load().items[String(id || '')];
-    if (!item) throw new Error('作品库里没有这件作品');
+    const items = this.load().items;
+    const item = typeof id === 'string' && Object.hasOwn(items, id) && items[id];
+    if (!item || item.id !== id) throw new Error('作品库里没有这件作品');
     return item;
   }
   get(id) { return {ok: true, item: this.view(this.item(id))}; }
@@ -328,7 +416,7 @@ export class ArtifactStore {
     const text = DELIVERY_TEXT.has(ext) || ['html', 'htm', 'md', 'markdown', 'csv', 'tsv', 'svg'].includes(ext);
     const limit = text ? 1024 * 1024 : 64 * 1024 * 1024;
     if (size > limit) return {ok: true, tooLarge: true, size, v: version.v};
-    if (!text && !BINARY_MIME[ext]) return {ok: true, unsupported: true, size, v: version.v};
+    if (!text && !BINARY_MIME[ext] && !PREVIEW_FILES.has(ext)) return {ok: true, unsupported: true, size, v: version.v};
     if (!Number.isSafeInteger(offset) || offset < 0 || (offset && (text || offset >= size))) throw new Error('预览位置无效');
     const buffer = Buffer.alloc(text ? size : Math.min(384 * 1024, size - offset));
     const fd = fs.openSync(file, 'r');
@@ -337,8 +425,27 @@ export class ArtifactStore {
     } finally { fs.closeSync(fd); }
     const next = offset + buffer.length;
     return text
-      ? {ok: true, v: version.v, size, mime: ext === 'svg' ? 'image/svg+xml' : 'text/plain', encoding: 'utf8', data: buffer.toString('utf8')}
-      : {ok: true, v: version.v, size, mime: BINARY_MIME[ext], ...(next < size ? {next} : {}), encoding: 'base64', data: buffer.toString('base64')};
+      ? {ok: true, v: version.v, size, mime: ext === 'svg' ? 'image/svg+xml' : 'text/plain', encoding: 'utf8', data: decodeText(buffer)}
+      : {ok: true, v: version.v, size, mime: BINARY_MIME[ext] || 'application/octet-stream', ...(next < size ? {next} : {}), encoding: 'base64', data: buffer.toString('base64')};
+  }
+  async inspect({id, v, entry, offset}) {
+    const item = this.item(id);
+    const version = v == null ? item.versions.at(-1) : item.versions.find(row => row.v === Number(v));
+    if (!version) throw new Error('没有这个版本');
+    const file = this.versionPath(item.id, version.v).path;
+    const ext = extOf(item.path);
+    const expected = file === version.snapshot ? path.join(fs.realpathSync.native(this.root), item.id, `${version.v}.${ext}`) : item.path;
+    if (artifactId(fs.realpathSync.native(file), this.platform) !== artifactId(expected, this.platform)) throw new Error('原文件位置已变化');
+    if (typeof entry !== 'undefined' && (typeof entry !== 'string' || entry.length > 512)) throw new Error('无效的文件名');
+    if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0)) throw new Error('预览位置无效');
+    return inspectArtifact({file, ext, entry, offset, size:version.size, sha256:version.sha256});
+  }
+  rename(id, title) {
+    const item = this.item(id);
+    if (typeof title !== 'string' || !title.trim() || title.length > 180 || /[\p{Cc}\p{Cf}]/u.test(title)) throw new Error('请换个作品名称');
+    item.title = title.trim();
+    this.save();
+    return this.get(id);
   }
   remove(id) {
     const data = this.load();
@@ -377,6 +484,8 @@ export function registerArtifacts(api, {root, phoneAllowed, stateDir = openclawS
   method('pinkie.artifacts.get', ({id}) => store.get(id));
   method('pinkie.artifacts.version', ({id, v}) => store.versionPath(id, v));
   method('pinkie.artifacts.restore', ({id, v, key}) => store.restore(id, v, {sessionKey: key}));
+  method('pinkie.artifacts.inspect', params => store.inspect(params));
+  method('pinkie.artifacts.rename', ({id, title}) => store.rename(id, title));
   method('pinkie.artifacts.remove', ({id}) => store.remove(id));
   method('pinkie.artifacts.read', ({id, v, offset}) => store.read(id, v, offset));
   // after_tool_call's ctx carries no workspace; remember the one the tool
@@ -442,7 +551,10 @@ export function registerArtifacts(api, {root, phoneAllowed, stateDir = openclawS
         if (command) {
           if (start.before.has(raw) ? stamp(file) === start.before.get(raw) : fs.statSync(file).mtimeMs < start.at) continue;
         }
-        store.record({file, sessionKey, runId, source: event.toolName === 'computer' ? 'delivery' : 'tool'});
+        // Only a generated image/video or a save done for the user starts a work.
+        const handed = event.toolName === 'computer' || GENERATE_TOOLS.test(event.toolName || event.name);
+        if (!handed && !store.has(file)) continue;
+        store.record({file, sessionKey, runId, source: handed ? 'delivery' : 'tool'});
       }
     } catch (error) {
       api.logger?.warn?.(`[artifacts] record failed: ${error.code || 'error'}`);
@@ -504,6 +616,11 @@ function registerPhoneDesk(api, store, allowed) {
   const turns = sharedDeskTurns(store.root);
   const phase = (name, action) => {
     if (name === 'computer') {
+      if (action === 'sheet_compare') return '正在按编号核对两张表';
+      if (action === 'sheet_fill') return '正在检查空白字段和冲突';
+      if (action === 'sheet_move') return '正在核对表格行顺序';
+      if (action === 'chat_sheet') return '正在把聊天文本整理成表格';
+      if (action === 'sheet_drafts') return '正在逐行核对并生成草稿';
       if (/^get_(window|desktop)_state$/.test(action)) return '查看电脑画面';
       if (/^(set_value|type_text)$/.test(action)) return '填写内容';
     }
@@ -530,12 +647,20 @@ function registerPhoneDesk(api, store, allowed) {
     });
   }
   observe('before_agent_run', () => {});
-  observe('before_tool_call', (row, event) => { row.stage = computerOutput(event) ? '保存并核对文件' : phase(event.toolName, event.params?.action); row.action = row.stage; });
+  observe('before_tool_call', (row, event) => {
+    const label = phase(event.toolName, event.params?.action);
+    row.stage = computerOutput(event) && label === '操作电脑' ? '保存并核对文件' : label;
+    row.action = row.stage;
+  });
   observe('after_tool_call', (row, event) => {
     if (event.error || event.result?.isError || event.result?.details?.exitCode > 0) row.failed++;
     else row.steps++;
     row.stage = event.toolName !== 'computer' ? '整理结果'
       : event.error || event.result?.isError ? '操作未完成，检查结果'
+      : event.result?.details?.preview === true && OFFICE_TOOLS.includes(event.params?.action) ? '表格预检完成，未生成文件'
+      : event.result?.details?.verified === true && OFFICE_TOOLS.includes(event.params?.action)
+        ? !event.result.details.created ? '文件相同，未重复生成'
+          : event.params.action === 'ppt' ? '已保存并回读演示文稿' : event.params.action === 'sheet_drafts' ? '草稿已生成，未发送' : '已生成并核对表格'
       : row.action === '保存并核对文件' ? (event.result?.details?.saveStamp ? '已检测到文件更新' : '核对文件状态')
       : row.action === '查看电脑画面' ? '已查看画面，分析下一步'
       : row.action === '填写内容' ? '已填写，等待下一步' : '检查操作结果';
@@ -569,6 +694,8 @@ function registerPhoneDesk(api, store, allowed) {
       for (let i = item.versions.length - 1; i >= 0; --i) {
         const version = item.versions[i];
         if (!access.visible(item,version)) continue;
+        // Junk recorded before the readability rule stays off the phone too.
+        if (!store.opens(item)) break;
         if (version.sessionKey === session) {
           if (direct) continue;
           direct = true;

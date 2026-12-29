@@ -1,0 +1,342 @@
+[
+ {
+  "ok": true,
+  "error": 0,
+  "requested": [
+   73,
+   123,
+   528,
+   463
+  ],
+  "actual": [
+   73,
+   123,
+   528,
+   463
+  ],
+  "stable": true,
+  "receipt": {
+   "route": "SetWindowPos.Move",
+   "dragProvider": false,
+   "sent": true,
+   "step": 0,
+   "released": false,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": false,
+   "reason": null,
+   "reading": 0,
+   "before": "68D1HLPqMFQ29e07GlZM3FBt434unUercUYACZnhziw=",
+   "after": "68D1HLPqMFQ29e07GlZM3FBt434unUercUYACZnhziw=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "error": 0,
+  "requested": [
+   73,
+   123,
+   551,
+   486
+  ],
+  "actual": [
+   73,
+   123,
+   551,
+   486
+  ],
+  "stable": true,
+  "receipt": {
+   "route": "SetWindowPos.Resize",
+   "dragProvider": false,
+   "sent": true,
+   "step": 0,
+   "released": false,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "68D1HLPqMFQ29e07GlZM3FBt434unUercUYACZnhziw=",
+   "after": "Z6cNlUhtep0FxUjfSyUULf4FFeX36IOTtyjKBAbhcr8=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "error": 0,
+  "requested": [
+   50,
+   100,
+   528,
+   463
+  ],
+  "actual": [
+   50,
+   100,
+   528,
+   463
+  ],
+  "stable": true,
+  "receipt": {
+   "route": "SetWindowPos.Move",
+   "dragProvider": false,
+   "sent": true,
+   "step": 0,
+   "released": false,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": false,
+   "reason": null,
+   "reading": 0,
+   "before": "Z6cNlUhtep0FxUjfSyUULf4FFeX36IOTtyjKBAbhcr8=",
+   "after": "Z6cNlUhtep0FxUjfSyUULf4FFeX36IOTtyjKBAbhcr8=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "error": 0,
+  "requested": [
+   50,
+   100,
+   482,
+   417
+  ],
+  "actual": [
+   50,
+   100,
+   482,
+   417
+  ],
+  "stable": true,
+  "receipt": {
+   "route": "SetWindowPos.Resize",
+   "dragProvider": false,
+   "sent": true,
+   "step": 0,
+   "released": false,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "Z6cNlUhtep0FxUjfSyUULf4FFeX36IOTtyjKBAbhcr8=",
+   "after": "UPx1dIKriEmZFV0J9/eZZUTi2YqNt44WtAvZCJDpS4U=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "error": 0,
+  "requested": [
+   73,
+   123,
+   505,
+   440
+  ],
+  "actual": [
+   73,
+   123,
+   505,
+   440
+  ],
+  "stable": true,
+  "receipt": {
+   "route": "SetWindowPos.Move",
+   "dragProvider": false,
+   "sent": true,
+   "step": 0,
+   "released": false,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": false,
+   "reason": null,
+   "reading": 0,
+   "before": "UPx1dIKriEmZFV0J9/eZZUTi2YqNt44WtAvZCJDpS4U=",
+   "after": "UPx1dIKriEmZFV0J9/eZZUTi2YqNt44WtAvZCJDpS4U=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "error": 0,
+  "requested": [
+   73,
+   123,
+   551,
+   486
+  ],
+  "actual": [
+   73,
+   123,
+   551,
+   486
+  ],
+  "stable": true,
+  "receipt": {
+   "route": "SetWindowPos.Resize",
+   "dragProvider": false,
+   "sent": true,
+   "step": 0,
+   "released": false,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "UPx1dIKriEmZFV0J9/eZZUTi2YqNt44WtAvZCJDpS4U=",
+   "after": "Z6cNlUhtep0FxUjfSyUULf4FFeX36IOTtyjKBAbhcr8=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "error": 0,
+  "requested": [
+   50,
+   100,
+   528,
+   463
+  ],
+  "actual": [
+   50,
+   100,
+   528,
+   463
+  ],
+  "stable": true,
+  "receipt": {
+   "route": "SetWindowPos.Move",
+   "dragProvider": false,
+   "sent": true,
+   "step": 0,
+   "released": false,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": false,
+   "reason": null,
+   "reading": 0,
+   "before": "Z6cNlUhtep0FxUjfSyUULf4FFeX36IOTtyjKBAbhcr8=",
+   "after": "Z6cNlUhtep0FxUjfSyUULf4FFeX36IOTtyjKBAbhcr8=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "error": 0,
+  "requested": [
+   50,
+   100,
+   482,
+   417
+  ],
+  "actual": [
+   50,
+   100,
+   482,
+   417
+  ],
+  "stable": true,
+  "receipt": {
+   "route": "SetWindowPos.Resize",
+   "dragProvider": false,
+   "sent": true,
+   "step": 0,
+   "released": false,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "Z6cNlUhtep0FxUjfSyUULf4FFeX36IOTtyjKBAbhcr8=",
+   "after": "UPx1dIKriEmZFV0J9/eZZUTi2YqNt44WtAvZCJDpS4U=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "error": 0,
+  "requested": [
+   73,
+   123,
+   505,
+   440
+  ],
+  "actual": [
+   73,
+   123,
+   505,
+   440
+  ],
+  "stable": true,
+  "receipt": {
+   "route": "SetWindowPos.Move",
+   "dragProvider": false,
+   "sent": true,
+   "step": 0,
+   "released": false,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": false,
+   "reason": null,
+   "reading": 0,
+   "before": "UPx1dIKriEmZFV0J9/eZZUTi2YqNt44WtAvZCJDpS4U=",
+   "after": "UPx1dIKriEmZFV0J9/eZZUTi2YqNt44WtAvZCJDpS4U=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ },
+ {
+  "ok": true,
+  "error": 0,
+  "requested": [
+   73,
+   123,
+   551,
+   486
+  ],
+  "actual": [
+   73,
+   123,
+   551,
+   486
+  ],
+  "stable": true,
+  "receipt": {
+   "route": "SetWindowPos.Resize",
+   "dragProvider": false,
+   "sent": true,
+   "step": 0,
+   "released": false,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": true,
+   "changed": true,
+   "reason": null,
+   "reading": 0,
+   "before": "UPx1dIKriEmZFV0J9/eZZUTi2YqNt44WtAvZCJDpS4U=",
+   "after": "Z6cNlUhtep0FxUjfSyUULf4FFeX36IOTtyjKBAbhcr8=",
+   "ok": true,
+   "note": "已回读目标状态。"
+  }
+ }
+]

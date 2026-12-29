@@ -403,6 +403,8 @@
       case 'pinkie.run.status': return ok(window.__fakeRunStatus || {active: false, phase: 'idle', review: {phase: 'idle'}, continuations: {tier: 0, integrity: 0}, missing: []});
       case 'pinkie.plan.get': return ok({plan: window.__fakePlan || null});
       case 'pinkie.work.status': return ok(window.__fakeWorkStatus || {sessionKey: SK});
+      // 读图小框（PLAN 2.9）：测试按自己造的调用记录回答。
+      case 'pinkie.toolTrace.list': return ok(window.__fakeToolTrace || {});
       case 'chat.abort': return ok({ok: true, aborted: false, runIds: []});
       case 'chat.send': {
         void receiveChatSend(socket, params).then(ok, (error) => {
@@ -595,6 +597,32 @@
         gap, {say: o.say ?? '这个得你来拍板。'});
       await finishRun(runId, o.reply || '选好我就接着改～', gap);
       note('scenario-done', {name: 'ask'});
+    },
+    /* 读图进行中：读本地图片、用 image 工具看聊天附件，看完停在运行中不收尾。
+       调用 id 由调用方给（o.steps: [说明, 工具名, 参数, id]），好和 __fakeToolTrace 对上。 */
+    async 'read-images'(o = {}) {
+      const gap = o.gap ?? 100;
+      const runId = o.uiRunId || `ui-${now()}`;
+      const caller = o.uiSocket || state.lastUiSocket;
+      startRun(runId, o.userText || '看一下这两张图');
+      await sleep(gap);
+      for (const [say, name, args, id] of o.steps) {
+        await streamText(runId, say, 2, gap / 2);
+        persistAndAnnounce({role: 'assistant', stopReason: 'toolUse', content: [...text(say), {type: 'toolCall', id, name, arguments: args}]});
+        toolEvent(runId, caller, {phase: 'start', name, toolCallId: id, args});
+        await sleep(gap);
+        toolEvent(runId, caller, {phase: 'result', name, toolCallId: id, result: {content: text('Read image file [image/png]')}});
+        persistAndAnnounce({role: 'toolResult', toolCallId: id, toolName: name, content: text('Read image file [image/png]')});
+        await sleep(gap);
+      }
+      // 模型看完图还在想：这一轮不结束，用 finish-read-images 收尾。
+      await streamThinking(runId, '两张图我都看过了，对一下它们的差别。', 3, gap);
+      note('scenario-done', {name: 'read-images', runId});
+      return {runId};
+    },
+    async 'finish-read-images'(o = {}) {
+      await finishRun(o.uiRunId || activeRunId(), o.reply || '两张图都看过了。', o.gap ?? 50);
+      return {done: true};
     },
     /* The target behaviour: a short sentence before each tool call. As in
        real transcripts, that sentence is persisted in the same assistant

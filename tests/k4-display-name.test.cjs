@@ -66,13 +66,24 @@ test('L83：mode-architecture 改用户可见名字时，内部技术名一个�
   assert.match(setup, /plugin_id = "pinkie-mode-architecture"/);
 });
 
+const sourceLines = source => source.split(/\r?\n/);
+
+test('K4：Windows 换行不影响行尾锚点，重复行和多余空格仍可识别', () => {
+  const pattern = USER_VISIBLE_LINES['services/mode-architecture/index.mjs'].at(-1);
+  const name = '  name: `C.le. 执行控制层`,';
+  for (const eol of ['\n', '\r\n']) {
+    const lines = sourceLines([name, name + ' ', name, ''].join(eol));
+    assert.deepEqual(lines.filter(line => pattern.test(line)), [name, name]);
+  }
+});
+
 test('K4：用户可见处不再出现「CLE Kk」', () => {
   for (const rel of USER_VISIBLE) {
-    const hits = read(rel).split('\n').map((line, i) => line.includes('CLE Kk') ? `${rel}:${i + 1}` : '').filter(Boolean);
+    const hits = sourceLines(read(rel)).map((line, i) => line.includes('CLE Kk') ? `${rel}:${i + 1}` : '').filter(Boolean);
     assert.deepEqual(hits, [], `用户可见的文件里还有「CLE Kk」：${hits.join('、')}`);
   }
   for (const [rel, patterns] of Object.entries(USER_VISIBLE_LINES)) {
-    const lines = read(rel).split('\n');
+    const lines = sourceLines(read(rel));
     for (const pattern of patterns) {
       const matched = lines.filter((line) => pattern.test(line));
       assert.equal(matched.length, 1, `${rel} 里找不到（或不止一处）用户可见的行 ${pattern}`);

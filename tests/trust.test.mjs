@@ -11,7 +11,7 @@ function rig(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trust-')); t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
   const methods = new Map(), hooks = new Map(), asked = [], waiting = {'exec.approval.list': [{id: 'e1'}], 'plugin.approval.list': [{id: 'p1'}, {}]};
   const api = {registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts}), on: (name, fn) => hooks.set(name, fn)};
-  const make = () => registerTrust(api, {file: path.join(dir, 'trust.json'), rpc: async (method, params) => { asked.push([method, params]); return waiting[method] || {}; }, managed: key => key === 'mine'});
+  const make = () => registerTrust(api, {file: path.join(dir, 'trust.json'), rpc: async (method, params, options) => { assert.deepEqual(options, {admin: true}, '不带 admin，内核不给处理别的连接发起的授权'); asked.push([method, params]); return waiting[method] || {}; }, managed: key => key === 'mine'});
   const call = async (name, params) => { let got; await methods.get(name).fn({params, respond: (...args) => { got = args; }}); return got; };
   return {dir, make, call, methods, hooks, asked, said: key => hooks.get('before_prompt_build')({}, {sessionKey: key})?.appendSystemContext};
 }

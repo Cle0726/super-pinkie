@@ -1,0 +1,57 @@
+{
+  "feedback": [
+    {
+      "ok": true,
+      "state": "Dropped!",
+      "scale": 1,
+      "held": 37,
+      "receipt": {
+        "route": "foreground",
+        "dragProvider": false,
+        "sent": true,
+        "step": 2,
+        "released": true,
+        "restored": true,
+        "errorPx": 0,
+        "confirmed": true,
+        "changed": true,
+        "reason": null,
+        "reading": 0,
+        "before": "j6r7bzskJKlK4SSgV6R5w0z7Cw1xpKWNTPZDAanpR50=",
+        "after": "etwBuXl25P0GXnARDtQ0NMLwvSLF4Gsdt/M+8NJZX6A=",
+        "ok": true,
+        "note": "已回读目标状态。"
+      }
+    }
+  ],
+  "right": [
+    {
+      "ok": true,
+      "state": [
+        255,
+        255,
+        255,
+        255
+      ],
+      "scale": 1,
+      "held": 52,
+      "receipt": {
+        "route": "foreground",
+        "dragProvider": false,
+        "sent": true,
+        "step": 2,
+        "released": true,
+        "restored": true,
+        "errorPx": 0,
+        "confirmed": true,
+        "changed": true,
+        "reason": null,
+        "reading": 0,
+        "before": "2imSerU17gaIDgxWTBpZZyGJioPtg2+AouHyKHVMnrY=",
+        "after": "OFiu39g+zei8e3uG0SRt9RE0Pu9P2ummlW4QgfrybdM=",
+        "ok": true,
+        "note": "已回读目标状态。"
+      }
+    }
+  ]
+}

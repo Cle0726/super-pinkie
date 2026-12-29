@@ -268,7 +268,7 @@ html:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pink
   justify-content: center;
   min-width: 0; max-width: 112px; min-height: 28px;
   margin: 0 0 0 3px; padding: 4px 7px;
-  border: 1px solid color-mix(in srgb, currentColor 72%, transparent);
+  border: 1px solid transparent;
   border-radius: 8px;
   color: inherit;
   background: transparent;
@@ -278,7 +278,7 @@ html:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pink
   cursor: pointer;
 }
 html:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pinkie-model-night) .pinkie-effort-trigger:is(:hover, [aria-expanded="true"]) {
-  border-color: color-mix(in srgb, currentColor 88%, transparent);
+  border-color: color-mix(in srgb, currentColor 12%, transparent);
   background: color-mix(in srgb, currentColor 5%, transparent);
 }
 html:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pinkie-model-night) .pinkie-effort-trigger:focus-visible { outline: 2px solid #5aa8ff; outline-offset: 2px; }

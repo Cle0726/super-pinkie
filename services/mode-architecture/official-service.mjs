@@ -15,7 +15,8 @@ import {pathToFileURL} from 'node:url';
 import {registerPhoneMeter} from './phone-meter.mjs';
 import {createProfile} from './phone-profile.mjs';
 import {OFFICIAL_ID} from './model-setup.mjs';
-import {appBrowserAvailable, requestAppBrowser} from './app-browser.mjs';
+import {appBrowserAvailable, requestAppBrowser, browserViewFields, browserLane, interruptBrowserTasks} from './app-browser.mjs';
+import {createBuildReport} from './build-report.mjs';
 import {createPhoneService} from './phone-service.mjs';
 import {registerLiveScreen} from './live-screen.mjs';
 import {interruptDesk} from './desk.mjs';
@@ -25,6 +26,8 @@ import {isInternalExecutionSession, resolveGatewayCliEntry} from './mode-constan
 import {runtimeDist} from './session-titles.mjs';
 
 export const OFFICIAL_BASE = 'https://api.cle0726.cv';
+// 全链路测试用本机的假服务；只认回环地址，不能把登录引到别处。
+export const officialBase = () => (/^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(String(process.env.PINKIE_OFFICIAL_LOCAL || '')) ? process.env.PINKIE_OFFICIAL_LOCAL : OFFICIAL_BASE);
 const TOKEN_NAME = '碧琪';
 const STATE_FILE = 'pinkie-official.json';
 // 登录后默认用哪个，按顺序取账号里有的第一个（用户 12-23 定 hy4-flash，手机和电脑一样）。
@@ -50,7 +53,7 @@ const fail = message => Object.assign(new Error(message), {plain: true});
 export const toPoints = quota => Math.max(0, Math.floor((Number(quota) || 0) / QUOTA_PER_POINT));
 const NETWORK = '连不上官方服务，请检查网络后再试。';
 
-export function createOfficialService({config, setup, fetchImpl = globalThis.fetch, stateDir = '', base = OFFICIAL_BASE, phoneOptions = {}}) {
+export function createOfficialService({config, setup, fetchImpl = globalThis.fetch, stateDir = '', base = OFFICIAL_BASE, phoneOptions = {}, buildOptions = {}}) {
   const file = stateDir ? path.join(stateDir, STATE_FILE) : '';
   const readState = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
   const writeState = data => {
@@ -85,6 +88,8 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
 
   const gatewayPort = () => Number(process.env.OPENCLAW_GATEWAY_PORT) || Number(current().gateway?.port) || 18789;
   const phone = createPhoneService({readState, writeState, gatewayPort, base, stateDir, fetchImpl, ...phoneOptions});
+
+  const buildReport = createBuildReport({request, linkToken: () => readState().linkToken, ...buildOptions});
 
   // 一台电脑一把密钥，可以单独下线。连接服务不可用时退回共用密钥，登录和聊天不受影响。
   async function registerDevice(auth) {
@@ -129,7 +134,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     const takeDefault = before.needsSetup || !before.defaultModel || before.defaultModel.startsWith(`${OFFICIAL_ID}/`) && !ids.includes(before.defaultModel.slice(OFFICIAL_ID.length + 1));
     await setup.save({
       preset: OFFICIAL_ID, ...(provider() ? {providerId: OFFICIAL_ID} : {}), apiKey: key, baseUrl: `${base}/v1`,
-      models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision === true, meta}; }),
+      models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision !== false, meta}; }),
       ...(takeDefault ? {defaultModel: DEFAULT_MODELS.find(id => ids.includes(id)) || ids[0]} : {}),
     });
   }
@@ -183,6 +188,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     await saveModels(key, ids);
     writeState({username: String(data.user.username || username), displayName: String(data.user.display_name || '').trim().slice(0, 40), ...(device ? {deviceId: device.deviceId, linkToken: device.linkToken} : {}), ...(readState().phoneLink === false ? {phoneLink: false} : {}), ...(readState().phoneScreen === false ? {phoneScreen: false} : {})});
     phone.sync();
+    void buildReport.send();
     return status();
   }
 
@@ -251,19 +257,26 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     return {loggedIn: false};
   }
 
-  return {profile, status, login, logout, redeem, signupStatus, signupCode, signup, passwordCode, phone, memoryOwner: () => readState().username};
+  return {profile, status, login, logout, redeem, signupStatus, signupCode, signup, passwordCode, phone, buildReport, memoryOwner: () => readState().username};
 }
 
 // 实时画面一秒要好几帧，App 每次截图都新写一个文件：读完马上删，不然会一直占硬盘。
-export function createBrowserShot({available = appBrowserAvailable, request = requestAppBrowser} = {}) {
-  return async () => {
-    if (!available()) return null;
-    const reply = await request('screenshot', {}, {timeoutMs: 4000}).catch(() => null);
-    const file = reply?.ok && typeof reply.result?.path === 'string' ? reply.result.path : '';
-    if (!file) return null;
-    try { return (await fs.promises.readFile(file)).toString('base64'); }
-    catch { return null; }
-    finally { await fs.promises.rm(file, {force: true}).catch(() => {}); }
+export function createBrowserShot({available=appBrowserAvailable,request=requestAppBrowser,environment=process.env}={}) {
+  return async ({session,tabId}={})=>{
+    if(!available(environment))return null;
+    const fields=browserViewFields(session,tabId,environment);
+    if(!fields)return null;
+    return browserLane(fields.deskOwner,true,async()=>{
+      const reply=await request('screenshot',fields,{environment,timeoutMs:4000}).catch(()=>null);
+      const data=reply?.result;
+      const file=reply?.ok && typeof data?.path==='string'?data.path:'';
+      if(!file)return null;
+      try {
+        if((fields.tabId && data.tabId!==fields.tabId)||data.paused||data.manual||data.loadFailed)return null;
+        return (await fs.promises.readFile(file)).toString('base64');
+      } catch {return null;}
+      finally {await fs.promises.rm(file,{force:true}).catch(()=>{});}
+    });
   };
 }
 
@@ -275,9 +288,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
     const sdk = await import(pathToFileURL(path.join(dist, 'plugin-sdk', 'device-bootstrap.js')).href);
     return sdk.issueDeviceBootstrapToken({profile: sdk.PAIRING_SETUP_BOOTSTRAP_PROFILE});
   };
-  // 全链路测试用本机的假服务；只认回环地址，不能把登录引到别处。
-  const local = String(process.env.PINKIE_OFFICIAL_LOCAL || '');
-  const base = /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(local) ? local : OFFICIAL_BASE;
+  const base = officialBase();
   const service = createOfficialService({config: api.runtime.config, setup, stateDir, base, phoneOptions: dist ? {issueToken} : {}, ...options});
   const latestUsage = registerPhoneMeter(api, stateDir, service.memoryOwner);
   for (const [name, scope, run] of [
@@ -293,8 +304,9 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
     }, {scope});
   }
   api.on?.('gateway_start', () => { try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); } });
-  api.on?.('gateway_stop', () => { service.phone.stop(); interruptDesk(); interruptComputer(); });
-  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, browserShot: createBrowserShot(), pointer: async () => windowsDriver()?.run({op: 'pointer'}, {timeoutMs: 2000}) ?? null, interrupt: () => { interruptDesk(); interruptComputer(); }, prewarmHalo: Boolean(windowsDriver()), ...options.live});
+  api.on?.('gateway_start', () => service.buildReport.start());
+  api.on?.('gateway_stop', () => { service.phone.stop(); service.buildReport.stop(); interruptDesk(); interruptComputer(); });
+  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, browserShot: createBrowserShot(), pointer: async () => windowsDriver()?.run({op: 'pointer'}, {timeoutMs: 2000}) ?? null, interrupt: () => { interruptDesk(); interruptComputer(); }, interruptBrowser: interruptBrowserTasks, prewarmHalo: Boolean(windowsDriver()), ...options.live});
   const away = work && registerPhoneWork(api, {phone: service.phone, memoryOwner: service.memoryOwner, stateDir, driverRoot: windowsDriver() ? path.join(dist, '..', 'package.json') : '', ...work});
   service.phoneMemory = away?.phoneMemory || null;
   if (service.phoneMemory) service.phoneMemory.preference = service.profile.preference;

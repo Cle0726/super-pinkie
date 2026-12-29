@@ -1,0 +1,1770 @@
+{
+ "height": 540,
+ "pages": [
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 256,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "frame": "81193F5AD8365C6E2860E2490A177B5D7A46FECFECB4FAA2909CFC4DC3FA9223",
+   "page": 1,
+   "master": "Office 主题​​",
+   "interactive": [],
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "heading",
+     "type": 17,
+     "x": 52,
+     "y": 30,
+     "w": 830,
+     "h": 60,
+     "rotation": 0,
+     "z": 1,
+     "text": "形状练习     /     01",
+     "size": 26
+    },
+    {
+     "id": 3,
+     "name": "panel",
+     "type": 1,
+     "x": 52,
+     "y": 115,
+     "w": 856,
+     "h": 352,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    },
+    {
+     "id": 4,
+     "name": "disc",
+     "type": 1,
+     "x": 136,
+     "y": 235.75,
+     "w": 106,
+     "h": 106,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "bar",
+     "type": 1,
+     "x": 325.480957,
+     "y": 190.286621,
+     "w": 167.845428,
+     "h": 190.996613,
+     "rotation": 15,
+     "z": 4,
+     "text": ""
+    },
+    {
+     "id": 6,
+     "name": "needle",
+     "type": 1,
+     "x": 600,
+     "y": 216,
+     "w": 136,
+     "h": 54,
+     "rotation": 325.114929,
+     "z": 5,
+     "text": ""
+    },
+    {
+     "id": 8,
+     "name": "badge",
+     "type": 1,
+     "x": 628,
+     "y": 300,
+     "w": 74,
+     "h": 74,
+     "rotation": 0,
+     "z": 6,
+     "text": ""
+    },
+    {
+     "id": 7,
+     "name": "cover",
+     "type": 1,
+     "x": 606,
+     "y": 315,
+     "w": 108,
+     "h": 65,
+     "rotation": 0,
+     "z": 7,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  },
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 257,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "frame": "17AE913B6871D30900605B87BE08291E5E696AA0D45587D9695BC5BDDB1FAD8A",
+   "page": 2,
+   "master": "Office 主题​​",
+   "interactive": [],
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "heading",
+     "type": 17,
+     "x": 52,
+     "y": 30,
+     "w": 830,
+     "h": 60,
+     "rotation": 0,
+     "z": 1,
+     "text": "形状练习     /     02",
+     "size": 26
+    },
+    {
+     "id": 3,
+     "name": "panel",
+     "type": 1,
+     "x": 52,
+     "y": 115,
+     "w": 856,
+     "h": 352,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    },
+    {
+     "id": 4,
+     "name": "disc",
+     "type": 1,
+     "x": 136,
+     "y": 235.75,
+     "w": 106,
+     "h": 106,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "bar",
+     "type": 1,
+     "x": 324.6915,
+     "y": 191.2189,
+     "w": 170.365585,
+     "h": 188.706619,
+     "rotation": 16,
+     "z": 4,
+     "text": ""
+    },
+    {
+     "id": 6,
+     "name": "needle",
+     "type": 1,
+     "x": 600,
+     "y": 216,
+     "w": 136,
+     "h": 54,
+     "rotation": 325.114929,
+     "z": 5,
+     "text": ""
+    },
+    {
+     "id": 8,
+     "name": "badge",
+     "type": 1,
+     "x": 628,
+     "y": 300,
+     "w": 74,
+     "h": 74,
+     "rotation": 0,
+     "z": 6,
+     "text": ""
+    },
+    {
+     "id": 7,
+     "name": "cover",
+     "type": 1,
+     "x": 606,
+     "y": 315,
+     "w": 108,
+     "h": 65,
+     "rotation": 0,
+     "z": 7,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  },
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 258,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "frame": "C302827D8C8994547C55C80F2CAFA68A1570E15930AF43BCDCAC3FE168BDFC8E",
+   "page": 3,
+   "master": "Office 主题​​",
+   "interactive": [],
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "heading",
+     "type": 17,
+     "x": 52,
+     "y": 30,
+     "w": 830,
+     "h": 60,
+     "rotation": 0,
+     "z": 1,
+     "text": "形状练习     /     03",
+     "size": 26
+    },
+    {
+     "id": 3,
+     "name": "panel",
+     "type": 1,
+     "x": 52,
+     "y": 115,
+     "w": 856,
+     "h": 352,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    },
+    {
+     "id": 4,
+     "name": "disc",
+     "type": 1,
+     "x": 136,
+     "y": 235.75,
+     "w": 106,
+     "h": 106,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "bar",
+     "type": 1,
+     "x": 323.9259,
+     "y": 192.1641,
+     "w": 172.848038,
+     "h": 186.390152,
+     "rotation": 17,
+     "z": 4,
+     "text": ""
+    },
+    {
+     "id": 6,
+     "name": "needle",
+     "type": 1,
+     "x": 600,
+     "y": 216,
+     "w": 136,
+     "h": 54,
+     "rotation": 325.114929,
+     "z": 5,
+     "text": ""
+    },
+    {
+     "id": 8,
+     "name": "badge",
+     "type": 1,
+     "x": 628,
+     "y": 300,
+     "w": 74,
+     "h": 74,
+     "rotation": 0,
+     "z": 6,
+     "text": ""
+    },
+    {
+     "id": 7,
+     "name": "cover",
+     "type": 1,
+     "x": 606,
+     "y": 315,
+     "w": 108,
+     "h": 65,
+     "rotation": 0,
+     "z": 7,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  },
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 259,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "frame": "359EE79CFF115B16F85D9C0468E3CA83F155A63081BCE481AE9DEB659399461C",
+   "page": 4,
+   "master": "Office 主题​​",
+   "interactive": [],
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "heading",
+     "type": 17,
+     "x": 52,
+     "y": 30,
+     "w": 830,
+     "h": 60,
+     "rotation": 0,
+     "z": 1,
+     "text": "形状练习     /     04",
+     "size": 26
+    },
+    {
+     "id": 3,
+     "name": "panel",
+     "type": 1,
+     "x": 52,
+     "y": 115,
+     "w": 856,
+     "h": 352,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    },
+    {
+     "id": 4,
+     "name": "disc",
+     "type": 1,
+     "x": 136,
+     "y": 235.75,
+     "w": 106,
+     "h": 106,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "bar",
+     "type": 1,
+     "x": 323.184326,
+     "y": 193.12204,
+     "w": 175.292282,
+     "h": 184.047791,
+     "rotation": 18,
+     "z": 4,
+     "text": ""
+    },
+    {
+     "id": 6,
+     "name": "needle",
+     "type": 1,
+     "x": 600,
+     "y": 216,
+     "w": 136,
+     "h": 54,
+     "rotation": 325.114929,
+     "z": 5,
+     "text": ""
+    },
+    {
+     "id": 8,
+     "name": "badge",
+     "type": 1,
+     "x": 628,
+     "y": 300,
+     "w": 74,
+     "h": 74,
+     "rotation": 0,
+     "z": 6,
+     "text": ""
+    },
+    {
+     "id": 7,
+     "name": "cover",
+     "type": 1,
+     "x": 606,
+     "y": 315,
+     "w": 108,
+     "h": 65,
+     "rotation": 0,
+     "z": 7,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  },
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 260,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "frame": "58CF5B718863575027E0F8CC62863B6F561DC702BB09ACA4F632595583122F75",
+   "page": 5,
+   "master": "Office 主题​​",
+   "interactive": [],
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "heading",
+     "type": 17,
+     "x": 52,
+     "y": 30,
+     "w": 830,
+     "h": 60,
+     "rotation": 0,
+     "z": 1,
+     "text": "形状练习     /     05",
+     "size": 26
+    },
+    {
+     "id": 3,
+     "name": "panel",
+     "type": 1,
+     "x": 52,
+     "y": 115,
+     "w": 856,
+     "h": 352,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    },
+    {
+     "id": 4,
+     "name": "disc",
+     "type": 1,
+     "x": 136,
+     "y": 235.75,
+     "w": 106,
+     "h": 106,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "bar",
+     "type": 1,
+     "x": 322.467072,
+     "y": 194.092514,
+     "w": 177.6982,
+     "h": 181.680084,
+     "rotation": 19,
+     "z": 4,
+     "text": ""
+    },
+    {
+     "id": 6,
+     "name": "needle",
+     "type": 1,
+     "x": 600,
+     "y": 216,
+     "w": 136,
+     "h": 54,
+     "rotation": 325.114929,
+     "z": 5,
+     "text": ""
+    },
+    {
+     "id": 8,
+     "name": "badge",
+     "type": 1,
+     "x": 628,
+     "y": 300,
+     "w": 74,
+     "h": 74,
+     "rotation": 0,
+     "z": 6,
+     "text": ""
+    },
+    {
+     "id": 7,
+     "name": "cover",
+     "type": 1,
+     "x": 606,
+     "y": 315,
+     "w": 108,
+     "h": 65,
+     "rotation": 0,
+     "z": 7,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  },
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 261,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "frame": "87DAF9C4E8E9B2D0B2DEEC467F358CAF9368F70512D5DCCF3FBBE65C3B63A2AF",
+   "page": 6,
+   "master": "Office 主题​​",
+   "interactive": [],
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "heading",
+     "type": 17,
+     "x": 52,
+     "y": 30,
+     "w": 830,
+     "h": 60,
+     "rotation": 0,
+     "z": 1,
+     "text": "形状练习     /     06",
+     "size": 26
+    },
+    {
+     "id": 3,
+     "name": "panel",
+     "type": 1,
+     "x": 52,
+     "y": 115,
+     "w": 856,
+     "h": 352,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    },
+    {
+     "id": 4,
+     "name": "disc",
+     "type": 1,
+     "x": 136,
+     "y": 235.75,
+     "w": 106,
+     "h": 106,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "bar",
+     "type": 1,
+     "x": 321.774323,
+     "y": 195.075439,
+     "w": 180.065353,
+     "h": 179.28772,
+     "rotation": 20,
+     "z": 4,
+     "text": ""
+    },
+    {
+     "id": 6,
+     "name": "needle",
+     "type": 1,
+     "x": 600,
+     "y": 216,
+     "w": 136,
+     "h": 54,
+     "rotation": 325.114929,
+     "z": 5,
+     "text": ""
+    },
+    {
+     "id": 8,
+     "name": "badge",
+     "type": 1,
+     "x": 628,
+     "y": 300,
+     "w": 74,
+     "h": 74,
+     "rotation": 0,
+     "z": 6,
+     "text": ""
+    },
+    {
+     "id": 7,
+     "name": "cover",
+     "type": 1,
+     "x": 606,
+     "y": 315,
+     "w": 108,
+     "h": 65,
+     "rotation": 0,
+     "z": 7,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  },
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 262,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "frame": "62BD15F51A4064CD15E6AA6D16C8F36D14D7DB33B7596628D69C380884B16A32",
+   "page": 7,
+   "master": "Office 主题​​",
+   "interactive": [],
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "heading",
+     "type": 17,
+     "x": 52,
+     "y": 30,
+     "w": 830,
+     "h": 60,
+     "rotation": 0,
+     "z": 1,
+     "text": "形状练习     /     07",
+     "size": 26
+    },
+    {
+     "id": 3,
+     "name": "panel",
+     "type": 1,
+     "x": 52,
+     "y": 115,
+     "w": 856,
+     "h": 352,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    },
+    {
+     "id": 4,
+     "name": "disc",
+     "type": 1,
+     "x": 136,
+     "y": 235.75,
+     "w": 106,
+     "h": 106,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "bar",
+     "type": 1,
+     "x": 321.106232,
+     "y": 196.070465,
+     "w": 182.393539,
+     "h": 176.871338,
+     "rotation": 21,
+     "z": 4,
+     "text": ""
+    },
+    {
+     "id": 6,
+     "name": "needle",
+     "type": 1,
+     "x": 600,
+     "y": 216,
+     "w": 136,
+     "h": 54,
+     "rotation": 325.114929,
+     "z": 5,
+     "text": ""
+    },
+    {
+     "id": 8,
+     "name": "badge",
+     "type": 1,
+     "x": 628,
+     "y": 300,
+     "w": 74,
+     "h": 74,
+     "rotation": 0,
+     "z": 6,
+     "text": ""
+    },
+    {
+     "id": 7,
+     "name": "cover",
+     "type": 1,
+     "x": 606,
+     "y": 315,
+     "w": 108,
+     "h": 65,
+     "rotation": 0,
+     "z": 7,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  },
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 263,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "frame": "8C526E52E38FA61F2AC2F5CA0F49E662CB6992F91B51C33ACC31456A0BCE0D5B",
+   "page": 8,
+   "master": "Office 主题​​",
+   "interactive": [],
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "heading",
+     "type": 17,
+     "x": 52,
+     "y": 30,
+     "w": 830,
+     "h": 60,
+     "rotation": 0,
+     "z": 1,
+     "text": "形状练习     /     08",
+     "size": 26
+    },
+    {
+     "id": 3,
+     "name": "panel",
+     "type": 1,
+     "x": 52,
+     "y": 115,
+     "w": 856,
+     "h": 352,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    },
+    {
+     "id": 4,
+     "name": "disc",
+     "type": 1,
+     "x": 136,
+     "y": 235.75,
+     "w": 106,
+     "h": 106,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "bar",
+     "type": 1,
+     "x": 320.462982,
+     "y": 197.07756,
+     "w": 184.682526,
+     "h": 174.4315,
+     "rotation": 22,
+     "z": 4,
+     "text": ""
+    },
+    {
+     "id": 6,
+     "name": "needle",
+     "type": 1,
+     "x": 600,
+     "y": 216,
+     "w": 136,
+     "h": 54,
+     "rotation": 325.114929,
+     "z": 5,
+     "text": ""
+    },
+    {
+     "id": 8,
+     "name": "badge",
+     "type": 1,
+     "x": 628,
+     "y": 300,
+     "w": 74,
+     "h": 74,
+     "rotation": 0,
+     "z": 6,
+     "text": ""
+    },
+    {
+     "id": 7,
+     "name": "cover",
+     "type": 1,
+     "x": 606,
+     "y": 315,
+     "w": 108,
+     "h": 65,
+     "rotation": 0,
+     "z": 7,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  },
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 264,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "frame": "58B98A08E3B3983E5A409ADB92FD14B48759985E09506F1959D79F52C0189C4C",
+   "page": 9,
+   "master": "Office 主题​​",
+   "interactive": [],
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "heading",
+     "type": 17,
+     "x": 52,
+     "y": 30,
+     "w": 830,
+     "h": 60,
+     "rotation": 0,
+     "z": 1,
+     "text": "形状练习     /     09",
+     "size": 26
+    },
+    {
+     "id": 3,
+     "name": "panel",
+     "type": 1,
+     "x": 52,
+     "y": 115,
+     "w": 856,
+     "h": 352,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    },
+    {
+     "id": 4,
+     "name": "disc",
+     "type": 1,
+     "x": 136,
+     "y": 235.75,
+     "w": 106,
+     "h": 106,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "bar",
+     "type": 1,
+     "x": 319.844971,
+     "y": 198.096375,
+     "w": 186.931961,
+     "h": 171.9689,
+     "rotation": 23,
+     "z": 4,
+     "text": ""
+    },
+    {
+     "id": 6,
+     "name": "needle",
+     "type": 1,
+     "x": 600,
+     "y": 216,
+     "w": 136,
+     "h": 54,
+     "rotation": 325.114929,
+     "z": 5,
+     "text": ""
+    },
+    {
+     "id": 8,
+     "name": "badge",
+     "type": 1,
+     "x": 628,
+     "y": 300,
+     "w": 74,
+     "h": 74,
+     "rotation": 0,
+     "z": 6,
+     "text": ""
+    },
+    {
+     "id": 7,
+     "name": "cover",
+     "type": 1,
+     "x": 606,
+     "y": 315,
+     "w": 108,
+     "h": 65,
+     "rotation": 0,
+     "z": 7,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  },
+  {
+   "pixels": [
+    1280,
+    720
+   ],
+   "id": 265,
+   "warnings": [],
+   "effects": [],
+   "notes": "",
+   "frame": "93DD7AB96678125151358735F749C484B0155A5941E6C64D3BF38F0CC8313C2C",
+   "page": 10,
+   "master": "Office 主题​​",
+   "interactive": [],
+   "layout": "空白",
+   "objects": [
+    {
+     "id": 2,
+     "name": "heading",
+     "type": 17,
+     "x": 52,
+     "y": 30,
+     "w": 830,
+     "h": 60,
+     "rotation": 0,
+     "z": 1,
+     "text": "形状练习     /     10",
+     "size": 26
+    },
+    {
+     "id": 3,
+     "name": "panel",
+     "type": 1,
+     "x": 52,
+     "y": 115,
+     "w": 856,
+     "h": 352,
+     "rotation": 0,
+     "z": 2,
+     "text": ""
+    },
+    {
+     "id": 4,
+     "name": "disc",
+     "type": 1,
+     "x": 136,
+     "y": 235.75,
+     "w": 106,
+     "h": 106,
+     "rotation": 0,
+     "z": 3,
+     "text": ""
+    },
+    {
+     "id": 5,
+     "name": "bar",
+     "type": 1,
+     "x": 319.2522,
+     "y": 199.12677,
+     "w": 189.141647,
+     "h": 169.4841,
+     "rotation": 24,
+     "z": 4,
+     "text": ""
+    },
+    {
+     "id": 6,
+     "name": "needle",
+     "type": 1,
+     "x": 600,
+     "y": 216,
+     "w": 136,
+     "h": 54,
+     "rotation": 325.114929,
+     "z": 5,
+     "text": ""
+    },
+    {
+     "id": 8,
+     "name": "badge",
+     "type": 1,
+     "x": 628,
+     "y": 300,
+     "w": 74,
+     "h": 74,
+     "rotation": 0,
+     "z": 6,
+     "text": ""
+    },
+    {
+     "id": 7,
+     "name": "cover",
+     "type": 1,
+     "x": 606,
+     "y": 315,
+     "w": 108,
+     "h": 65,
+     "rotation": 0,
+     "z": 7,
+     "text": ""
+    }
+   ],
+   "transition": 0
+  }
+ ],
+ "ok": true,
+ "width": 960,
+ "steps": [
+  {
+   "step": 1,
+   "warnings": [],
+   "moves": [
+    {
+     "to": [
+      252,
+      385
+     ],
+     "handle": "move",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 4
+    },
+    {
+     "to": [
+      621,
+      533
+     ],
+     "handle": "se",
+     "errors": [
+      0.000015860350856655714,
+      0.000011494077284623927,
+      0.000007054598199829343,
+      0.000035060235262562855,
+      0,
+      0
+     ],
+     "id": 5
+    },
+    {
+     "to": [
+      807,
+      204
+     ],
+     "handle": "rotate",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0.000005451880383589014,
+      0
+     ],
+     "id": 6
+    },
+    {
+     "to": 6,
+     "handle": "layer",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 8
+    }
+   ],
+   "page": 1,
+   "count": 10,
+   "objects": 7,
+   "op": "drag"
+  },
+  {
+   "step": 2,
+   "warnings": [],
+   "moves": [
+    {
+     "to": [
+      252,
+      385
+     ],
+     "handle": "move",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 4
+    },
+    {
+     "to": [
+      621,
+      533
+     ],
+     "handle": "se",
+     "errors": [
+      0.00003719337723850913,
+      0.000016326013451362087,
+      0.000037817905536030594,
+      0.000034808925903462296,
+      0,
+      0
+     ],
+     "id": 5
+    },
+    {
+     "to": [
+      807,
+      204
+     ],
+     "handle": "rotate",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0.000005451880383589014,
+      0
+     ],
+     "id": 6
+    },
+    {
+     "to": 6,
+     "handle": "layer",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 8
+    }
+   ],
+   "page": 2,
+   "count": 10,
+   "objects": 7,
+   "op": "drag"
+  },
+  {
+   "step": 3,
+   "warnings": [],
+   "moves": [
+    {
+     "to": [
+      252,
+      385
+     ],
+     "handle": "move",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 4
+    },
+    {
+     "to": [
+      621,
+      533
+     ],
+     "handle": "se",
+     "errors": [
+      0.0000037627992242050823,
+      0.000016005690667952877,
+      0.000020839569344843767,
+      0.00003748250358626137,
+      0,
+      0
+     ],
+     "id": 5
+    },
+    {
+     "to": [
+      807,
+      204
+     ],
+     "handle": "rotate",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0.000005451880383589014,
+      0
+     ],
+     "id": 6
+    },
+    {
+     "to": 6,
+     "handle": "layer",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 8
+    }
+   ],
+   "page": 3,
+   "count": 10,
+   "objects": 7,
+   "op": "drag"
+  },
+  {
+   "step": 4,
+   "warnings": [],
+   "moves": [
+    {
+     "to": [
+      252,
+      385
+     ],
+     "handle": "move",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 4
+    },
+    {
+     "to": [
+      621,
+      533
+     ],
+     "handle": "se",
+     "errors": [
+      0.000037763447778615955,
+      0.000016723861506307003,
+      0.000022820535548362386,
+      0.000012233543117190493,
+      0,
+      0
+     ],
+     "id": 5
+    },
+    {
+     "to": [
+      807,
+      204
+     ],
+     "handle": "rotate",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0.000005451880383589014,
+      0
+     ],
+     "id": 6
+    },
+    {
+     "to": 6,
+     "handle": "layer",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 8
+    }
+   ],
+   "page": 4,
+   "count": 10,
+   "objects": 7,
+   "op": "drag"
+  },
+  {
+   "step": 5,
+   "warnings": [],
+   "moves": [
+    {
+     "to": [
+      252,
+      385
+     ],
+     "handle": "move",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 4
+    },
+    {
+     "to": [
+      621,
+      533
+     ],
+     "handle": "se",
+     "errors": [
+      0.000007357229719673342,
+      0.00004649365763498281,
+      0.000010880080139941128,
+      0.00003166490620287732,
+      0,
+      0
+     ],
+     "id": 5
+    },
+    {
+     "to": [
+      807,
+      204
+     ],
+     "handle": "rotate",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0.000005451880383589014,
+      0
+     ],
+     "id": 6
+    },
+    {
+     "to": 6,
+     "handle": "layer",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 8
+    }
+   ],
+   "page": 5,
+   "count": 10,
+   "objects": 7,
+   "op": "drag"
+  },
+  {
+   "step": 6,
+   "warnings": [],
+   "moves": [
+    {
+     "to": [
+      252,
+      385
+     ],
+     "handle": "move",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 4
+    },
+    {
+     "to": [
+      621,
+      533
+     ],
+     "handle": "se",
+     "errors": [
+      0.000035961992182365066,
+      0.000019921279260870506,
+      0.00001361255471010736,
+      0.000033701049346746004,
+      0,
+      0
+     ],
+     "id": 5
+    },
+    {
+     "to": [
+      807,
+      204
+     ],
+     "handle": "rotate",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0.000005451880383589014,
+      0
+     ],
+     "id": 6
+    },
+    {
+     "to": 6,
+     "handle": "layer",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 8
+    }
+   ],
+   "page": 6,
+   "count": 10,
+   "objects": 7,
+   "op": "drag"
+  },
+  {
+   "step": 7,
+   "warnings": [],
+   "moves": [
+    {
+     "to": [
+      252,
+      385
+     ],
+     "handle": "move",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 4
+    },
+    {
+     "to": [
+      621,
+      533
+     ],
+     "handle": "se",
+     "errors": [
+      0.000023614084170731076,
+      0.000049883239512382715,
+      0.000028286718418257806,
+      0.000004532682993385606,
+      0,
+      0
+     ],
+     "id": 5
+    },
+    {
+     "to": [
+      807,
+      204
+     ],
+     "handle": "rotate",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0.000005451880383589014,
+      0
+     ],
+     "id": 6
+    },
+    {
+     "to": 6,
+     "handle": "layer",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 8
+    }
+   ],
+   "page": 7,
+   "count": 10,
+   "objects": 7,
+   "op": "drag"
+  },
+  {
+   "step": 8,
+   "warnings": [],
+   "moves": [
+    {
+     "to": [
+      252,
+      385
+     ],
+     "handle": "move",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 4
+    },
+    {
+     "to": [
+      621,
+      533
+     ],
+     "handle": "se",
+     "errors": [
+      0.000028737809088852373,
+      0.0000028688517659247736,
+      0.000009554840914915985,
+      0.00000897431317525843,
+      0,
+      0
+     ],
+     "id": 5
+    },
+    {
+     "to": [
+      807,
+      204
+     ],
+     "handle": "rotate",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0.000005451880383589014,
+      0
+     ],
+     "id": 6
+    },
+    {
+     "to": 6,
+     "handle": "layer",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 8
+    }
+   ],
+   "page": 8,
+   "count": 10,
+   "objects": 7,
+   "op": "drag"
+  },
+  {
+   "step": 9,
+   "warnings": [],
+   "moves": [
+    {
+     "to": [
+      252,
+      385
+     ],
+     "handle": "move",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 4
+    },
+    {
+     "to": [
+      621,
+      533
+     ],
+     "handle": "se",
+     "errors": [
+      0.00003500422599245212,
+      0.000007167249009398802,
+      0.000010487563713468262,
+      0.000008059241281443974,
+      0,
+      0
+     ],
+     "id": 5
+    },
+    {
+     "to": [
+      807,
+      204
+     ],
+     "handle": "rotate",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0.000005451880383589014,
+      0
+     ],
+     "id": 6
+    },
+    {
+     "to": 6,
+     "handle": "layer",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 8
+    }
+   ],
+   "page": 9,
+   "count": 10,
+   "objects": 7,
+   "op": "drag"
+  },
+  {
+   "step": 10,
+   "warnings": [],
+   "moves": [
+    {
+     "to": [
+      252,
+      385
+     ],
+     "handle": "move",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 4
+    },
+    {
+     "to": [
+      621,
+      533
+     ],
+     "handle": "se",
+     "errors": [
+      0.00005312788107403321,
+      0.00004082632227664362,
+      0.000027629945890339513,
+      0.000022429402150692113,
+      0,
+      0
+     ],
+     "id": 5
+    },
+    {
+     "to": [
+      807,
+      204
+     ],
+     "handle": "rotate",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0.000005451880383589014,
+      0
+     ],
+     "id": 6
+    },
+    {
+     "to": 6,
+     "handle": "layer",
+     "errors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "id": 8
+    }
+   ],
+   "page": 10,
+   "count": 10,
+   "objects": 7,
+   "op": "drag"
+  }
+ ],
+ "engine": "PowerPoint",
+ "action": "ppt",
+ "created": true,
+ "verified": true,
+ "saveStamp": "73665:1798510217664.3308:1798510217665.3306",
+ "previewPage": 10,
+ "previewPages": [
+  10
+ ],
+ "previews": [
+  "after.pages\\slide-1.png",
+  "after.pages\\slide-2.png",
+  "after.pages\\slide-3.png",
+  "after.pages\\slide-4.png",
+  "after.pages\\slide-5.png",
+  "after.pages\\slide-6.png",
+  "after.pages\\slide-7.png",
+  "after.pages\\slide-8.png",
+  "after.pages\\slide-9.png",
+  "after.pages\\slide-10.png"
+ ]
+}

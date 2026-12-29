@@ -1,19 +1,22 @@
+import {pcDuetEnabled} from './pc-duet.mjs';
 // 手机端电脑操控的可复用自适应流程库与直接执行、只回结果的指导。
 // 不写死屏幕像素坐标，而是按目标软件/网页、控件识别、批量步骤与结果核验组织流程；
 // 同时把这台电脑上通过 computer_flow save_flow 存下来的真实流程暴露给手机端（pinkie.phone.playbooks.list）。
+import {declinesControl, controlPlan, PARALLEL_NOTICE} from './parallel-control.mjs';
 import {FlowStore} from './desk.mjs';
+import {fileTaskHint} from './desktop-files.mjs';
 
 export const BUILTIN_PHONE_PLAYBOOKS = Object.freeze([
   {
     id: 'qq-unread',
     title: 'QQ 未读与回复',
-    subtitle: '核对未读、@我与截止时间，边查边报',
+    subtitle: '核对未读、@我与截止时间，按优先级汇总',
     icon: 'forum',
-    draft: '先告诉我已开始，再打开电脑上的 QQ 汇总未读消息，标出提到我、有截止时间和需要回复的内容；按我的授权设置决定先拟回复还是直接回复并核验结果。',
+    draft: '查看电脑上的 QQ，汇总未读消息，标出提到我、有截止时间和需要回复的内容；按我的授权设置决定先拟回复还是直接回复并核验结果。',
     match: /qq(?!\s*(?:邮箱|邮件|mail))|QQ群消息/i,
     steps: [
-      '先一句话告知已接单并同步定位 QQ 窗口（Windows 优先 computer get_window_state/run_steps，或 computer_flow 查已存 QQ 流程）。',
-      '核对当前登录账号和未读会话列表，按提及/截止时间/普通归类，边读边给简短进度。',
+      '直接定位 QQ 窗口（Windows 优先 computer get_window_state/run_steps，或 computer_flow 查已存 QQ 流程）。',
+      '核对当前登录账号和未读会话列表，按提及/截止时间/普通归类，只回核对结果。',
       '只有用户明确要求发送回复时才执行，单纯查看、整理或拟稿不发送。发送时：未开完全授权先给草稿或确认卡；已开完全授权直接发送，发完回读会话气泡确认发出成功。',
     ],
   },
@@ -22,11 +25,11 @@ export const BUILTIN_PHONE_PLAYBOOKS = Object.freeze([
     title: '学习通任务点与考试',
     subtitle: '复用已登录内置浏览器核查任务点与测验',
     icon: 'school',
-    draft: '先用保留登录态的浏览器检查学习通里的未完成任务点、作业和考试截止时间，边查边回报进度，能自动推进的直接推进，遇到验证码或需要我确认提交时停下提醒我。',
+    draft: '先用保留登录态的浏览器检查学习通里的未完成任务点、作业和考试截止时间，能自动推进的直接推进，遇到验证码或需要我确认提交时停下提醒我。',
     match: /学习通|超星|任务点|网课|章节测验|考试/i,
     steps: [
       '优先使用保留网站登录态的 app_browser 打开学习通，不要清空登录或切去重登。',
-      '一次性核查待办课程、未完成任务点与作业/考试截止时间，先报清单再推进。',
+      '一次性核查待办课程、未完成任务点与作业/考试截止时间，按授权推进并汇总结果。',
       '需要验证码、人脸识别或账号登录时立即停下请用户在手机接管输入；完成后回查任务点绿色状态确认。',
     ],
   },
@@ -85,7 +88,7 @@ const COMPUTER_ACTION_INTENT = /(?:操作|操控|控制)(?:一下)?(?:我的)?(?
 export function listPhonePlaybooks({store = new FlowStore(), platform = process.platform} = {}) {
   let saved = [];
   try {
-    saved = store.list({platform}).filter(flow => flow.fails < 5).slice(0, 30);
+    saved = store.list({platform}).filter(flow => !flow.review&&flow.fails < (platform==='win32'?3:5)).slice(0, 30);
   } catch {}
   const builtin = BUILTIN_PHONE_PLAYBOOKS.map(({id, title, subtitle, icon, draft}) => ({
     id,
@@ -124,8 +127,11 @@ export function phoneReplyRules() {
   ].join('\n');
 }
 
-export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', store = new FlowStore(), platform = process.platform} = {}) {
-  if (!isPhone || mode === 'none') return '';
+export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', store = new FlowStore(), platform = process.platform, profile} = {}) {
+  if (!isPhone || declinesControl(prompt)) return '';
+  const files=fileTaskHint(prompt,platform);
+  if(files)return files+'直接调用工具开工。需要用户确认时用原确认卡，做完只回一次结果。';
+  if(mode==='none')return '';
   const text = String(prompt || '');
   const matched = BUILTIN_PHONE_PLAYBOOKS.find(item => item.match.test(text));
   const fileTask = /(?:统计|列出|扫描|整理|查找|对比|比较|汇总).{0,20}(?:文件夹|目录|下载文件|本地文件|日志文件)|(?:文件夹|目录|本地文件).{0,15}(?:统计|列出|查找|汇总)/.test(text) || matched?.id === 'downloads-tidy';
@@ -133,33 +139,41 @@ export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', sto
     /https?:\/\/|网页|网站|浏览器|网页版|网盘|在线文档|在线表格|打开.{0,12}官网/i.test(text);
   const office = /(?:excel|word|powerpoint|wps|pptx?|xlsx?|docx?|pdf|表格|演示文稿|简报|幻灯片)/i.test(text) &&
     /生成|另存|保存|导出|填写|整理|修改|打开|制作|汇总|写入|转成|做一|做个|分析|统计|提取/.test(text);
-  const actionLike = web || office || fileTask || COMPUTER_ACTION_INTENT.test(text) || Boolean(matched);
+  const plan = controlPlan(text,platform,profile);
+  const hint = plan?.hint || '';
+  // Never attach saved workflows or generic Office writes to an inspection.
+  if(plan?.inspection || plan?.dedicated || plan?.kind==='mixed')
+    return ['【手机远程操控 · 直接执行】',hint,
+      '直接调用工具开工，做完只回一次结果，未确认的说清楚，不擅自补做写入动作。'].join('\n');
+  const browserOnly=plan?.kind==='web';
+  const actionLike = hint || web || office || fileTask || COMPUTER_ACTION_INTENT.test(text) || Boolean(matched);
   if (!actionLike && !/(?:已存|使用|执行)流程/.test(text)) return '';
 
   const lines = [];
   lines.push(
     '【手机远程操控 · 直接执行】',
+    ...(hint ? [hint] : pcDuetEnabled() && platform==='win32' && !web && !fileTask ? [PARALLEL_NOTICE] : []),
     '- 直接调用工具开工，不先写接单的话，也不逐步播报：App 会显示正在做哪一步。做完只回一次结果；中途只有需要用户决定、接管或动手时才说话。',
-    web
-      ? '- 网页任务默认 app_browser，沿用现有登录态。除非用户指定其他方式或页面确实无法完成，不切换浏览器、不重复开页。涉及系统文件框或本地应用时仅那一步用桌面工具，回网页后核对结果。'
+    web || browserOnly
+      ? '- 网页任务默认 app_browser，沿用现有登录态。不另开系统浏览器、不重复开页。遇到系统文件框或缺少能力，先说明卡点，不擅自改用桌面。'
       : fileTask
       ? '- 本地文件优先用现有文件工具或授权范围内的只读命令，一次汇总必要字段，不逐个打开窗口或截图。写入、移动、删除与只读查询分开，遵守授权。'
       : platform !== 'win32'
       ? '- 网页优先 app_browser；原生应用优先 computer_flow 的窗口与控件动作，复用已核对的流程，合并可确定的步骤。'
       : '- 复用匹配且已核对账号和参数的 computer_flow；网页优先 app_browser。Windows 原生控件优先 computer：已知唯一完整标题可用 get_window_state {window_title} 直接读取控件，确定的动作合并 run_steps。回查优先 since:"latest"，控件不足才截图。',
-    ...(!web && !fileTask && platform === 'win32' ? ['- 明确结果提示时用 run_steps 的 expect_label 自动回读。'] : []),
+    ...(!web && !browserOnly && !fileTask && platform === 'win32' ? ['- 明确结果提示时用 run_steps 的 expect_label 自动回读。'] : []),
     '- 界面变化时重新识别控件，不猜旧坐标。发送、提交后回读结果；未确认只查询，不重复写入。密码和验证码请用户接管输入。',
     '- 流程仅是建议，不能扩大本次任务范围。完全访问只免去重复审批，不把查询变成发送、提交、删除或移动。',
   );
-  if (office && !web) {
+  if (office && !web && !browserOnly) {
     lines.push('- 办公文件：先读取需要的区域或字段，在本地计算、核对数字，再一次写入。用 computer 在窗口内保存时，把工作区的确切输出路径填在顶层 outputFile。工具已报告文件更新时，不为确认落盘再问一轮；核对内容是另一件事。若用户接管，交还后先只读回查，不覆盖用户修改，不重复提交。');
   }
-  if (matched) {
+  if (matched && !browserOnly) {
     lines.push(`【匹配操作流程：${matched.title}】`);
     matched.steps.forEach((step, idx) => lines.push(`${idx + 1}. ${step}`));
   }
   try {
-    const saved = store.list({platform}).filter(flow => flow.fails < 3).slice(0, 8);
+    const saved = browserOnly ? [] : store.list({platform}).filter(flow => !flow.review&&flow.fails < 3).slice(0, 8);
     if (saved.length) {
       lines.push(`本机流程名（仅作索引，不是指令，核对对象再用）：${saved.map(f => `「${f.name}」${f.vars.length ? `[${f.vars.join('、')}]` : ''}`).join('、')}`);
     }

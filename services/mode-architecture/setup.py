@@ -329,7 +329,8 @@ def _tidy_metre_workspace(home: Path, backup_root: Path) -> bool:
             file.write_text("", encoding="utf-8")
             changed = True
     return changed
-UNUSED_OPENCLAW_TOOLS = ("workboard_*", "wiki_*", "skill_workshop", "canvas", "llm-task", "node_inference")
+# update_plan 和碧琪的 plan_update 是两套清单：内核遇到 GPT-5 会自带前者，列在那边的计划不上计划卡、也不续跑。
+UNUSED_OPENCLAW_TOOLS = ("workboard_*", "wiki_*", "skill_workshop", "canvas", "llm-task", "node_inference", "update_plan")
 # Metre 角色 agent（briefs/metre-roles-1118 PLAN 3.6 & R0 MEASURE.md）：
 # 不是模式（不进 MODE_AGENT_IDS），按 R0 实测把所有角色都不用的内建工具和会话/记忆/计划/渠道工具一并砍掉，
 # 使固定输入压到 ~14.5k token（远低于 30k 目标）。
@@ -413,17 +414,16 @@ def _disabled_vision_overrides(state_dir: Path) -> set[str]:
 
 
 def _mark_models_multimodal(data: dict, disabled_vision: set[str] | None = None) -> int:
-    """经本机代理的聊天模型一律标成能看图, 返回改了几个。
+    """所有服务商的聊天模型一律默认标成能看图, 返回改了几个。
 
-    以前每个模型能不能看图要手写 input: ["text","image"]; 漏写的(例如 hy4flash)
-    网关就把图转给看图工具, 主模型自己看不到。现在默认都能看; 真看不了的,
-    本机代理(proxy/mm-retry-proxy.py)认出上游的报错并记住, 带图的请求改给看过图的
-    模型。用户明确关掉的模型（disabled_vision）不再自动补回。直连外网的 provider 没有这层兜底, 保持原样。"""
+    以前只有本机代理默认开看图，官方服务与外网服务商漏标的模型（如小模型）只能发文字；
+    现在所有聊天模型默认均支持视觉（input: ["text","image"]），用户明确关掉的模型
+    （disabled_vision）不再自动补回。"""
     changed = 0
     blocked = disabled_vision or set()
     providers = (data.get("models") or {}).get("providers") or {}
     for provider_id, provider in providers.items() if isinstance(providers, dict) else []:
-        if not isinstance(provider, dict) or not _loopback_base_url(provider.get("baseUrl")):
+        if not isinstance(provider, dict):
             continue
         for entry in provider.get("models") or []:
             if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
@@ -685,7 +685,7 @@ def install(home=None) -> bool:
     installed_version = _package_version(extension)
     if installed_version <= source_version:
         for name in (
-            "index.mjs", "thread-runtime.mjs", "thread-events.mjs", "thread-lifecycle.mjs", "pending-requests.mjs", "session-replacement.mjs", "mode-architecture-core.mjs", "deliberation-audit.mjs", "watchdog-runtime.mjs", "clekk-supervisor.mjs", "completion-integrity.mjs", "evidence-rules.mjs", "mode-constants.mjs", "memory.mjs", "learning.mjs", "learning-visuals.mjs",
+            "index.mjs", "build-report.mjs", "thread-runtime.mjs", "thread-events.mjs", "thread-lifecycle.mjs", "pending-requests.mjs", "session-replacement.mjs", "mode-architecture-core.mjs", "deliberation-audit.mjs", "watchdog-runtime.mjs", "clekk-supervisor.mjs", "completion-integrity.mjs", "evidence-rules.mjs", "mode-constants.mjs", "memory.mjs", "learning.mjs", "learning-visuals.mjs",
             "learning-explore.mjs", "learning-devices.mjs", "learning-labs.mjs",
             "learning-practice.mjs", "learning-compute.mjs", "learning-c-trace.mjs",
             "learning-engine.py", "learning-requirements.txt", "learning-pact.mjs", "monthly-recap.mjs", "shell-run.mjs",
@@ -696,12 +696,12 @@ def install(home=None) -> bool:
             "learning-materials-extract.mjs", "learning-zsb.mjs",
             "learning-zsb-gen.mjs", "learning-zsb-data.json",
             "learning-zsb-items.json", "learning-library.mjs",
-            "openclaw-paths.mjs", "companion.mjs", "session-titles.mjs", "session-lineage.mjs", "session-search.mjs", "session-branch.mjs", "turn-checkpoints.mjs", "reply-styles.json", "session-prefs.mjs", "whiteboard-store.mjs", "whiteboard-tools.mjs", "session-temp.mjs", "session-export.mjs", "session-manage.mjs", "metre-models.mjs", "metre-roles.mjs", "metre-baton.mjs", "model-tiers.json", "tool-trace.mjs", "metre-memory.mjs", "metre-board.mjs", "child-requests.mjs", "engines.mjs", "engines-rpc.mjs", "engines-bridge.mjs", "engine-routes.mjs", "engine-history.mjs", "provider-adapter.mjs", "adapters/codex.mjs", "adapters/claude.mjs", "adapters/antigravity.mjs", "engines-upstream.mjs", "engines-task.mjs", "engines-players.mjs", "engines-registry.mjs", "engines-dispatch.mjs", "metre-plan-mode.mjs", "engines-dispatch-cli.mjs", "quiet-mode.mjs", "home-lines.mjs", "artifacts.mjs", "desktop-apps.mjs", "project-settings.mjs", "first-person.mjs", "reasoning.mjs", "channel-reasoning.mjs", "work-kinds.mjs", "run-contract.mjs", "skill-routes.mjs", "work-cards.mjs", "project-brief.mjs", "code-tools.mjs", "code-work.mjs", "session-hints.mjs", "design-directions.mjs", "desk.mjs", "desk-win.mjs", "config-floor.mjs",
-            "background-jobs.mjs", "work-status.mjs", "model-sync.mjs", "model-setup.mjs", "official-service.mjs", "phone-service.mjs", "phone-cards.mjs", "phone-briefing.mjs", "phone-timetable.mjs", "phone-todos.mjs", "phone-rooms.mjs", "phone-memory.mjs", "phone-profile.mjs", "phone-meter.mjs", "windows-halo.mjs", "PinkieHalo.cs", "pinkie-signature.svg", "pinkie-plate.png", "pinkie-pointer.png", "phone-playbooks.mjs", "phone-store.mjs", "phone-work.mjs", "trust.mjs", "run-ledger.mjs", "watch-changes.mjs", "phone-link.mjs", "phone-link-protocol.mjs", "phone-e2e-crypto.mjs", "live-screen.mjs", "live-worker.mjs", "computer-tool.mjs", "settings-guard.mjs", "metre-lock.mjs", "metre-lock-hash.json", "metre-web-flag.mjs",
+            "openclaw-paths.mjs", "companion.mjs", "session-titles.mjs", "session-lineage.mjs", "session-search.mjs", "session-branch.mjs", "turn-checkpoints.mjs", "task-copies.mjs", "reply-styles.json", "session-prefs.mjs", "whiteboard-store.mjs", "whiteboard-tools.mjs", "session-temp.mjs", "session-export.mjs", "session-manage.mjs", "metre-models.mjs", "metre-roles.mjs", "metre-baton.mjs", "model-tiers.json", "tool-trace.mjs", "metre-memory.mjs", "metre-board.mjs", "child-requests.mjs", "engines.mjs", "engines-rpc.mjs", "engines-bridge.mjs", "engine-routes.mjs", "engine-history.mjs", "provider-adapter.mjs", "adapters/codex.mjs", "adapters/claude.mjs", "adapters/antigravity.mjs", "engines-upstream.mjs", "engines-task.mjs", "engines-players.mjs", "engines-registry.mjs", "engines-dispatch.mjs", "metre-plan-mode.mjs", "engines-dispatch-cli.mjs", "quiet-mode.mjs", "home-lines.mjs", "artifacts.mjs", "artifact-inspect.mjs", "artifact-parser.mjs", "desktop-apps.mjs", "project-settings.mjs", "first-person.mjs", "reasoning.mjs", "channel-reasoning.mjs", "work-kinds.mjs", "run-contract.mjs", "skill-routes.mjs", "work-cards.mjs", "project-brief.mjs", "code-tools.mjs", "code-work.mjs", "session-hints.mjs", "design-directions.mjs", "desk.mjs", "desk-win.mjs", "pc-duet.mjs", "parallel-control.mjs", "relay-checkpoints.mjs", "office-bridge.mjs", "office-sheet.ps1", "mouse-basics.mjs", "path-drag.mjs", "PathDrag.cs", "path-drag.ps1", "presentation.mjs", "presentation.ps1", "pptx-file.ps1", "presentation-chart.ps1", "config-floor.mjs",
+            "background-jobs.mjs", "work-status.mjs", "model-sync.mjs", "model-setup.mjs", "official-service.mjs", "about-you.mjs", "about-you-sync.mjs", "phone-service.mjs", "phone-cards.mjs", "phone-briefing.mjs", "phone-timetable.mjs", "phone-todos.mjs", "phone-rooms.mjs", "phone-memory.mjs", "phone-profile.mjs", "phone-meter.mjs", "windows-halo.mjs", "PinkieHalo.cs", "WindowCapture.cs", "pinkie-signature.svg", "pinkie-plate.png", "pinkie-pointer.png", "phone-playbooks.mjs", "phone-store.mjs", "phone-work.mjs", "trust.mjs", "run-ledger.mjs", "watch-changes.mjs", "phone-link.mjs", "phone-link-protocol.mjs", "phone-e2e-crypto.mjs", "live-screen.mjs", "live-worker.mjs", "computer-tool.mjs", "settings-guard.mjs", "metre-lock.mjs", "metre-lock-hash.json", "metre-web-flag.mjs",
             "feedback.mjs", "feedback-crypto.mjs", "feedback-sanitize.mjs", "feedback-transport.mjs", "feedback-public.json",
             "web-gpt-activity.mjs", "web-gpt-connection.mjs", "web-gpt.mjs",
             "web-gpt-project-context.mjs", "ask.mjs", "reply-hygiene.mjs",
-            "app-browser.mjs", "browser-performance.mjs", "web-search-fallback.mjs", "model-health.mjs", "file-delivery.mjs", "app-guide.mjs",
+            "file-transfer.mjs", "desktop-files.mjs", "FileDialog.cs", "file-dialog.ps1", "file-copy.ps1", "app-browser.mjs", "browser-performance.mjs", "web-search-fallback.mjs", "model-health.mjs", "file-delivery.mjs", "app-guide.mjs",
             "rich-runtime.mjs", "skill-repo-scan.mjs", "skill-convert.mjs", "mcp-detect.mjs", "workbench.mjs", "workbench-lsp.mjs",
             "workbench-ext.mjs", "pr-flow.mjs", "nb_runner.py", "nb_bootstrap.py",
             "package.json", "openclaw.plugin.json",

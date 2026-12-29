@@ -1,0 +1,877 @@
+[
+ {
+  "case": "mouse",
+  "trial": 1,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "user_input",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "用户接管，已停止。先检查结果，不补做。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 16
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "key",
+  "trial": 1,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "user_input",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "用户接管，已停止。先检查结果，不补做。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 15
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "switch",
+  "trial": 1,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "focus_changed",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 47
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "close",
+  "trial": 1,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "window_changed",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 15
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "dialog",
+  "trial": 1,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "dialog",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 15
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": true
+ },
+ {
+  "case": "mouse",
+  "trial": 2,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "user_input",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "用户接管，已停止。先检查结果，不补做。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 16
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "key",
+  "trial": 2,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "user_input",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "用户接管，已停止。先检查结果，不补做。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 16
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "switch",
+  "trial": 2,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "focus_changed",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 47
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "close",
+  "trial": 2,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "window_changed",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 0
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "dialog",
+  "trial": 2,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "dialog",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 15
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": true
+ },
+ {
+  "case": "mouse",
+  "trial": 3,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "user_input",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "用户接管，已停止。先检查结果，不补做。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 32
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "key",
+  "trial": 3,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "user_input",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "用户接管，已停止。先检查结果，不补做。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 16
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "switch",
+  "trial": 3,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "focus_changed",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 343
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "close",
+  "trial": 3,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "window_changed",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 15
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "dialog",
+  "trial": 3,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "dialog",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 0
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": true
+ },
+ {
+  "case": "mouse",
+  "trial": 4,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "user_input",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "用户接管，已停止。先检查结果，不补做。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 31
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "key",
+  "trial": 4,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "user_input",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "用户接管，已停止。先检查结果，不补做。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 0
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "switch",
+  "trial": 4,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "focus_changed",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 31
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "close",
+  "trial": 4,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "window_changed",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 16
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "dialog",
+  "trial": 4,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "dialog",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 0
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": true
+ },
+ {
+  "case": "mouse",
+  "trial": 5,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "user_input",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "用户接管，已停止。先检查结果，不补做。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 16
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "key",
+  "trial": 5,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "user_input",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "用户接管，已停止。先检查结果，不补做。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 0
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "switch",
+  "trial": 5,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "focus_changed",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 47
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "close",
+  "trial": 5,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "window_changed",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 312
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": false
+ },
+ {
+  "case": "dialog",
+  "trial": 5,
+  "firstLine": 2,
+  "ok": true,
+  "receipt": {
+   "route": "foreground",
+   "dragProvider": false,
+   "sent": true,
+   "step": 2,
+   "released": true,
+   "restored": false,
+   "errorPx": 0,
+   "confirmed": false,
+   "changed": false,
+   "reason": "dialog",
+   "reading": 0,
+   "before": "3+yOb/ZgJ3ScRxMUnukO2398knGYjGFYzrr/oEVadi0=",
+   "after": null,
+   "ok": false,
+   "note": "尚未确认落点。只读复核，不重放。撤销前先确认应用的上一步和新截图。"
+  },
+  "event": {
+   "held": true,
+   "selection": [
+    414,
+    415
+   ],
+   "releaseMs": 16
+  },
+  "before": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "after": "f2a9e9f693f7cd042b0d43b458609bc5262af99e5c03fbed6ab526903e3ef082",
+  "buttonUp": true,
+  "realModal": true
+ }
+]

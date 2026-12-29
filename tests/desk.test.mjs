@@ -1,9 +1,11 @@
+import './fixtures/enable-pc-duet.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {normalizeSteps, fillVars, macCombo, FlowStore, formatRun, createDeskTool, deskHintBlock, DESK_OPS} from '../services/mode-architecture/desk.mjs';
+import {listPhonePlaybooks,phonePlaybookBlock} from '../services/mode-architecture/phone-playbooks.mjs';
 import {comboToVk, DESK_PS1} from '../services/mode-architecture/desk-win.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'desk-'));
@@ -46,11 +48,16 @@ test('flows: save, list, replay with vars, failures are counted', async () => {
   const tool = createDeskTool({}, {store, platform: 'win32', runner});
   let r = await tool.execute('1', {do: 'flows'});
   assert.match(r.content[0].text, /还没有存过/);
-  const steps = [{op: 'open_app', name: '微信'}, {op: 'wait_window', window: '微信'}, {op: 'ui_set', window: '微信', name: '搜索', value: '{{联系人}}'}, {op: 'keys', keys: 'enter'}, {op: 'type', text: '{{内容}}'}];
+  const steps = [{op: 'windows'}, {op: 'wait_window', window: '微信'}, {op: 'ui_set', window: '微信', name: '搜索', value: '{{联系人}}'}, {op: 'ui_click', window:'微信', name:'{{联系人}}'}, {op: 'ui_set', window:'微信', name:'消息', value: '{{内容}}'}];
+  assert.equal((await tool.execute('before',{do:'save_flow',name:'微信找人',steps})).isError,true);
+  const original=fillVars(steps,{联系人:'测试',内容:'本地草稿'});
+  assert.equal((await tool.execute('run',{do:'run',steps:original})).details.ok,true);
+  calls.length=0;
+  assert.equal((await tool.execute('literal',{do:'save_flow',name:'微信找人',steps:original})).isError,true);
   r = await tool.execute('2', {do: 'save_flow', name: '微信找人', steps, note: '打开微信找到联系人并填好内容，不发送'});
   assert.deepEqual(r.details.vars, ['联系人', '内容']);
   r = await tool.execute('3', {do: 'run_flow', name: '微信找人', vars: {联系人: '妈妈', 内容: '到家了'}});
-  assert.equal(r.details.ok, true); assert.equal(calls[0][2].value, '妈妈'); assert.equal(calls[0][4].text, '到家了');
+  assert.equal(r.details.ok, true); assert.equal(calls[0][2].value, '妈妈'); assert.equal(calls[0][4].value, '到家了');
   r = await tool.execute('4', {do: 'run_flow', name: '微信找人', vars: {联系人: '妈妈'}});
   assert.equal(r.isError, true); assert.match(r.content[0].text, /变量「内容」/);
   assert.equal(store.list({platform: 'win32'})[0].runs, 1);
@@ -59,17 +66,55 @@ test('flows: save, list, replay with vars, failures are counted', async () => {
   assert.match(hint, /微信找人/); assert.match(hint, /变量：联系人、内容/);
   assert.equal(deskHintBlock('今天天气怎么样', {mode: 'chat', store}), '');
   assert.equal(deskHintBlock('打开微信', {mode: 'none', store}), '');
+  for(let i=0;i<3;i++) store.mark('微信找人',false);
+  const before=calls.length;
+  r=await tool.execute('old',{do:'run_flow',name:'微信找人',vars:{联系人:'测试',内容:'草稿'}});
+  assert.match(r.content[0].text,/只读/);assert.equal(calls.length,before);
+  assert.doesNotMatch(deskHintBlock('打开微信',{mode:'chat',store,platform:'win32'}),/微信找人/);
   r = await tool.execute('5', {do: 'delete_flow', name: '微信找人'});
   assert.equal(store.list({platform: 'win32'}).length, 0);
 });
 test('a failed step stops the run and tells what to do next', async () => {
-  const runner = async steps => ({results: [{op: 'open_app', ok: true, launched: 'x'}, {op: 'ui_click', ok: false, error: "NO_ELEMENT: nothing named '保存'"}], foreground: '记事本'});
+  const runner = async steps => ({results: [{op: 'windows', ok: true, windows: []}, {op: 'ui_click', ok: false, error: "NO_ELEMENT: nothing named '保存'"}], foreground: '记事本'});
   const tool = createDeskTool({}, {store: new FlowStore(path.join(tmp(), 'f.json')), platform: 'win32', runner});
-  const r = await tool.execute('1', {steps: [{op: 'open_app', name: '记事本'}, {op: 'ui_click', window: '记事本', name: '保存'}, {op: 'keys', keys: 'enter'}]});
+  const r = await tool.execute('1', {steps: [{op: 'windows'}, {op: 'ui_click', window: '记事本', name: '保存'}, {op: 'ui', window:'记事本'}]});
   assert.equal(r.isError, true); assert.equal(r.details.done, 1);
   assert.match(r.content[0].text, /后面 1 步没有执行/); assert.match(r.content[0].text, /先发一步/); assert.match(r.content[0].text, /现在最前面的窗口：记事本/);
 });
 test('formatRun lists controls by their real names', () => {
   const text = formatRun({results: [{op: 'ui', ok: true, window: '记事本', total: 2, elements: [{name: '文件', type: 'MenuItem', id: ''}, {name: '保存', type: 'Button', id: 'save', enabled: false}]}], foreground: ''}, 1);
   assert.match(text, /MenuItem「文件」/); assert.match(text, /Button「保存」 id=save（不可用）/);
+});
+
+test('an upgraded app quarantines stale saved steps after the first mismatch on both phone and desktop',async t=>{
+  const dir=tmp();t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const store=new FlowStore(path.join(dir,'flows.json'));
+  const platform='win32',opts={store,platform,isPhone:true};
+  const name='旧版清单样例';
+  const steps=[{op:'ui_set',window:'Roster',name:'Subject',value:'{{标题}}'},
+    {op:'ui_click',window:'Roster',name:'Missing'}];
+  store.save(name,steps,{platform});
+  assert.equal(listPhonePlaybooks(opts).savedCount,1);
+  let attempts=0;
+  const tool=createDeskTool({}, {...opts,runner:async()=>{
+    attempts++;
+    return {results:[{op:'ui_set',ok:true},{op:'ui_click',ok:false,error:'NO_ELEMENT: renamed'}]};
+  }});
+  const replay=()=>tool.execute('r',{do:'run_flow',name,vars:{标题:'只留本地'}});
+  const r=await replay();
+  assert.equal(r.details.done,1);
+  assert.deepEqual([r.details.recovery.step,r.details.recovery.replay],[2,false]);
+  assert.equal(store.get(name).review,true);
+  assert.equal(listPhonePlaybooks(opts).savedCount,0);
+  assert.doesNotMatch(deskHintBlock('打开微信',opts),/旧版清单样例/);
+  assert.doesNotMatch(phonePlaybookBlock('打开微信',opts),/旧版清单样例/);
+  assert.match((await tool.execute('l',{do:'flows'})).content[0].text,/待复核/);
+  assert.equal((await replay()).isError,true);
+  assert.equal(attempts,1);
+  assert.doesNotMatch(JSON.stringify(store.read()),/只留本地/);
+  assert.deepEqual(store.get(name).steps,steps);
+  store.save(name,[{op:'ui',window:'Roster'}],{platform});
+  assert.equal(listPhonePlaybooks(opts).savedCount,1);
+  for(let i=0;i<3;i++)store.mark(name,false);
+  assert.equal(listPhonePlaybooks(opts).savedCount,0);
 });
