@@ -53,13 +53,13 @@ jobs:
           "PINKIE_OPENCLAW_ENTRY=$(Join-Path $deps 'node_modules/openclaw/openclaw.mjs')" >> $env:GITHUB_ENV
           python -m pip install "pywebview==6.2.1" pywin32 pillow playwright
       - run: node briefs/file-upload-1229/probe2.mjs
-      - run: node --test tests/file-upload-language.test.mjs
-      - run: node --test tests/file-upload-review.test.mjs
-      - run: node --test tests/file-transfer.test.mjs
-      - run: node --test tests/file-upload-plan.test.mjs
-      - run: node --test tests/desktop-files.test.mjs
-      - run: node --test tests/file-submit.test.mjs
-      - run: node --test tests/file-phone.test.mjs
+      - run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/file-upload-language.test.mjs
+      - run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/file-upload-review.test.mjs
+      - run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/file-transfer.test.mjs
+      - run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/file-upload-plan.test.mjs
+      - run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/desktop-files.test.mjs
+      - run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/file-submit.test.mjs
+      - run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/file-phone.test.mjs
       - run: python -B -m unittest discover -s tests -p file_download_test.py
       - if: ${{ !cancelled() }}
         run: python tools/file-upload/cloud.py

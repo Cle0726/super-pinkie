@@ -29,7 +29,7 @@ jobs:
           Set-Content -Encoding ascii -Path "$dir/package.json" -Value '{}'
           node tools/live-driver/install.mjs $dir --with-photon
           "MOUSE_DRIVER_ROOT=$dir/package.json" >> $env:GITHUB_ENV
-      - run: node --test tests/mouse-basics.test.mjs
+      - run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/mouse-basics.test.mjs
       - name: Scroll, drag and click real windows with shipped defaults
         run: node tools/pc-mouse/verify.mjs ${{ matrix.app }}
       - uses: actions/upload-artifact@v4

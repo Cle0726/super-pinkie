@@ -63,7 +63,7 @@ export const SKILL_ROUTES = Object.freeze([
   {skill: 'web-artifacts-builder', kinds: ['web_ui', 'app_game_ai'], when: /react|单页|小工具|应用|计算器|看板|后台|仪表盘|dashboard/i, why: '复杂单页应用（React + 组件）'},
   {skill: 'browser-testing-with-devtools', kinds: ['web_ui', 'app_game_ai', 'debugging'], when: /控制台|devtools|开发者工具|网页.{0,6}(?:慢|卡|报错|白屏)/i, why: '用浏览器开发者工具查网页问题'},
   {skill: 'webapp-testing', kinds: ['web_ui', 'app_game_ai', 'debugging'], when: /测试|点一遍|试一下|试用|自测|bug|点不动|没反应/i, why: '用浏览器自动点一遍网页、截图验证'},
-  {skill:'pinkie-desktop', kinds:['document','tutoring','automation','video_motion'], when:/PowerPoint|pptx?|演示文稿|幻灯片|跨窗.{0,10}拖|拖[动拽].{0,10}(?:滑块|路径|时间轴|分隔条)/i, why:'Windows 演示文稿副本编辑、批量自查和复杂拖动'},
+  {skill:'pinkie-desktop', kinds:['document','tutoring','automation','video_motion'], when:/^(?![\s\S]*(?:网页|html))[\s\S]*(?:PowerPoint|pptx?|演示文稿|幻灯片)|跨窗.{0,10}拖|拖[动拽].{0,10}(?:滑块|路径|时间轴|分隔条)/i, why:'Windows 演示文稿副本编辑、批量自查和复杂拖动'},
   // 文档 / PPT / PDF
   {skill: 'officecli-pitch-deck', kinds: ['document'], when: /路演|融资|招商|投资人|pitch|\bbp\b|商业计划/i, why: '路演 / 融资 deck'},
   {skill: 'ppt-master', kinds: ['document', 'tutoring'], when: /ppt|pptx|幻灯片|演示文稿|课件|汇报|路演|答辩|述职|deck|keynote/i, why: '可编辑 .pptx 全流程：课件、汇报、路演，品牌模板、图标、动画（第一次用要下载，放后台）'},

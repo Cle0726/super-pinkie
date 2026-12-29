@@ -39,7 +39,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path proof | Out-Null
-          node --test tests/pc-window-card.test.mjs tests/windows-halo.test.mjs tests/parallel-gesture-receipts.test.mjs tests/pc-duet-release.test.mjs tests/code-health-ratchet.test.mjs | Tee-Object -FilePath proof/unit-tests.txt
+          node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/pc-window-card.test.mjs tests/windows-halo.test.mjs tests/parallel-gesture-receipts.test.mjs tests/pc-duet-release.test.mjs tests/code-health-ratchet.test.mjs | Tee-Object -FilePath proof/unit-tests.txt
           if ($LASTEXITCODE -ne 0) { throw "Unit tests failed" }
       - name: Cloud Windows window-capture and PiP card acceptance
         run: python tools/pc-window-card/verify.py
