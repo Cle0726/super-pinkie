@@ -53,6 +53,7 @@ const WINDOWS_GUIDE = [
   '操作这台 Windows 电脑上已经打开、支持后台动作的软件：查看、点按、打字、滚动、拖动。不抢用户的鼠标和焦点。',
   '除已授权的 window_path 外，'+PARALLEL_NOTICE,
   '只在能力不确定时用 control_profile 检查驱动、提示层和内置浏览器配置，不读屏、不唤醒软件。',
+  '需要仅在本机展示某个已核对窗口时用 window_capture {pid,window_id}，只返回捕获状态，不传图。可与原有后台动作搭配。',
   '网页任务走 app_browser；常规桌面写入必须给 pid、window_id，delivery_mode 只能是 background。',
   '1. 已知完整窗口标题时直接 get_window_state {window_title:"完整标题"}，自动定位唯一窗口并返回 pid、window_id 和控件，默认不带图；找不到或重名再用 list_windows。',
   '2. get_window_state {pid, window_id, query?} 看控件和截图。每个控件一行，编号是 "<snapshot_id>:<行号>"，填到 element_token。再看同一个窗口加 since:"latest"，只回变化。',
@@ -101,6 +102,15 @@ export function compactTree(tree) {
 
 async function runWindows(driver, action, args, timeoutMs, signal, update, show, relayOwner) {
   const end = Date.now()+timeoutMs;
+  if(action==='window_capture') {
+    const {pid,window_id}=args;
+    if(![pid,window_id].every(n=>Number.isSafeInteger(n)&&n>0) || Object.keys(args).some(k=>!['pid','window_id'].includes(k)))
+      throw Error('仅接受已核对窗口的 pid、window_id。');
+    const status=await relayOwner.driver.capture?.({pid,window_id}) || 'unavailable';
+    const ok=status==='wgc'||status==='print';
+    return computerToolResult({ok,status,note:ok?'已在本机显示窗口。':
+      ({closed:'窗口已关闭。',minimized:'窗口已最小化。',protected:'窗口受保护。'})[status]||'暂时无法捕获窗口。'},!ok);
+  }
   if (action==='window_path_view'||action==='window_path') {
     const {image,...result}=await pathDrag(driver,action,args,relayOwner,end);
     const response=computerToolResult(result,!result.ok);
@@ -286,14 +296,14 @@ export function createCuaComputerTool(
             ...(windows?{desktop:profile.desktop,
               desktopDrag:enabled?'held_motion_and_opt_in_hold':'unavailable',
               halo:agentHalo.paused?'paused':agentHalo.ready?'ready':'not_ready',
-              templates:enabled?[...WINDOW_CHECKS,'window_find','window_probe','window_wait','window_status','window_drag','window_hold_drag','window_path_view','window_path','window_form','window_transfer','window_relay']:[],
+              templates:enabled?[...WINDOW_CHECKS,'window_find','window_probe','window_wait','window_status','window_drag','window_hold_drag','window_capture','window_path_view','window_path','window_form','window_transfer','window_relay']:[],
               note:'仅检查本机配置。网页用 app_browser，桌面优先控件。仅已授权的 window_path 可借前台。'}:
               {desktop:'not_verified'})});
         }
         const timeout = Math.min(600_000, Number(params.timeout_ms) || (driver ? 120_000 : 300_000));
         const deadline = Date.now() + timeout;
         if(WINDOW_CHECKS.includes(action) && params.outputFile!==undefined)throw Error('只读核对不接受另存文件。');
-        if((action.startsWith('window_path')||action==='window_transfer'||action==='window_relay'||action==='window_drag'||action==='window_hold_drag') && (params.outputFile!==undefined || !driver))
+        if((action==='window_capture'||action.startsWith('window_path')||action==='window_transfer'||action==='window_relay'||action==='window_drag'||action==='window_hold_drag') && (params.outputFile!==undefined || !driver))
           throw Error('转填或窗口拖动需要 Windows 后台驱动，不支持另存文件。');
         if(action==='window_form'&&params.arguments?.preview_only&&params.outputFile!==undefined)
           throw Error('只读表单核对不接受另存文件。');

@@ -21,6 +21,7 @@ if($q.view) {
     $result=@{width=$w.width;height=$w.height;left=$w.origin.X;top=$w.origin.Y;digest=$w.digest;data=$data}
 } else {
     $task=New-Object PathDrag
+    $task.barrier=$q.barrier
     $task.source=$w
     if($q.destination){$task.destination=Read-Target $q.destination}
     $task.path=@(foreach($p in $q.path){[PathDrag+Waypoint]@{x=$p.x;y=$p.y;ms=$p.ms;pause=$p.pause;target=$p.target}})

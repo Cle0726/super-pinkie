@@ -1,9 +1,10 @@
+import {pcDuetEnabled} from './pc-duet.mjs';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {createInterface} from 'node:readline';
 
-// A separate renderer with only pause/resume feedback. No prompts, keys, UI trees, scripts or text are sent on its pipe.
+// The renderer receives numeric targets and fixed receipt codes only.
 const folder = path.dirname(fileURLToPath(import.meta.url));
 const boot = [
   "$ErrorActionPreference='Stop'",
@@ -15,10 +16,70 @@ const cues = new Set(['hold','release','active','move','drag','up','down','scrol
 const noPoint = new Set(['hold','release','active','dock','stop']);
 const point = p => [p?.x,p?.y].every(v => Number.isFinite(v) && Math.abs(v)<1e6);
 
+const cardTarget = t => [t?.pid,t?.window_id].every(n=>Number.isSafeInteger(n)&&n>0) && t.pid<=0xffffffff
+  ? t.pid+' '+t.window_id : '';
+const cardActions=new Set(['read','typing','click','scroll','drag','key','ctrlw','select','adjust']);
+export function receiptCode(tool,result) {
+  if (!result || result.isError || result.ok===false || result.error || result.mayHaveExecuted ||
+      result.verification==='unconfirmed')return;
+  if (tool==='run_steps') {
+    const steps=result.data?.steps;
+    if(!Array.isArray(steps) || !steps.length || !steps.every(s=>s?.ok===true))return;
+    const last=steps.at(-1);
+    if(last.tool==='run_steps')return;
+    return receiptCode(last.tool,{text:last.message,ok:true});
+  }
+  if (tool==='window_path') {
+    if(result.sent!==true || result.confirmed!==true)return;
+    return new Map([['WM_CHAR','typing'],['WM_MOUSEWHEEL','scroll'],['WM_KEYDOWN','key'],
+      ['EM_SETSEL','select'],['WM_MOUSE',result.step>0?'drag':'click'],['foreground','drag'],
+      ['SetWindowPos.Move','adjust'],['SetWindowPos.Resize','adjust'],['TBM_SETPOS','adjust'],
+      ['RangeValue','adjust'],['Scroll','scroll'],['Transform.Move','adjust'],['Transform.Resize','adjust']]).get(result.route);
+  }
+  const message=typeof result.text==='string'?result.text:'';
+  if(/not verified|unconfirmed|not performed|failed|background_unavailable/i.test(message))return;
+  if(tool==='get_window_state')return result.data?.window_id?'read':undefined;
+  if(!message && result.ok!==true && result.data?.ok!==true)return;
+  if(tool==='hotkey' || tool==='press_key')
+    return /\b(?:pressed|sent)(?: hotkey)?[: ]+ctrl\+w\b/i.test(message)?'ctrlw':'key';
+  if(tool==='type_text' || tool==='set_value')return 'typing';
+  if(['click','double_click','right_click'].includes(tool))return 'click';
+  if(tool==='scroll'||tool==='drag')return tool;
+}
+
 export function createHalo({platform=process.platform, launch=spawn, onReady=()=>{}}={}) {
   let proc, idle, retryAt=0, ready=false, held=false, keepStandby=false;
   const holders=new Set(), listeners=new Set(), awaiting=new Set();
-  let paused=false, visible=false, human=false, sequence=0;
+  let paused=false, visible=false, human=false, sequence=0, taken=false, barrier='';
+  let preview='', pending;
+  function clearPreview() {
+    if(preview && !paused)writeLine('uncard');
+    preview='';
+    pending?.done('unavailable');
+  }
+  function card(target,wait=false) {
+    const key=cardTarget(target);
+    if (!pcDuetEnabled() || !held || !proc || paused || human || !key) {
+      clearPreview();
+      return wait?Promise.resolve('unavailable'):undefined;
+    }
+    if(!wait && preview===key)return;
+    pending?.done('unavailable');
+    preview=key;
+    if(!wait)return writeLine('card 0 '+key);
+    return new Promise(resolve=>{
+      const id=++sequence;
+      const done=status=>{clearTimeout(timer);pending=null;resolve(status);};
+      const timer=setTimeout(()=>done('unavailable'),4000);
+      pending={id,done};
+      writeLine('card '+id+' '+key);
+    });
+  }
+  function receipt(target,tool,result) {
+    if(!pcDuetEnabled() || !preview || preview!==cardTarget(target) || paused || human || !held)return;
+    const code=receiptCode(tool,result);
+    if(cardActions.has(code))writeLine('receipt '+preview+' '+code);
+  }
   let position=null, recover, attemptedRecovery=false, phase='';
   function activity(key) {
     if (!held || !proc || human || paused || !stages.has(key) || phase===key) return;
@@ -63,6 +124,7 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
   function onControl(fn) { listeners.add(fn); return ()=>listeners.delete(fn); }
   function settle(value) {
     visible=value;
+    if (!value) clearPreview();
     if (!value) { phase=''; position=null; for (const done of checks.values()) done(false); }
     for(const done of awaiting) done(value);
   }
@@ -77,6 +139,7 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
   }
   function control(value) {
     if (value===paused || (value && !held)) return;
+    if (!value)taken=false;
     paused=value;
     if (paused) cue('stop');
     else attemptedRecovery=false;
@@ -101,6 +164,7 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
     held=false;
     keepStandby=false;
     proc=null;
+    barrier='';
     ready=false;
     current?.stdin.end();
   }
@@ -124,6 +188,7 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
         if(proc!==child) return;
         // Loss of the stop control cancels an active desktop job as well.
         if (held) control(true);
+        taken=false; // recovery has a pause chip only
         retryAt=Date.now()+3000;
         close();
         if (paused && !human && !attemptedRecovery) {
@@ -152,8 +217,18 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
           const match=/^check (\d+) (ok|stop|switching)$/.exec(value);
           if(match) checks.get(Number(match[1]))?.(match[2]);
         }
+        else if(/^barrier [a-f0-9]{32}$/.test(value))barrier=value.slice(8);
+        else if(ready && value.startsWith('capture ')) {
+          const match=/^capture (\d+) (wgc|print|closed|minimized|protected|unavailable)$/.exec(value);
+          if(match && pending?.id===Number(match[1]))pending.done(match[2]);
+        }
+        else if(ready && !human && value==='take' && (paused||held)) {
+          taken=true;
+          control(true);
+        }
+        else if(ready && !human && value==='back')control(false);
         else if(ready && value==='pause') control(true);
-        else if(ready && !human && value==='resume') control(false);
+        else if(ready && !human && !taken && value==='resume') control(false);
       });
       return true;
     } catch {retryAt=Date.now()+60000;close();return false;}
@@ -199,7 +274,7 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
     if(kind==='dock')position=null;
     writeLine(kind+(point(p)?' '+Math.round(p.x)+' '+Math.round(p.y):''));
   }
-  return {warm,close,cue,acquire,release,activity,onControl,whenVisible,manual,backgroundTarget,get paused(){return paused || human;},get position(){return visible && held && !human && !paused ? position:null;},get ready(){return ready;},get held(){return held;}};
+  return {card,receipt,clearPreview,get taken(){return taken;},get barrier(){return barrier;},warm,close,cue,acquire,release,activity,onControl,whenVisible,manual,backgroundTarget,get paused(){return paused || human;},get position(){return visible && held && !human && !paused ? position:null;},get ready(){return ready;},get held(){return held;}};
 }
 
 const HALO_SLOT = Symbol.for('pinkie.agentHalo');

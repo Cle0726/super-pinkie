@@ -38,6 +38,8 @@ public sealed class PathDrag {
     public double value, second;
     public long deadline;
     public volatile bool cancelled;
+    public string barrier;
+    EventWaitHandle stopSignal;
     public bool sent, released, restored, changed, confirmed, dragProvider;
     public string route="none", reason, before, after;
     public byte[] ResultFrame { get; private set; }
@@ -131,7 +133,8 @@ public sealed class PathDrag {
     void Guard(bool active) {
         Application.DoEvents();
         Require(!external,"user_input");
-        Require(!cancelled && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()<deadline,"cancelled");
+        Require(!cancelled && (stopSignal==null || !stopSignal.WaitOne(0)) &&
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()<deadline,"cancelled");
         if(!borrow)Require(GetForegroundWindow()!=source.Handle,"target_active");
         Check(source,false);
         if(destination!=null)Check(destination,false);
@@ -512,6 +515,7 @@ public sealed class PathDrag {
         var monitor = new Thread(new ThreadStart(delegate { Console.ReadLine(); cancelled=true; }));
         monitor.IsBackground=true; monitor.Start();
         try {
+            if(!String.IsNullOrEmpty(barrier))stopSignal=EventWaitHandle.OpenExisting("Local\\PinkieStop-"+barrier);
             Require(SetThreadDpiAwarenessContext(new IntPtr(-4))!=IntPtr.Zero,"dpi");
             if(borrow){
                 mouse=(n,w,l)=>OnInput(n,w,l,true); keyboard=(n,w,l)=>OnInput(n,w,l,false);
@@ -549,6 +553,7 @@ public sealed class PathDrag {
         finally{
             if(mh!=IntPtr.Zero)UnhookWindowsHookEx(mh);
             if(kh!=IntPtr.Zero)UnhookWindowsHookEx(kh);
+            if(stopSignal!=null)stopSignal.Dispose();
         }
     }
 }

@@ -104,6 +104,8 @@ export function dragPlan(a,src,dst) {
 export async function pathDrag(driver,action,args,owner,end,send=invoke){
   requireDuet();
   assert(owner?.driver && owner.sessionKey && !driver.cancel?.aborted,'需要有效会话。');
+  const hud=owner.driver;
+  assert(!hud.isPaused?.(),'操控已暂停。');
   let cache=frames.get(owner.driver);
   if(!cache)frames.set(owner.driver,cache=new Map());
   for(const [k,v] of cache)if(v.expiry<=Date.now()||v.epoch!==owner.driver.epoch)cache.delete(k);
@@ -112,8 +114,10 @@ export async function pathDrag(driver,action,args,owner,end,send=invoke){
     const {window_title:title,pid,window_id}=args;
     assert(!/密码|验证码|支付|付款|转账|授权登录|安全验证|password|passcode|checkout|payment|windows security|微信|wechat|weixin|\bqq\b|\bexcel\b/i.test(title),'敏感窗口请本人接管。');
     assert(integer(pid,0xffffffff,1)&&integer(window_id,Number.MAX_SAFE_INTEGER,1)&&typeof title==='string'&&title.trim()&&title.length<=512);
+    hud.card?.(args);
     const {data,...frame}=await send({view:true,source:args,deadline:end},driver.cancel);
     assert(data && frame.digest && !driver.cancel?.aborted && end>Date.now());
+    hud.receipt?.(args,'get_window_state',{data:{pid,window_id}});
     const capture_id=randomUUID();
     for(const [id,v] of cache)if(v.window.window_id===window_id)cache.delete(id);
     if(cache.size>=6)cache.delete(cache.keys().next().value);
@@ -133,7 +137,11 @@ export async function pathDrag(driver,action,args,owner,end,send=invoke){
   assert(end-Date.now()>plan.duration+3000,'操作剩余时间不足。');
   cache.clear();
   driver.activity?.(plan.operation==='text'?'typing':plan.operation?'executing':'dragging');
-  const {data,...receipt}=await send({...plan,source,destination,deadline:end,preview:true},driver.cancel);
+  hud.card?.(source);
+  const barrier=hud.getBarrier?.();
+  if(hud.getBarrier)assert(barrier && !hud.isPaused() && !driver.cancel?.aborted,'暂停保护未就绪，未执行。');
+  const {data,...receipt}=await send({...plan,source,destination,deadline:end,preview:true,barrier},driver.cancel);
+  if(!driver.cancel?.aborted)hud.receipt?.(source,'window_path',receipt);
   // Never take another screenshot after releasing the desktop to the user.
   const image=receipt.sent && data && !driver.cancel?.aborted &&
     createHash('sha256').update(data,'base64').digest('base64')===receipt.after
