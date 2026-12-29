@@ -1608,7 +1608,7 @@
     }, true);
     window.addEventListener("popstate", syncPage);
     // 内核换页不发 popstate。只靠每秒轮询的话，进设置会先露出底下的原版旧设置页、离开后本页还盖着；页面一变、视图对不上就当帧同步。
-    window.Pinkie?.domWatch?.watch?.(".config-view-toggle, #laolao-user-settings:not([hidden])", () => { if (currentView() !== state.lastView) syncPage(); });
+    window.Pinkie?.domWatch?.createObserver?.(() => { if (currentView() !== state.lastView) syncPage(); }).watch(document.documentElement, {childList: true});
     window.addEventListener("resize", updatePosition, {passive: true});
     window.addEventListener("pinkie:metre-lock-change", (event) => renderMetreLock(event?.detail));
     window.addEventListener("pinkie:sidebar-gateway-ready", () => {
