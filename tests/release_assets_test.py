@@ -23,7 +23,7 @@ class ReleaseAssetsTest(unittest.TestCase):
         self.portable = f"super-pinkie-windows-{version}-portable.zip"
         manifest = {"version": version, "commit": self.commit, "assets": {}}
         for name in (self.mac, self.portable, f"super-pinkie-windows-{version}.exe",
-                     f"super-pinkie-full-{version}.zip"):
+                     f"SuperPinkie-Setup-{version}-win64.zip"):
             data = name.encode()
             (self.dist / name).write_bytes(data)
             checksum = hashlib.sha256(data).hexdigest()

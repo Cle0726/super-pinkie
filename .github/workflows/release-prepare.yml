@@ -40,3 +40,6 @@ jobs:
             exit 0
           fi
           gh workflow run release-candidate.yml -R "$GITHUB_REPOSITORY" --ref main -f platforms="$PLATFORMS"
+          # Its own run: a phone package that fails or waits for the Mac never holds the computer release back.
+          gh workflow run release-phone.yml -R "$GITHUB_REPOSITORY" --ref main \
+            || echo "::warning::手机包没有开始打，电脑版不受影响"

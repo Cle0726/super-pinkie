@@ -267,7 +267,36 @@ jobs:
           Copy-Item -LiteralPath $rc -Destination $portable
           Copy-Item -LiteralPath 'dist\超級碧琪.exe' -Destination (Join-Path $assets "super-pinkie-windows-$version.exe")
           if ((Get-FileHash -LiteralPath $rc -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $portable -Algorithm SHA256).Hash) { throw 'Portable candidate copies differ' }
-      - name: Keep both exact Windows release packages for promotion and migration checks
+      # A setup EXE only accepts a signed index. This temporary one never leaves the
+      # job; the published latest.json is signed again after every check has passed.
+      - name: Build the double-click Windows setup around that exact portable ZIP
+        shell: pwsh
+        env:
+          PINKIE_GUARD_SIGNING_KEY: ${{ secrets.PINKIE_GUARD_SIGNING_KEY }}
+          PYTHONUTF8: '1'
+        run: |
+          $version = (Get-Content VERSION).Trim()
+          $assets = 'dist\release-candidate-assets'
+          $name = "super-pinkie-windows-$version-portable.zip"
+          $only = Join-Path $env:RUNNER_TEMP 'setup-input'
+          New-Item -ItemType Directory -Path $only | Out-Null
+          New-Item -ItemType HardLink -Path (Join-Path $only $name) -Target (Resolve-Path (Join-Path $assets $name)) | Out-Null
+          Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'setup-notes.md') -Value 'candidate'
+          $latest = Join-Path $env:RUNNER_TEMP 'setup-index\latest.json'
+          python tools/release/mirror_manifest.py "v$version" (Join-Path $env:RUNNER_TEMP 'setup-notes.md') $only $latest $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Setup index failed' }
+          $keyFile = Join-Path $env:RUNNER_TEMP 'guard-signing-key.pem'
+          [System.IO.File]::WriteAllText($keyFile, $env:PINKIE_GUARD_SIGNING_KEY + "`n")
+          Remove-Item Env:PINKIE_GUARD_SIGNING_KEY
+          try {
+            node installer/guard/guard.mjs sign-latest $latest $keyFile
+            if ($LASTEXITCODE) { throw 'Setup index signing failed' }
+          } finally { Remove-Item -LiteralPath $keyFile -Force -ErrorAction SilentlyContinue }
+          python installer/windows/build_setup.py --portable (Join-Path $assets $name) --manifest $latest `
+            --out (Join-Path $env:RUNNER_TEMP 'setup') --zip (Join-Path $assets "SuperPinkie-Setup-$version-win64.zip")
+          if ($LASTEXITCODE) { throw 'Windows setup build failed' }
+          Remove-Item -LiteralPath $latest, (Join-Path $env:RUNNER_TEMP 'setup') -Recurse -Force
+      - name: Keep every exact Windows release package for promotion and migration checks
         uses: actions/upload-artifact@v4
         with:
           name: windows-release
@@ -280,6 +309,7 @@ jobs:
         with:
           name: windows-onedir
           path: dist/超級碧琪
+          include-hidden-files: true
           retention-days: 3
       - name: Keep the candidate portable zip
         uses: actions/upload-artifact@v4
@@ -480,6 +510,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  windows-setup:
+    needs: windows
+    uses: ./.github/workflows/windows-setup.yml
+    with:
+      candidate_artifact: windows-release
+      old_tag: ${{ inputs.old_tag || 'v2.5.56' }}
+
   macos-data-migration:
     needs: macos-release-package
     if: ${{ inputs.platforms != 'windows' }}
@@ -563,6 +600,7 @@ jobs:
       needs.windows-live-channel-update.result == 'success' &&
       needs.windows-data-migration.result == 'success' &&
       needs.windows-onefile-migration.result == 'success' &&
+      needs.windows-setup.result == 'success' &&
       ((inputs.platforms == 'windows' && needs.macos-release-package.result == 'skipped' && needs.macos-data-migration.result == 'skipped' && needs.ui-parity.result == 'skipped') ||
        (inputs.platforms != 'windows' && needs.macos-release-package.result == 'success' && needs.macos-data-migration.result == 'success' && needs.ui-parity.result == 'success')) }}
     needs:
@@ -576,6 +614,7 @@ jobs:
       - windows-live-channel-update
       - windows-data-migration
       - windows-onefile-migration
+      - windows-setup
       - macos-data-migration
       - ui-parity
     runs-on: ubuntu-latest
@@ -613,6 +652,10 @@ jobs:
           name: windows-onefile-migration-receipt
           path: ${{ runner.temp }}/acceptance/onefile
       - uses: actions/download-artifact@v4
+        with:
+          name: windows-setup-receipt
+          path: ${{ runner.temp }}/acceptance/setup
+      - uses: actions/download-artifact@v4
         if: ${{ inputs.platforms != 'windows' }}
         with:
           name: macos-migration-receipt
@@ -635,6 +678,7 @@ jobs:
           cp "$root/portable/report.json" "$root/reports/windows-portable.json"
           cp "$root/startup/startup.json" "$root/reports/windows-startup.json"
           cp "$root/onefile/onefile-migration.json" "$root/reports/windows-onefile.json"
+          cp "$root/setup/setup.json" "$root/reports/windows-setup.json"
           if [[ "$PLATFORMS" != windows ]]; then
             cp "$root/macos/receipt.json" "$root/reports/macos-migration.json"
             cp "$root/native/stock-diagnostic-receipt.json" "$root/reports/macos-native.json"
