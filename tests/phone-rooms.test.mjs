@@ -57,6 +57,8 @@ test('rooms: working, waiting, failed and unread follow the runs, and survive a 
   assert.equal((await r.make().list()).rooms[0].last, '结果 10 页版已发出，见邮件');
   await r.rooms.change({key, action: 'read'}); assert.equal((await now()).unread, false);
   r.rooms.began(key, 'c'); r.rooms.ended(key, {success: false}, 'c'); assert.deepEqual([(await now()).state, (await now()).last], ['failed', '结果 10 页版已发出，见邮件']);
+  // 模型报错时内核仍说 success: true。
+  r.rooms.began(key, 'd'); r.rooms.ended(key, {success: true, messages: [{role: 'assistant', content: [], stopReason: 'error'}]}, 'd'); assert.equal((await now()).state, 'failed');
   r.rooms.began('agent:main:main', 'z'); assert.equal((await r.rooms.list()).rooms.length, 1);
 });
 
