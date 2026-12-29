@@ -898,9 +898,24 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
     {id: 'codex-auto-review', object: 'model', owned_by: 'openai'},
     {id: 'doubao-xiaodou', object: 'model', owned_by: 'bytedance'},
     {id: 'nemotron-3-nano-30b', object: 'model', owned_by: 'nvidia'},
+    {id: 'nemotron-3.5-lightning', object: 'model', owned_by: 'nvidia'},
+    {id: 'nemotron-3.5-super-vl', object: 'model', owned_by: 'nvidia'},
+    {id: 'spark-x2.6', object: 'model', owned_by: 'iflytek'},
+    {id: 'mimo-v2.6-flash', object: 'model', owned_by: 'xiaomi'},
+    {id: 'kimi-k2.8-preview', object: 'model', owned_by: 'moonshot'},
+    {id: 'muse-spark', object: 'model', owned_by: 'meta'},
+    {id: 'intellect-4', object: 'model', owned_by: 'prime-intellect'},
+    {id: 'particle-1', object: 'model', owned_by: 'particle'},
+    {id: 'beam-contributor', object: 'model', owned_by: 'reflection'},
+    {id: 'scaledown-toolcall', object: 'model', owned_by: 'scaledown'},
+    {id: 'omni-best-free', object: 'model', owned_by: 'omniroute'},
+    {id: 'solar-mini-4.5', object: 'model', owned_by: 'upstage'},
+    {id: 'plugsky-lite', object: 'model', owned_by: 'plugsky'},
+    {id: 'qwen3.8-flash-next', object: 'model', owned_by: 'qwen'},
     {id: 'qwen3-coder-plus', object: 'model', owned_by: 'qwen'},
     {id: 'minimax-m3.1-flash', object: 'model', owned_by: 'minimax'},
     {id: '@cf/zai-org/glm-4.7-flash', object: 'model', owned_by: 'cloudflare'},
+    {id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', object: 'model', owned_by: 'cloudflare'},
     {id: 'gemini-nano-banana-3', object: 'model', owned_by: 'google'},
     {id: 'gpt-image-2', object: 'model', owned_by: 'openai'},
   ];
@@ -952,10 +967,17 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
     assert.equal(byId['minimax-m3'].context_window, 512_000);
     assert.equal(byId['codex-auto-review'].context_window, 272_000);
     assert.equal(byId['doubao-xiaodou'].context_window, 256_000);
-    assert.equal(byId['nemotron-3-nano-30b'].context_window, 1_000_000);
+    assert.equal(byId['nemotron-3-nano-30b'].context_window, 262_144);
+    for (const id of ['spark-x2.6', 'mimo-v2.6-flash', 'kimi-k2.8-preview', 'muse-spark', 'nemotron-3.5-lightning', 'nemotron-3.5-super-vl', 'intellect-4', 'particle-1', 'beam-contributor', 'scaledown-toolcall', 'omni-best-free']) {
+      assert.equal(byId[id].context_window, 1_000_000, `${id} should advertise true 1M context window`);
+    }
+    assert.equal(byId['solar-mini-4.5'].context_window, 524_288);
+    assert.equal(byId['plugsky-lite'].context_window, 262_144);
+    assert.equal(byId['qwen3.8-flash-next'].context_window, 262_144);
     assert.equal(byId['qwen3-coder-plus'].context_window, 1_000_000);
     assert.equal(byId['minimax-m3.1-flash'].context_window, 1_000_000);
-    assert.equal(byId['@cf/zai-org/glm-4.7-flash'].context_window, 200_000);
+    assert.equal(byId['@cf/zai-org/glm-4.7-flash'].context_window, 131_072);
+    assert.equal(byId['@cf/meta/llama-3.3-70b-instruct-fp8-fast'].context_window, 24_000);
     assert.equal(byId['gemini-nano-banana-3'].context_window, undefined, 'banana image model must not get chat context window');
     assert.equal(byId['gpt-image-2'].context_window, undefined, 'media model is not given a fake chat context window');
 
@@ -988,7 +1010,7 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
       assert.equal(m.contextTokens, 1_000_000);
     }
     assert.equal(cfg.models.providers.official.models.find(x => x.id === 'gpt-6.3-astra').contextWindow, 272_000);
-    assert.equal(cfg.models.providers.official.models.find(x => x.id === '@cf/zai-org/glm-4.7-flash').contextWindow, 200_000);
+    assert.equal(cfg.models.providers.official.models.find(x => x.id === '@cf/zai-org/glm-4.7-flash').contextWindow, 131_072);
   } finally {
     await app.close();
     await new Promise(r => mockNewApi.close(r));
@@ -1157,15 +1179,15 @@ test('model-router: Chinese-aware context estimation skips smaller-window fallba
   const db = new DatabaseSync(':memory:');
   const links = new DatabaseSync(':memory:');
   const router = createModelRouter({db, relayBase: `http://127.0.0.1:${upPort}`});
-  // 自定义规则故意把 272K 的 gpt-6.3-astra 与 128K 的 spark-x2.6 排在 1M 的 qwen4-max 前面，验证路由器 0ms 跳过装不下的小窗口模型
-  router.saveRule({model: 'claude-opus-5-5', timeoutMs: 30_000, cooldownMs: 60_000, fallbacks: ['spark-x2.6', 'gpt-6.3-astra', 'qwen4-max']});
+  // 自定义规则故意把 272K 的 gpt-6.3-astra 与 128K 的 kado 排在 1M 的 qwen4-max 前面，验证路由器 0ms 跳过装不下的小窗口模型
+  router.saveRule({model: 'claude-opus-5-5', timeoutMs: 30_000, cooldownMs: 60_000, fallbacks: ['kado', 'gpt-6.3-astra', 'qwen4-max']});
   const fakeRelay = {members: async () => [], usage: async () => [], byDay: () => [{requests: 0, tokens: 0, cost: 0}], byModel: () => []};
   const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter: router});
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
   const port = app.server.address().port;
 
   try {
-    // 2. 1M 长对话失败降级：必须直接跳过 128K spark-x2.6 和 272K gpt-6.3-astra，一步落到 1M qwen4-max
+    // 2. 1M 长对话失败降级：必须直接跳过 128K kado 和 272K gpt-6.3-astra，一步落到 1M qwen4-max
     const r1 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: 'POST',
       headers: {Authorization: 'Bearer sk-pro', 'Content-Type': 'application/json'},

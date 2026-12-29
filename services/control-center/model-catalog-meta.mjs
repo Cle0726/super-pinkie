@@ -64,125 +64,128 @@ const EXACT_MODEL_SPECS = Object.freeze({
   'hy4-flash': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'hy4.1-flash': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
 
-  // ── DeepSeek V4 / V4.1（wb_catalog: 1M / 128K 或 64K 输出） ──
+  // ── DeepSeek V4 / V4.1（wb_catalog / AMD / Inferaft: 1M；100milionseek 实测 198K，Quotum 实测 256K） ──
   'deepseek-v4.1-flash': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
   'deepseek-v4.1-flash-1017': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
   'deepseek-v4.1-flash-1214': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
-  'deepseek-v4.1-flash-free': {contextWindow: 1_000_000, maxOutputTokens: 65_536, efforts: HIGH_ONLY},
+  'deepseek-v4.1-flash-free': {contextWindow: 198_000, maxOutputTokens: 65_536, efforts: HIGH_ONLY},
   'openhands/deepseek-v4.1-flash': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
-  'officina-deepseek-v4-1-flash-1214-uncensored': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
+  'officina-deepseek-v4-1-flash-1214-uncensored': {contextWindow: 262_144, maxOutputTokens: 32_768, efforts: HIGH_ONLY},
   'deepseek-v4-pro': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'deepseek-v4-flash': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'deepseek-flash': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
 
-  // ── 智谱 GLM 5.x（wb_catalog: 1M） & GLM 4.x ──
+  // ── 智谱 GLM 5.x（wb_catalog / 千问办公: 1M） & GLM 4.x（Cloudflare Workers AI 实测 131K，BigModel 官方 200K） ──
   'glm-5.4': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'glm-5.3': {contextWindow: 1_000_000, maxOutputTokens: 48_000, efforts: HIGH_ONLY},
   'glm-5.3-flash': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'glm-5.3-flash-uncensored': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'glm-5.2': {contextWindow: 1_000_000, maxOutputTokens: 48_000, efforts: HIGH_ONLY},
-  '@cf/zai-org/glm-4.7-flash': {contextWindow: 200_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  '@cf/zai-org/glm-4.7-flash': {contextWindow: 131_072, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'glm-4.7-flash:free': {contextWindow: 200_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'glm-4.6v-flash:free': {contextWindow: 128_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'glm-4.7-flash': {contextWindow: 200_000, maxOutputTokens: 131_072, efforts: HIGH_ONLY},
   'glm-4.5-flash': {contextWindow: 128_000, maxOutputTokens: 98_304, efforts: HIGH_ONLY},
   'glm-4.5-flash:free': {contextWindow: 128_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
 
-  // ── 千问 Qwen 4 / 3.8 / 3.7 / QwenWork（1M） & Qwen 3.5 / Coder（256K） ──
+  // ── 千问 Qwen 4 / 3.8 / 3.7 / QwenWork（1M） & 单渠道实测上限（AMD 256K / Quotum 128K / Synap 128K / OVH 32K） ──
   'qwen4-max': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'pro': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'flash': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'qwen3.8-max': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'qwen3.8-max-preview': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'qwen3.8-flash': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
-  'qwen3.8-flash-next': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
+  'qwen3.8-flash-next': {contextWindow: 262_144, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'qwen3.7-flash': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
-  'officina-qwen4-35b-a3b-uncensored': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
-  'qwen3.5-397b': {contextWindow: 256_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
+  'officina-qwen4-35b-a3b-uncensored': {contextWindow: 131_072, maxOutputTokens: 8_192, efforts: HIGH_ONLY},
+  'qwen3.5-397b': {contextWindow: 262_144, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'qwen3-coder-plus': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
-  'qwen3-coder-30b': {contextWindow: 256_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
-  '@cf/qwen/qwen3-30b-a3b-fp8': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
-  'qwen3-vl-30b': {contextWindow: 256_000, maxOutputTokens: 32_000},
-  'qwen3.5-9b': {contextWindow: 256_000, maxOutputTokens: 32_000},
-  'qwen2.5-vl-72b': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'qwen2.5-1.5b-instruct': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'qwen3-coder-30b': {contextWindow: 131_072, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  '@cf/qwen/qwen3-30b-a3b-fp8': {contextWindow: 128_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'qwen3-vl-30b': {contextWindow: 32_768, maxOutputTokens: 16_384},
+  'qwen3.5-9b': {contextWindow: 262_144, maxOutputTokens: 65_536},
+  'qwen2.5-vl-72b': {contextWindow: 32_768, maxOutputTokens: 32_768},
+  'qwen2.5-1.5b-instruct': {contextWindow: 32_768, maxOutputTokens: 16_000},
 
-  // ── Kimi K3 / K2.8（1M） & K2.7 / K2.6 / K2.5（256K） ──
+  // ── Kimi K3 / K2.8（WorkBuddy 实测 1M） & K2.7 / K2.6 / K2.5（256K） ──
   'kimi-k3': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'kimi-k3-1': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'kimi-k3.1-pro': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'kimi-k3.2-flash': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
-  'kimi-k2.8-preview': {contextWindow: 512_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'kimi-k2.8-preview': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'kimi-k2.7': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'kimi-k2.6': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   '@cf/moonshotai/kimi-k2.5': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
 
-  // ── MiniMax M4 / M3.1（1M） / M3（512K） / M2.7（200K） ──
+  // ── MiniMax M3.1（1M） / M3（WorkBuddy国内版实测 512K） / M4（千问办公实测 500K） / M2.7（200K） ──
   'minimax-m4': {contextWindow: 500_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
   'minimax-m3.1-flash': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
   'minimax-m3': {contextWindow: 512_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
-  'minimax-m2.7': {contextWindow: 200_000, maxOutputTokens: 48_000, efforts: HIGH_ONLY},
+  'minimax-m2.7': {contextWindow: 204_800, maxOutputTokens: 48_000, efforts: HIGH_ONLY},
 
-  // ── NVIDIA Nemotron 3 Nano/Omni（原生 1M） & Nemotron 3.5（256K） ──
-  'nemotron-3-nano-30b': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
-  'nemotron-3-nano-reasoning': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
-  'nemotron-3-omni-30b': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
-  'nemotron-3.5-lightning': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
-  'nemotron-3.5-super-vl': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  // ── NVIDIA Nemotron（Kilo 实测 3.5 Lightning/Super VL 为 1M；OVH/Kilo 实测 3 Nano 为 256K、3 Omni 为 128K） ──
+  'nemotron-3.5-lightning': {contextWindow: 1_000_000, maxOutputTokens: 65_000, efforts: HIGH_ONLY},
+  'nemotron-3.5-super-vl': {contextWindow: 1_000_000, maxOutputTokens: 131_072, efforts: HIGH_ONLY},
+  'nemotron-3-nano-30b': {contextWindow: 262_144, maxOutputTokens: 65_536, efforts: HIGH_ONLY},
+  'nemotron-3-nano-reasoning': {contextWindow: 256_000, maxOutputTokens: 65_536, efforts: HIGH_ONLY},
+  'nemotron-3-omni-30b': {contextWindow: 131_072, maxOutputTokens: 65_536, efforts: HIGH_ONLY},
 
-  // ── 豆包 / 阶跃 / 灵 / MiMo / Gemma 4 / 免费聚合 ──
-  'doubao-xiaodou': {contextWindow: 256_000, maxOutputTokens: 32_000},
-  'doubao-xiaodou-think': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  // ── 讯飞星火 / 小米 MiMo / 阶跃 / 灵 / Kilo 1M 开源 / 免费聚合 / OmniRoute ──
+  'spark-x2.6': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'mimo-v2.6-flash': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'step-5': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'ling-3.1-flash': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
-  'mimo-v2.6-flash': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
-  'gemma-4-26b': {contextWindow: 256_000, maxOutputTokens: 32_000},
-  'agnes-3.0-flash': {contextWindow: 256_000, maxOutputTokens: 65_536},
-  'agnes-2.5-flash': {contextWindow: 256_000, maxOutputTokens: 65_536},
-  'arka-1.2-max': {contextWindow: 256_000, maxOutputTokens: 32_000},
-  'nex-n2.6': {contextWindow: 256_000, maxOutputTokens: 131_072},
-  'intellect-4': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
-  'solar-mini-4.5': {contextWindow: 256_000, maxOutputTokens: 32_000},
+  'intellect-4': {contextWindow: 1_000_000, maxOutputTokens: 131_072, efforts: HIGH_ONLY},
+  'particle-1': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
+  'beam-contributor': {contextWindow: 1_000_000, maxOutputTokens: 131_072, efforts: HIGH_ONLY},
+  'scaledown-toolcall': {contextWindow: 1_000_000, maxOutputTokens: 32_000},
+  'omni-best-free': {contextWindow: 1_000_000, maxOutputTokens: 8_192, efforts: HIGH_ONLY},
+  'solar-mini-4.5': {contextWindow: 524_288, maxOutputTokens: 131_072},
+  'doubao-xiaodou': {contextWindow: 256_000, maxOutputTokens: 32_000},
+  'doubao-xiaodou-think': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'gemma-4-26b': {contextWindow: 262_144, maxOutputTokens: 65_536},
+  'agnes-3.0-flash': {contextWindow: 262_144, maxOutputTokens: 65_536},
+  'agnes-2.5-flash': {contextWindow: 262_144, maxOutputTokens: 65_536},
+  'arka-1.2-max': {contextWindow: 262_144, maxOutputTokens: 32_000},
+  'nex-n2.6': {contextWindow: 262_144, maxOutputTokens: 131_072},
+  'flint-v1.1': {contextWindow: 262_144, maxOutputTokens: 131_072},
+  'lfm-3-1.7b': {contextWindow: 262_144, maxOutputTokens: 8_192},
+  'plugsky-lite': {contextWindow: 262_144, maxOutputTokens: 8_192},
+  'raon-1-mini': {contextWindow: 262_144, maxOutputTokens: 16_000},
+  'glyph-cluster': {contextWindow: 256_000, maxOutputTokens: 64_000},
   'auto': {contextWindow: 256_000, maxOutputTokens: 32_000},
   'auto-fast': {contextWindow: 256_000, maxOutputTokens: 32_000},
   'auto-code': {contextWindow: 256_000, maxOutputTokens: 32_000},
   'auto-reasoning': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
 
-  // ── AWS Quick / Cue / Hark / Muse（200K 级） ──
+  // ── Muse（Meta 原生 1M） & AWS Quick / Cue / Hark（200K 级） ──
+  'muse-spark': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'aws-smart': {contextWindow: 200_000, maxOutputTokens: 64_000, efforts: CLAUDE_EFFORTS},
   'aws-balanced': {contextWindow: 200_000, maxOutputTokens: 64_000, efforts: CLAUDE_EFFORTS},
   'aws-fast': {contextWindow: 200_000, maxOutputTokens: 32_000},
   'cue-manus': {contextWindow: 200_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'cue-agent': {contextWindow: 200_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'hark-agent': {contextWindow: 200_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
-  'muse-spark': {contextWindow: 200_000, maxOutputTokens: 32_000},
 
-  // ── 128K 级轻量与开源模型 ──
-  'spark-x2.6': {contextWindow: 128_000, maxOutputTokens: 32_000},
-  'llama-3.3-70b': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  '@cf/meta/llama-3.3-70b-instruct-fp8-fast': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'gpt-oss-120b': {contextWindow: 128_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  // ── 128K 及以下轻量与开源模型（按 OVH / Cloudflare / OmniRoute 实测校准） ──
+  'llama-3.3-70b': {contextWindow: 131_072, maxOutputTokens: 32_000},
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast': {contextWindow: 24_000, maxOutputTokens: 16_000},
+  'gpt-oss-120b': {contextWindow: 131_072, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   '@cf/openai/gpt-oss-120b': {contextWindow: 128_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
-  'gpt-oss-20b': {contextWindow: 128_000, maxOutputTokens: 32_000},
+  'gpt-oss-20b': {contextWindow: 131_072, maxOutputTokens: 32_000},
   'gpt-oss-20b:free': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'mistral-small-3.2': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'mistral-small-3.2': {contextWindow: 131_072, maxOutputTokens: 32_000},
+  'laguna-xs-2.1': {contextWindow: 131_072, maxOutputTokens: 65_536},
   'typhoon-v2.5-30b-a3b-instruct': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'omni-glm-flash': {contextWindow: 128_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'omni-cohere': {contextWindow: 128_000, maxOutputTokens: 16_000},
   'openai': {contextWindow: 128_000, maxOutputTokens: 16_000},
   'openai-fast': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'beam-contributor': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'clef-flash': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'flint-v1.1': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'glyph-cluster': {contextWindow: 128_000, maxOutputTokens: 16_000},
   'kado': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'laguna-xs-2.1': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'lfm-3-1.7b': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'olala-mini': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'olala-summarise': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'olala-translate': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'particle-1': {contextWindow: 128_000, maxOutputTokens: 16_000},
-  'plugsky-lite': {contextWindow: 32_768, maxOutputTokens: 16_000},
-  'raon-1-mini': {contextWindow: 262_144, maxOutputTokens: 16_000},
-  'scaledown-toolcall': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'olala-mini': {contextWindow: 32_768, maxOutputTokens: 16_384},
+  'olala-summarise': {contextWindow: 32_768, maxOutputTokens: 16_384},
+  'clef-flash': {contextWindow: 16_384, maxOutputTokens: 8_192},
+  'olala-translate': {contextWindow: 8_192, maxOutputTokens: 8_192},
   'solaria-3': {contextWindow: 128_000, maxOutputTokens: 16_000},
 });
 
@@ -231,7 +234,10 @@ export function resolveModelSpec(id) {
   if (/^minimax-(?:m4|m3\.1)(?:[-_.]|$)/.test(leaf)) {
     return {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY, inputModalities: VISION_INPUT};
   }
-  if (/^nemotron-?3-(?:nano|omni)(?:[-_.]|$)/.test(leaf)) {
+  if (/^nemotron-?3\.5(?:[-_.]|$)/.test(leaf)) {
+    return {contextWindow: 1_000_000, maxOutputTokens: 65_000, efforts: HIGH_ONLY, inputModalities: VISION_INPUT};
+  }
+  if (/^(?:spark-x2\.[6-9]|mimo-v2\.[6-9]|muse-spark)(?:[-_.]|$)/.test(leaf)) {
     return {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY, inputModalities: VISION_INPUT};
   }
   if (/^minimax-m3(?:[-_.]|$)/.test(leaf)) {
@@ -240,7 +246,7 @@ export function resolveModelSpec(id) {
   if (/^gpt-5\.[34](?:[-_.]|$)|^codex/.test(leaf)) {
     return {contextWindow: 272_000, maxOutputTokens: 72_000, efforts: CODEX_EFFORTS, inputModalities: VISION_INPUT};
   }
-  if (/^(?:qwen3(?:\.[0-6])?|kimi-k2\.[567]|doubao|step-5|gemma-4|nemotron-3\.5)/.test(leaf)) {
+  if (/^(?:qwen3(?:\.[0-6])?|kimi-k2\.[567]|doubao|step-5|gemma-4|nemotron-?3-nano)/.test(leaf)) {
     return {contextWindow: 256_000, maxOutputTokens: 32_000, inputModalities: VISION_INPUT};
   }
   if (/^(?:claude-|grok-|glm-4\.7|glm-5\.[01]|minimax-m2)/.test(leaf)) {
