@@ -736,7 +736,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             try? FileManager.default.removeItem(at: alertURL)
             let id = (obj["id"] as? String) ?? ""
-            if id.isEmpty || !guardSeenAlertIDs.contains(id) || (obj["limitReached"] as? Bool == true) {
+            if id.isEmpty || !guardSeenAlertIDs.contains(id) || (obj["limitReached"] as? Bool == true) || (obj["blocked"] as? Bool == true) {
                 if !id.isEmpty { guardSeenAlertIDs.insert(id) }
                 pendingPayload = obj
             }

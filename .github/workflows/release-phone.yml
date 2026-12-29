@@ -1,0 +1,217 @@
+name: Release phone packages
+
+# The phone packages for the version on main, built beside the release candidate and never holding it
+# back. Started on main only (release-prepare.yml, or by hand), so the Android signing key is never given
+# to a pull request run. Nothing is published here: release.yml takes the finished files.
+# docs/PHONE-RELEASE.md
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-phone-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  source:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.ref.outputs.commit }}
+      version: ${{ steps.ref.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: One version and one cle-core commit for both phones
+        id: ref
+        run: |
+          set -euo pipefail
+          commit="$(git ls-remote https://github.com/Cle0726/cle-core refs/heads/main | cut -f1)"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::读不到 cle-core 的 main"; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+
+  # Builds cle-core's code and therefore holds no key of ours: Gradle gets one made on the spot, whose
+  # signature the next job throws away.
+  android-build:
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Cle0726/cle-core
+          ref: ${{ needs.source.outputs.commit }}
+          path: cle-core
+          persist-credentials: false
+          sparse-checkout: |
+            apps/android
+            apps/shared
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build the release APK with a throwaway key
+        env:
+          VERSION: ${{ needs.source.outputs.version }}
+        run: |
+          set -euo pipefail
+          pass="$(openssl rand -hex 16)"
+          echo "::add-mask::$pass"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/throwaway.p12" -storetype PKCS12 -storepass "$pass" \
+            -keypass "$pass" -alias throwaway -keyalg RSA -keysize 2048 -validity 2 -dname CN=throwaway
+          export ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_STORE_FILE="$RUNNER_TEMP/throwaway.p12"
+          export ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_STORE_PASSWORD="$pass"
+          export ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_PASSWORD="$pass"
+          export ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_ALIAS=throwaway
+          code="$(python3 tools/release/phone_packages.py version-code "$VERSION")"
+          (cd cle-core/apps/android && chmod +x gradlew && ./gradlew --no-daemon :app:assembleThirdPartyRelease \
+            -PpinkieVersionName="$VERSION" -PpinkieVersionCode="$code")
+          mkdir -p built
+          cp "cle-core/apps/android/app/build/outputs/apk/thirdParty/release/openclaw-$VERSION-thirdParty-release.apk" built/app.apk
+      # Not a phone package: the bundle job does not take it.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: throwaway-signed-apk
+          path: built/app.apk
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  # The only job that sees the release key. It checks out and runs nothing of cle-core; the environment
+  # android-signing is limited to main. The one action it uses is pinned to a commit.
+  android:
+    needs: [source, android-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: android-signing
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: This repository's release tools, and nothing else
+        run: |
+          set -euo pipefail
+          git clone -q --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY" tools-repo
+          git -C tools-repo sparse-checkout set tools/release
+          git -C tools-repo checkout -q "$GITHUB_SHA"
+      # Never a stand-in key: without the release key this job fails and there is no Android package.
+      - name: The release key, or fail here
+        env:
+          KEYSTORE: ${{ secrets.PINKIE_ANDROID_KEYSTORE_B64 }}
+          PASSWORD: ${{ secrets.PINKIE_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -z "$KEYSTORE" || -z "$PASSWORD" ]]; then
+            echo "::error title=没有安卓包::缺少密钥 PINKIE_ANDROID_KEYSTORE_B64 或 PINKIE_ANDROID_KEYSTORE_PASSWORD（环境 android-signing），安卓包没有签。"
+            exit 1
+          fi
+      - name: The package built without our key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n throwaway-signed-apk -D built
+      - name: Re-sign with the release key and check the package
+        env:
+          KEYSTORE: ${{ secrets.PINKIE_ANDROID_KEYSTORE_B64 }}
+          PINKIE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.PINKIE_ANDROID_KEYSTORE_PASSWORD }}
+          VERSION: ${{ needs.source.outputs.version }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keystore="$RUNNER_TEMP/release.p12"
+          trap 'rm -f -- "$keystore"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$keystore"
+          python3 -I tools-repo/tools/release/phone_packages.py sign-apk --version "$VERSION" \
+            --keystore "$keystore" --in built/app.apk --out "phone/super-pinkie-android-$VERSION.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phone-android
+          path: phone/*.apk
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  # Unsigned: each user signs and installs it themselves, as before.
+  ios:
+    needs: source
+    # The user's own Mac when it is set up.
+    runs-on: ${{ vars.PINKIE_MAC_RUNS_ON || 'macos-15-intel' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Cle0726/cle-core
+          ref: ${{ needs.source.outputs.commit }}
+          path: cle-core
+          persist-credentials: false
+          sparse-checkout: |
+            apps/ios
+            apps/shared
+      - name: Build the unsigned IPA
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          code="$(python3 tools/release/phone_packages.py version-code "$version")"
+          export DEVELOPER_DIR="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)/Contents/Developer"
+          command -v xcodegen || brew install --quiet xcodegen
+          out="$PWD/phone"
+          rm -rf "$out" && mkdir -p "$out"
+          cd cle-core/apps/ios/Pinkie
+          xcodegen generate
+          xcodebuild -project Pinkie.xcodeproj -scheme Pinkie -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build-ipa -skipPackagePluginValidation \
+            MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$code" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            build > ipa-build.log 2>&1 || { grep -E "error:|failed" ipa-build.log | tail -60; exit 1; }
+          app="build-ipa/Build/Products/Release-iphoneos/Pinkie.app"
+          test -f "$app/Pinkie"
+          rm -rf dist && mkdir -p dist/Payload
+          cp -R "$app" dist/Payload/Pinkie.app
+          (cd dist && zip -qr "$out/super-pinkie-ios-$version.ipa" Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-ios
+          path: phone/*.ipa
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  # Whatever built goes out with its list; a platform that failed stays red above and is left out.
+  bundle:
+    name: phone-release
+    needs: [source, android, ios]
+    if: ${{ !cancelled() && needs.source.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: phone-{android,ios}
+          path: phone
+          merge-multiple: true
+      - name: Describe the phone packages
+        env:
+          COMMIT: ${{ needs.source.outputs.commit }}
+          VERSION: ${{ needs.source.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 tools/release/phone_packages.py manifest --version "$VERSION" --commit "$COMMIT" --dir phone
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-release
+          path: phone/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

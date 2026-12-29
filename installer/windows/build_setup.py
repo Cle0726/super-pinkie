@@ -66,7 +66,7 @@ def compile_exe(out, sources, assets, *, ui=False, test=False):
     fx = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319"
     command = [str(fx / "csc.exe"), "/nologo", "/platform:x64", "/optimize+", "/codepage:65001",
                "/target:exe" if test else "/target:winexe", f"/out:{out}", "/r:System.Windows.Forms.dll",
-               "/r:System.IO.Compression.dll", "/r:Microsoft.CSharp.dll",
+               "/r:System.IO.Compression.dll", "/r:System.Management.dll", "/r:Microsoft.CSharp.dll",
                f"/win32icon:{ROOT / 'ui/assets/favicon.ico'}", f"/win32manifest:{HERE / 'app.manifest'}"]
     if ui:
         command += [f"/r:{fx / 'WPF' / (ref + '.dll')}" for ref in
@@ -84,6 +84,7 @@ def main():
     ap.add_argument("--manifest", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--test-build", action="store_true", help="Build the isolated test harness, not a distributable")
+    ap.add_argument("--zip", type=Path, help="Also write the download ZIP that holds only the setup EXE")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out) as tmp:
@@ -107,10 +108,15 @@ internal static class Build {{
         target = args.out / name
         if target.exists():
             raise FileExistsError(target)
-        compile_exe(tmp / name, [generated, HERE / "Integration.cs", HERE / "Setup.cs"],
+        compile_exe(tmp / name, [generated, HERE / "Integration.cs", HERE / "Existing.cs", HERE / "Setup.cs",
+                                 *([HERE / "ReinstallTest.cs"] if args.test_build else [])],
                     {"Portable": args.portable.resolve(), "Remove": remove, "Wizard": HERE / "Wizard.xaml",
                      "Logo": ROOT / "ui/assets/PinkieAppIcon.png"}, ui=True, test=args.test_build)
         (tmp / name).replace(target)
+        if args.zip:
+            with zipfile.ZipFile(args.zip, "x", zipfile.ZIP_STORED) as z:  # the payload is already compressed
+                z.write(target, name)
+            print(args.zip, digest(args.zip))
         print(target, digest(target))
 
 
