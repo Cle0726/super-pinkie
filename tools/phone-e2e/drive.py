@@ -755,9 +755,9 @@ def gesture_tour():
     finally:
         finish_clip(clip)
 
-    # 发送气泡特写：电脑对话和手机直连各发两次，原速一次、4 倍慢放一次。
+    # 发送气泡特写：电脑对话和手机直连各发两次，原速一次、10 倍慢放一次（软件渲染帧少）。
     def closeup(route, field):
-        for speed, tag in (('1', 'normal'), ('4', 'slow')):
+        for speed, tag in (('1', 'normal'), ('10', 'slow')):
             adb('shell', 'settings', 'put', 'global', 'animator_duration_scale', speed)
             time.sleep(1)
             mark(f'closeup {route} {tag}')
