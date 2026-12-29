@@ -38,7 +38,7 @@ jobs:
           DUET_LONG_HUD: '1'
           DUET_COMPILE_HUD: '1'
         run: |
-          node --test --test-concurrency=1 --test-reporter=tap --test-name-pattern='real Windows worker|offscreen HUD' tests/parallel-final-check.test.mjs tests/parallel-hud.test.mjs | Tee-Object -FilePath proof/gaps.txt
+          node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=1 --test-reporter=tap --test-name-pattern='real Windows worker|offscreen HUD' tests/parallel-final-check.test.mjs tests/parallel-hud.test.mjs | Tee-Object -FilePath proof/gaps.txt
           if ($LASTEXITCODE -ne 0 -or !(Select-String -Path proof/gaps.txt -Pattern '^# pass 4$')) { throw 'Expected four passing tests' }
       - uses: actions/upload-artifact@v4
         if: always()

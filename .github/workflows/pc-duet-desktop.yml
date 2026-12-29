@@ -42,7 +42,7 @@ jobs:
         if: always()
         env:
           DUET_FRAME_PROOF: '1'
-        run: node --test tests/parallel-pointer-frame.test.mjs tests/parallel-cloud.test.mjs
+        run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/parallel-pointer-frame.test.mjs tests/parallel-cloud.test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,4 +1,4 @@
-# Test only a brand new hidden session and its own temporary file.
+﻿# Test only a brand new hidden session and its own temporary file.
 $ErrorActionPreference='Stop'
 if(Get-Process POWERPNT,wpp -ErrorAction SilentlyContinue){throw 'existing session'}
 $root=[IO.Path]::GetFullPath([IO.Path]::GetTempPath())

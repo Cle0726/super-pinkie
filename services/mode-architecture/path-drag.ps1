@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
 Add-Type -Path "$PSScriptRoot/PathDrag.cs" -ReferencedAssemblies System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes,WindowsBase
 $q=[Console]::ReadLine() | ConvertFrom-Json

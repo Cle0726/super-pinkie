@@ -1,4 +1,4 @@
-# Render only our checked-in fixture, without starting a slideshow or player.
+﻿# Render only our checked-in fixture, without starting a slideshow or player.
 $ErrorActionPreference='Stop'
 if(Get-Process POWERPNT,wpp -ErrorAction SilentlyContinue){throw 'busy'}
 $root=[IO.Path]::GetTempPath()
