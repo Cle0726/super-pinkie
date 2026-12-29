@@ -192,13 +192,19 @@ export class FileDeliveryTracker {
       this.clear(key,true);
       record = {sessionKey: key, sessionId: String(ctx.sessionId || event.sessionId || ''), startedAt: turn.startedAt, generation: bound.generation,
         userOrigin, paths: new Set(), runIds: new Set(), allowedRuns: new Set(), continuations: new Set()};
-      if (userOrigin && event.provenance?.kind !== 'inter_session') {
-        record.transferText = String(event.content ?? event.body ?? event.prompt ?? '').split(/\n(?:<untrusted|<file |<attachment|\x60{3})/i)[0];
-        record.attachments = new Set([...(Array.isArray(event.attachments)?event.attachments:[]),
-          ...(Array.isArray(event.mediaPaths)?event.mediaPaths:[])].map(a=>typeof a==='string'?a:a?.path).filter(Boolean));
-      }
-      rememberTransfer(this.transferTasks,record,bound.ctx.workspaceDir);
       this.active.set(key, record);
+    }
+    // First hook can have a run id but no text. Bind only the first actual
+    // inbound text and its metadata, never a later model/tool transcript.
+    if (userOrigin && record.userOrigin && !record.transferText && event.provenance?.kind !== 'inter_session') {
+      const raw=event.content ?? event.body ?? event.prompt;
+      const text=typeof raw==='string'?raw.trim():'';
+      if (text) {
+        record.transferText=text;
+        record.attachments=new Set([...(Array.isArray(event.attachments)?event.attachments:[]),
+          ...(Array.isArray(event.mediaPaths)?event.mediaPaths:[])].map(a=>typeof a==='string'?a:a?.path).filter(Boolean));
+        rememberTransfer(this.transferTasks,record,bound.ctx.workspaceDir);
+      }
     }
     const runId = String(ctx.runId || event.runId || turn.runId || '');
     if (!runId) return;

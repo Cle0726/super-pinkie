@@ -25,5 +25,5 @@
 1. 已改。file-upload-review 测试覆盖桌面、文件名、简历、PPT 和 PDF、重名选编号。
 2. 已改。登录好了，继续、上轮附件与成品、跨会话隔离与过期用例通过。任务期限 30 分钟。
 3. 已改。完整路径经过文件夹链接，指向敏感目录拒绝。8.3 采用系统 realpath，没验短名卷。
-4. 已改。file-upload-review 8/8，file-transfer 4/4。保留原安全反例。
+4. 已改。file-upload-review 9/9，file-transfer 4/4。保留原安全反例。
 5. 已加双引擎假站点和服务端 SHA-256 检查，等云端结果。

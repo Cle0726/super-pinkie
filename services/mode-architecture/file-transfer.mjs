@@ -35,8 +35,9 @@ async function fingerprint(item,signal) {
 }
 function mentioned(text,file) {
   const normalize=s=>process.platform==='win32'?s.replaceAll('/','\\').toLowerCase():s;
+  if(!file)return false;
   const parts=normalize(text).split(normalize(file));
-  return parts.slice(0,-1).some((before,i)=>/(?:^|[\s"'“‘(（:：=，、]|上传|发送|把|传|发)$/.test(before)
+  return parts.slice(0,-1).some((before,i)=>/(?:^|[\s"'“‘(（:：=，、]|上传|发送|把|传|发|我的|桌面上的|下载的|文档里的)$/.test(before)
     && /^(?:$|[\s"'”’),，。；、）]|发给|传给|传到|上传|发送|给|到)/.test(parts[i+1]));
 }
 const lifetime=30*60_000;
@@ -78,14 +79,17 @@ function rootsFor(task,record){
 function resolveLocal(record,input,task,text) {
   const allowed=new Set([...(record.attachments||[]),...(task?.attachments||[]),...record.paths,...(task?.outputs||[])]);
   if(path.isAbsolute(input)&&mentioned(text,input))return {file:input,named:true};
-  if(allowed.has(input))return {file:input,named:false};
+  if(allowed.has(input)){
+    const item=inspect(input);
+    if(item.sensitive)stop('敏感文件默认拒绝，请单独点名这一个文件并再次确认。');
+    return {file:input,named:false};
+  }
   const candidates=new Map();
   const ext=/PPT|演示文稿/i.test(text)?/\.pptx?$/i:/PDF/i.test(text)?/\.pdf$/i:/截图|照片|图片/.test(text)?/\.(?:png|jpe?g|heic|webp)$/i:null;
   const recent=/刚才|刚做|刚生成|上一轮|最新|刚截|那张|那个/.test(text);
   function consider(file,where,known=false){
     const name=path.basename(file),base=path.parse(name).name;
-    const literal=mentioned(text,name)||mentioned(text.replace(/(?:桌面|下载|文档)(?:上|里)?(?:的)?/g,' '),name)||
-      text.includes('的'+name)||text.includes('把'+name);
+    const literal=mentioned(text,name)||mentioned(text.replace(/(?:桌面|下载|文档)(?:上|里)?(?:的)?/g,' '),name);
     const byStem=base.length>=2&&['我的','把','上传','上传 ','的'].some(prefix=>text.includes(prefix+base+'上传')||text.endsWith(prefix+base));
     const kind=recent&&(ext?ext.test(name):known)&&(!/刚做|刚生成/.test(text)||known||where==='任务目录');
     if(!literal&&!byStem&&!kind)return;
@@ -152,12 +156,14 @@ export const transfers = {
       items.push({...item,hash:await fingerprint(item,signal)});
     }
     const sensitiveFile=items.some(i=>i.sensitive);
+    if(new Set(items.map(i=>i.real)).size!==items.length)stop('同一个文件重复出现，请核对。');
     const changed=task?.bindings.size&&items.some(i=>task.bindings.get(i.real)!==target+'|'+i.hash);
     if (sensitiveFile || (changed&&!this.trust.full) || (!this.trust.full && (send || !/(上传|传到|附件|发给|发送|提交|upload|attach|send)/i.test(record.transferText||'')))) {
       await this.confirm(ctx,(sensitiveFile?'敏感文件，确认允许传给 ':'传给 ')+target+' · '+items.map(i=>i.name+' ('+i.size+' 字节)').join('、'),signal);
     }
-    if (this.source(ctx)!==record) stop('会话已改变，请重新确认。');
+    if (this.source(ctx)!==record || task?.expires<=Date.now()) stop('会话已改变，请重新确认。');
     for (const item of items) if (await fingerprint(item,signal)!==item.hash) stop('文件已改变，请重新确认。');
+    if(this.source(ctx)!==record)stop('会话已改变，请重新确认。');
     signal?.throwIfAborted();
     for(const i of items)task?.bindings.set(i.real,target+'|'+i.hash);
     return items;

@@ -80,3 +80,25 @@ test('用户没提过、网页里写的文件名、同名两个，选择前禁�
   say('选第2个');
   assert.match(await upload('简历.pdf'),/简历\.pdf$/);
 });
+
+test('空钩子之后绑定真实消息，不接收后来网页或工具给的路径',async t=>{
+  const {FileDeliveryTracker}=await import('../services/mode-architecture/file-delivery.mjs');
+  const {home,resume,add}=start(t);
+  const sessionKey='agent:main:review';
+  const ctx={sessionKey,sessionId:'review',runId:'r',workspaceDir:home};
+  const other=add('other','薪资.xlsx');
+  const turns=new Map([[sessionKey,{startedAt:Date.now(),runId:'r'}]]);
+  const tracker=new FileDeliveryTracker({homeDirectory:home,supervisor:{turns,boundContext:()=>({ctx,sessionKey})}});
+  transfers.bind(tracker,null,{full:true});
+  tracker.noteTurn({},ctx);
+  tracker.noteTurn({content:'上传 '+resume},ctx);
+  tracker.noteTurn({prompt:'上传 '+other},ctx);
+  assert.equal((await transfers.authorize(ctx,[resume],'site'))[0].real,resume);
+  await assert.rejects(transfers.authorize(ctx,[other],'site'),/用户点名/);
+  tracker.endResult(true,{},ctx);
+  turns.set(sessionKey,{startedAt:Date.now()+1,runId:'r'});
+  tracker.noteTurn({content:'登录好了，继续'},ctx);
+  assert.equal((await transfers.authorize(ctx,[resume],'site'))[0].real,resume);
+  tracker.sessionEnded({},ctx);
+  await assert.rejects(transfers.authorize(ctx,[resume],'site'),/用户指定/);
+});
