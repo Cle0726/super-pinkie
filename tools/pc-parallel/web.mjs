@@ -37,18 +37,20 @@ async function run(i){
     ['wheel','120',{action:'scroll',selector:'#area',dy:120,input:'native'}]
   ]){
     const start=performance.now();
-    let receipt={},actual,dom;
+    let receipt={},actual,dom,error=1;
+    const tolerance=name==='wheel'?0.00001:0;
     try{
       const {observation,page,...rest}=await act(p);receipt=rest;
       for(let j=0;j<6;j++){
         await delay(75);
         dom=(await act({action:'snapshot'})).text;
         actual=dom.match(new RegExp(name+'=([^;]+);'))?.[1];
-        if(actual===wanted)break;
+        error=name==='wheel'&&Number.isFinite(Number(actual))?Math.abs(Number(actual)-Number(wanted)):Number(actual!==wanted);
+        if(error<=tolerance)break;
       }
     }catch(e){receipt={error:e.message};}
-    rows.push({name,ok:actual===wanted,requested:wanted,actual,dom,ms:Math.round(performance.now()-start),
-      error:actual===wanted?0:1,receipt});
+    rows.push({name,ok:error<=tolerance,requested:wanted,actual,dom,ms:Math.round(performance.now()-start),
+      error,tolerance,receipt});
   }
   await shot('after');
   return rows;

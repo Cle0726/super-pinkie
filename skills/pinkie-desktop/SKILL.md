@@ -31,7 +31,7 @@ description: 在 Windows 用 computer 批量编辑演示文稿副本，或完成
 原生控件优先 UIA。先用 window_path_view 传 pid、window_id、window_title 看客户区图。45 秒内用 window_path，坐标取该图物理像素。
 
 ```json
-{"capture_id":"本次截图编号","path":[{"x":80,"y":90,"pause":450},{"x":180,"y":90,"ms":700,"pause":250},{"x":270,"y":180,"ms":650}],"keys":["Ctrl"],"button":"left"}
+{"capture_id":"本次截图编号","path":[{"x":80,"y":90,"pause":450},{"x":180,"y":90,"ms":700,"pause":250},{"x":270,"y":180,"ms":650}],"keys":["Ctrl"],"button":"left","expect":{"x":270,"y":180,"color":"#0080ff"}}
 ```
 
 遮挡窗口在 path 放一个点，配 input，如 {"kind":"text","text":"内容"}、{"kind":"select","start":0,"end":2}、{"kind":"key","key":"ArrowLeft"}（经典编辑框）、{"kind":"click"} 或 {"kind":"wheel","delta":-120}。点击、滚轮和多点消息拖动须给 expect 预期像素。background_unsupported 时只读复核，不自动重试。

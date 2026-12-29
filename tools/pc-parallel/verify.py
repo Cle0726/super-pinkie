@@ -30,7 +30,14 @@ def verify(group, root):
         totals["rounds"] += int(valid)
         for op in data["tasks"]:
             name = op["name"]
-            if not op["ok"] or op.get("error") or op.get("actual")!=op.get("requested"):
+            matched = not op.get("error") and op.get("actual")==op.get("requested")
+            if group in ("webview2","chromium") and name=="wheel":
+                try:
+                    delta = abs(float(op["actual"])-120)
+                    matched = op["requested"]=="120" and delta<=.00001 and op["error"]==delta
+                except (KeyError,TypeError,ValueError):
+                    matched = False
+            if not op["ok"] or not matched:
                 errors.append(f"round {i}: {name} readback")
             receipt = op.get("receipt",{})
             if group=="unsupported":

@@ -1,5 +1,6 @@
 test_cancel_and_navigation_after_press_only_release (inapp_browser_gestures_test.BoundedGesture.test_cancel_and_navigation_after_press_only_release) ... ok
 test_core_replaced_before_press_never_receives_input (inapp_browser_gestures_test.BoundedGesture.test_core_replaced_before_press_never_receives_input) ... ok
+test_html_drag_cancels_after_interrupted_motion_but_never_repeats_drop (inapp_browser_gestures_test.BoundedGesture.test_html_drag_cancels_after_interrupted_motion_but_never_repeats_drop) ... ok
 test_independent_input_releases_only_once_on_lost_receipt (inapp_browser_gestures_test.BoundedGesture.test_independent_input_releases_only_once_on_lost_receipt) ... ok
 test_independent_input_requires_verified_text (inapp_browser_gestures_test.BoundedGesture.test_independent_input_requires_verified_text) ... ok
 test_insufficient_budget_never_presses (inapp_browser_gestures_test.BoundedGesture.test_insufficient_budget_never_presses) ... ok
@@ -19,7 +20,13 @@ test_http_and_https_on_127_0_0_1_or_localhost_are_local (inapp_browser_host_boun
 test_localhost_named_only_inside_the_query_string_is_not_local (inapp_browser_host_boundary_test.LocalPageTest.test_localhost_named_only_inside_the_query_string_is_not_local) ... ok
 test_matching_is_case_insensitive (inapp_browser_host_boundary_test.LocalPageTest.test_matching_is_case_insensitive) ... ok
 test_none_and_empty_are_not_local (inapp_browser_host_boundary_test.LocalPageTest.test_none_and_empty_are_not_local) ... ok
-test_a_missing_required_flag_exits_rather_than_returning_partial_args (inapp_browser_host_boundary_test.ParseArgsTest.test_a_missing_required_flag_exits_rather_than_returning_partial_args) ... ok
+test_a_missing_required_flag_exits_rather_than_returning_partial_args (inapp_browser_host_boundary_test.ParseArgsTest.test_a_missing_required_flag_exits_rather_than_returning_partial_args) ... usage: python.exe -m unittest [--inapp-browser-host] --connect CONNECT
+                              --token TOKEN --profile PROFILE
+                              --state-dir STATE_DIR [--control-js CONTROL_JS]
+                              [--proxy-port PROXY_PORT] [--owner OWNER]
+                              [--restore] [--hidden]
+python.exe -m unittest: error: the following arguments are required: --connect
+ok
 test_all_four_required_flags_are_captured (inapp_browser_host_boundary_test.ParseArgsTest.test_all_four_required_flags_are_captured) ... ok
 test_an_unrecognized_flag_does_not_abort_parsing (inapp_browser_host_boundary_test.ParseArgsTest.test_an_unrecognized_flag_does_not_abort_parsing) ... ok
 test_optional_flags_default_to_falsy_values (inapp_browser_host_boundary_test.ParseArgsTest.test_optional_flags_default_to_falsy_values) ... ok
@@ -107,6 +114,6 @@ test_main_returns_zero_and_prints_ok_on_success (macos_check_runtime_boundary_te
 test_main_writes_metre_roles_snapshot_file_on_success (macos_check_runtime_boundary_test.CheckRuntimeMainBoundaryTest.test_main_writes_metre_roles_snapshot_file_on_success) ... ok
 
 ----------------------------------------------------------------------
-Ran 107 tests in 25.654s
+Ran 108 tests in 42.858s
 
 OK

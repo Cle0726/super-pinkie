@@ -1277,7 +1277,8 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
         // Saved steps for this page ride along with the first observation of it.
         let known;
         if (trail.key && trail.announced !== trail.key) { known = memory.known(owner); trail.announced = trail.key; }
-        const message = action === 'screenshot' ? '浏览器截图已保存，用 image 工具查看。' : known ? '已打开。这一页有记住的操作（known），能用就直接 replay。'
+        const message = result.input==='cdp' && result.verified===false ? '已投递网页输入，效果未核实。用 snapshot 或 screenshot 确认，不重放。'
+          : action === 'screenshot' ? '浏览器截图已保存，用 image 工具查看。' : known ? '已打开。这一页有记住的操作（known），能用就直接 replay。'
           : action === 'vpn' && typeof result.message === 'string' && result.message ? result.message
           : result.nodeSwitched?.message ? `已打开。${result.nodeSwitched.message}` : 'App 浏览器操作已完成。';
         const hint = route && deskAdvice(result);
