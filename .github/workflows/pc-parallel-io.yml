@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(contains(github.event.head_commit.message, '[io-web]') && '["webview2","chromium"]' || contains(github.event.head_commit.message, '[io-native]') && '["edit","transform","canvas","unsupported"]' || '["webview2","chromium","edit","transform","canvas","unsupported"]') }}
+        suite: ${{ fromJSON(contains(github.event.head_commit.message, '[io-desktop]') && '["desktop"]' || contains(github.event.head_commit.message, '[io-web]') && '["webview2","chromium"]' || contains(github.event.head_commit.message, '[io-native]') && '["edit","transform","canvas","unsupported"]' || '["webview2","chromium","edit","transform","canvas","unsupported"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +33,12 @@ jobs:
           & (Join-Path $deps 'node_modules/.bin/playwright.cmd') install chromium-headless-shell
           "PINKIE_NODE_BIN=$((Get-Command node.exe).Source)" >> $env:GITHUB_ENV
           "PINKIE_OPENCLAW_ENTRY=$(Join-Path $deps 'node_modules/openclaw/openclaw.mjs')" >> $env:GITHUB_ENV
-      - run: python tools/pc-parallel/${{ (matrix.suite == 'webview2' || matrix.suite == 'chromium') && 'web' || 'native' }}.py ${{ matrix.suite }}
+      - if: matrix.suite == 'desktop'
+        run: |
+          python -m pip install pywinauto
+          python tools/pc-parallel/desktop.py
+      - if: matrix.suite != 'desktop'
+        run: python tools/pc-parallel/${{ (matrix.suite == 'webview2' || matrix.suite == 'chromium') && 'web' || 'native' }}.py ${{ matrix.suite }}
         env:
           PINKIE_PC_DUET: '1'
           PYTHONUTF8: '1'
