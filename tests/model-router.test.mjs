@@ -914,6 +914,14 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
     {id: 'qwen3.8-flash-next', object: 'model', owned_by: 'qwen'},
     {id: 'qwen3-coder-plus', object: 'model', owned_by: 'qwen'},
     {id: 'minimax-m3.1-flash', object: 'model', owned_by: 'minimax'},
+    {id: 'subq-savant-1.5', object: 'model', owned_by: 'nararouter'},
+    {id: 'mistral-medium', object: 'model', owned_by: 'mistral'},
+    {id: 'glm-5.3-flash-lite', object: 'model', owned_by: 'zhipu'},
+    {id: 'muse-ember-1.1', object: 'model', owned_by: 'inferdex'},
+    {id: 'deepseek-v4.1-flash-batch', object: 'model', owned_by: 'deepseek'},
+    {id: 'deepseek-v4-flash-0731', object: 'model', owned_by: 'deepseek'},
+    {id: 'auto-lite', object: 'model', owned_by: 'anonrouter'},
+    {id: 'qwen3-32b', object: 'model', owned_by: 'qwen'},
     {id: '@cf/zai-org/glm-4.7-flash', object: 'model', owned_by: 'cloudflare'},
     {id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', object: 'model', owned_by: 'cloudflare'},
     {id: 'gemini-nano-banana-3', object: 'model', owned_by: 'google'},
@@ -976,6 +984,14 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
     assert.equal(byId['qwen3.8-flash-next'].context_window, 262_144);
     assert.equal(byId['qwen3-coder-plus'].context_window, 1_000_000);
     assert.equal(byId['minimax-m3.1-flash'].context_window, 1_000_000);
+    assert.equal(byId['subq-savant-1.5'].context_window, 4_000_000);
+    assert.equal(byId['mistral-medium'].context_window, 256_000);
+    assert.equal(byId['glm-5.3-flash-lite'].context_window, 256_000);
+    assert.equal(byId['muse-ember-1.1'].context_window, 1_000_000);
+    assert.equal(byId['deepseek-v4.1-flash-batch'].context_window, 200_000);
+    assert.equal(byId['deepseek-v4-flash-0731'].context_window, 262_144);
+    assert.equal(byId['auto-lite'].context_window, 65_536);
+    assert.equal(byId['qwen3-32b'].context_window, 20_000);
     assert.equal(byId['@cf/zai-org/glm-4.7-flash'].context_window, 131_072);
     assert.equal(byId['@cf/meta/llama-3.3-70b-instruct-fp8-fast'].context_window, 24_000);
     assert.equal(byId['gemini-nano-banana-3'].context_window, undefined, 'banana image model must not get chat context window');

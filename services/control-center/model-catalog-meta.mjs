@@ -68,17 +68,20 @@ const EXACT_MODEL_SPECS = Object.freeze({
   'deepseek-v4.1-flash': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
   'deepseek-v4.1-flash-1017': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
   'deepseek-v4.1-flash-1214': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
+  'deepseek-v4.1-flash-batch': {contextWindow: 200_000, maxOutputTokens: 65_536, efforts: HIGH_ONLY},
   'deepseek-v4.1-flash-free': {contextWindow: 198_000, maxOutputTokens: 65_536, efforts: HIGH_ONLY},
   'openhands/deepseek-v4.1-flash': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
   'officina-deepseek-v4-1-flash-1214-uncensored': {contextWindow: 262_144, maxOutputTokens: 32_768, efforts: HIGH_ONLY},
   'deepseek-v4-pro': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'deepseek-v4-flash': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
+  'deepseek-v4-flash-0731': {contextWindow: 262_144, maxOutputTokens: 131_072, efforts: HIGH_ONLY},
   'deepseek-flash': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
 
-  // ── 智谱 GLM 5.x（wb_catalog / 千问办公: 1M） & GLM 4.x（Cloudflare Workers AI 实测 131K，BigModel 官方 200K） ──
+  // ── 智谱 GLM 5.x（wb_catalog / 千问办公: 1M；NaraRouter 轻量线: 256K） & GLM 4.x（Cloudflare Workers AI 实测 131K，BigModel 官方 200K） ──
   'glm-5.4': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'glm-5.3': {contextWindow: 1_000_000, maxOutputTokens: 48_000, efforts: HIGH_ONLY},
   'glm-5.3-flash': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'glm-5.3-flash-lite': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'glm-5.3-flash-uncensored': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'glm-5.2': {contextWindow: 1_000_000, maxOutputTokens: 48_000, efforts: HIGH_ONLY},
   '@cf/zai-org/glm-4.7-flash': {contextWindow: 131_072, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
@@ -103,6 +106,7 @@ const EXACT_MODEL_SPECS = Object.freeze({
   'qwen3-coder-30b': {contextWindow: 131_072, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   '@cf/qwen/qwen3-30b-a3b-fp8': {contextWindow: 128_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'qwen3-vl-30b': {contextWindow: 32_768, maxOutputTokens: 16_384},
+  'qwen3-32b': {contextWindow: 20_000, maxOutputTokens: 8_000},
   'qwen3.5-9b': {contextWindow: 262_144, maxOutputTokens: 65_536},
   'qwen2.5-vl-72b': {contextWindow: 32_768, maxOutputTokens: 32_768},
   'qwen2.5-1.5b-instruct': {contextWindow: 32_768, maxOutputTokens: 16_000},
@@ -156,10 +160,14 @@ const EXACT_MODEL_SPECS = Object.freeze({
   'auto': {contextWindow: 256_000, maxOutputTokens: 32_000},
   'auto-fast': {contextWindow: 256_000, maxOutputTokens: 32_000},
   'auto-code': {contextWindow: 256_000, maxOutputTokens: 32_000},
+  'auto-lite': {contextWindow: 65_536, maxOutputTokens: 8_192},
   'auto-reasoning': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'subq-savant-1.5': {contextWindow: 4_000_000, maxOutputTokens: 64_000},
+  'mistral-medium': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
 
-  // ── Muse（Meta 原生 1M） & AWS Quick / Cue / Hark（200K 级） ──
+  // ── Muse（Meta 原生 1M / InferDex Muse Ember 1.1 实测 1M） & AWS Quick / Cue / Hark（200K 级） ──
   'muse-spark': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'muse-ember-1.1': {contextWindow: 1_000_000, maxOutputTokens: 65_536, efforts: HIGH_ONLY},
   'aws-smart': {contextWindow: 200_000, maxOutputTokens: 64_000, efforts: CLAUDE_EFFORTS},
   'aws-balanced': {contextWindow: 200_000, maxOutputTokens: 64_000, efforts: CLAUDE_EFFORTS},
   'aws-fast': {contextWindow: 200_000, maxOutputTokens: 32_000},
