@@ -239,7 +239,7 @@ def explorer():
         win32api.mouse_event(4,0,0)
         time.sleep(.25)
         win32api.SetCursorPos((40,650))
-        doc.SelectItem(doc.Folder.Items().Item(0),8)
+        if not copy: doc.SelectItem(doc.Folder.Items().Item(0),8)
         time.sleep(1.1)
         items=Desktop(backend="uia").window(handle=h).descendants(control_type="ListItem")
         items=sorted([e.rectangle() for e in items if "sample" in e.window_text()],key=lambda r:r.top)
@@ -248,7 +248,7 @@ def explorer():
         if copy:
             assert len(items)==1 and not (dst/name).exists(), "precondition"
             t,_=view(other)
-            a=(items[0].left+20-x,items[0].mid_point().y-y)
+            a=(items[0].mid_point().x-x,items[0].top+22-y)
             r=drag(s,a,(t['width']-105,t['height']-100),t,[17])
             time.sleep(.65)
             ok=(dst/name).exists() and (src/name).exists() and (dst/name).read_text()==(src/name).read_text()==f"signed test {i}"
@@ -263,6 +263,10 @@ def explorer():
             error=abs(doc.SelectedItems().Count-4)
         return dict(ok=r['sent'] and r['released'] and error==0,error=error,receipt=r)
     selected=run("selection",lambda i:trial(i,False))
+    # Icon view keeps each file visible while Explorer auto-scrolls during a cross-window drag.
+    doc.CurrentViewMode=1
+    out.CurrentViewMode=1
+    time.sleep(1)
     copied=run("file",lambda i:trial(i,True))
     return selected and copied
 

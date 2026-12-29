@@ -63,7 +63,7 @@ export function dragPlan(a,src,dst) {
   const c=a.control;
   if(c){
     only(c,['id','pattern','value','second']);
-    assert(!dst && !mods.length && !a.highlight && a.button!=='right' && typeof c.id==='string' && c.id.length>0 && c.id.length<=160);
+    assert(!dst && !mods.length && !a.highlight && a.button!=='right' && (c.id===undefined || typeof c.id==='string' && c.id.length>0 && c.id.length<=160));
     assert(['message','range','scroll','move','resize','rotate'].includes(c.pattern));
     assert(c.pattern==='move'||Number.isFinite(c.value));
     if(c.pattern==='resize')assert(c.value>0 && Number.isFinite(c.second)&&c.second>0);

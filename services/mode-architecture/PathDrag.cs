@@ -36,7 +36,7 @@ public sealed class PathDrag {
     public double value, second;
     public long deadline;
     public volatile bool cancelled;
-    public bool sent, released, restored, changed, confirmed;
+    public bool sent, released, restored, changed, confirmed, dragProvider;
     public string route="none", reason, before, after;
     public int step, errorPx;
     public double reading;
@@ -150,13 +150,28 @@ public sealed class PathDrag {
     // Only opt into providers whose semantics the caller specified. UIA Drag
     // is read-only. RangeValue and Transform have actual mutation methods.
     bool Background() {
-        if(String.IsNullOrEmpty(automationId) || undo)return false;
-        var root=AutomationElement.FromHandle(source.Handle);
-        var matches=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.AutomationIdProperty,automationId));
-        Require(matches.Count==1,"ambiguous_control");
-        var el=matches[0]; object provider;
-        var rect=el.Current.BoundingRectangle;
+        if(undo)return false;
         Point start=At(path[0]);
+        AutomationElement el;
+        if(String.IsNullOrEmpty(automationId)){
+            if(GetAncestor(WindowFromPoint(start),2)!=source.Handle){
+                Require(String.IsNullOrEmpty(pattern),"covered");
+                return false;
+            }
+            el=AutomationElement.FromPoint(new System.Windows.Point(start.X,start.Y));
+            Require(el!=null && !el.Current.IsPassword,"protected_control");
+        }else{
+            var root=AutomationElement.FromHandle(source.Handle);
+            var matches=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.AutomationIdProperty,automationId));
+            Require(matches.Count==1,"ambiguous_control");
+            el=matches[0];
+        }
+        foreach(var supported in el.GetSupportedPatterns())
+            if(supported!=null && supported.Id==10030)dragProvider=true;
+        // Never infer a value or units from an arbitrary pixel path.
+        if(String.IsNullOrEmpty(pattern))return false;
+        object provider;
+        var rect=el.Current.BoundingRectangle;
         Require(el.Current.IsEnabled && !el.Current.IsPassword && rect.Contains(start.X,start.Y),"control_changed");
         Guard(false);
         if(pattern=="range" && el.TryGetCurrentPattern(RangeValuePattern.Pattern,out provider)){
@@ -204,6 +219,20 @@ public sealed class PathDrag {
             var cp=base.CreateParams; cp.ExStyle|=0x080000a0;return cp;
         }}
     }
+    byte[] HighlightFrame(Window w) {
+        // Keep the hook thread pumping while another application paints.
+        var task=System.Threading.Tasks.Task.Factory.StartNew(delegate {
+            IntPtr old=SetThreadDpiAwarenessContext(new IntPtr(-4));
+            try { return Capture(w,false); }
+            finally { SetThreadDpiAwarenessContext(old); }
+        });
+        var watch=Stopwatch.StartNew();
+        while(!task.IsCompleted){
+            Require(watch.ElapsedMilliseconds<500,"highlight_timeout");
+            Wait(5,true);
+        }
+        return task.Result;
+    }
     void Foreground() {
         Require(borrow,"foreground_required");
         route=undo?"undo":"foreground";
@@ -224,6 +253,9 @@ public sealed class PathDrag {
                 Require(GetForegroundWindow()==old,"focus_changed");
                 if(old!=source.Handle)Require(SetForegroundWindow(source.Handle),"activation_denied");
                 Wait(100,true);
+                Require(Hash(Capture(source,false))==source.digest,"stale_source");
+                if(destination!=null)Require(Hash(Capture(destination,false))==destination.digest,"stale_destination");
+                Guard(true);
                 if(undo) {
                     Guard(true); sent=true; down.Push(17); Key(17,false);
                     Guard(true); down.Push(90); Key(90,false); return;
@@ -250,7 +282,7 @@ public sealed class PathDrag {
                 Wait(70,true);
                 if(highlight!=null) {
                     var sw=Stopwatch.StartNew();
-                    while(!Matches(Capture(end,false),highlight)){
+                    while(!Matches(HighlightFrame(end),highlight)){
                         Require(sw.ElapsedMilliseconds<1500,"highlight_timeout");Wait(30,true);
                     }
                 }
@@ -275,9 +307,11 @@ public sealed class PathDrag {
                 while(down.Count>0)Key(down.Pop(),true);
                 released=true;
                 Application.DoEvents();
-                if(!external && !cancelled && GetForegroundWindow()==source.Handle) {
+                IntPtr active=GetForegroundWindow();
+                if(!external && !cancelled && (active==source.Handle ||
+                    (finishReady && destination!=null && active==destination.Handle))) {
                     if(!undo)Move(cursor);
-                    restored=old==source.Handle || SetForegroundWindow(old);
+                    restored=active==old || SetForegroundWindow(old);
                 }
                 notice.Close();
             }
