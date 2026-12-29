@@ -5,6 +5,7 @@ windows_guard_receipt_shape_test.py、guard_native_test.py、release_notes_test.
 每个测试类写明它锁的引入提交：只把那几行改回去，对应测试就会变红。
 全部在 Linux 上跑：不起进程（guard.mjs / node 不会被调用）、不联网、不弹窗。
 """
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -25,6 +26,31 @@ def _temp_dir(case):
     tmp = tempfile.TemporaryDirectory(prefix="pinkie-guard-hotspot-")
     case.addCleanup(tmp.cleanup)
     return Path(tmp.name)
+
+
+class ReleaseSwitchTest(unittest.TestCase):
+    """正式包的开关被改成开发版或删掉，仍按正式版管；开发版盖在正式版上不算。"""
+
+    def test_edited_or_missing_switch_is_still_a_release(self):
+        root = _temp_dir(self)
+        info = root / "build-info.json"
+
+        def manifest():
+            digest = hashlib.sha256(info.read_bytes()).hexdigest()
+            (root / "guard-manifest.json").write_text(json.dumps({"files": {"build-info.json": digest}}), encoding="utf-8")
+
+        info.write_text('{"guard": true}', encoding="utf-8")
+        manifest()
+        self.assertTrue(guard.guard_release_build(root))
+        info.write_text('{"guard": false}', encoding="utf-8")
+        self.assertFalse(guard.guard_release_build(root))  # 没有签名文件：普通开发包
+        (root / "guard-manifest.sig").write_text("sig", encoding="utf-8")
+        self.assertTrue(guard.guard_release_build(root))
+        info.unlink()
+        self.assertTrue(guard.guard_release_build(root))
+        info.write_text('{"guard": false}', encoding="utf-8")
+        manifest()
+        self.assertFalse(guard.guard_release_build(root))
 
 
 class ReceiptIdentityMatchTest(unittest.TestCase):

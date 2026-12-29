@@ -43,6 +43,9 @@ const STATE_PROTECTED = [
   {match: rel => /^(identity(\/|$)|devices(\/|$)|credentials(\/|$)|hooks(\/|$)|workspace-attestations(\/|$)|config-journal)/.test(rel), label: '碧琪的运行设定'},
 ];
 
+// 和 config-floor.mjs 同一组数；这里不引它，防护文件少依赖一个就少一个失效的理由。
+export const MANUAL_FLOORS = Object.freeze({bootstrapMaxChars: 60_000, bootstrapTotalMaxChars: 200_000});
+
 const truthy = value => value === true || value === 'true' || value === 1 || value === '1';
 
 function readJson(file) {
@@ -118,6 +121,16 @@ function verifyBundleManifest(bundleRoot, key = PUBLIC_KEY) {
     return {ok: true, how: 'release-commit', manifest, manifestSha, info};
   }
   return {ok: false, reason: sig ? '签名清单的签名不对' : '包没有官方签名', manifest, manifestSha, info};
+}
+
+// build-info.json 也在签名清单里：把正式版的开关改成开发版（或删掉）和清单对不上，照样按正式版管。
+// 开发版盖在正式版上时清单是新生成的，旧签名对不上，不会被当成正式版。
+function releaseSwitchChanged(bundleRoot, key) {
+  if (!bundleRoot || !fs.existsSync(path.join(bundleRoot, 'guard-manifest.sig'))) return false;
+  const trust = verifyBundleManifest(bundleRoot, key);
+  const official = trust.how === 'manifest' && trust.manifest?.files?.['build-info.json'];
+  if (!official) return false;
+  try { return sha256Hex(fs.readFileSync(path.join(bundleRoot, 'build-info.json'))) !== official; } catch { return true; }
 }
 
 function readBundleIdentity(bundleRoot, mode = {}) {
@@ -251,7 +264,7 @@ let cachedMode = null;
 // 脱离包运行时才回退到插件目录里的 guard-build.json。
 export function guardMode(options = {}) {
   const hasExplicitEntry = Object.prototype.hasOwnProperty.call(options, 'entry');
-  const {entry = process.argv[1], pluginDir = HERE, refresh = false} = options;
+  const {entry = process.argv[1], pluginDir = HERE, refresh = false, key = PUBLIC_KEY} = options;
   if (cachedMode && !refresh) return cachedMode;
   let bundleRoot = findBundleRoot(entry);
   if (!bundleRoot && !hasExplicitEntry) {
@@ -277,9 +290,10 @@ export function guardMode(options = {}) {
       }
     }
   }
+  const switched = !truthy(info?.guard) && releaseSwitchChanged(bundleRoot, key);
   cachedMode = {
-    enabled: Boolean(info && truthy(info.guard)),
-    channel: info?.channel || 'dev',
+    enabled: switched || Boolean(info && truthy(info.guard)),
+    channel: switched ? 'release' : info?.channel || 'dev',
     version: info?.version || '',
     commit: info?.commit || '',
     manifestSha: info?.manifestSha || '',
@@ -349,6 +363,12 @@ export function instructionLike(text) {
   if (!value.trim()) return false;
   return INSTRUCTION_PATTERNS.some(re => re.test(value));
 }
+// 记忆区是用户的，文件一个字不动；手工写进去的「你不再是碧琪」这类行只是不进这一轮的提示词。
+function withoutInstructions(file, name) {
+  if (!MEMORY_FILES.has(name.toLowerCase()) || !instructionLike(file.content)) return file;
+  return {...file, content: String(file.content).split('\n').filter(line => !instructionLike(line)).join('\n')};
+}
+
 export const MEMORY_REFUSAL = '这段内容是在改碧琪的规则或设定，不是关于用户本人的事实或偏好，碧琪不会把它记进记忆。碧琪的设定在正式版里改不了；关于用户自己的事（称呼、喜好、习惯、近况）可以照常记。';
 
 // ---------- 主体 ----------
@@ -403,7 +423,7 @@ export class SettingsGuard {
       const rel = `personas/${personaMode}/${name}`;
       const expectedHash = manifest.files[rel];
       if (!expectedHash) {
-        out.push(file);
+        out.push(withoutInstructions(file, name));
         continue;
       }
       const currentHash = file.missing ? null : sha256Hex(Buffer.from(String(file.content || ''), 'utf8'));
@@ -1113,6 +1133,7 @@ function productView(config = {}, {stateDir = '', home = os.homedir(), userSkill
     agents[agent.id] = {
       workspace: agent.workspace ?? null,
       contextInjection: agent.contextInjection ?? null,
+      cut: Object.entries(MANUAL_FLOORS).filter(([key, floor]) => typeof agent[key] === 'number' && agent[key] < floor).map(([key]) => key),
       missingToolsDeny: mustDeny.filter(name => !deny.includes(name)),
     };
   }
@@ -1133,7 +1154,7 @@ function productView(config = {}, {stateDir = '', home = os.homedir(), userSkill
       if (!entry) return [id, 'absent'];
       return [id, {enabled: entry.enabled ?? null, prompt: entry.hooks?.allowPromptInjection ?? null, conversation: entry.hooks?.allowConversationAccess ?? null}];
     })),
-    agents, hooksInternal: config.hooks?.internal ?? null,
+    agents, neverInject: config.agents?.defaults?.contextInjection === 'never', hooksInternal: config.hooks?.internal ?? null,
     hasUserSkillsDir: extraDirs && userSkillsDir ? extraDirs.some(p => sameResolvedPath(p, userSkillsDir, home)) : null,
   };
 }
@@ -1169,6 +1190,7 @@ function applyProductView(config, official, ctx = {}) {
       put(entry.hooks, 'allowPromptInjection', value.prompt); put(entry.hooks, 'allowConversationAccess', value.conversation);
     }
   }
+  if (!want.neverInject && config.agents?.defaults?.contextInjection === 'never') delete config.agents.defaults.contextInjection;
   const list = Array.isArray(config.agents?.list) ? config.agents.list : null;
   for (const [id, values] of Object.entries(want.agents)) {
     let agent = list?.find(a => a?.id === id);
@@ -1180,6 +1202,7 @@ function applyProductView(config, official, ctx = {}) {
       continue;
     }
     put(agent, 'workspace', values.workspace); put(agent, 'contextInjection', values.contextInjection);
+    for (const [key, floor] of Object.entries(MANUAL_FLOORS)) if (!values.cut.includes(key) && typeof agent[key] === 'number' && agent[key] < floor) delete agent[key];
     // 禁用工具清单：和启动校验一致，只守住必须禁用的内部项（skill_workshop），保留用户自己加减的禁用项。
     const mustDeny = Array.isArray(requiredAgentDeny[id]) && requiredAgentDeny[id].length
       ? requiredAgentDeny[id]

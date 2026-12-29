@@ -730,6 +730,7 @@ enum BundledSetup {
         task.arguments = [script.path]
         var environment = BundledRuntime.environment()
         environment["PINKIE_SKIP_APP_BUNDLES"] = "1"
+        if SettingsGuardNative.compiledRelease { environment["PINKIE_EXPECT_RELEASE"] = "1" }
         task.environment = environment
         task.standardOutput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
@@ -745,6 +746,11 @@ enum BundledSetup {
 enum SettingsGuardNative {
     static let publicKey = "MCowBQYDK2VwAyEAcejSsqLWnO2o0lFTrm+Lh22s8Qi5XSfTGX4GnQTgnOs="
     static let strikeLimit = 3
+#if PINKIE_RELEASE_BUILD
+    static let compiledRelease = true
+#else
+    static let compiledRelease = false
+#endif
 
     struct BundleIdentity {
         let channel: String
@@ -762,12 +768,20 @@ enum SettingsGuardNative {
     }
 
     static func isReleaseBuild() -> Bool {
-        guard let root = BundledRuntime.resourceRoot,
-              let data = try? Data(contentsOf: root.appendingPathComponent("build-info.json")),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return false
-        }
-        return obj["guard"] as? Bool == true
+        if compiledRelease { return true }
+        guard let root = BundledRuntime.resourceRoot else { return false }
+        let data = try? Data(contentsOf: root.appendingPathComponent("build-info.json"))
+        let info = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        if info?["guard"] as? Bool == true { return true }
+        // The signed manifest also covers build-info.json: an edited or deleted
+        // switch no longer matches it, and the App stays a release build.
+        guard FileManager.default.fileExists(atPath: root.appendingPathComponent("guard-manifest.sig").path),
+              let raw = try? Data(contentsOf: root.appendingPathComponent("guard-manifest.json")),
+              let manifest = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              let files = manifest["files"] as? [String: String],
+              let official = files["build-info.json"] else { return false }
+        let current = data.map { hexString(sha256Data($0)) } ?? ""
+        return current != official
     }
 
     static func isUpdateInProgress(stateRoot: URL) -> Bool {
@@ -921,6 +935,7 @@ enum SettingsGuardNative {
     }
 
     static func presentAlert(from payload: [String: Any]) -> Bool {
+        let blocked = payload["blocked"] as? Bool == true
         let counterTampered = payload["counterTampered"] as? Bool == true
         let limitReached = payload["limitReached"] as? Bool == true
         let restoreFailed = payload["restoreFailed"] as? Bool == true
@@ -932,8 +947,12 @@ enum SettingsGuardNative {
         let limit = (payload["limit"] as? Int) ?? strikeLimit
 
         let alert = NSAlert()
-        alert.alertStyle = (limitReached || counterTampered) ? .critical : .warning
-        if counterTampered {
+        alert.alertStyle = (blocked || limitReached || counterTampered) ? .critical : .warning
+        if blocked {
+            alert.messageText = "碧琪的安装包被改动过，不能继续使用"
+            alert.informativeText = "安装包里的人设或签名和官方版本不一样。\n\n请到官网 cle0726.cv 重新下载安装，你的记忆、设置和项目都还在。"
+            alert.addButton(withTitle: "退出应用")
+        } else if counterTampered {
             alert.messageText = "保护记录文件被删除或改动，应用即将退出"
             alert.informativeText = "正式版的设定保护记录不完整或被修改，按保护规则这次会先退出应用。\n\n下次可以正常打开，并会先检查恢复官方设定；24 小时内再改动仍会直接退出。你的记忆和设置都还在。"
             alert.addButton(withTitle: "退出应用")
@@ -962,6 +981,6 @@ enum SettingsGuardNative {
         }
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
-        return limitReached || counterTampered
+        return blocked || limitReached || counterTampered
     }
 }
