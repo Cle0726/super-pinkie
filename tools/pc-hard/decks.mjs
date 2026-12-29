@@ -93,11 +93,12 @@ async function motion(){
     {op:'animate',id:'title',effect:10,trigger:1,duration:.5},
     {op:'animate',id:'!!sun',effect:10,trigger:3,duration:.8},
     {op:'animate',id:'!!horizon',effect:22,trigger:2,duration:.8},
-    note('单击显示标题。太阳随后淡入，地平线同步出现。'),{op:'duplicate'},
+    note('单击显示标题。太阳随后淡入，地平线同步出现。'),{op:'duplicate',main_effects:false},
     {op:'set',id:'!!sun',x:700,y:221},{op:'set',id:'title',text:'太阳升起，阴影缩短'},
     {op:'set',id:'label',text:'光线实验     /     02'},{op:'transition',effect:3954,duration:1.8},
     note('从上一页切入，观察太阳的位置变化。')]);
   assert.deepEqual(r.pages[0].effects.map(e=>e.trigger),[1,3,2]);assert.equal(r.pages[1].transition,3954);
+  assert.deepEqual(r.pages[1].effects,[]);
 }
 try{
   for(const fn of [course,revise,motion]){

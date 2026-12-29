@@ -27,7 +27,7 @@ const types={picture:/\.(png|jpe?g|bmp)$/i,replace:/\.(png|jpe?g|bmp)$/i,media:/
 const rect='name x y w h';
 const style=rect+' rotation fill line text font size color bold align after';
 const fields={
-  slide:'background layout',delete:'',duplicate:'',order:'to',layout:'layout',master:'design',
+  slide:'background layout',delete:'',duplicate:'main_effects',order:'to',layout:'layout',master:'design',
   placeholder:'index '+style,text:style,shape:'type '+style,set:'id '+style,remove:'id',
   picture:'file '+rect+' rotation',replace:'file id',crop:'id left top right bottom',
   align:'ids mode',distribute:'ids mode',layer:'id mode',group:'ids name',ungroup:'id',merge:'ids mode',
@@ -46,6 +46,7 @@ function validateStep(s){
     if(allowed.has(key) && !(key==='layout' && (s.op==='slide'||s.id!==undefined)) && key!=='order')
       ensure(Number.isInteger(s[key]),'请提供对应的 Office 枚举或索引。');
   if(s.op==='order')ensure(Number.isInteger(s.to)&&s.to>0,'请提供目标页码。');
+  if(s.op==='duplicate')ensure(s.main_effects===undefined||typeof s.main_effects==='boolean','main_effects 请填布尔值。');
   if(s.op==='drag'){
     ensure(typeof s.frame==='string'&&/^[a-f0-9]{64}$/i.test(s.frame)&&Array.isArray(s.moves)&&
       s.moves.length>0&&s.moves.length<=64,'请用上一份预览的 frame 和 1–64 个 moves。');

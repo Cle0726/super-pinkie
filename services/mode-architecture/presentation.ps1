@@ -206,7 +206,16 @@ function Apply-Step($op) {
             }
         }
         'delete' {$slide.Delete();return $null}
-        'duplicate' {$slide=$slide.Duplicate().Item(1)}
+        'duplicate' {
+            $slide=$slide.Duplicate().Item(1)
+            if($null -ne $op.main_effects -and !$op.main_effects){
+                # A repeated entrance hides the destination during Morph.
+                # Keep interactive triggers and the original slide intact.
+                $seq=$slide.TimeLine.MainSequence
+                for($n=$seq.Count;$n -gt 0;$n--){Guard;$seq.Item($n).Delete()}
+                if($seq.Count -ne 0){throw 'animation_clear_failed'}
+            }
+        }
         'order' {$slide.MoveTo([int]$op.to)}
         'layout' {$slide.CustomLayout=$slide.Design.SlideMaster.CustomLayouts.Item([int]$op.layout)}
         'master' {$slide.Design=$doc.Designs.Item([int]$op.design)}

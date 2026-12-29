@@ -20,6 +20,7 @@ description: 在 Windows 用 computer 批量编辑演示文稿副本，或完成
 - align、distribute、merge 用 ids 和 mode，group 用 ids，ungroup、remove、layer(mode) 用 id。connector 用 from、to。table 用 rows 二维数组。chart 或 data 用 type（柱 51、线 4、饼 5）、categories 和 series 如 `[{"name":"人次","values":[10,12]}]`。smartart 用 layout、labels。palette 用 colors。颜色写 #RRGGBB。
 - 隐藏实例没有 SmartArt 库时，layout 1 可建横排列表，已有图示用 id 和 labels 按顺序改字，复杂混排会停止。
 - notes 用 text，link 用 HTTPS url。animate 用 id、effect（淡入 10）、trigger（单击 1、同时 2、之后 3）、order、duration。点击指定对象触发用 trigger 4 加 click 对象编号，省略 order，核对 interactive。transition 用 effect（平滑 3954）和 duration 秒。
+- 要让已有对象平滑移到下一页，先 `{"op":"duplicate","main_effects":false}`，再改对象位置并设置切换。避免第二页入场效果让对象先消失。
 - 核对 steps 和 pages。用 `preview_page:[1,2,3]` 按顺序看图，每次最多 8 页，默认看最后操作页。检查每页 previews，修正溢出、重叠、偏移、小字和低对比。另核 effects 与 transition。失败报 step，缺渲染要说明。
 
 ## 多段拖动

@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+隐藏 PowerPoint 导出动画发现实际缺陷，第二页重复入场让太阳在平滑切换时消失。新增 duplicate.main_effects=false，仅重做 motion。前后逐页 PNG 完全相同，但 motion-first.mp4 失败，motion-render.mp4 通过；motion-check.json 为逐帧测量。脚本 render-motion.ps1、verify-motion.py。未打开前台放映窗口。云端补验 52431225627 等回执。
+
 隐藏 PowerPoint 新增 ppt 的 drag 步骤。按图选择落点写入 handles/review.json，移动中心、斜角缩放、旋转、调层级各 10/10。见 handles/result.json 与 before、after 两份文稿、逐页图、stale.json，工具脚本 handles.mjs 分 prepare/edit/stale 三段。使用当前会话看图决策，未通过碧琪正式网关调用模型。按图操作走 COM，未使用物理鼠标。新增云测运行 52431225627。
 
 52430411189 的 feedback 与 right 均完成第一次动作并回读，控制台 cp1252 打印中文回执失败，取消未完成的组。第十轮改 UTF-8 并用 ASCII 转义输出日志，判据不变。见 drag/round-9-first.json。
