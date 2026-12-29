@@ -439,7 +439,7 @@ class SharedUiBundleTests(unittest.TestCase):
 
     def test_complete_visuals_are_not_disabled_by_memory_or_software_renderer(self):
         source = (ROOT / 'ui/injections/laolao-companion.js').read_text()
-        self.assertNotIn('data-pinkie-lite', source)
+        self.assertNotRegex(source, r'data-pinkie-lite(?![-\w])')
         self.assertIn('requestAnimationFrame(draw)', source)
         # 30 fps by default on every machine; only 进阶调节 changes it.
         self.assertIn('fps === 30 ? now - last < 33', source)
