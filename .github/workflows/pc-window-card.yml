@@ -16,6 +16,7 @@ on:
       - 'services/mode-architecture/PathDrag.cs'
       - 'tests/pc-window-card.test.mjs'
       - 'tests/parallel-gesture-receipts.test.mjs'
+      - 'tests/fixtures/duet-halo.mjs'
 permissions:
   contents: read
 jobs:
