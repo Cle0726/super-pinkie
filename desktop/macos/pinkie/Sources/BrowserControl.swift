@@ -1281,9 +1281,11 @@ final class BrowserControlController {
       function filePlan(el,p){
         if(location.origin!==p.origin||el.ownerDocument.location.origin!==p.origin)return {reason:'网页已变化，请核对网站。'};
         const input=el.matches('input[type=file]');
+        if(!input&&(sensitive({...p,operation:'click'})||el.matches('input[type=password],input[type=submit]')||
+          /^(?:发送|发布|付款|删除|分享|Send|Publish|Pay|Delete)$/i.test(name(el))))return {reason:'这一步需要本人核对，请接管。'};
         if(input){
           const accept=el.accept.toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
-          if(el.webkitdirectory!==!!p.directory)return {reason:'目录和单个文件的选择方式不匹配。'};
+          if(!!el.webkitdirectory!==!!p.directory)return {reason:'目录和单个文件的选择方式不匹配。'};
           if(!el.multiple&&!p.directory&&p.items.length>1)return {reason:'这里只能传一个文件。'};
           if(accept.length&&p.items.some(f=>!accept.some(a=>a.startsWith('.')?f.name.toLowerCase().endsWith(a):
             a==='*/*'||a===f.type||(a.endsWith('/*')&&f.type?.startsWith(a.slice(0,-1))))))return {reason:'文件格式不符合要求，请选择 '+clean(el.accept)};
@@ -1296,19 +1298,20 @@ final class BrowserControlController {
           if(!pos)return {reason:'上传入口被遮挡。'};
         }
         const mode=input?'input':p.drop||!el.matches('button,[role=button],label,a,input[type=button]')?'drop':'chooser';
-        state.picked=[];
+        state.endPick?.();state.picked=[];
         const event=mode==='drop'?'drop':'change';
         const capture=e=>{
-          if(event==='drop'&&!includes(el,e.target))return;
+          if(event==='drop'?!includes(el,e.target):input&&e.target!==el)return;
           const files=e.dataTransfer?.files||e.target?.files;
           if(files)state.picked=Array.from(files,f=>({name:f.name,size:f.size}));
         };
         el.ownerDocument.addEventListener(event,capture,true);
-        setTimeout(()=>el.ownerDocument.removeEventListener(event,capture,true),12000);
+        const end=()=>el.ownerDocument.removeEventListener(event,capture,true);
+        state.endPick=end;setTimeout(end,12000);
         return {mode,...pos};
       }
       function fileReceipt(el){
-        const selected=state.picked?.length?state.picked:Array.from(el?.files||[],f=>({name:f.name,size:f.size}));
+        state.endPick?.();const selected=state.picked?.length?state.picked:Array.from(el?.files||[],f=>({name:f.name,size:f.size}));
         const page=el?.ownerDocument||document;
         const result=Array.from(page.querySelectorAll('[role=status],[role=alert],progress,[aria-live],output'))
           .filter(e=>geometry(e)).slice(0,6).map(e=>clean(e.innerText||e.getAttribute('aria-valuetext')||e.value,120));
