@@ -29,10 +29,11 @@ def until(fn,timeout=12):
 
 
 def call(hwnd, filename, op, recipient="", dialog=0, wrong=False):
+    files=filename if isinstance(filename,list) else [filename]
     payload = dict(pid=win32process.GetWindowThreadProcessId(hwnd)[1]+int(wrong),
                    window_id=hwnd,window_title=win32gui.GetWindowText(hwnd),dialog_id=dialog,
-                   recipient=recipient,operation=op,entry="资料.pdf",clipboard=False,files=[str(filename)],
-                   hashes=[hashlib.sha256(filename.read_bytes() if filename.exists() else b"").hexdigest()])
+                   recipient=recipient,operation=op,entry="资料.pdf",clipboard=False,files=[str(f) for f in files],
+                   hashes=[hashlib.sha256(f.read_bytes() if f.exists() else b"").hexdigest() for f in files])
     child = subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-STA","-ExecutionPolicy","Bypass",
                             "-File",str(HANDLER)],input=json.dumps(payload).encode(),capture_output=True,
                            timeout=42,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -56,6 +57,9 @@ def edge(site, root, received):
             dialog = until(lambda: next((h for h in windows() if win32gui.GetClassName(h)=="#32770"
                            and win32gui.GetWindow(h,4)==hwnd),None))
             before = len(received)
+            owner_pid=win32process.GetWindowThreadProcessId(hwnd)[1]
+            dialog_pid=win32process.GetWindowThreadProcessId(dialog)[1]
+            print("Edge dialog delegated",owner_pid!=dialog_pid,"direct owner",win32gui.GetWindow(dialog,4)==hwnd)
             denied=call(hwnd,root,"open",dialog=dialog,wrong=True)
             assert not denied["ok"] and win32gui.IsWindowVisible(dialog) and len(received)==before
             print("PASS Edge wrong PID rejected")
@@ -64,6 +68,21 @@ def edge(site, root, received):
             until(lambda:len(received)>before)
             assert received[before:]==[[root.name,root.stat().st_size,hashlib.sha256(root.read_bytes()).hexdigest()]]
             print("PASS Edge real dialog and server SHA-256")
+            second=root.with_name("空 文件.txt")
+            second.write_bytes(b"")
+            page.locator("#multi").click(timeout=6000)
+            dialog=until(lambda:next((h for h in windows() if win32gui.GetClassName(h)=="#32770"
+                                and win32gui.GetWindow(h,4)==hwnd),None))
+            before=len(received)
+            files=[root,second]
+            denied=call(hwnd,files,"open",dialog=hwnd)
+            assert not denied["ok"] and win32gui.IsWindowVisible(dialog) and len(received)==before
+            print("PASS Edge wrong handle rejected")
+            result=call(hwnd,files,"open",dialog=dialog)
+            assert result["ok"],result
+            until(lambda:len(received)>=before+2)
+            assert sorted(received[before:])==sorted([[f.name,f.stat().st_size,hashlib.sha256(f.read_bytes()).hexdigest()] for f in files])
+            print("PASS Edge multiple SHA-256")
         finally:
             browser.close()
 
@@ -98,7 +117,7 @@ def chat(app,mode,root,file):
             again=call(hwnd,file,"send",target)
             assert not again["ok"] and counter.read_text()=="1", "must not resend"
         else:
-            expected={"wrong":"全名","duplicate":"唯一","switch":"全名","login":"登录","large":"过大"}
+            expected={"wrong":"全名","duplicate":"唯一","switch":"全名","login":"登录","large":"过大","draft":"草稿"}
             assert expected[mode] in result["reason"],result
             assert not counter.exists()
         print("PASS",app,mode)
@@ -131,7 +150,7 @@ def desktop(site,root,received):
     for app in ["DingTalk","Lark","WeCom","Telegram"]:
         check(app+" success",lambda:chat(app,"success",root,file))
     for app in ["WeChat","QQ"]:
-        for mode in ["success","wrong","failure","duplicate","switch","login","large"]:
+        for mode in ["success","wrong","failure","duplicate","switch","login","large","draft"]:
             check(app+" "+mode,lambda:chat(app,mode,root,file))
     assert not failures, failures
 

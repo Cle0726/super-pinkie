@@ -27,6 +27,16 @@ class Download(unittest.TestCase):
         result = download(SimpleNamespace(_pointer=click), tab, {"selector": "#receipt"}, time.monotonic()+2)
         self.assertEqual(result, dict(state="complete", name="receipt.txt", size=7))
 
+    def test_deferred_completion_rechecks_real_operation(self):
+        from app.inapp_browser_download import download
+        job = dict(state="downloading", name="setup.exe", size=6, executable=True)
+        job["poll"] = lambda: job.update(state="complete")
+        host = SimpleNamespace(_on_ui=lambda callback: callback())
+        result = download(host, SimpleNamespace(download=job), {}, time.monotonic())
+        self.assertEqual(result["state"], "complete")
+        self.assertIn("未运行", result["notice"])
+        self.assertNotIn("poll", result)
+
     def test_unsafe_names(self):
         self.assertEqual(safe_name("../../photo.png"),"photo.png")
         self.assertIn(Path(safe_name("invoice.exe")).suffix,RISK)

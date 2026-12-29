@@ -76,9 +76,9 @@ try{
       assert.deepEqual((await received()).slice(before).sort(),grouped.map(f=>samples.get(f)).sort());
     });
     const saved=new Set();
-    for(const id of ['direct','bybutton','blob','data','newpage'])await verify(engine,'download-'+id,async()=>{
+    for(const id of ['direct','bybutton','blob','newpage','inline','data'])await verify(engine,'download-'+id,async()=>{
       let result=await act({action:'download',selector:'#'+id,tabId});
-      for(let n=0;n<20&&['waiting','downloading'].includes(result.state);n++)result=await act({action:'download',tabId});
+      for(let n=0;n<150&&['waiting','downloading'].includes(result.state);n++)result=await act({action:'download',tabId});
       assert.equal(result.state,'complete',result.reason||result.state);
       assert.equal(result.size,6);
       assert.ok(!saved.has(result.name),'duplicate must not overwrite');
@@ -118,6 +118,22 @@ try{
         assert.ok((await send({action:'wait',text:'已发送'})).ok);
         await send({action:'reload'});
         assert.equal((await check()).filesVerified,false);
+      }finally{await send({action:'close'});}
+    });
+    await verify(engine,'stale-status-and-extra-attachment',async()=>{
+      const open=await act({action:'open',url:site+'/',engine,focus:false});
+      const send=p=>act({...p,tabId:open.tabId});
+      try{
+        const recipient='student@example.org';
+        const check=()=>send({action:'upload_status',recipient});
+        assert.ok((await send({action:'click',selector:'#resume'})).ok);
+        assert.ok((await send({action:'upload',selector:'#stale',files:[zero]})).ok);
+        const stale=await check();
+        assert.equal(stale.stage,'unknown',stale.reason);
+        assert.equal(stale.uploadComplete,null);
+        assert.ok((await send({action:'click',selector:'#extra'})).ok);
+        assert.equal((await check()).filesVerified,false);
+        assert.ok(!(await send({action:'submit_files',recipient,selector:'#send'})).ok);
       }finally{await send({action:'close'});}
     });
     await verify(engine,'cancel-progress',async()=>{

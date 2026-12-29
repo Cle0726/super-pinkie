@@ -6,7 +6,8 @@ import {createHash} from 'node:crypto';
 import {setTimeout as wait} from 'node:timers/promises';
 
 const secret = /(?:^|[\\/])(?:\.env(?:\..*)?|\.ssh|\.aws|\.gnupg|\.kube|\.azure|\.config[\\/]gcloud|\.openclaw|id_(?:rsa|dsa|ecdsa|ed25519).*|credentials?(?:\..*)?|secrets?(?:\..*)?|.*\.(?:pem|p12|pfx|key|kdbx?|ppk|keychain(?:-db)?)|login data|cookies|local state|user data|google[\\/]chrome|microsoft edge|chromium|firefox[\\/]profiles|safari|wechat files|xwechat_files|wechat|weixin|tencent files|tencent[\\/](?:qq|wechat|weixin)|qq|qqnt|com\.tencent\.[^\\/]+)(?:[\\/]|$)/i;
-export function sensitive(file) {return secret.test(file);}
+const privateStore=/(?:^|[\\/])(?:\.npmrc|\.netrc|\.pypirc|\.docker[\\/]config\.json|\.password-store|1password|bitwarden|keepass(?:xc)?|passwords?(?:\..*)?|密码库(?:\..*)?|(?:api[_-]?key|private[_-]?key|access[_-]?token)(?:\..*)?|.*\.(?:jks|keystore|gpg|ovpn)|\.mozilla[\\/]firefox|(?:\.config[\\/])?(?:google-chrome|brave-browser|microsoft-edge)|mozilla[\\/]firefox|bravesoftware|browser[\\/](?:chromium|webview2)|webview2[\\/]ebwebview|qq files|nt_qq|wechatapp|wechatwork|wxwork)(?:[\\/]|$)/i;
+export function sensitive(file) {return secret.test(file)||privateStore.test(file);}
 function trustedAttachment(record,file,item){
   if(!record.attachments?.has(file)&&!record.transferTask?.attachments.has(file))return false;
   const suffix=item.real.split(/[\\/]\.openclaw[\\/]media[\\/]inbound[\\/]/i);
@@ -71,8 +72,8 @@ export function cancelled(text){
   if(['取消','算了','作罢','撤销','停下'].some(s=>compact.includes(s)))return true;
   if(/\b(cancel|stop|never mind|nevermind|abort|forget it)\b/.test(clean))return true;
   const negatives=['别','不许','禁止','不要','不能','不准','不可以','不想','不必','无需','不用','不再','切勿','勿','暂缓','停止','不传','不发','不上传'];
-  if(negatives.some(s=>compact.includes(s))&&['传','发','交','附','分享'].some(s=>compact.includes(s)))return true;
-  return /\b(no|not|never|don't|dont|cannot|can't|avoid|without)\b/.test(clean)&&/\b(upload|send|attach|share|submit|post|transfer)\b/.test(clean);
+  if(negatives.some(s=>compact.includes(s))&&['传','发','交','附','分享','剪贴板','剪切板','粘贴'].some(s=>compact.includes(s)))return true;
+  return /\b(no|not|never|don't|dont|cannot|can't|avoid|without)\b/.test(clean)&&/\b(upload|send|attach|share|submit|post|transfer|clipboard|paste)\b/.test(clean);
 }
 export function revokeTransfer(tasks,rec){
   const task=tasks.get(rec.sessionKey);
@@ -395,12 +396,14 @@ async function folderGrant(ctx,p,origin,signal){
   try{result=folderItems(root);}catch(e){if(e.code)stop('目录读取失败，请先下载到本机。');throw e;}
   const {files,real}=result;
   for(const item of files)item.hash=await fingerprint(item,signal);
-  if(!transfers.trust.full)await transfers.confirm(ctx,'传到 '+origin+' · '+path.basename(real)+' · '+files.length+' 个文件，共 '+
+  const changed=files.some(f=>record.transferTask?.bindings.has(f.real)&&record.transferTask.bindings.get(f.real)!==origin+'|'+f.hash);
+  if(changed||!transfers.trust.full)await transfers.confirm(ctx,'传到 '+origin+' · '+path.basename(real)+' · '+files.length+' 个文件，共 '+
     files.reduce((n,i)=>n+i.size,0)+' 字节 · '+files.map(i=>i.name).join('、'),signal);
   let again;
   try{again=folderItems(root);}catch{stop('确认后目录发生变化。');}
   if(record.transferTask?.revoked||record.transferTask?.expires<=Date.now()||transfers.source(ctx)!==record||again.real!==real||again.files.length!==files.length||
       files.some((f,i)=>again.files[i].real!==f.real||again.files[i].stamp!==f.stamp))stop('确认后目录发生变化。');
+  for(const f of files)record.transferTask?.bindings.set(f.real,origin+'|'+f.hash);
   return {files,real};
 }
 function matchesRows(expected,actual,unordered=false){

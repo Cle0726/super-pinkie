@@ -48,7 +48,8 @@ def wire(tab, core):
             op = args.DownloadOperation
             args.ResultFilePath = str(stage)
             args.Handled = True
-            current.update(state="downloading", name=name, op=op, size=0)
+            current.update(state="downloading", name=name, op=op, size=0,
+                           executable=Path(name).suffix.lower() in RISK)
 
             def changed(*_):
                 if current.get("op") is None:
@@ -67,7 +68,12 @@ def wire(tab, core):
                         current["state"] = "failed"
                     finally:
                         current.pop("op", None)
-                        stage.unlink(missing_ok=True)
+                        current.pop("poll", None)
+                        try:
+                            stage.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+            current["poll"] = changed
             op.StateChanged += changed
             op.BytesReceivedChanged += changed
         except Exception:
@@ -104,9 +110,14 @@ def download(host, tab, body, deadline):
     until = min(deadline-.2, time.monotonic()+(3 if start else .25))
     while current["state"] in ("waiting", "downloading") and time.monotonic() < until:
         time.sleep(.08)
+    if current.get("poll"):
+        # Read the operation on its owning thread too. A hidden surface may
+        # defer events, and size alone cannot certify a completed download.
+        host._on_ui(lambda: current.get("poll", lambda: None)())
     if current["state"] == "waiting" and time.monotonic() >= current["until"]:
         current["state"] = "failed"
     result = {k: current[k] for k in ("name", "state", "size", "executable") if k in current}
     if current.get("executable"):
-        result["notice"] = "可执行文件仅保存到下载目录，未运行。"
+        result["notice"] = ("可执行文件仅保存到下载目录，未运行。" if current["state"] == "complete"
+                            else "可执行文件未运行。下载未完成，请检查浏览器安全提示。")
     return result

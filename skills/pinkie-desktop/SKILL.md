@@ -1,10 +1,10 @@
 ---
 disable-model-invocation: true
 name: pinkie-desktop
-description: 在 Windows 用 computer 批量编辑演示文稿副本，或完成需要停顿、修饰键、跨窗口的拖动。
+description: 上传或下载网页附件，在 Windows 收发聊天文件、填打开和另存为窗口、制作副本、编辑演示文稿或跨窗口拖动。
 ---
 
-先查 computer 的 control_profile。仅在列出对应动作时使用。优先软件接口，网页用 app_browser。操作可能已生效时只读核对，禁止重放。
+收发文件直接用下列工具。其他电脑操作先查 computer 的 control_profile。优先软件接口，网页用 app_browser。操作可能已生效时只读核对，禁止重放。
 
 ## 传文件
 
@@ -15,7 +15,7 @@ description: 在 Windows 用 computer 批量编辑演示文稿副本，或完成
 剪贴板里或刚截的图片先用 computer_flow clipboard_image。用户拖进来的附件直接给文件名。
 邮箱、作业表单和发布页先用 upload_status 看各框文件名、顺序、进度和收件人。看到完成证据后用 submit_files 带准确按钮，邮件还要给 recipient。已提交只读核实。网盘整目录加 directory:true，必须由用户点名绝对路径。遇到覆盖提示请用户决定。
 上传中用 upload_status 加 ms 等待。用户取消用 cancel_upload。断网、登录或验证码请用户接管，在原 tabId 重新查进度。不能确认服务器残留就说未知。
-网站下载用 app_browser download 加 ref、name 或 selector。查状态只传 tabId。取消加 cancelDownload:true。可执行文件只保存。
+网站下载用 app_browser download 加 ref、name 或 selector。查状态只传 tabId。取消加 cancelDownload:true。可执行文件只保存。要转交刚下载的文件，先核对下载完成、文件名和大小。用户指定后再上传。
 
 微信、QQ、钉钉接收附件用 save_attachment，给窗口、recipient、filename 和 folder。看不到另存为按钮请用户在对应附件旁打开保存框。禁止读聊天数据库。
 Windows 另存为用 computer_flow save_as。给窗口身份、dialog_id、filename 和可选 folder。同名保留两份。

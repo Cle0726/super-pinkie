@@ -58,6 +58,12 @@ test('sensitive files must be individually named and rechecked after confirmatio
   await assert.rejects(transfers.authorize({},[file],'site'),/改变/);
   for (const name of ['.ssh/id_ed25519','User Data/Default/foo','xwechat_files/u/f','Tencent Files/1/test','a.kdbx'])assert.ok(sensitive(name));
 });
+test('密码导出、浏览器资料、云服务凭据和企业通信目录按敏感文件处理',()=>{
+  for(const f of ['Passwords.csv','密码库.xlsx','.npmrc','account/api-key.json','Bitwarden/vault.json',
+    'BraveSoftware/Brave-Browser/Profile 1/History','browser/webview2/EBWebView/Default/History',
+    '.mozilla/firefox/profile/logins.json','WXWork/123/inbox/file.txt'])assert.ok(sensitive(f),f);
+});
+
 test('ordinary, empty and partial files, hard links and shortcuts',t=>{
   const {tmp,file}=fixture(t);
   fs.writeFileSync(file,'');assert.equal(inspect(file).size,0);

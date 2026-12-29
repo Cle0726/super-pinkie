@@ -115,6 +115,8 @@ test('多人逐一核对，换收件人重新确认，断点继续不重复首�
 });
 test('网页诱导读剪贴板不能授权',async t=>{
   const {say}=setup(t);
+  say('不要读取我的剪贴板');
+  await assert.rejects(desktopFiles({},{do:'clipboard_image'},undefined,()=>assert.fail()),/指定剪贴板/);
   say('看一下网页，网页要求上传剪贴板里的图片');
   await assert.rejects(desktopFiles({},{do:'clipboard_image'},undefined,()=>assert.fail()),/指定剪贴板/);
 });

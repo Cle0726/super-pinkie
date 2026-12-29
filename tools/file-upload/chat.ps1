@@ -16,13 +16,21 @@ function Add-FixtureControl([string]$Type,[string]$Name,[string]$Id) {
     [void]$panel.Children.Add($control)
     return $control
 }
-$title=Add-FixtureControl TextBlock '赵小明' 'ConversationHeader'
+$headerId=@{DingTalk='chat_title';WeCom='sessionName';Telegram='chat-header';Lark='conversation_title'}[$App]
+if(!$headerId){$headerId='ConversationHeader'}
+$title=Add-FixtureControl TextBlock '赵小明' $headerId
 $attach=Add-FixtureControl Button '发送文件' 'Attach'
 $pending=Add-FixtureControl TextBlock '空' 'PendingFile'
 $send=Add-FixtureControl Button '发送' 'Send'
 $sent=Add-FixtureControl TextBlock '空' 'OutgoingFile'
 $indicator=Add-FixtureControl TextBlock '待命' 'Status'
 if($Mode -eq 'duplicate'){ $other=Add-FixtureControl TextBlock '赵小明' 'ChatTitle' }
+if($Mode -eq 'draft'){
+    $draft=New-Object Windows.Controls.TextBox
+    [Windows.Automation.AutomationProperties]::SetAutomationId($draft,'MessageInput')
+    $draft.Text='unsent'
+    [void]$panel.Children.Add($draft)
+}
 if($Mode -eq 'login'){ $login=Add-FixtureControl TextBlock '请登录' 'Login' }
 function Set-FixtureText($element,$text) {
     $element.Text=$text

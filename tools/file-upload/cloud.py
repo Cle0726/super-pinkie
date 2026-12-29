@@ -30,11 +30,12 @@ payload = """
 <input type=file id=gallery multiple>
 <input type=email aria-label="收件人" value="student@example.org">
 <button id=send onclick="this.textContent='已发送'">发送</button>
-<input type=file id=slow><progress hidden max="100" value="35"></progress>
+<input type=file id=stale><input type=file id=slow><progress hidden max="100" value="35"></progress>
 <button onclick="document.querySelector('progress').hidden=true;document.querySelector('output').innerText='已取消'">取消上传</button>
 <button id=expired onclick="document.querySelector('output').innerText='登录已过期'">模拟过期</button>
 <button id=conflict onclick="document.querySelector('output').innerText='文件已存在'">模拟冲突</button>
 <button id=offline onclick="document.querySelector('output').innerText='网络错误'">模拟断网</button>
+<button id=extra onclick="const n=document.createElement('span');n.dataset.filename='previous.txt';n.textContent='previous.txt';document.body.append(n)">原附件</button>
 <button id=resume onclick="document.querySelector('output').innerText='已上传'">恢复</button>
 <iframe src="/frame"></iframe>
 <output role=status></output>
@@ -42,6 +43,7 @@ payload = """
 <a id=newpage href="/get" target="_blank">新标签下载</a>
 <button id=bybutton onclick="document.querySelector('#direct').click()">下载附件</button>
 <a id=blob download="blob.txt">blob</a>
+<a id=inline download="receipt.txt" href="data:text/plain;base64,c2FtcGxl">inline receipt</a>
 <a id=data download="sample.exe" href="data:text/plain;base64,c2FtcGxl">data</a>
 <script>document.querySelector('#blob').href=URL.createObjectURL(new Blob(['sample']));</script>
 """
@@ -49,6 +51,7 @@ script = """
 <script>
 async function receive(e){
  e.preventDefault();
+ if(e.target.id==='stale')return;
  const status=document.querySelector('output');
  status.innerText='正在上传';
  if(e.target.id==='slow'){document.querySelector('progress').hidden=false;return;}

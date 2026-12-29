@@ -222,15 +222,22 @@
     el.dispatchEvent(new InputEvent('input',{bubbles:true,composed:true,inputType:'insertText',data:d.value}));
     return {draftWritten:true};
   }
+  const statusSelector='[role=status],[role=alert],[aria-live],output,[role=dialog],.error';
+  const completedText=/已上传|上传(成功|完成)|附件已添加|\buploaded\b|upload complete/i;
   function auditFiles(p) {
-    const groups=[],status=[],progress=[],recipients=[],extra=[];
+    const groups=[],status=[],progress=[],recipients=[],extra=[],chips=[],fresh=[];
     const visible=el=>!!geometry(el);
     const picked=state.attachments||new Map();
     const meta=list=>Array.from(list||[],f=>({name:f.name,size:f.size}));
     const controls=walk(document,el=>{
       if(el.matches('input[type=file]')&&el.files.length&&!picked.has(el))extra.push(true);
       if(!visible(el))return;
-      if(el.matches('[role=status],[role=alert],[aria-live],output,[role=dialog],.error'))status.push(clean(el.innerText,300));
+      if(el.matches(statusSelector)){
+        const value=clean(el.innerText,300),old=state.priorStatus?.get(el);
+        status.push(value);
+        if(!old||old.value!==value||old.node!==el.firstChild)fresh.push(value);
+      }
+      if(el.matches('[data-filename],[data-file-name]'))chips.push(el.dataset.filename||el.dataset.fileName);
       if(el.matches('progress,[role=progressbar]'))progress.push(Math.round(100*(el.value??el.getAttribute('aria-valuenow'))/(el.max||el.getAttribute('aria-valuemax')||100)));
       if(el.matches('[contenteditable],input,textarea,[data-email],[role=option]')&&
         /收件人|抄送|密送|recipient|\b(to|cc|bcc)\b|e-?mail/i.test([name(el),el.name,el.type,el.getAttribute('aria-label')].join(' ').trim()))
@@ -245,7 +252,8 @@
     const conflict=/同名|已存在|覆盖|替换文件|already exists|overwrite/i.test(text);
     const failed=!navigator.onLine||/失败|格式不符|文件过大|已取消|网络错误|failed|too large|cancelled/i.test(text);
     const busy=progress.some(n=>n<100)||/正在上传|上传中|uploading/i.test(text);
-    const done=/已上传|上传(成功|完成)|附件已添加|uploaded|upload complete/i.test(text);
+    const done=fresh.some(s=>completedText.test(s)&&!/未上传|尚未|未完成|not (?:yet )?uploaded|incomplete/i.test(s));
+    if(chips.length&&JSON.stringify(chips)!==JSON.stringify(groups.flatMap(g=>g.files.map(f=>f.name))))extra.push(true);
     const stage=blocked?'handoff':conflict?'conflict':failed?'failed':busy?'uploading':done?'complete':'unknown';
     const addresses=recipients.filter(Boolean).flatMap(s=>s.split(/[;；,，\n]+/)).map(s=>s.trim()).filter(Boolean);
     return {stage,progress,documentToken:page,origin:location.origin,groups,extra:!!extra.length||controls.truncated,
@@ -259,10 +267,10 @@
         return {reason:'网页、收件人或附件已变化，请重新核对，未提交。'};
     }
     if(state.attachments?.size&&['click','press'].includes(p.operation||p.action)){
-      const target=resolve(p).el,final=target&&/^(发送|发送邮件|提交|交作业|提交作业|发布|Send|Submit|Publish|Post)$/i.test(name(target));
+      const el=resolve(p).el,target=el?.closest('button,a,[role=button],input,[onclick]')||el,final=target&&/^(发送|发送邮件|提交|交作业|提交作业|发布|Send|Submit|Publish|Post)$/i.test(name(target));
       if(p.fileSubmit&&!final||!p.fileSubmit&&(final||p.key==='Enter'||target?.type==='submit'&&target.form))return {reason:'请先核对收件人、附件和上传结果，用 submit_files 提交。'};
     }
-    if (p.deskGuard && sensitive(p) && !p.fileSubmit) return {reason:'这一步需要本人确认，请在「网页」点接管并手动完成，交还后重新观察。',code:'handoff'};
+    if (state.attachments?.size&&p.submit || p.deskGuard && sensitive(p) && !p.fileSubmit) return {reason:'这一步需要本人确认，请在「网页」点接管并手动完成，交还后重新观察。',code:'handoff'};
     if(p.action==='type' && p.draftWrite)return applyDraft(p);
     if(p.action==='pointer-plan')return pointerPlan(p);
     if(p.action==='drag-check')return dragCheck(p);
@@ -319,7 +327,7 @@
     if(p.name&&!p.ref&&!p.selector){
       const found=[];
       walk(document,el=>{if(el.matches('input[type=file],button,label,[role=button],[ondrop]')&&name(el)===p.name)found.push(el);});
-      if(found.length===1)return found[0];
+      if(found.length===1&&!found[0].matches(':disabled,[aria-disabled=true]'))return found[0];
       if(found.length>1)throw Error('同名控件不唯一。');
     }
     const {el}=resolve(p);
@@ -347,6 +355,9 @@
     }
     const mode=input?'input':p.drop||!el.matches('button,[role=button],label,a,input[type=button]')?'drop':'chooser';
     state.endPick?.();state.picked=[];
+    state.priorStatus=new Map();
+    for(const doc of new Set([document,el.ownerDocument]))
+      for(const node of doc.querySelectorAll(statusSelector))if(geometry(node))state.priorStatus.set(node,{node:node.firstChild,value:clean(node.innerText,300)});
     const event=mode==='drop'?'drop':'change';
     const capture=e=>{
       if(event==='drop'?!includes(el,e.target):input&&e.target!==el)return;
@@ -365,7 +376,8 @@
     state.endPick?.();const selected=state.picked?.length?state.picked:Array.from(el?.files||[],f=>({name:f.name,size:f.size}));
     const page=el?.ownerDocument||document;
     const result=Array.from(page.querySelectorAll('[role=status],[role=alert],progress,[aria-live],output'))
-      .filter(e=>geometry(e)).slice(0,6).map(e=>clean(e.innerText||e.getAttribute('aria-valuetext')||e.value,120));
+      .filter(e=>geometry(e)).slice(0,6).map(e=>clean(e.innerText||e.getAttribute('aria-valuetext')||e.value,120))
+      .flatMap(s=>s.match(/上传成功|上传完成|上传失败|正在上传|上传中|已上传|已取消|已存在|请登录|文件过大|附件已添加|upload complete|upload failed|uploading|uploaded|cancelled|\d{1,3}%/ig)||[]);
     return {selected,count:selected.length,visibleResult:result,uploadComplete:null,documentToken:globalThis.__pinkieBrowserControl.documentToken};
   }
   globalThis.__pinkieBrowserControl={fileTarget,filePlan,fileReceipt,version:3,documentToken:page,run(p){try{return action(p||{});}catch{return {reason:'网页控件已变化或参数无效，请重新获取快照。'};}}};

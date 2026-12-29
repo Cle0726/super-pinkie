@@ -41,10 +41,36 @@ public sealed class FileDialogTask {
         Require(title.ToString()==window_title,"目标窗口标题已变化。");
         return A.FromHandle(owner);
     }
+    [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr OpenProcess(int rights,bool inherit,int processId);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern bool QueryFullProcessImageName(IntPtr process,int flags,StringBuilder buffer,ref int length);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    static string ImagePath(int processId){
+        var handle=OpenProcess(0x1000,false,processId);
+        if(handle==IntPtr.Zero)return null;
+        try {
+            int length=32768;
+            var value=new StringBuilder(length);
+            return QueryFullProcessImageName(handle,0,value,ref length)?value.ToString():null;
+        } finally { CloseHandle(handle); }
+    }
+    bool OwnsPicker(IntPtr h){
+        int child;
+        GetWindowThreadProcessId(h,out child);
+        if(child==pid)return true;
+        // Chromium can delegate its common dialog to a separate browser process.
+        // Require the exact owner HWND, session and executable, never title or process name alone.
+        if(child<=0||GetWindow(h,4)!=owner)return false;
+        try{
+            var file=ImagePath(pid);
+            return !String.IsNullOrEmpty(file) &&
+                String.Equals(file,ImagePath(child),StringComparison.OrdinalIgnoreCase) &&
+                Process.GetProcessById(child).SessionId==Process.GetProcessById(pid).SessionId;
+        }catch{return false;}
+    }
     List<IntPtr> Dialogs() {
         var list=new List<IntPtr>();
         EnumWindows(delegate(IntPtr h,IntPtr unused){
-            if(!Mine(h))return true;
+            if(!IsWindowVisible(h))return true;
             var name=new StringBuilder(256);
             GetClassName(h,name,256);
             if(name.ToString()!="#32770")return true;
@@ -52,7 +78,7 @@ public sealed class FileDialogTask {
             for(int depth=0;depth<8;depth++){
                 parent=GetWindow(parent,4);
                 if(parent==IntPtr.Zero)break;
-                if(parent==owner){list.Add(h);break;}
+                if(parent==owner){if(OwnsPicker(h)||depth>0)list.Add(h);break;}
             }
             return true;
         },IntPtr.Zero);
@@ -91,7 +117,7 @@ public sealed class FileDialogTask {
     void CheckDialog(IntPtr dialog,string step) {
         Root();
         var dialogs=Dialogs();
-        Require(dialogs.Contains(dialog),step+"时选择窗口不属于目标软件或已变化。");
+        Require(dialogs.Contains(dialog)&&OwnsPicker(dialog),step+"时选择窗口不属于目标软件或已变化。");
         Require(dialogs.Count==1,step+"时发现多个对话框，请先处理提示或报错。");
     }
     void Choose(bool save) {
@@ -128,12 +154,28 @@ public sealed class FileDialogTask {
     A[] Chat(){
         var all=Children(Root()).Where(Visible).ToArray();
         Require(!all.Any(e=>new[]{"登录","请登录","扫码登录","Log in","Sign in"}.Contains(Name(e))),"请先登录。");
-        var headers=all.Where(e=>new[]{"ConversationHeader","ChatTitle","chatTitle","conversationTitle","ChatHeader","ConversationTitle"}.Contains(e.Current.AutomationId));
+        var headers=all.Where(e=>System.Text.RegularExpressions.Regex.IsMatch(e.Current.AutomationId,
+            @"^(?:current[_-]?)?(?:conversation|chat|session)[_-]?(?:header|title|name)$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase) ||
+            (Is(e,ControlType.Header)||Is(e,ControlType.TitleBar)) && Name(e)==recipient);
         var header=Unique(headers,"没有唯一的会话标题，请先打开指定会话。");
         Require(Name(header)==recipient,"当前会话全名与收件人不符。");
         Require(all.Count(e=>Is(e,ControlType.ListItem)&&Name(e)==recipient)<=1,"会话列表存在同名对象，请先核对。");
         Require(!all.Any(e=>System.Text.RegularExpressions.Regex.IsMatch(Name(e),@"^(发送失败|文件过大|文件太大|超过大小限制|未发送|Send failed|File too large|Retry|重试)")),"发送失败或文件过大，请核对，未重发。");
         return all;
+    }
+    static void CheckDraft(A[] all){
+        foreach(var e in all.Where(e=>Is(e,ControlType.Edit)||Is(e,ControlType.Document))){
+            if(!System.Text.RegularExpressions.Regex.IsMatch(e.Current.AutomationId+" "+Name(e),
+                @"message.?input|chat.?input|compose|draft|输入消息|消息输入|编辑消息|发送消息|type a message",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase))continue;
+            object pattern;
+            string value;
+            if(e.TryGetCurrentPattern(ValuePattern.Pattern,out pattern))value=((ValuePattern)pattern).Current.Value;
+            else if(e.TryGetCurrentPattern(TextPattern.Pattern,out pattern))value=((TextPattern)pattern).DocumentRange.GetText(80);
+            else throw new InvalidOperationException("不能确认聊天草稿是否为空，请先核对。");
+            Require(String.IsNullOrWhiteSpace(value),"聊天框已有草稿，未发送，请先保存或清空草稿。");
+        }
     }
     static bool InArea(A e,string pattern){
         for(int i=0;i<7 && e!=null;i++,e=TreeWalker.ControlViewWalker.GetParent(e))
@@ -168,11 +210,13 @@ public sealed class FileDialogTask {
         uint seq=GetClipboardSequenceNumber();
         try {
             Require(GetForegroundWindow()==owner&&editor.Current.HasKeyboardFocus,"前台已改变。");
+            CheckDraft(Chat());
             IntPtr result;
             Require(SendMessageTimeout(h,0x302,IntPtr.Zero,IntPtr.Zero,2,1500,out result)!=IntPtr.Zero,"未核实粘贴。");
         } finally {
             if(seq==GetClipboardSequenceNumber()){
-                if(saved==null)Clipboard.Clear();else Clipboard.SetDataObject(snapshot,true,5,100);
+                if(saved==null||snapshot.GetFormats(false).Length==0)Clipboard.Clear();
+                else Clipboard.SetDataObject(snapshot,true,5,100);
             }
         }
     }
@@ -191,6 +235,18 @@ public sealed class FileDialogTask {
         Choose(true);
     }
     public string Run(){
+        var held=new List<FileStream>();
+        try {
+            if(operation=="send"||operation=="open")
+                foreach(var file in files)held.Add(new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read));
+            return Execute();
+        } catch(IOException) {
+            throw new InvalidOperationException("文件已被占用或不可用，请先关闭占用程序并确认文件已下载到本机。");
+        } finally {
+            foreach(var stream in held)stream.Dispose();
+        }
+    }
+    string Execute(){
         if(operation=="clipboard"){
             Require(Clipboard.ContainsImage(),"剪贴板中没有可用图片。");
             using(var bitmap=Clipboard.GetImage())
@@ -209,6 +265,7 @@ public sealed class FileDialogTask {
         var before=Attachments(all,false);
         Require(!before.Intersect(names).Any(),"会话已有同名文件，请先核对，未重发。");
         Require(!Attachments(all,true).Any(),"已有待发附件，请先处理。");
+        CheckDraft(all);
         if(operation=="probe")return "verified";
         ValidateFiles();
         var buttons=all.Where(e=>Is(e,ControlType.Button)&&new[]{"发送文件","文件","添加附件","附件","Send file","Attach file","Attach files","上传文件"}.Contains(Name(e))).ToArray();
@@ -225,6 +282,7 @@ public sealed class FileDialogTask {
         Require(Wait(()=>Attachments(Chat(),true).SequenceEqual(names),5000),"待发文件不符或无法核实，未点击发送。");
         ValidateFiles();
         all=Chat();
+        CheckDraft(all);
         Require(Attachments(all,true).SequenceEqual(names),"待发附件已改变。");
         var send=Unique(all.Where(e=>Is(e,ControlType.Button)&&new[]{"发送","Send","发送(S)"}.Contains(Name(e))),"没有唯一的发送按钮。");
         Invoke(send);

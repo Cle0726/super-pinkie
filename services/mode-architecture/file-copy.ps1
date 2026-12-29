@@ -82,7 +82,12 @@ function Export-Document {
 }
 try {
     for($i=0;$i -lt $files.Count;$i++){
-        if((Get-FileHash -LiteralPath $files[$i] -Algorithm SHA256).Hash -ne $request.hashes[$i]){throw 'changed'}
+        $stream=[IO.File]::OpenRead($files[$i])
+        $hash=[Security.Cryptography.SHA256]::Create()
+        try {
+            $digest=[BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-','')
+            if($digest -ne $request.hashes[$i]){throw 'changed'}
+        } finally { $hash.Dispose(); $stream.Dispose() }
     }
     switch ($request.format) {
         'jpg' {
