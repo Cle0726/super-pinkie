@@ -9,17 +9,25 @@ on:
       android_ref: {description: cle-core branch or commit with the Android app, default: main}
       core_run: {description: 用这次 cle-core 运行打的内核包，不填就用发布版（填了就要求回复边写边显示）, default: ''}
       record: {description: 录制隔离测试账号的聊天与接管（不录登录）, type: boolean, default: false}
+      compact: {description: 360dp 宽及 1.3 倍字号的信笺走查, type: boolean, default: false}
+      cards_only: {description: 只走查确认卡展开、回弹、收回与提问, type: boolean, default: false}
+      works: {description: 使用隔离的测试作品验证图片与长标题文档，可接在确认卡专项后, type: boolean, default: false}
+      files_only: {description: 登录后只验证文件选择和退信, type: boolean, default: false}
       night: {description: 夜间模式出图, type: boolean, default: false}
 
 permissions: {contents: read}
-concurrency: {group: "phone-e2e-${{ github.ref }}", cancel-in-progress: true}
+concurrency: {group: "phone-e2e-${{ github.ref }}-${{ inputs.android_ref }}-${{ inputs.night }}-${{ inputs.compact }}-${{ inputs.files_only }}-${{ inputs.cards_only }}-${{ inputs.works }}", cancel-in-progress: true}
 
 jobs:
   phone:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 70
     env:
       WORK: /tmp/phone-e2e
+      COMPACT: ${{ inputs.compact || false }}
+      CARDS_ONLY: ${{ inputs.cards_only || false }}
+      WORKS: ${{ inputs.works || false }}
+      FILES_ONLY: ${{ inputs.files_only || false }}
       RECORD_WINDOW: ${{ inputs.record || false }}
       NIGHT: ${{ inputs.night || false }}
       CORE_RUN: ${{ inputs.core_run }}
@@ -56,8 +64,8 @@ jobs:
           grep -q pinkie_e2e_ca "$res/xml/network_security_config.xml"
       - name: Build the app and install the core side by side
         run: |
-          (cd cle-core/apps/android && chmod +x gradlew && ./gradlew --no-daemon -q :app:assembleThirdPartyDebug -PpinkieBaseUrl=https://10.0.2.2:8443) & build=$!
-          (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox python3-tk >/dev/null) & apt=$!
+          (cd cle-core/apps/android && chmod +x gradlew && ./gradlew --no-daemon --console=plain :app:assembleThirdPartyDebug -PpinkieBaseUrl=https://10.0.2.2:8443 -PpinkieUpdateUrl=https://10.0.2.2:8443/update) & build=$!
+          (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox x11-utils python3-tk >/dev/null) & apt=$!
           if [[ "$CORE_RUN" =~ ^[0-9]+$ ]]; then
             gh run download "$CORE_RUN" -R Cle0726/cle-core -p 'cle-core-pack*' -D "$WORK/pack"
             node --input-type=module -e "import {installLockedTarball} from './tools/core/locked-install.mjs'; import {spawnSync} from 'node:child_process'; const [tarball, prefixDir, coreVersion] = process.argv.slice(1); installLockedTarball({tarball, prefixDir, coreVersion, registry: process.env.PINKIE_NPM_REGISTRY, runNpm: args => { if (spawnSync('npm', args, {stdio: 'inherit'}).status) throw new Error('npm'); }});" \
@@ -76,7 +84,15 @@ jobs:
           Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
           sleep 2; export DISPLAY=:99
           openbox >/dev/null 2>&1 &
+          # Wait for the window manager before mapping the test window on Xvfb.
+          for i in $(seq 1 50); do
+            xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id # 0x' && break
+            sleep .2
+          done
+          xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id # 0x'
           python3 tools/phone-e2e/form.py "$WORK/form.json" > "$WORK/form.log" 2>&1 &
+          for i in $(seq 1 50); do [ -s "$WORK/form.json" ] && break; sleep .2; done
+          test -s "$WORK/form.json"
           mkfifo "$WORK/in"; (sleep infinity > "$WORK/in") &
           NODE_PATH="$WORK/deps/node_modules" node tools/phone-e2e/stack.mjs --core "$WORK/core/node_modules/openclaw" --work "$WORK" --cert "$WORK/tls.pem" --key "$WORK/tls.key" < "$WORK/in" > "$WORK/stack.log" 2>&1 &
           for i in $(seq 1 90); do [ -f "$WORK/ready.json" ] && break; sleep 2; done
@@ -92,7 +108,12 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: ${{ !inputs.record }}
-          script: python3 tools/phone-e2e/drive.py "$WORK" "$WORK/app.apk"
+          script: python3 -u tools/phone-e2e/drive.py "$WORK" "$WORK/app.apk"
+      - if: failure()
+        run: |
+          free -h; df -h /tmp | tail -1
+          sudo dmesg | grep -iE "out of memory|killed process|qemu|segfault|emulator" | tail -30 || true
+          ls -la /tmp/android-runner 2>/dev/null || true
       - if: always()
         run: rm -f "$WORK"/*.key; tail -60 "$WORK/gateway.log" "$WORK/stack.log" || true
       - if: always()
@@ -102,4 +123,5 @@ jobs:
           path: |
             /tmp/phone-e2e/shots
             /tmp/phone-e2e/*.log
+            /tmp/phone-e2e/home/.openclaw/agents/*/sessions/*.jsonl
           if-no-files-found: ignore
