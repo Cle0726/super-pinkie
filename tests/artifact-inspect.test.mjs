@@ -5,6 +5,8 @@ import path from 'node:path';
 import os from 'node:os';
 import {crc32, deflateRawSync} from 'node:zlib';
 import {ArtifactStore} from '../services/mode-architecture/artifacts.mjs';
+import {createHash} from 'node:crypto';
+import {inspectArtifact} from '../services/mode-architecture/artifact-inspect.mjs';
 
 function fixture(t){
   const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'chat-tabs-')));
@@ -62,9 +64,12 @@ test('inspector preserves UTF-8 across pages and rejects stale, invented or unin
   assert.throws(()=>store.rename(id,'\n'));
 });
 test('sniffs disguised files, limits previews and keeps mail strictly plain text',async t=>{
-  const {store,record}=fixture(t);
+  const {store,record,dir}=fixture(t);
   const preview=(name,bytes)=>store.inspect({id:record(name,bytes).id});
-  assert.equal((await preview('a.log',Buffer.from('4d5a9000','hex'))).type,'blocked');
+  // 改了扩展名的程序看不了，作品库不收；解析器自己照样认得出来并拦下。
+  const program=Buffer.from('4d5a9000','hex');
+  assert.equal(record('program.log',program),null);
+  assert.equal((await inspectArtifact({file:path.join(dir,'program.log'),ext:'log',size:program.length,sha256:createHash('sha256').update(program).digest('hex')})).type,'blocked');
   assert.equal((await preview('a.log',Buffer.from('89504e470d0a1a0a','hex'))).mime,'image/png');
   const mail=await preview('a.eml','From: A\r\nContent-Type: text/html\r\n\r\n<script>bad()</script><img src="https://example.invalid"><p>Hello</p>');
   assert.equal(mail.type,'text');
