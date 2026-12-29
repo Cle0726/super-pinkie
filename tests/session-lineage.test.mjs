@@ -112,6 +112,14 @@ test('fresh user-requested child is created immediately in the parent mode with 
   assert.equal(f.sent.length, 1);
 });
 
+test('a dispatched child is anchored to the folder the copy service picks', async t => {
+  const f = fixture(t);
+  f.lineage.childFolder = async (parentKey, key, binding) => ({path: binding.root + '-copy', name: binding.name});
+  const child = await f.lineage.start(parent, 'human', request, 'copy');
+  assert.deepEqual(f.bindings.get(child.key), {root: '/tmp/project-copy', name: '项目'});
+  assert.equal(f.bindings.get(parent).root, '/tmp/project');
+});
+
 test('user start wraps the exact task, keeps an explicit name and lets unnamed children use automatic titles', async t => {
   const f = fixture(t), prompt = '  保留  空格\n第二行 <资料>  ';
   const named = await f.lineage.startUser({parentKey: parent, prompt, title: '本人起的名字', context: 'fresh'});
