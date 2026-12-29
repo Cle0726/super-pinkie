@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+隐藏 PowerPoint 新增 ppt 的 drag 步骤。按图选择落点写入 handles/review.json，移动中心、斜角缩放、旋转、调层级各 10/10。见 handles/result.json 与 before、after 两份文稿、逐页图、stale.json，工具脚本 handles.mjs 分 prepare/edit/stale 三段。使用当前会话看图决策，未通过碧琪正式网关调用模型。按图操作走 COM，未使用物理鼠标。新增云测运行 52431225627。
+
 52430411189 的 feedback 与 right 均完成第一次动作并回读，控制台 cp1252 打印中文回执失败，取消未完成的组。第十轮改 UTF-8 并用 ASCII 转义输出日志，判据不变。见 drag/round-9-first.json。
 
 续做先补云端缺项。新增显式 control.window 变换、宽屏负坐标往返测试和 desktop-pipe.mjs。pc-hard.yml 本次只跑新增组，原用例保留手动 original 选项。所有前台仍限本分支 GitHub 托管 Windows。下一步收回执，补 PPT 预览坐标操作。

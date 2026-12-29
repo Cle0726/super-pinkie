@@ -15,6 +15,7 @@ description: 在 Windows 用 computer 批量编辑演示文稿副本，或完成
 ```
 
 - 页码 page 从 1 起，省略指最后一页。用 inspect 查对象，id 填数字编号或唯一名称。尺寸单位为磅，默认 960×540。输入副本需继续编辑时，上次输出做 input_file，再换输出名。
+- 按图改用 `{"op":"drag","page":1,"frame":"上次 pages 中该页的 frame","moves":[{"id":4,"handle":"move","to":[252,385]}]}`。用原图 pixels 坐标。move 定中心，nw/ne/sw/se 拖角，rotate 定上方旋转柄的方向，layer 的 to 填从底层 1 起的序号。一页多项放同一组，图变即停。
 - 页用 slide、duplicate、delete、order(to)、layout(layout)、master(design)。文字用 placeholder(index)、text、set，可给 font、size、bold、color、align、after。shape(type) 可设 fill、rotation。picture、replace、media、theme 用 file。crop 用 left/top/right/bottom。
 - align、distribute、merge 用 ids 和 mode，group 用 ids，ungroup、remove、layer(mode) 用 id。connector 用 from、to。table 用 rows 二维数组。chart 或 data 用 type（柱 51、线 4、饼 5）、categories 和 series 如 `[{"name":"人次","values":[10,12]}]`。smartart 用 layout、labels。palette 用 colors。颜色写 #RRGGBB。
 - 隐藏实例没有 SmartArt 库时，layout 1 可建横排列表，已有图示用 id 和 labels 按顺序改字，复杂混排会停止。

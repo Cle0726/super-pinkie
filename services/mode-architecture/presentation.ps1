@@ -116,6 +116,63 @@ function Inspect($slide) {
     return @{page=$slide.SlideIndex;id=$slide.SlideID;objects=$items;warnings=$warnings;effects=$effects;interactive=$interactive;notes=$notes;
         transition=[int]$slide.SlideShowTransition.EntryEffect;layout=$slide.CustomLayout.Name;master=$slide.Design.Name}
 }
+function Export-Frame($slide,$file) {
+    Guard
+    $slide.Export($file,'PNG',1280)
+    $image=[Drawing.Image]::FromFile($file)
+    try {
+        return @{frame=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash;pixels=@($image.Width,$image.Height)}
+    }finally{$image.Dispose()}
+}
+function Move-Handle($slide,$m,$pixels){
+    $sh=Shape $slide $m.id
+    $angle=[double]$sh.Rotation
+    $z=$sh.ZOrderPosition
+    $w=[double]$sh.Width;$h=[double]$sh.Height
+    $x=$sh.Left+$w/2;$y=$sh.Top+$h/2
+    if($m.handle -eq 'layer'){
+        $z=[int]$m.to
+        if($z -gt $slide.Shapes.Count){throw 'layer_range'}
+        $steps=$z-$sh.ZOrderPosition
+        $command=if($steps -gt 0){2}else{3}
+        for($n=0;$n -lt [Math]::Abs($steps);$n++){Guard;$sh.ZOrder($command)}
+    }else{
+        if($m.to[0] -ge $pixels[0] -or $m.to[1] -ge $pixels[1]){throw 'outside_preview'}
+        $tx=$m.to[0]*[double]$doc.PageSetup.SlideWidth/$pixels[0]
+        $ty=$m.to[1]*[double]$doc.PageSetup.SlideHeight/$pixels[1]
+        if($m.handle -eq 'move'){
+            $x=$tx;$y=$ty
+        }elseif($m.handle -eq 'rotate'){
+            if([Math]::Abs($tx-$x)+[Math]::Abs($ty-$y) -lt 1){throw 'rotation_center'}
+            $angle=([Math]::Atan2(($tx-$x),($y-$ty))*180/[Math]::PI+360)%360
+            $sh.Rotation=[single]$angle
+        }else{
+            # Hold the opposite corner fixed in slide space. Project the new
+            # diagonal onto the shape's rotated axes, then re-centre it.
+            $sx=if($m.handle.EndsWith('e')){1}else{-1}
+            $sy=if($m.handle.StartsWith('s')){1}else{-1}
+            $a=$angle*[Math]::PI/180
+            $c=[Math]::Cos($a);$s=[Math]::Sin($a)
+            $ax=$x-($sx*$w*$c-$sy*$h*$s)/2
+            $ay=$y-($sx*$w*$s+$sy*$h*$c)/2
+            $w=$sx*(($tx-$ax)*$c+($ty-$ay)*$s)
+            $h=$sy*(($ty-$ay)*$c-($tx-$ax)*$s)
+            if($w -lt 1 -or $h -lt 1){throw 'crossed_anchor'}
+            $x=($ax+$tx)/2;$y=($ay+$ty)/2
+            $lock=$sh.LockAspectRatio
+            try{$sh.LockAspectRatio=0;$sh.Width=[single]$w;$sh.Height=[single]$h}
+            finally{$sh.LockAspectRatio=$lock}
+        }
+        $sh.Left=[single]($x-$w/2)
+        $sh.Top=[single]($y-$h/2)
+    }
+    Guard
+    $errors=@([Math]::Abs($sh.Left+$sh.Width/2-$x),[Math]::Abs($sh.Top+$sh.Height/2-$y),
+      [Math]::Abs($sh.Width-$w),[Math]::Abs($sh.Height-$h),
+      [Math]::Abs((($sh.Rotation-$angle+540)%360)-180),[Math]::Abs($sh.ZOrderPosition-$z))
+    if(($errors | Measure-Object -Maximum).Maximum -gt .1){throw 'handle_readback'}
+    return @{id=$sh.Id;handle=$m.handle;to=$m.to;errors=$errors}
+}
 function Apply-Step($op) {
     $page=if($null -ne $op.page){[int]$op.page}else{$doc.Slides.Count}
     if($op.op -eq 'slide'){
@@ -131,6 +188,16 @@ function Apply-Step($op) {
         $range=$slide.Shapes.Range($names)
     }
     switch($op.op){
+        'drag' {
+            $view=Export-Frame $slide "$dir\check-$index.png"
+            if($view.frame -ne $op.frame){throw 'stale_preview'}
+            $script:moves=@(foreach($m in $op.moves){
+                $script:moveIndex++
+                Guard
+                Move-Handle $slide $m $view.pixels
+            })
+            $script:moveIndex=0
+        }
         'slide' {
             if($op.background){
                 $slide.FollowMasterBackground=0
@@ -282,6 +349,7 @@ function Edit {
         }
     }
     if(Get-Process -Name $process -ErrorAction SilentlyContinue){throw 'busy'}
+    Add-Type -AssemblyName System.Drawing
     $script:app=New-Object -ComObject $id
     if($app.Visible -ne 0 -or $app.Presentations.Count -ne 0){throw 'busy'}
     $script:owned=$true
@@ -296,9 +364,11 @@ function Edit {
     }
     foreach($op in $job.steps){
         $script:index++
+        $script:moveIndex=0
         Guard
         $slide=Apply-Step $op
         $record=@{step=$index;op=$op.op;count=$doc.Slides.Count}
+        if($op.op -eq 'drag'){$record.moves=$moves}
         if($slide){
             $read=Inspect $slide
             $record.page=$read.page
@@ -316,8 +386,11 @@ function Edit {
     $script:doc=$app.Presentations.Open("$dir\result.pptx",-1,0,0)
     $pages=@(foreach($slide in $doc.Slides){
         Guard
-        $slide.Export("$dir\slide-$($slide.SlideIndex).png",'PNG',1280)
-        Inspect $slide
+        $view=Export-Frame $slide "$dir\slide-$($slide.SlideIndex).png"
+        $read=Inspect $slide
+        $read.frame=$view.frame
+        $read.pixels=$view.pixels
+        $read
     })
     if($job.pdf){$doc.SaveAs("$dir\result.pdf",32)}
     return @{ok=$true;engine=$engine;steps=$history;pages=$pages;width=$doc.PageSetup.SlideWidth;height=$doc.PageSetup.SlideHeight}
@@ -330,6 +403,7 @@ try{
     $result=Edit
 }catch{
     $result=@{ok=$false;step=$index;engine=$engine;steps=$history;error=$_.Exception.Message;line=$_.InvocationInfo.ScriptLineNumber}
+    if($moveIndex){$result.move=$moveIndex}
 }finally{
     if($doc){try{$doc.Saved=-1;$doc.Close()}catch{}}
     if($owned -and $app){

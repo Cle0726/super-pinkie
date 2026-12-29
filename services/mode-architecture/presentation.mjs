@@ -34,7 +34,7 @@ const fields={
   connector:rect+' from to',table:rect+' rows size',chart:rect+' type categories series',
   data:'id type categories series',smartart:rect+' id layout labels',theme:'file',palette:'colors',
   animate:'id effect order duration trigger click',transition:'effect duration',notes:'text',
-  link:'id url',media:'file '+rect,inspect:'',
+  link:'id url',media:'file '+rect,inspect:'',drag:'frame moves',
 };
 function validateStep(s){
   ensure(typeof s?.op==='string' && Object.hasOwn(fields,s.op),'未知操作。');
@@ -46,6 +46,18 @@ function validateStep(s){
     if(allowed.has(key) && !(key==='layout' && (s.op==='slide'||s.id!==undefined)) && key!=='order')
       ensure(Number.isInteger(s[key]),'请提供对应的 Office 枚举或索引。');
   if(s.op==='order')ensure(Number.isInteger(s.to)&&s.to>0,'请提供目标页码。');
+  if(s.op==='drag'){
+    ensure(typeof s.frame==='string'&&/^[a-f0-9]{64}$/i.test(s.frame)&&Array.isArray(s.moves)&&
+      s.moves.length>0&&s.moves.length<=64,'请用上一份预览的 frame 和 1–64 个 moves。');
+    for(const m of s.moves){
+      ensure(m&&Object.keys(m).every(k=>['id','handle','to'].includes(k))&&
+        (typeof m.id==='string'?m.id.trim():Number.isInteger(m.id)&&m.id>0)&&
+        ['move','rotate','nw','ne','sw','se','layer'].includes(m.handle),'请核对对象编号和拖动手柄。');
+      ensure(m.handle==='layer'?Number.isInteger(m.to)&&m.to>=1:
+        Array.isArray(m.to)&&m.to.length===2&&m.to.every(n=>Number.isFinite(n)&&n>=0),
+        'to 填预览像素 [x,y]，层级从底层 1 开始。');
+    }
+  }
   if(s.op==='animate'){
     ensure(s.order===undefined||Number.isInteger(s.order)&&s.order>0,'动画序号从 1 起。');
     if(s.trigger===4)ensure((typeof s.click==='string'?s.click.trim():Number.isInteger(s.click)&&s.click>0)&&s.order===undefined,
@@ -137,6 +149,7 @@ export async function presentation(params,workspace,signal,execute=run){
     const receipt=await execute(dir,signal,end);
     if(!receipt.ok){
       const issue=receipt.error==='busy'||receipt.error==='user_instance'?'已有演示程序运行，为保护已打开的文件，本次停止。':
+        receipt.error==='stale_preview'?'预览已变化，未拖动，请重新检查页面。':
         receipt.error==='smartart_layout_unavailable'?'隐藏实例不支持所选 SmartArt 版式。可用 layout 1 新建列表。':
         receipt.engine==='pptx'?'没有 PowerPoint 或 WPS，文件模式无法完成这一步。':receipt.error;
       return {...receipt,error:issue};

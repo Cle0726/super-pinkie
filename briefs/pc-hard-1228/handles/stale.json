@@ -1,0 +1,17 @@
+{
+ "error": "预览已变化，未拖动，请重新检查页面。",
+ "step": 2,
+ "ok": false,
+ "line": 193,
+ "steps": [
+  {
+   "step": 1,
+   "warnings": [],
+   "page": 1,
+   "count": 10,
+   "objects": 7,
+   "op": "set"
+  }
+ ],
+ "engine": "PowerPoint"
+}

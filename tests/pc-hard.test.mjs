@@ -175,6 +175,38 @@ test('file-only fallback reads its own new and edited slides, fails unsupported 
     fs.unlinkSync(path.join(dir,'result.pptx'));
     assert.equal(run([{op:'slide'},{op:'animate'}]).step,2);
   });
+test('preview edits reject bad frame, corner, ordinal or coordinates before launching Office',async t=>{
+  const dir=folder(t);
+  const move={id:'disc',handle:'move',to:[150,200]};
+  const op={op:'drag',page:1,frame:'a'.repeat(64),moves:[move]};
+  let calls=0;
+  for(const change of [{frame:''},{moves:[]},{moves:[{...move,to:[-1,0]}]},
+    {moves:[{...move,handle:'layer'}]},{moves:[{...move,handle:'west'}]},
+    {moves:[{...move,to:[1,NaN]}]},{moves:[{...move,id:''}]}]){
+    const reply=await presentation({outputFile:out,arguments:{steps:[{...op,...change}]}},dir,null,async()=>{calls++;});
+    assert.equal(reply.step,1);
+    assert.equal(reply.ok,false);
+  }
+  assert.equal(calls,0);
+});
+test('PowerPoint preview edits retain frame identity, rotated anchors and layer order after reopen',()=>{
+  const read=name=>fs.readFileSync(new URL('../briefs/pc-hard-1228/handles/'+name,import.meta.url));
+  const result=JSON.parse(read('result.json'));
+  assert.equal(result.rows.length,10);
+  assert.ok(result.sourceUnchanged);
+  for(const name of ['before','after']){
+    const pages=JSON.parse(read(name+'.json')).pages;
+    assert.equal(pages.length,10);
+    for(const p of pages){
+      assert.equal(p.frame,createHash('sha256').update(read(name+'.pages/slide-'+p.page+'.png')).digest('hex').toUpperCase());
+      assert.deepEqual(p.pixels,[1280,720]);
+      assert.equal(p.objects.find(o=>o.name==='badge').z,name==='before'?7:6);
+    }
+  }
+  assert.ok(result.rows.every(r=>r.errors.length===4&&r.errors.every(e=>e>=0&&e<.001)));
+  const stale=JSON.parse(read('stale.json'));
+  assert.equal(stale.step,2);assert.equal(stale.ok,false);assert.equal(stale.steps.length,1);
+});
 test('PowerPoint receipts reflect persisted values, fixed overlap and animation triggers',()=>{
   const read=name=>JSON.parse(fs.readFileSync(new URL('../briefs/pc-hard-1228/decks/'+name+'.json',import.meta.url),'utf8'));
   const course=read('course'),motion=read('motion');
