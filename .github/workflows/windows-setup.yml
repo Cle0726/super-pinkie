@@ -73,7 +73,7 @@ jobs:
         shell: pwsh
         run: |
           python tools/windows-smoke/desktop_shot.py --prepare
-          $extra = if ('${{ inputs.candidate_artifact }}') { @('--expect-block') } else { @() }
+          $extra = @(if ('${{ inputs.candidate_artifact }}') { '--expect-block' })
           python -u tools/windows-smoke/setup_probe.py --setup-zip (Get-Item packages/SuperPinkie-Setup-*-win64.zip).FullName `
             --portable (Get-Item packages/*-portable.zip).FullName --old (Get-Item old/*-portable.zip).FullName --out setup-out @extra
           if ($LASTEXITCODE) { throw 'Windows setup walk-through failed' }
