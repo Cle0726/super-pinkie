@@ -38,14 +38,25 @@ if group == "canvas":
     bar = next(h for h in children if "trackbar" in gui.GetClassName(h).lower())
     print([(gui.GetClassName(h), gui.GetWindowRect(h)) for h in children])
 if group == "unsupported":
-    # An actual Explorer shell view and a second real application.
+    from pathlib import Path
+    from pywinauto import Desktop
     import tempfile
     folder = tempfile.TemporaryDirectory()
-    from pathlib import Path
     f = Path(folder.name)/"example.txt"
     f.write_text("original")
+    destdir = Path(folder.name)/"target"
+    destdir.mkdir()
     explorer = launch(["explorer.exe", folder.name], "CabinetWClass")
     time.sleep(1)
+    target = launch(["explorer.exe", str(destdir)], "CabinetWClass")
+    time.sleep(1)
+    items = Desktop(backend="uia").window(handle=explorer).descendants(control_type="ListItem")
+    match, = [e.rectangle() for e in items if "example" in e.window_text()]
+    left, top = gui.ClientToScreen(explorer,(0,0))
+    start = point(match.mid_point().x-left, match.mid_point().y-top)
+    # Prepare a real file too short to scroll. WM_MOUSEWHEEL is delivered
+    # successfully, but no content can move into the requested sample.
+    assert gui.SendMessage(edit(pad),0xba,0,0)==1
 person = Person()
 
 
@@ -69,11 +80,12 @@ def one(i, rows):
         left, top, right, bottom = gui.GetWindowRect(h)
         covered = all(u.GetAncestor(gui.WindowFromPoint((x,y)),2) in person.pads
                       for x in (left+5,right-5) for y in (top+5,bottom-5))
-        good = r.get("ok") if not blocked else (not r.get("ok") and not r.get("sent")
+        should_send = name=="no-scroll"
+        good = r.get("ok") if not blocked else (not r.get("ok") and r.get("sent") is should_send
                                                 and r.get("reason")=="background_unsupported")
         error = max(abs(x-y) for x,y in zip(actual,wanted)) if isinstance(actual,(list,tuple)) else int(actual!=wanted)
         ok = bool(good and not error and covered)
-        row = dict(name=name, ok=ok, covered=covered, ms=round(1000*(time.monotonic()-started)),
+        row = dict(name=name, ok=ok, covered=covered, request=args, ms=round(1000*(time.monotonic()-started)),
                    requested=wanted, actual=actual, error=error, receipt=r)
         if not ok:
             print(row, flush=True)
@@ -114,10 +126,12 @@ def one(i, rows):
         execute("slider",board,lambda:(gui.SendMessage(bar,0x400,0,0),value),
                 path=[point(80,25),point(130,25)],control=dict(pattern="range",value=value))
     if group == "unsupported":
-        execute("shell-drop",explorer,lambda:(f.read_text(),"original"),dest=pad,
-                path=[point(210,140),dict(point(120,75),target=True)])
+        execute("shell-drop",explorer,lambda:(f.read_text() if not list(destdir.iterdir()) else "changed","original"),
+                dest=target, path=[start,dict(point(300,230),target=True)],keys=["Ctrl"])
         execute("notepad-right-drag",pad,lambda:(text(pad),"abcdef"),button="right",
                 path=[point(20,15),point(105,20)],keys=["Alt"])
+        execute("no-scroll",pad,lambda:(gui.SendMessage(edit(pad),0xce,0,0),0),
+                path=[point(40,60)],input=dict(kind="wheel",delta=-120),expect=sample(100,120,"000000"))
 
 
 passed = [person.round(i,lambda rows:one(i,rows)) for i in range(5)]
