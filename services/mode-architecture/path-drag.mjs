@@ -1,0 +1,107 @@
+import {randomUUID} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {requireDuet} from './pc-duet.mjs';
+
+const frames=new WeakMap();
+const assert=(ok,message='拖动参数无效。')=>{if(!ok)throw Error(message);};
+const integer=(n,max,min=0)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
+function only(o,list){
+  assert(o && typeof o==='object' && !Array.isArray(o) && Object.keys(o).every(k=>list.includes(k)));
+}
+function invoke(job,signal) {
+  assert(process.platform==='win32' && !signal?.aborted,'仅支持未暂停的 Windows 桌面。');
+  return new Promise((resolve,reject)=>{
+    const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-STA','-File',
+      fileURLToPath(new URL('./path-drag.ps1',import.meta.url))],{windowsHide:true,stdio:['pipe','pipe','ignore']});
+    // Keep stdin open. EOF, even on parent death, tells the native loop to release.
+    const cancel=()=>child.stdin.end();
+    const timer=setTimeout(cancel,Math.max(1,job.deadline-Date.now()));
+    signal?.addEventListener('abort',cancel,{once:true});
+    child.stdin.on('error',()=>{});
+    child.stdin.write(JSON.stringify(job)+'\n');
+    let data='';
+    child.stdout.setEncoding('utf8').on('data',s=>{data+=s;});
+    child.on('error',reject);
+    child.on('close',code=>{
+      clearTimeout(timer);
+      signal?.removeEventListener('abort',cancel);
+      try{if(!code && data)return resolve(JSON.parse(data));}catch{}
+      reject(Error('窗口不可用或拖动回执丢失。核对原窗口，不重放。'));
+    });
+  });
+}
+export function dragPlan(a,src,dst) {
+  only(a,['capture_id','destination_id','path','button','keys','borrow','expect','highlight','control','undo']);
+  const undo=a.undo===true;
+  assert(!undo || (!dst && !a.path && !a.keys && !a.button && !a.control && !a.highlight && a.borrow===true));
+  assert(a.button===undefined || ['left','right'].includes(a.button));
+  const mods=a.keys??[];
+  assert(Array.isArray(mods)&&mods.length<=3&&new Set(mods).size===mods.length);
+  const keys=mods.map(k=>{assert(['Ctrl','Shift','Alt'].includes(k));return {Ctrl:17,Shift:16,Alt:18}[k];});
+  const points=undo?[]:a.path;
+  assert(Array.isArray(points) && (undo || integer(points.length,64,2)));
+  function point(p,w){assert(w && integer(p.x,w.width-1) && integer(p.y,w.height-1),'点位超出窗口截图。');}
+  const path=points.map((p,i)=>{
+    only(p,['x','y','ms','pause','target']);
+    const target=p.target===true;
+    assert(i!==0 || !target);
+    point(p,target?dst:src);
+    const ms=i?p.ms??400:0,pause=p.pause??(i?0:120);
+    assert(integer(ms,5000,i?40:0)&&integer(pause,5000));
+    return {x:p.x,y:p.y,ms,pause,target};
+  });
+  assert(undo || path.at(-1).target===Boolean(dst));
+  const duration=path.reduce((s,p)=>s+p.ms+p.pause,0);
+  assert(duration<=30000,'路径最长 30 秒。');
+  function sample(p){
+    if(!p)return;
+    only(p,['x','y','color','tolerance']);point(p,dst||src);
+    assert(/^#[\da-f]{6}$/i.test(p.color)&&integer(p.tolerance??12,60));
+    return {x:p.x,y:p.y,rgb:parseInt(p.color.slice(1),16),tolerance:p.tolerance??12};
+  }
+  const c=a.control;
+  if(c){
+    only(c,['id','pattern','value','second']);
+    assert(!dst && !mods.length && !a.highlight && a.button!=='right' && typeof c.id==='string' && c.id.length>0 && c.id.length<=160);
+    assert(['message','range','scroll','move','resize','rotate'].includes(c.pattern));
+    assert(c.pattern==='move'||Number.isFinite(c.value));
+    if(c.pattern==='resize')assert(c.value>0 && Number.isFinite(c.second)&&c.second>0);
+  }
+  return {path,undo,keys,right:a.button==='right',borrow:a.borrow===true,expect:sample(a.expect),highlight:sample(a.highlight),
+    automationId:c?.id,pattern:c?.pattern,value:c?.value,second:c?.second,duration};
+}
+export async function pathDrag(driver,action,args,owner,end,send=invoke){
+  requireDuet();
+  assert(owner?.driver && owner.sessionKey && !driver.cancel?.aborted,'需要有效会话。');
+  let cache=frames.get(owner.driver);
+  if(!cache)frames.set(owner.driver,cache=new Map());
+  for(const [k,v] of cache)if(v.expiry<=Date.now()||v.epoch!==owner.driver.epoch)cache.delete(k);
+  if(action==='window_path_view'){
+    only(args,['pid','window_id','window_title']);
+    const {window_title:title,pid,window_id}=args;
+    assert(!/密码|验证码|支付|付款|转账|授权登录|安全验证|password|passcode|checkout|payment|windows security|微信|wechat|weixin|\bqq\b|\bexcel\b/i.test(title),'敏感窗口请本人接管。');
+    assert(integer(pid,0xffffffff,1)&&integer(window_id,Number.MAX_SAFE_INTEGER,1)&&typeof title==='string'&&title.trim()&&title.length<=512);
+    const {data,...frame}=await send({view:true,source:args,deadline:end},driver.cancel);
+    assert(data && frame.digest && !driver.cancel?.aborted && end>Date.now());
+    const capture_id=randomUUID();
+    if(cache.size>=6)cache.delete(cache.keys().next().value);
+    cache.set(capture_id,{window:{...args,...frame},epoch:owner.driver.epoch,session:owner.sessionKey,expiry:Date.now()+45000});
+    return {ok:true,capture_id,width:frame.width,height:frame.height,image:{type:'image',mimeType:'image/png',data}};
+  }
+  assert(action==='window_path');
+  function get(id){
+    const frame=cache.get(id);
+    assert(frame && frame.session===owner.sessionKey,'需要本会话 45 秒内的 window_path_view 截图。');
+    return frame.window;
+  }
+  const source=get(args.capture_id),destination=args.destination_id?get(args.destination_id):undefined;
+  assert(!destination||destination.window_id!==source.window_id);
+  const plan=dragPlan(args,source,destination);
+  assert(end-Date.now()>plan.duration+3000,'操作剩余时间不足。');
+  cache.clear();
+  driver.activity?.('dragging');
+  const receipt=await send({...plan,source,destination,deadline:end},driver.cancel);
+  const ok=receipt.confirmed===true && !driver.cancel?.aborted;
+  return {...receipt,ok,note:ok?'已回读目标状态。':receipt.sent?'只读复核，不重放。如需撤销，核对应用的上一步和新截图后用 undo。':'未发出拖动。'};
+}
