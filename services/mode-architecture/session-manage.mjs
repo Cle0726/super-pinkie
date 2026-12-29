@@ -532,10 +532,16 @@ export class SessionManager {
     return {cards: list.map(card => ({...card, state: card.state === 'pending' && card.expiresAt <= this.now() ? 'expired' : card.state}))};
   }
 
+  pendingFileCards() {
+    return Object.entries(this.store().cards || {}).flatMap(([session, rows]) => rows.filter(card =>
+      card.target === session && ['transfer','fileChoice'].includes(card.action) &&
+      card.state === 'pending' && card.expiresAt > this.now()));
+  }
+
   propose(caller, action, key, params, targetTitle) {
     const card = {id: randomUUID(), kind: 'manage', action, actionName: ACTION_NAMES[action], target: key, targetTitle,
       targetMode: modeOfKey(key), ...(action === 'rename' ? {title: plainText(params.title)} : {}),
-      state: 'pending', createdAt: this.now(), expiresAt: this.now() + CARD_TTL};
+      state: 'pending', createdAt: this.now(), expiresAt: this.now() + (['transfer','fileChoice'].includes(action) ? 110_000 : CARD_TTL)};
     this.updateStore(data => {
       const cards = {...data.cards};
       cards[caller.key] = [...(cards[caller.key] || []).filter(item => item.state === 'pending' && item.expiresAt > this.now()
@@ -544,6 +550,7 @@ export class SessionManager {
     });
     this.notify(caller.key);
     try { this.onCard?.(caller.key, card); } catch {}
+    if (['transfer','fileChoice'].includes(action)) this.notifyFileCard?.(caller.key);
     return {pending: true, id: card.id, action, session: key,
       message: `已在对话里给用户出了一张确认卡片（${ACTION_NAMES[action]}「${targetTitle}」）。用户点了才会执行，现在还没做；告诉用户等他确认，不要说已经做了`};
   }
@@ -557,8 +564,8 @@ export class SessionManager {
     if (action === 'dismiss') final = {...card, state: 'dismissed'};
     else if (action === 'run') {
       try {
-        const caller = this.caller(callerKey);
-        const result = ['transfer','fileChoice'].includes(card.action) ? {message: '本次已确认，等待核对文件与目标。'} : await this.perform(caller, card.action, card.target, {title: card.title});
+        const localFile = ['transfer','fileChoice'].includes(card.action) && card.target === callerKey;
+        const result = localFile ? {message: '本次已确认，等待核对文件与目标。'} : await this.perform(this.caller(callerKey), card.action, card.target, {title: card.title});
         final = {...card, state: 'done', result: oneLine(result?.message || result, 160)};
       } catch (error) {
         final = {...card, state: 'failed', error: oneLine(error.message, 160)};

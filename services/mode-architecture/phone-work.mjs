@@ -43,16 +43,29 @@ export function createStayAwake({file, wanted, platform = process.platform, spaw
 
 // 内核和插件自己弹的授权（不经碧琪写卡片）也排进手机的卡片里，点了就直接回给内核。
 const APPROVAL = 'approval:';
-export function withApprovals(cards, rpc) {
+export function withApprovals(cards, rpc, fileManager) {
+  const fileCards = () => (fileManager?.pendingFileCards() || []).map(c => ({
+    id: 'file:' + c.id, kind: 'confirm', title: c.actionName, body: c.targetTitle, details: [],
+    editable: false, action: c.action === 'transfer' ? '确认' : '选择', session: c.target, at: c.createdAt, state: 'waiting'
+  }));
   const waiting = async () => {
     const rows = await rpc('plugin.approval.list', {}).catch(() => []);
     return (Array.isArray(rows) ? rows : []).filter(row => row?.id && row.request?.title).map(row => ({id: APPROVAL + row.id, kind: 'confirm', title: String(row.request.title).slice(0, 60),
       body: String(row.request.description || row.request.title).slice(0, 20_000), details: [], editable: false, action: '允许', session: String(row.request.sessionKey || ''), at: row.createdAtMs || 0, state: 'waiting'}));
   };
   return {
-    list: async () => { const {cards: own} = cards.list(); return {cards: [...await waiting(), ...own]}; },
+    list: async () => { const {cards: own} = cards.list(); return {cards: [...fileCards(), ...await waiting(), ...own]}; },
     decide: async params => {
       const id = String(params?.id || '');
+      if (id.startsWith('file:')) {
+        const item = fileCards().find(c => c.id === id);
+        if (!item || !['approve','reject'].includes(params.decision) || params.body && params.body !== item.body)
+          throw Object.assign(new Error('文件确认已失效或内容改变，请重新核对。'), {plain:true});
+        const approve = params.decision === 'approve';
+        const {card} = await fileManager.confirm(item.session, id.slice(5), approve ? 'run' : 'dismiss');
+        if (card.state !== (approve ? 'done' : 'dismissed')) throw Object.assign(new Error('这张卡已处理或过期。'), {plain:true});
+        return {card: {...item,state:params.decision}};
+      }
       if (!id.startsWith(APPROVAL)) return cards.decide(params);
       if (!['approve', 'reject'].includes(params.decision)) throw Object.assign(new Error('decision 不对'), {plain: true});
       await rpc('plugin.approval.resolve', {id: id.slice(APPROVAL.length), decision: params.decision === 'approve' ? 'allow-once' : 'deny'});
@@ -61,7 +74,7 @@ export function withApprovals(cards, rpc) {
   };
 }
 
-export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner, driverRoot, access, trusted = () => false, isBusy = () => false, platform = process.platform, slot = globalThis, worker} = {}) {
+export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner, driverRoot, access, fileManager, trusted = () => false, isBusy = () => false, platform = process.platform, slot = globalThis, worker} = {}) {
   // 插件会在同一进程里注册多次，计时器和卡片只能有一份。
   const work = slot[SLOT] ||= (() => {
     const send = ({session, key, message}) => access.rpc('chat.send', {sessionKey: session, message, deliver: false, idempotencyKey: key});
@@ -83,7 +96,10 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner,
       snapshot: (session, slot) => ({waitingCards: cards.list().cards.filter(card => card.state === 'waiting'), watches: watches.list(session), classes: timetable.briefingInfo(slot), todos: todos.briefingInfo(slot)})});
     return {cards, watches, awake, ledger, briefing, timetable, todos, remindTodo, phoneMemory, stop() { watches.stop(); awake.stop(); briefing.stop(); todos.stop(); eyes?.stop(); eyes = null; }};
   })();
-  const {cards, watches, awake, ledger, briefing, timetable, todos, phoneMemory} = work, shown = withApprovals(cards, (...args) => access.rpc(...args));
+  const {cards, watches, awake, ledger, briefing, timetable, todos, phoneMemory} = work, shown = withApprovals(cards, (...args) => access.rpc(...args), fileManager);
+  if (fileManager) fileManager.notifyFileCard = session => {
+    try { Promise.resolve(phone.notify({kind:'approval', title:'有文件需要确认', session})).catch(()=>{}); } catch {}
+  };
   for (const [name, scope, run] of [['list', 'operator.read', shown.list], ['decide', 'operator.approvals', shown.decide]]) {
     api.registerGatewayMethod(`pinkie.cards.${name}`, async ({params, respond}) => {
       try { respond(true, await run(params || {})); }
