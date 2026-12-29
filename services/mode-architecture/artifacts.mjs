@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {agentWorkspace, openclawStateDir, runtimeConfig} from './openclaw-paths.mjs';
 import {agentOf, isInternalSessionKey, isPersona, readSessionJson, registerSessionMethod, writeSessionJson} from './session-titles.mjs';
+import {phoneTasksFor, registerPhoneOutputs} from './phone-meter.mjs';
 import {agentForMode, isTempKey} from './session-temp.mjs';
 
 // W1 artifact index (PLAN §7). A file becomes a work only when Biqi hands it
@@ -281,7 +282,9 @@ export class ArtifactStore {
       fs.mkdirSync(path.dirname(snapshot), {recursive: true, mode: 0o700});
       fs.copyFileSync(file, snapshot);
     }
-    item.versions.push({v, ts, size: stat.size, sha256, snapshot, runId, sessionKey, source});
+    const account = phoneTasksFor(path.dirname(this.root))?.account();
+    item.versions.push({v, ts, size: stat.size, sha256, snapshot, runId, sessionKey, source,
+      ...(account ? {account} : {})});
     item.path = file;
     item.updatedAt = ts;
     if (runId) item.runId = runId;
@@ -545,7 +548,41 @@ function sharedDeskTurns(root, slot = globalThis) {
   return turns;
 }
 
+// A successful report can publish only explicitly named, unambiguous files
+// attributed to that exact delegated run. A tool write alone is not a grant.
+function deliveredVersions(store, session, run, report, who) {
+  const names = new Set();
+  for (const line of String(report).split(/\r?\n/)) {
+    const name = /^交付文件[：:]\s*([^/\\\p{Cc}]{1,255})$/u.exec(line.trim())?.[1]?.trim();
+    if (name) names.add(name);
+    if (names.size >= 20) break;
+  }
+  if (!names.size) return [];
+  const matches = new Map();
+  for (const item of Object.values(store.load().items)) {
+    const title = path.basename(item.title);
+    if (!names.has(title)) continue;
+    const version = item.versions.findLast(v=>v.sessionKey===session && v.runId===run && v.account===who);
+    if (!version) continue;
+    matches.set(title, matches.has(title) ? null : {id:item.id,v:version.v,sha:version.sha256});
+  }
+  return [...matches.values()].filter(Boolean);
+}
+
 function registerPhoneDesk(api, store, allowed) {
+  const root = path.dirname(store.root);
+  registerPhoneOutputs(root,(...args)=>deliveredVersions(store,...args));
+  function view(session, withUsage = true) {
+    const book = phoneTasksFor(root), account = book?.account();
+    const ctx = book?.forSession(session,withUsage);
+    return {
+      account, tracks:ctx?.taskFor, usageFor:ctx?.usageFor, usage:ctx?.usage,
+      visible(item, version) {
+        if (version.account && version.account !== account) return false;
+        return version.sessionKey === session || Boolean(ctx?.match(item,version));
+      },
+    };
+  }
   const visible = key => Boolean(agentOf(key)) && !isTempKey(key) && !isPersona(key)
     && !isInternalSessionKey(key) && !/:(cron|heartbeat|internal|hook|acp):/i.test(key);
   // Gateway RPC handlers and agent runtime hooks load this plugin in separate
@@ -569,7 +606,7 @@ function registerPhoneDesk(api, store, allowed) {
       const id = ctx.runId || event.runId;
       if (!visible(session) || typeof id !== 'string' || !id || id.length > 200) return;
       const key = JSON.stringify([session, id]);
-      const row = turns.get(key) || {session, id, state: 'running', since: Date.now(), steps: 0, failed: 0, stage: '整理思路'};
+      const row = turns.get(key) || {session, id, account:phoneTasksFor(root)?.account(), state: 'running', since: Date.now(), steps: 0, failed: 0, stage: '整理思路'};
       if (row.state !== 'running') return;
       update(row, event);
       row.at = Date.now();
@@ -608,17 +645,44 @@ function registerPhoneDesk(api, store, allowed) {
     }, {scope:'operator.approvals'});
   }
 
-  expose('desk', ({session}) => {
-    const files = [];
+  expose('desk', ({session, deliveryVersions}) => {
+    const files = [], access = view(session);
+    const history = deliveryVersions === true && Boolean(access.usageFor);
     for (const item of Object.values(store.load().items)) {
-      const version = item.versions.findLast(v => v.sessionKey === session);
-      if (!version || !store.opens(item)) continue;
-      files.push({id:item.id, title:path.basename(item.title), kind:item.kind, size:version.size,
-        v:version.v, at:version.ts, run:version.runId || '', ready:Boolean(version.snapshot && version.size <= LIMITS.snapshotBytes), sha:version.sha256});
+      // Older clients key their lists by artifact id alone. A newer client
+      // can show separate grants for successive revisions of a single path.
+      let direct = false;
+      for (let i = item.versions.length - 1; i >= 0; --i) {
+        const version = item.versions[i];
+        if (!access.visible(item,version)) continue;
+        // Junk recorded before the readability rule stays off the phone too.
+        if (!store.opens(item)) break;
+        if (version.sessionKey === session) {
+          if (direct) continue;
+          direct = true;
+        }
+        files.push({item,version});
+        if (!history) break;
+      }
     }
-    const latest = files.sort((a,b) => b.at - a.at).slice(0, 60);
-    const tasks = [...turns.values()].reverse().filter(row => row.session === session)
-      .slice(0, 20).map(({session: _, action, ...row}) => {
+    const selected = files.sort((a,b) => b.version.ts - a.version.ts || b.version.v - a.version.v).slice(0,60);
+    const latest = selected.map(({item,version}) => ({
+      id:item.id, title:path.basename(item.title), kind:item.kind, size:version.size,
+      v:version.v, at:version.ts, run:version.runId || '', sha:version.sha256,
+      ready:Boolean(version.snapshot && version.size > 0 && version.size <= LIMITS.snapshotBytes && fs.existsSync(version.snapshot)),
+    }));
+    // The ledger includes the phone, its workers and the final summary.
+    // Only the newest visible row for each task carries its whole-task total.
+    const labelled = new Set();
+    const tasks = [...turns.values()].reverse()
+      .filter(row => (!row.account || row.account === access.account)
+        && (row.session === session || access.tracks?.(row.session,row.id)))
+      .slice(0, 20).map(({session: key, account, action, ...row}) => {
+        const usage = access.usageFor?.(key,row.id);
+        if (usage && !labelled.has(usage.id)) {
+          labelled.add(usage.id);
+          row.taskUsage = usage;
+        }
         // Avoid indistinguishable "done" rows without retaining user prompts.
         const file = latest.find(item => item.run === row.id);
         if (row.state !== 'running') {
@@ -630,12 +694,27 @@ function registerPhoneDesk(api, store, allowed) {
         }
         return row;
       });
-    return {tasks, files:latest};
+    // Live activity is volatile. After a restart reconstruct only confirmed
+    // deliveries, not a claim that unfinished jobs have stopped or succeeded.
+    if (history) for (const {item,version} of selected) {
+      if (tasks.length >= 20) break;
+      const id = version.runId;
+      if (version.sessionKey === session || !id || tasks.some(row => row.id === id)) continue;
+      const usage = access.usageFor(version.sessionKey,id);
+      if (!usage) continue;
+      tasks.push({id, state:'done', restored:true, since:version.ts, at:version.ts, steps:0, failed:0,
+        stage:path.basename(item.title) + ' · 已交付版本 ' + version.v,
+        ...(!labelled.has(usage.id) ? {taskUsage:usage} : {})});
+      labelled.add(usage.id);
+    }
+    return {tasks, files:latest, ...(access.usage ? {usage:access.usage} : {})};
   });
   expose('chunk', async ({session, id, v, offset}) => {
     if (typeof id !== 'string' || !/^[a-f0-9]{40}$/.test(id) || !Number.isSafeInteger(v) || v < 1) throw Error();
     const item = store.item(id);
-    const version = item.versions.find(entry => entry.v === v && entry.sessionKey === session);
+    const version = item.versions.find(entry => entry.v === v);
+    const access = view(session,false);
+    if (!version || !access.visible(item,version)) throw Error();
     if (!version?.snapshot || version.size > LIMITS.snapshotBytes || !Number.isSafeInteger(offset)
         || offset < 0 || offset >= version.size) throw Error();
     const file = store.snapshotPath(id, v, extOf(item.path));
@@ -647,6 +726,7 @@ function registerPhoneDesk(api, store, allowed) {
       if (!stat.isFile() || stat.size !== version.size) throw Error();
       const bytes = Buffer.alloc(Math.min(stat.size - offset, 256 * 1024));
       if ((await fd.read(bytes, 0, bytes.length, offset)).bytesRead !== bytes.length) throw Error();
+      if (!allowed() || access.account !== phoneTasksFor(root)?.account()) throw Error();
       return {offset, data:bytes.toString('base64')};
     } finally { await fd.close(); }
   });

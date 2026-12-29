@@ -23,6 +23,7 @@ import {sessionHintBlock} from '../services/mode-architecture/session-hints.mjs'
 import {registerMetreMemory} from '../services/mode-architecture/metre-memory.mjs';
 import modeArchitecturePlugin, {CompletionIntegrityGuard, modeForContext} from '../services/mode-architecture/index.mjs';
 import crypto from 'node:crypto';
+import {REPLY_SHAPE} from '../services/mode-architecture/rich-runtime.mjs';
 import {collect, collectBaseline, portableBaselineSample, verifyBaseline} from '../tools/metre/inject-inventory.mjs';
 
 const METRE = 'agent:metre:dashboard:boss';
@@ -1124,11 +1125,15 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
     ['用户明确说“记住”时写 memory/feedback/；', '用户明确说“记住”时按长期记忆引擎的规则办，不另写 memory/feedback/ 文件；'],
   ];
   const planBlock = '\n【干活先列计划】要动手做两步以上的活（改文件、做出成品、跑命令、操作电脑、查几处资料再整理），动手前先调 plan_update 列出步骤：2 到 8 步，每步写清做什么、怎样算做完。列完直接开工（当前设置要求先等用户点头时除外）。做完一项、核对过就马上标完成，下一项标进行中；计划变了就改清单；收尾前不能留着做完了却没勾的项。步骤只写进清单，不在回复里再抄一遍。聊天、回答问题、查一下就能答的不列。';
+  // 12-28：五个模式每轮末尾加「这条怎么回」，Metre 不加。正文也钉死，免得以后改动混过去。
+  assert.equal(sha(REPLY_SHAPE), '7730b8faabfa3e27068d8235bfb8c3ff5adf3aa78ce3b0f35771c3a6745a8bdc', 'REPLY_SHAPE changed: compare real replies again, then update this digest');
+  const richEnd = /先读来源、核对关键结论，交付带来源的报告。(?:\n无限模式只用组件展示结果[^\n]*)?/;
   for (const [mode, entry] of [...Object.entries(expected.modes), ['metre', expected.metre]].filter(pair => pair[1])) {
     for (const sample of entry.samples) {
       let text = reworded.reduce((out, [from, to]) => out.replaceAll(from, to),
         sample.text.replaceAll('碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）'));
       if (['main', 'project', 'thinking', 'learning'].includes(mode)) text = text.replace('聊天已支持富回复', `${planBlock}\n聊天已支持富回复`);
+      text = text.replace(richEnd, end => entry === expected.metre ? end : end + REPLY_SHAPE);
       const longer = text.length - sample.text.length;
       Object.assign(sample, {pluginChars: sample.pluginChars + longer, total: sample.total + longer, sha256: sha(text), text});
     }

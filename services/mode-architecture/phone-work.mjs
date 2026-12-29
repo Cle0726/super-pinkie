@@ -6,8 +6,9 @@ import {ASK_USER_TOOL, normalizeAskParams} from './ask.mjs';
 import {createBriefing, createBriefingTool, BRIEFING_TOOL, isBriefingRun} from './phone-briefing.mjs';
 import {createTimetable, createTimetableTool, TIMETABLE_TOOL} from './phone-timetable.mjs';
 import {createCards, createCardTool, CARD_TOOL} from './phone-cards.mjs';
+import {connectPhoneTasks} from './phone-meter.mjs';
+import {createPhoneMemory, hasLiteProfile, litePhoneContext} from './phone-memory.mjs';
 import {createTodos, createTodoTool, TODO_TOOL} from './phone-todos.mjs';
-import {createPhoneMemory} from './phone-memory.mjs';
 import {listPhonePlaybooks} from './phone-playbooks.mjs';
 import {createWatches, createWatchTool, WATCH_TOOL} from './watch-changes.mjs';
 import {createRunLedger} from './run-ledger.mjs';
@@ -64,6 +65,7 @@ export function withApprovals(cards, rpc) {
 }
 
 export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner, driverRoot, access, trusted = () => false, isBusy = () => false, platform = process.platform, slot = globalThis, worker} = {}) {
+  connectPhoneTasks(sharedDir, stateDir, memoryOwner);
   // 插件会在同一进程里注册多次，计时器和卡片只能有一份。
   const work = slot[SLOT] ||= (() => {
     const send = ({session, key, message}) => access.rpc('chat.send', {sessionKey: session, message, deliver: false, idempotencyKey: key});
@@ -104,6 +106,16 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner,
       catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '课表没有处理成功，请重试。'}); }
     }, {scope});
   }
+  const linkEnabled = () => {
+    try { return phone.status().enabled === true; }
+    catch { return false; } // A restarting service must not break legacy memory.list.
+  };
+  const lite = hasLiteProfile(api.config);
+  if (lite) api.on?.('before_prompt_build', (event,ctx) => litePhoneContext(phoneMemory,event,ctx));
+  // The hook is installed at registration. A later disconnect, partial update
+  // or rollback must not offer a route without cards, briefings and timetable.
+  const canOpenLite = () => lite && typeof phoneMemory.sharedPreferences === 'function' &&
+    hasLiteProfile(api.config) && linkEnabled();
   for (const [name, scope, run] of [['list', 'operator.read', todos.list], ['add', 'operator.approvals', params => todos.add(params)], ['change', 'operator.approvals', todos.change], ['undo', 'operator.approvals', todos.undo]]) {
     api.registerGatewayMethod(`pinkie.todos.${name}`, async ({params, respond}) => {
       try { respond(true, await run(params || {})); }
@@ -111,7 +123,14 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner,
     }, {scope});
   }
   for (const [name, scope, run] of [
-    ['list', 'operator.read', params => phoneMemory.list(params)],
+    ['list', 'operator.read', params => {
+      const result = phoneMemory.list(params);
+      // Old computers and installations without the preference bridge must
+      // keep the stable existing session. Feature detection never edits it.
+      if (params.summaryOnly === true && canOpenLite())
+        return {...result, liteSession:'agent:phone:pinkie-phone'};
+      return result;
+    }],
     ['remember', 'operator.approvals', params => phoneMemory.remember({...params, source: 'phone-ui'})],
     ['forget', 'operator.approvals', params => phoneMemory.forget(params)],
     ['clear', 'operator.approvals', params => phoneMemory.clear(params)],
@@ -127,10 +146,10 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner,
   }, {scope: 'operator.read'});
   const own = ctx => { const key = String(ctx?.sessionKey || ''); return key && !key.startsWith('agent:metre:') && !isInternalExecutionSession(key) ? key : ''; };
   const userSession = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) ? key : ''; };
-  api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createCardTool(cards, own(ctx), trusted) : null), {name: CARD_TOOL});
-  api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createBriefingTool(briefing, own(ctx)) : null), {name: BRIEFING_TOOL});
-  api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createTimetableTool(timetable) : null), {name: TIMETABLE_TOOL});
-  api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createTodoTool(todos, own(ctx)) : null), {name: TODO_TOOL});
+  api.registerTool?.(ctx => (own(ctx) && linkEnabled() ? createCardTool(cards, own(ctx), trusted) : null), {name: CARD_TOOL});
+  api.registerTool?.(ctx => (own(ctx) && linkEnabled() ? createBriefingTool(briefing, own(ctx)) : null), {name: BRIEFING_TOOL});
+  api.registerTool?.(ctx => (own(ctx) && linkEnabled() ? createTimetableTool(timetable) : null), {name: TIMETABLE_TOOL});
+  api.registerTool?.(ctx => (own(ctx) && linkEnabled() ? createTodoTool(todos, own(ctx)) : null), {name: TODO_TOOL});
   api.registerTool?.(ctx => (userSession(ctx) && platform === 'win32' ? createWatchTool(watches, userSession(ctx)) : null), {name: WATCH_TOOL});
   const mine = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) && !/:(?:cron|heartbeat):/.test(key) ? key : ''; };
   api.on?.('before_agent_run', (event, ctx) => { const key = mine(ctx); if (key) ledger.began(key, event?.prompt); }, {priority: -90000});
