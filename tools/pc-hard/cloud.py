@@ -105,7 +105,12 @@ def web(group):
                     page.locator(selector).first.click()
                 if name=="paint":
                     page.keyboard.press("Escape")
-                page.wait_for_timeout(800)
+                if name=="paint":
+                    page.evaluate("localStorage.setItem('jspaint disable seasonal theme','true')")
+                    page.reload(wait_until='load')
+                    page.locator(selector).first.wait_for(state='visible')
+                    page.mouse.click(14,69)
+                page.wait_for_timeout(3500 if name in ("paint","signature","divider") else 950)
                 h=locate()
                 s,img=view(h)
                 if i==0: img.save(proof/f"{name}-frame.png")
@@ -143,11 +148,13 @@ def web(group):
             results.append(run(name,trial))
         jquery="https://jqueryui.com/resources/demos/"
         if group=="web":
+            scenario("timeline","https://visjs.github.io/vis-timeline/examples/timeline/editing/editingItems.html",".vis-item.vis-range")
             scenario("sort",jquery+"sortable/default.html","#sortable li:first-child")
             scenario("slider",jquery+"slider/default.html","#slider .ui-slider-handle")
             scenario("resize",jquery+"resizable/default.html",".ui-resizable-se")
-            scenario("divider","https://split.js.org/",".gutter-horizontal")
-            scenario("timeline","https://visjs.github.io/vis-timeline/examples/timeline/editing/editingItems.html",".vis-item.vis-range")
+        elif group=="canvas":
+            scenario("divider","https://split.js.org/",".gutter-horizontal >> nth=1")
+
             scenario("signature","https://szimek.github.io/signature_pad/","canvas")
             scenario("paint","https://jspaint.app/",".main-canvas")
         else:
@@ -155,14 +162,15 @@ def web(group):
             for case in ["mouse","key","switch","close","dialog"]:
                 def interrupt(i):
                     nonlocal page
-                    if page.is_closed(): page=browser.new_page(no_viewport=True)
+                    if page.is_closed() or case=="dialog": page=browser.new_page(no_viewport=True)
+                    page.bring_to_front()
                     page.goto(jquery+"slider/default.html")
                     page.wait_for_timeout(800)
                     h=locate()
                     s,img=view(h)
                     def fire():
                         if case=="mouse": win32api.mouse_event(1,30,0)
-                        if case=="key": win32api.keybd_event(0x76,0,0,0);win32api.keybd_event(0x76,0,2,0)
+                        if case=="key": win32api.keybd_event(0x87,0,0,0);win32api.keybd_event(0x87,0,2,0)
                         if case=="switch": subprocess.Popen(["notepad.exe"])
                         if case=="close": gui.PostMessage(h,16,0,0)
                         if case=="dialog":
@@ -184,7 +192,8 @@ def explorer():
     for i in range(4): (src/f"sample{i}.txt").write_text("signed test")
     shell=win32com.client.Dispatch("Shell.Application")
     def folder(path,x):
-        subprocess.Popen(["explorer.exe","/n,",str(path)])
+        os.startfile(str(path))
+        time.sleep(2)
         for _ in range(60):
             time.sleep(.25)
             for w in shell.Windows():
@@ -193,13 +202,19 @@ def explorer():
                         h=int(w.HWND)
                         gui.ShowWindow(h,9)
                         gui.MoveWindow(h,x,20,win32api.GetSystemMetrics(0)//2-12,610,True)
-                        w.Document.CurrentViewMode=4
+                        try: w.Document.CurrentViewMode=4
+                        except Exception as ex: print("view",ex)
                         return h,w.Document
-                except Exception: pass
+                except Exception as ex:
+                    if _==1: print("window",ex)
+        ImageGrab.grab().save(proof/"explorer-error.png")
+        print([(h,gui.GetClassName(h),gui.GetWindowText(h)) for h in windows() if gui.GetWindowText(h)])
         raise RuntimeError("Explorer unavailable")
     other,out=folder(dst,win32api.GetSystemMetrics(0)//2)
     h,doc=folder(src,0)
     def trial(i,copy):
+        gui.SetForegroundWindow(h)
+        win32api.SetCursorPos((40,650))
         doc.SelectItem(doc.Folder.Items().Item(0),8)
         time.sleep(.6)
         items=Desktop(backend="uia").window(handle=h).descendants(control_type="ListItem")
