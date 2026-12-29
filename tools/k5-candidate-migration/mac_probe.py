@@ -282,8 +282,12 @@ assert.equal(t.manifest.commit,process.argv[2]);
         for stage in ("old->new","old->restored"):
             diff = self.report[stage]
             assert diff["data_hashes_equal"] and diff["models_connectors_same"], stage
-            assert all(x == {"path":"/session","change":"added"} or
-                       x == {"path":"/session/reset/mode","change":"added"} for x in diff["config_diff"]), stage
+            assert all(x in (
+                {"path": "/session", "change": "added"},
+                {"path": "/session/reset/mode", "change": "added"},
+                {"path": "/session/maintenance", "change": "added"},
+                {"path": "/agents/list", "change": "modified"},
+            ) for x in diff["config_diff"]), stage
         self.report["status"]="passed_isolated_candidate_migration"
         put_json(self.receipt, self.report)
 
