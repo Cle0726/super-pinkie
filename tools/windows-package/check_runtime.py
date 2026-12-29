@@ -53,6 +53,11 @@ def plugin_imports():
 def source_problems():
     problems = []
     listed = setup_copy_list()
+    for module in ("file-transfer.mjs",):
+        if module not in listed:
+            problems.append(f"missing transfer module: {module}")
+    if not (ROOT / "app/inapp_browser_upload.py").is_file():
+        problems.append("missing WebView2 upload handler")
     for name in sorted(plugin_imports()):
         if not plugin_source(name).exists():
             problems.append(f"mode plugin imports {name}, which does not exist")

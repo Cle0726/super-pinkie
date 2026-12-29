@@ -4,7 +4,7 @@ import Foundation
 import WebKit
 
 enum BrowserControlPolicy {
-    static let writes: Set<String> = ["open", "click", "type", "select", "press", "scroll", "back", "forward", "reload", "eval", "show_file", "close", "move", "hover", "drag", "set_slider"]
+    static let writes: Set<String> = ["upload", "open", "click", "type", "select", "press", "scroll", "back", "forward", "reload", "eval", "show_file", "close", "move", "hover", "drag", "set_slider"]
 
     static func timeout(for action: String, requestedMilliseconds: Double?) -> TimeInterval {
         let maximum: TimeInterval = ["open", "back", "forward", "reload", "show_file", "gpt_web_account"].contains(action) ? 30 : 15
@@ -433,8 +433,28 @@ final class BrowserControlController {
 
     private func live(_ request: Request) -> Bool { !request.finished && requests[request.key] != nil && Date() < request.deadline }
 
+    private var panel: UploadPanel?
+    private final class UploadPanel: NSObject, WKUIDelegate {
+        weak var view: WKWebView?
+        weak var previous: WKUIDelegate?
+        var files: [URL] = []
+        var origin: URL?
+        func clear() {
+            files = []
+            if view?.uiDelegate === self { view?.uiDelegate = previous }
+        }
+        func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+            let url = frame.request.url
+            let allowed = webView === view && url?.scheme == origin?.scheme && url?.host == origin?.host && url?.port == origin?.port && (parameters.allowsMultipleSelection || files.count == 1)
+            let result = allowed && !files.isEmpty ? files : nil
+            files = []
+            completionHandler(result)
+        }
+    }
+
     private func finish(_ request: Request, result: [String: Any] = [:], reason: String? = nil) {
         guard !request.finished else { return }
+        if request.key == mutatingRequest { panel?.clear(); panel = nil }
         request.finished = true
         requests.removeValue(forKey: request.key)
         if mutatingRequest == request.key { mutatingRequest = nil }
@@ -537,6 +557,31 @@ final class BrowserControlController {
             else if action == "forward" { target = browser.canGoForward ? browser.goForward() : nil }
             else { target = reload(browser) }
             navigation(target, browser: browser, request: request)
+            return
+        }
+        if action == "upload" {
+            let args = body.filter { ["ref","selector","name","items","origin","directory"].contains($0.key) }
+            guard let files = body["files"] as? [String], !files.isEmpty, let data = try? JSONSerialization.data(withJSONObject: args), let json = String(data:data,encoding:.utf8) else { finish(request,reason:"缺少文件。"); return }
+            let grant = UploadPanel()
+            grant.previous = browser.uiDelegate
+            grant.view = browser
+            grant.files = files.map { URL(fileURLWithPath:$0) }
+            grant.origin = URL(string: body["origin"] as? String ?? "")
+            panel = grant
+            browser.uiDelegate = grant
+            request.mayHaveExecuted = true
+            let script = Self.domScript + "\n;(()=>{const c=globalThis.__pinkieBrowserControl,p=" + json + ",el=c.fileTarget(p),plan=c.filePlan(el,p);if(plan.reason)return plan.reason;if(plan.mode==='drop')return '请改用 Chromium 拖放。';el.click();return '';})()"
+            evaluate(script,browser:browser,request:request) { [weak self] value in
+                guard let self, self.live(request) else { return }
+                if let reason=value as? String, !reason.isEmpty { self.finish(request,reason:reason); return }
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
+                    guard self.live(request) else { return }
+                    grant.clear()
+                    self.evaluate("globalThis.__pinkieBrowserControl.fileReceipt()",browser:browser,request:request) { value in
+                        self.finish(request,result:value as? [String:Any] ?? [:])
+                    }
+                }
+            }
             return
         }
         if action == "eval" {
@@ -1221,7 +1266,55 @@ final class BrowserControlController {
         if(p.action==='press')return key(el,p.key)?{pressed:p.key}:{reason:'按键不支持。'};
         return {reason:'不支持这个页面操作。'};
       }
-      globalThis.__pinkieBrowserControl={version:3,documentToken:page,run(p){try{return action(p||{});}catch{return {reason:'网页控件已变化或参数无效，请重新获取快照。'};}}};
+      // Only locators and basenames cross into the isolated page world.
+      function fileTarget(p) {
+        if(p.name&&!p.ref&&!p.selector){
+          const found=[];
+          walk(document,el=>{if(el.matches('input[type=file],button,label,[role=button],[ondrop]')&&name(el)===p.name)found.push(el);});
+          if(found.length===1)return found[0];
+          if(found.length>1)throw Error('同名控件不唯一。');
+        }
+        const {el}=resolve(p);
+        if(!el||!el.isConnected||el.matches(':disabled,[aria-disabled=true]'))throw Error('上传控件不可用。');
+        return el;
+      }
+      function filePlan(el,p){
+        if(location.origin!==p.origin||el.ownerDocument.location.origin!==p.origin)return {reason:'网页已变化，请核对网站。'};
+        const input=el.matches('input[type=file]');
+        if(input){
+          const accept=el.accept.toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
+          if(el.webkitdirectory!==!!p.directory)return {reason:'目录和单个文件的选择方式不匹配。'};
+          if(!el.multiple&&!p.directory&&p.items.length>1)return {reason:'这里只能传一个文件。'};
+          if(accept.length&&p.items.some(f=>!accept.some(a=>a.startsWith('.')?f.name.toLowerCase().endsWith(a):
+            a==='*/*'||a===f.type||(a.endsWith('/*')&&f.type?.startsWith(a.slice(0,-1))))))return {reason:'文件格式不符合要求，请选择 '+clean(el.accept)};
+        }
+        let pos;
+        if(!input){
+          el.scrollIntoView({block:'center',behavior:'instant'});
+          const {x,y}=point(el);
+          pos=hitTest(el,x,y);
+          if(!pos)return {reason:'上传入口被遮挡。'};
+        }
+        const mode=input?'input':p.drop||!el.matches('button,[role=button],label,a,input[type=button]')?'drop':'chooser';
+        state.picked=[];
+        const event=mode==='drop'?'drop':'change';
+        const capture=e=>{
+          if(event==='drop'&&!includes(el,e.target))return;
+          const files=e.dataTransfer?.files||e.target?.files;
+          if(files)state.picked=Array.from(files,f=>({name:f.name,size:f.size}));
+        };
+        el.ownerDocument.addEventListener(event,capture,true);
+        setTimeout(()=>el.ownerDocument.removeEventListener(event,capture,true),12000);
+        return {mode,...pos};
+      }
+      function fileReceipt(el){
+        const selected=state.picked?.length?state.picked:Array.from(el?.files||[],f=>({name:f.name,size:f.size}));
+        const page=el?.ownerDocument||document;
+        const result=Array.from(page.querySelectorAll('[role=status],[role=alert],progress,[aria-live],output'))
+          .filter(e=>geometry(e)).slice(0,6).map(e=>clean(e.innerText||e.getAttribute('aria-valuetext')||e.value,120));
+        return {selected,count:selected.length,visibleResult:result,uploadComplete:null};
+      }
+      globalThis.__pinkieBrowserControl={fileTarget,filePlan,fileReceipt,version:3,documentToken:page,run(p){try{return action(p||{});}catch{return {reason:'网页控件已变化或参数无效，请重新获取快照。'};}}};
     })();
     """#
 }

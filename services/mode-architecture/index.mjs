@@ -55,6 +55,7 @@ import {cleanReplyText, sanitizeAssistantMessage} from './reply-hygiene.mjs';
 import {APP_GUIDE_RULES} from './app-guide.mjs';
 import {registerModelSync} from './model-sync.mjs';
 import {createModelCapabilityTool, registerModelSetup} from './model-setup.mjs'; import {registerOfficialService} from './official-service.mjs'; import {registerTrust} from './trust.mjs';
+import {transfers} from './file-transfer.mjs';
 import {registerAppBrowserLifecycle} from './app-browser.mjs';
 import {createFileDelivery} from './file-delivery.mjs';
 import {PLAN_CONTROL_MARK, PlanContinuationState, RichStore, registerRichRuntime} from './rich-runtime.mjs';
@@ -736,6 +737,7 @@ export default {
     registerWorkGateway(toolApi, {reasoning, architecture, background});
     const modelSync = registerModelSync(toolApi);
     const trust = registerTrust(toolApi, {file: path.join(pinkieStateRoot(), 'trust.json'), rpc: (...args) => gatewayAccess.rpc(...args), managed: (key, full) => Boolean(key) && !key.startsWith('agent:unrestricted:') && (!key.startsWith('agent:metre:') || full) && !isInternalExecutionSession(key), lessDefault: process.env.PINKIE_BROWSER_DESK === '1'}); const modelSetup = registerModelSetup(toolApi, modelSync); officialService = registerOfficialService(toolApi, modelSetup, {work: {settled: record => trust.settle(record), trusted: () => trust.full, access: gatewayAccess, sharedDir: pinkieStateRoot(), isBusy: key => architecture.activityFor(key).parentRunning}});
+    transfers.bind(fileDelivery,sessionManager,trust);
     architecture.phoneMemory = officialService?.phoneMemory || null;
     toolApi.registerTool?.((ctx) => (isMetreTurnLocked(null, ctx) ? null : createModelCapabilityTool(modelSetup, ctx)), {name: 'pinkie_model_capability'});
     registerRichRuntime(toolApi, {cli: resolveGatewayCliEntry()});

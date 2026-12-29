@@ -11,11 +11,11 @@ from collections import deque
 from pathlib import Path
 from urllib.parse import urlsplit
 
-LABELS = dict(open="打开网页", back="后退", forward="前进", reload="刷新", show_file="预览文件",
+LABELS = dict(upload="上传", open="打开网页", back="后退", forward="前进", reload="刷新", show_file="预览文件",
               read="阅读", snapshot="观察", screenshot="截图", locate="定位", status="检查状态",
               click="点击", type="填写", select="选择", press="按键", scroll="滚动", wait="等待",
               move="移动", hover="悬停", drag="拖动", set_slider="滑杆", blank="新标签")
-WRITES = {"click", "type", "press", "select", "drag", "set_slider", "scroll", "move", "hover"}
+WRITES = {"upload", "click", "type", "press", "select", "drag", "set_slider", "scroll", "move", "hover"}
 READS = {"snapshot", "read", "locate", "screenshot"}
 PAUSED = "网页已暂停或由本人接管，请等交还后重新观察。"
 
@@ -440,6 +440,9 @@ class BrowserDesk:
             if host._load_failed(tab, deadline):
                 raise RuntimeError("网页加载失败：" + tab.nav_error)
             result = {"open": True, "page": host._page(tab)}
+        elif action == "upload":
+            from inapp_browser_upload import upload
+            return self.with_surface(tab, lambda: upload(host, tab, body, deadline))
         elif action == "screenshot":
             return self.with_surface(tab, lambda: host._screenshot(tab, body, deadline))
         elif action == "wait":

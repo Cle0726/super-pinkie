@@ -130,6 +130,55 @@ async function drag(slot,p,plan,deadline) {
     finally { slot.dragging=false; }
   }
 }
+async function upload(slot,p) {
+  const {cdp}=slot;
+  const send=(method,data={})=>{live(slot);return cdp.send(method,data);};
+  const {frameTree}=await send('Page.getFrameTree');
+  const {executionContextId:contextId}=await send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'pinkie-desk'});
+  const {ref,selector,name,items,origin,drop,directory}=p;
+  const args=JSON.stringify({ref,selector,name,items,origin,drop,directory});
+  const objectGroup=randomUUID(), choices=[];
+  const listen=event=>choices.push(event);
+  let intercept=false;
+  try {
+    const {result,exceptionDetails}=await send('Runtime.evaluate',{contextId,objectGroup,
+      expression:script+'\n;globalThis.__pinkieBrowserControl.fileTarget('+args+')'});
+    let objectId=result.objectId;
+    if(!objectId||exceptionDetails)throw Error('未找到唯一的上传控件。');
+    async function call(expr) {
+      const reply=await send('Runtime.callFunctionOn',{objectId,returnByValue:true,userGesture:true,
+        functionDeclaration:'function(){return '+expr+'}'});
+      if(reply.exceptionDetails)throw Error('页面已变化，请先核对上传结果。');
+      return reply.result.value;
+    }
+    const plan=()=>call('globalThis.__pinkieBrowserControl.filePlan(this,'+args+')');
+    let info=await plan();
+    if(info.reason)throw Error(info.reason);
+    if(info.mode==='chooser'){
+      await send('Page.enable');
+      cdp.on('Page.fileChooserOpened',listen);
+      intercept=true;
+      await send('Page.setInterceptFileChooserDialog',{enabled:true});
+      await call('this.click()');
+      for(let i=0;!choices.length&&i<40;i++)await delay(50);
+      if(choices.length!==1||!choices[0].backendNodeId)throw Error('没有唯一的文件选择请求。');
+      objectId=(await send('DOM.resolveNode',{backendNodeId:choices[0].backendNodeId,executionContextId:contextId,objectGroup})).object.objectId;
+      info=await plan();
+      if(info.mode!=='input')throw Error(info.reason||'选择请求不匹配。');
+    }
+    if(info.mode==='drop'){
+      for(const type of ['dragEnter','dragOver','drop'])await send('Input.dispatchDragEvent',{
+        type,x:info.x,y:info.y,data:{items:[],files:p.files,dragOperationsMask:1}});
+    } else await send('DOM.setFileInputFiles',{objectId,files:p.files});
+    await delay(250);
+    return await call('globalThis.__pinkieBrowserControl.fileReceipt(this)');
+  } finally {
+    cdp.off('Page.fileChooserOpened',listen);
+    if(intercept)await cdp.send('Page.setInterceptFileChooserDialog',{enabled:false});
+    await cdp.send('Runtime.releaseObjectGroup',{objectGroup}).catch(()=>{});
+  }
+}
+
 async function interact(slot,p) {
   const deadline=performance.now()+Math.min(30000,p.timeoutMs||15000);
   const navigation=slot.navigation;
@@ -233,7 +282,7 @@ async function handle(p) {
     value={path,width:buf.readUInt32BE(16),height:buf.readUInt32BE(20),viewport,coordinateSpace:p.fullPage?'document-image':'viewport-css'};
   } else if(op!=='status') {
     if(slot.failed)throw Error('页面尚未加载成功，请重新打开。');
-    value=await interact(slot,p);
+    value=op==='upload'?await upload(slot,p):await interact(slot,p);
   }
   if (page.url().startsWith('chrome-error:')) {
     slot.failed=true;
@@ -259,7 +308,7 @@ input.on('line',async line=>{
       : /ERR_NAME_NOT_RESOLVED/.test(e.message) ? '无法解析网站域名，请检查地址或网络。'
       : /Timeout .* exceeded/.test(e.message) ? '网页操作超时，请确认页面状态。'
       : /^[\u4e00-\u9fff]/.test(e.message)? e.message.split('\n')[0] : 'Chromium 操作未完成，请检查页面后重试。';
-    process.stdout.write(JSON.stringify({id:p?.id,ok:false,reason,mayHaveExecuted:!reason.includes('接管')&&['type','select','press','click','drag','set_slider'].includes(p?.action)})+'\n');
+    process.stdout.write(JSON.stringify({id:p?.id,ok:false,reason,mayHaveExecuted:!reason.includes('接管')&&['upload','type','select','press','click','drag','set_slider'].includes(p?.action)})+'\n');
   }
 });
 input.on('close',async()=>{try{await (await launch)?.close();}finally{process.exit(0);}});

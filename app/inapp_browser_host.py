@@ -39,7 +39,7 @@ from urllib.parse import urlsplit
 NAV_ACTIONS = {"open", "back", "forward", "reload", "show_file"}
 DOM_ACTIONS = {"snapshot", "locate", "read", "click", "type", "select", "press", "scroll"}
 POINTER_ACTIONS = {"move", "hover", "drag", "set_slider"}
-OBSERVE_AFTER = {"click", "type", "select", "press", "scroll", "move", "hover", "drag", "set_slider"}
+OBSERVE_AFTER = {"upload", "click", "type", "select", "press", "scroll", "move", "hover", "drag", "set_slider"}
 HOME_URL = "pinkie://start"
 SEARCH_URL = "https://www.bing.com/search?q="
 # WebView2 errors that mean "the network path is broken" rather than "the
@@ -1180,6 +1180,9 @@ class BrowserApp:
         tab = self._ready_tab(deadline)
         if not self._on_ui(lambda: self.form.Visible):
             raise RuntimeError("请先用 open 打开 App 浏览器。")
+        if action == "upload":
+            from inapp_browser_upload import upload
+            return upload(self, tab, body, deadline)
         if action == "eval":
             url = self._on_ui(lambda: tab.url)
             if not local_page(url):
