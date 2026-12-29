@@ -382,7 +382,7 @@ def measure_cold_start():
     """Measure real PowerShell Add-Type cold start of PinkieHalo.cs."""
     pipe = Pipe("cold")
     try:
-        res = pipe.req({"cmd": "acquire", "owner": "cold-measure", "timeoutMs": 30000})
+        res = pipe.req({"cmd": "acquire", "owner": "cold-measure", "timeoutMs": 60000})
         return {"ok": bool(res.get("ok")), "cold_start_ms": res.get("ms"), "pid": res.get("state", {}).get("pid")}
     finally:
         pipe.close()
