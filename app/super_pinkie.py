@@ -17,7 +17,6 @@
 import os
 import re
 import sys
-import hashlib
 import json
 import importlib.util
 import shutil
@@ -26,7 +25,6 @@ import tempfile
 import threading
 import time
 import traceback
-import uuid
 import urllib.request
 import urllib.parse
 from pathlib import Path
@@ -34,6 +32,10 @@ try:
     from legacy_panel_argv import npm_install_command, open_folder, open_web
 except ImportError:  # imported as app.super_pinkie (tests, no app/ on sys.path)
     from app.legacy_panel_argv import npm_install_command, open_folder, open_web
+try:
+    from release_guard import block_changed_guard, compiled_release, guarded_bundle
+except ImportError:
+    from app.release_guard import block_changed_guard, compiled_release, guarded_bundle
 try:
     from extra_runtime_patches import apply_extra_runtime_patches
 except ImportError:
@@ -1031,36 +1033,8 @@ def pull_and_update(log):
         return False
 
 
-def compiled_release():
-    """CI 打正式包时编进 exe 的模块（build-win.ps1），带着校验器的指纹；源码和开发包里没有它。"""
-    try:
-        import pinkie_release_build
-    except ImportError:
-        return None
-    return pinkie_release_build
-
-
-def block_changed_guard(guard, release):
-    """校验器自己被删或被换：没法再信它的结论，直接留下「不给用」的提示。"""
-    try:
-        if hashlib.sha256(guard.read_bytes()).hexdigest() == release.GUARD_SHA256:
-            return False
-    except OSError:
-        pass
-    alert = windows_state_root() / "guard" / "pending-alert.json"
-    alert.parent.mkdir(parents=True, exist_ok=True)
-    alert.write_text(json.dumps({"id": uuid.uuid4().hex, "source": "startup", "blocked": True, "nonOfficial": True}), encoding="utf-8")
-    return True
-
-
 def bundled_settings_guard_enabled():
-    # 带签名清单的就是正式包；build-info.json 的开关可能被人改过，交给校验器去认。
-    if compiled_release() or resource_path("guard-manifest.sig").is_file():
-        return True
-    try:
-        return json.loads(resource_path("build-info.json").read_text(encoding="utf-8-sig")).get("guard") is True
-    except (OSError, ValueError, AttributeError):
-        return False
+    return guarded_bundle(resource_path())
 
 
 def run_settings_guard(log):
@@ -1071,10 +1045,10 @@ def run_settings_guard(log):
     """
     guard = resource_path("installer", "guard", "guard.mjs")
     release = compiled_release()
-    if release and block_changed_guard(guard, release):
+    if release and block_changed_guard(guard, release, windows_state_root()):
         log("⚠️ 设定校验：校验器和官方版本不一样")
         return {"guard": True, "nonOfficial": True, "blocked": True}
-    if not guard.is_file() or not bundled_settings_guard_enabled():
+    if not guard.is_file() or not (release or bundled_settings_guard_enabled()):
         return None
     try:
         result = subprocess.run(

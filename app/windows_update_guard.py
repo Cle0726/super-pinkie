@@ -17,6 +17,10 @@ import time
 import urllib.parse
 
 try:
+    from release_guard import compiled_release
+except ImportError:
+    from app.release_guard import compiled_release
+try:
     import release_notes
 except ImportError:  # imported as app.windows_update_guard (tests, no app/ on sys.path)
     from app import release_notes
@@ -224,15 +228,6 @@ def mirrored_release_update(release, current_version, asset_url, portable=False)
 GUARD_UPDATE_REFUSED = "更新包的签名不对，没有安装，旧版没有改动。"
 
 
-def compiled_release():
-    """CI 打正式包时把这个模块编进 exe（build-win.ps1）；源码和开发包里没有它。"""
-    try:
-        import pinkie_release_build  # noqa: F401
-    except ImportError:
-        return False
-    return True
-
-
 def guard_release_build(resource_root):
     """现装 App 是不是正式版（设定防护开）：只认包里写死的 build-info.json，不看环境变量。"""
     try:
@@ -240,7 +235,7 @@ def guard_release_build(resource_root):
             return True
     except (OSError, ValueError, AttributeError):
         pass
-    return compiled_release() or release_switch_changed(resource_root)
+    return compiled_release() is not None or release_switch_changed(resource_root)
 
 
 def release_switch_changed(resource_root):
