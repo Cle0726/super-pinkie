@@ -48,6 +48,7 @@ function harness(source) {
   const window = {addEventListener() {}, removeEventListener() {}, localStorage: {
     getItem: (key) => stored.get(key) || null, setItem: (key, value) => stored.set(key, value),
   }};
+  vm.runInNewContext(read('ui/injections/laolao-model-kinds.js'), {window});
   vm.runInNewContext(read(source).replace(/\}\)\(\);\s*$/, 'window.__test = {syncCatalogSurface, surfaceStates, formatModelContext, recentModels, rememberModel};})();'),
     {window, document, requestAnimationFrame() {}});
   const menu = new Node(), browser = new Node(); browser.className = 'chat-controls__model-options'; menu.append(browser);
@@ -179,7 +180,8 @@ for (const source of sources) {
     let list;
     const document = {addEventListener() {}, createElement: (tag) => new Node(tag), createDocumentFragment: () => new Node('fragment')};
     const window = {addEventListener() {}, removeEventListener() {}};
-    vm.runInNewContext(read(source).replace(/\}\)\(\);\s*$/, 'window.__test = {renderFallbackCatalog};})();'), {window, document, requestAnimationFrame() {}});
+    vm.runInNewContext(read('ui/injections/laolao-model-kinds.js'), {window});
+  vm.runInNewContext(read(source).replace(/\}\)\(\);\s*$/, 'window.__test = {renderFallbackCatalog};})();'), {window, document, requestAnimationFrame() {}});
     const models = [
       {provider: 'a', id: 'gpt-5.4', name: 'Same Name'}, {provider: 'b', id: 'gpt-5.4', name: 'Same Name'},
       {provider: 'mm', id: 'gemini-3.6-flash-low', name: 'Gemini Low'},
@@ -194,4 +196,56 @@ for (const source of sources) {
     assert.deepEqual([...routes].sort(), models.map(model => `${model.provider}/${model.id}`).sort());
     assert.deepEqual(rows.filter((row) => row.getAttribute('aria-selected') === 'true').map((row) => row.dataset.chatModelOption), ['b/gpt-5.4']);
   });
+
+  test(`${source}: official models get their own tab and stay out of the brand tabs of my own models`, () => {
+    const h = harness(source);
+    const officialGlm = h.add('official/glm-5.2', 'GLM 5.2 · 官方', '1M', true);
+    const officialKimi = h.add('official/kimi-k3', 'Kimi K3', '1M');
+    const mineGlm = h.add('custom/glm-5.2', 'GLM 5.2', '200k');
+    const mineGpt = h.add('custom/gpt-new', 'GPT New', '128k');
+    const shown = () => [officialGlm, officialKimi, mineGlm, mineGpt].map((row) => !row.hidden);
+    h.sync();
+    const state = h.api.surfaceStates.get(h.details);
+    const tabs = () => state.bar.children.map((tab) => tab.dataset.pinkieModelFilter);
+    assert.deepEqual(tabs().slice(0, 3), ['common', 'official', 'all']);
+    assert.equal(tabs().includes('kimi'), false, 'a brand only the official service has gets no brand tab');
+    assert.equal(state.bar.children[1].textContent, '官方模型');
+    state.brand = 'official'; h.sync();
+    assert.deepEqual(shown(), [true, true, false, false]);
+    state.brand = 'zai'; h.sync();
+    assert.deepEqual(shown(), [false, false, true, false], 'a brand tab holds only my own models');
+    state.brand = 'all'; h.sync();
+    assert.deepEqual(shown(), [true, true, true, true]);
+  });
+
+  test(`${source}: with only one side present the brand tabs stay as they were`, () => {
+    const only = harness(source);
+    const glm = only.add('official/glm-5.2', 'GLM 5.2', '1M', true);
+    const kimi = only.add('official/kimi-k3', 'Kimi K3', '1M');
+    only.sync();
+    const state = only.api.surfaceStates.get(only.details);
+    assert.deepEqual(state.bar.children.map((tab) => tab.dataset.pinkieModelFilter), ['common', 'official', 'all', 'zai', 'kimi']);
+    state.brand = 'kimi'; only.sync();
+    assert.deepEqual([glm.hidden, kimi.hidden], [true, false]);
+
+    const mine = harness(source);
+    mine.add('custom/glm-5.2', 'GLM 5.2', '200k', true);
+    mine.sync();
+    assert.deepEqual(mine.api.surfaceStates.get(mine.details).bar.children.map((tab) => tab.dataset.pinkieModelFilter), ['common', 'all', 'zai']);
+  });
 }
+
+test('neither default settings nor native search can select a generation model, even when current', () => {
+  const h = harness(sources[0]);
+  const ids = ['gpt-image-2', 'veo-3', 'tts-1', 'gpt-5.2'];
+  const models = ids.map(id => ({provider: 'official', id, name: id}));
+  const choices = h.win.__laolaoModelPickerCatalog.present(models, 'official/veo-3');
+  assert.deepEqual(Array.from(choices, m => m.id), ['gpt-5.2']);
+  const rows = ids.map(id => h.add('official/' + id, id, '', id === 'veo-3'));
+  h.sync();
+  h.api.surfaceStates.get(h.details).brand = 'all';
+  h.menu.querySelector('.chat-controls__model-search').value = 'gpt';
+  h.sync();
+  assert.deepEqual(rows.map(r => r.hidden), [true, true, true, false]);
+  assert.ok(rows[3].hasAttribute('data-chat-model-highlighted'));
+});
