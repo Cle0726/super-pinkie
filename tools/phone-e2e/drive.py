@@ -1016,6 +1016,8 @@ small = wait('^电脑小窗口$', '收起后小窗可以放大')
 time.sleep(1.5); shot('6b-folded')
 tap(small); wait('^接管$', '大画面'); time.sleep(4)
 until(lambda: all(min(pc_state().get(key, [0])) > 0 for key in ('button', 'box')), '测试窗口布局完成')
+# 慢机器上测试窗口还没摆好时位置记成 0,0，照着点就点空。
+until(lambda: pc_state().get('button', [0, 0]) != [0, 0], '电脑上的测试窗口摆好', 60)
 state = pc_state()
 print('电脑屏幕：', state)
 press('接管'); wait('^交还$', '接管成功'); print('✓ 接管')
