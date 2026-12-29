@@ -231,13 +231,13 @@ class PhonePackagesTest(unittest.TestCase):
         dist = self.root / "dist"
         dist.mkdir()
         latest = self.root / "latest.json"
-        names = (f"super-pinkie-full-{VERSION}.zip", f"super-pinkie-windows-{VERSION}.exe",
-                 f"super-pinkie-windows-{VERSION}-portable.zip")
+        names = (f"super-pinkie-windows-{VERSION}.exe", f"super-pinkie-windows-{VERSION}-portable.zip",
+                 f"SuperPinkie-Setup-{VERSION}-win64.zip")
         assets = {}
         for name in names:
             (dist / name).write_bytes(name.encode())
             assets[name] = {"size": len(name), "sha256": phone_packages.digest(dist / name)}
-            if "windows" in name:
+            if name.startswith("super-pinkie-windows-"):
                 (dist / f"{name}.sha256").write_text(f"{assets[name]['sha256']}  {name}", encoding="ascii")
         latest.write_text(json.dumps({"version": VERSION, "commit": COMMIT, "assets": assets}), encoding="utf-8")
         return latest, lambda **phone: local_assets(f"v{VERSION}", COMMIT, dist, latest, platforms="windows", **phone)
