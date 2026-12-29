@@ -33,9 +33,9 @@ try:
 except ImportError:  # imported as app.super_pinkie (tests, no app/ on sys.path)
     from app.legacy_panel_argv import npm_install_command, open_folder, open_web
 try:
-    from release_guard import GuardBlocked, compiled_release, guard_changed, guarded_bundle
+    from release_guard import GuardBlocked, compiled_release, guard_changed, guarded_bundle, run_guard
 except ImportError:
-    from app.release_guard import GuardBlocked, compiled_release, guard_changed, guarded_bundle
+    from app.release_guard import GuardBlocked, compiled_release, guard_changed, guarded_bundle, run_guard
 try:
     from extra_runtime_patches import apply_extra_runtime_patches
 except ImportError:
@@ -1040,35 +1040,19 @@ def bundled_settings_guard_enabled():
 def run_settings_guard(log):
     """产品设定防护（正式版才做事）：校验签名清单，把被改过的人设/插件/自带技能换回官方版本，openclaw.json 只修产品键。
 
-    包里 build-info.json 不是正式版就什么也不做（开发版、本地构建）。放在所有启动准备之前：
-    后面的插件 setup 读到的已经是修好的配置。正式版 exe 里校验没跑成就不给用（再试一次、放宽到 3 分钟），
-    不然让校验器崩掉或卡住就能绕过；没编进正式版标记的包照旧只记日志。
-    """
+    不是正式版就什么也不做。放在所有启动准备之前：后面的插件 setup 读到的已经是修好的配置。
+    正式版 exe 里没跑成就不给用，不然让校验器崩掉或卡住就能绕过。"""
     guard = resource_path("installer", "guard", "guard.mjs")
     release = compiled_release()
     if release and guard_changed(guard, release):
         raise GuardBlocked(nonOfficial=True, reason="guard.mjs changed")
     if not guard.is_file() or not (release or bundled_settings_guard_enabled()):
         return None
-    summary = None
-    for timeout in (60, 180) if release else (60,):
-        try:
-            result = subprocess.run(
-                node_command(guard, "startup", "--bundle", resource_path(), "--state-dir", prompts_dir(),
-                             "--app-state", windows_state_root(), *(["--expect-release"] if release else [])),
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **hidden_process_kwargs())
-            summary = json.loads((result.stdout or "").strip().splitlines()[-1])
-            if summary.get("guard") is True:
-                break
-            log("⚠️ 设定校验没有结果")
-        except Exception as error:
-            log(f"⚠️ 设定校验没有完成：{type(error).__name__}")
-    if release and not (summary and summary.get("guard") is True):
-        raise GuardBlocked(incomplete=True, reason="guard did not finish")
+    summary = run_guard(node_command(guard, "startup", "--bundle", resource_path(), "--state-dir", prompts_dir(),
+                                     "--app-state", windows_state_root(), *(["--expect-release"] if release else [])),
+                        release, log, **hidden_process_kwargs())
     if summary is None:
         return None
-    if release and summary.get("blocked"):
-        raise GuardBlocked(nonOfficial=True, reason="guard blocked")
     if summary.get("nonOfficial"):
         log("⚠️ 设定校验：这不是官方签名的版本")
     elif summary.get("restored") or summary.get("configFixed"):
@@ -1487,9 +1471,8 @@ def main():
         from package_integrity import clean_environment, redirect_bytecode, require_package
         redirect_bytecode()
         clean_environment(runtime=resource_path("runtime") if child else None)
-        # 主窗口在开场画面后面核对；没有开场画面的入口、或内核整个不见了，先核对再往下走。
-        if not child and (not bundled_runtime_root() or "--control-center" in sys.argv or "--update" in sys.argv):
-            require_package()
+        if not child and (not bundled_runtime_root() or {"--control-center", "--update"} & set(sys.argv)):
+            require_package()  # 主窗口在开场画面后面自己核对
     if child:
         # 独立窗口进程（Windows）：碧琪的浏览器（自己的 WebView2 环境和代理）；装到桌面的作品（只开这件作品，不起网关）。
         from inapp_browser_host import run as run_inapp_browser
