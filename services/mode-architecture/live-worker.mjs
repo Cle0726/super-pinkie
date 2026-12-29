@@ -21,7 +21,7 @@ const failed = (code, message) => Object.assign(new Error(message), {code});
 // The host owns a lifetime pipe. Keep it alive as long as the connected driver:
 // otherwise GC can close the pipe during streaming or between two actions.
 const hosts = new WeakMap();
-// 滚轮和网页里的拖动：驱动在后台不收，或把拖动变成手写笔平移。直接把消息发给那一点下面的画面，
+// 滚轮，和网页里的点按、拖动：驱动在后台不收滚轮，把拖动变成手写笔平移，点一下还会把窗口带到前面。直接把消息发给那一点下面的画面，
 // 不动用户的鼠标和焦点。父进程一退，标准输入就断，脚本自己松手停下。
 function postPointer(job,limit=20_000) {
   return new Promise((resolve,reject)=>{
@@ -398,7 +398,9 @@ export function createWorker({call, photon, desktopCapture, post}) {
   // 坐标按同一个窗口最近那张截图算，和驱动自己的规矩一样。
   const frames = new Map();
   async function posted(name, a) {
-    if (name!=='scroll' && name!=='drag' || a.element_token!==undefined || !a.pid || !a.window_id) return;
+    const press = ['click','double_click','right_click'].includes(name);
+    if (!press && name!=='scroll' && name!=='drag' || a.element_token!==undefined || !a.pid || !a.window_id) return;
+    if (press && (![a.x,a.y].every(Number.isFinite) || a.button || a.modifier || a.modifiers || a.count>1)) return;
     const frame = frames.get(a.pid+':'+a.window_id);
     if (!frame) return;
     const spot = name==='drag' ? {x:a.from_x,y:a.from_y,toX:Math.round(a.to_x),toY:Math.round(a.to_y),ms:Math.max(150,a.duration_ms??350)} :
