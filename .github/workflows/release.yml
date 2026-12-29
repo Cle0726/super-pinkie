@@ -3,6 +3,8 @@ name: Release
 # This workflow never rebuilds the installation packages. A release tag must
 # identify one previously successful main-branch candidate in its annotation.
 # Pushing the tag is a separate user-approved action, not part of preparation.
+# Preparation starts by itself on merge (release-prepare.yml); publish with
+# tools/release/publish_ready.py. Never add builds or test suites back here.
 on:
   push:
     tags: ["v*"]
@@ -30,12 +32,6 @@ jobs:
             exit 1
           fi
           python3 tools/release/release_notes.py check "$GITHUB_REF_NAME"
-
-  verify:
-    needs: tag
-    uses: ./.github/workflows/verify.yml
-    with:
-      core_target: cle
 
   stage:
     needs: tag
@@ -73,7 +69,9 @@ jobs:
           retention-days: 3
 
   publish:
-    needs: [verify, stage]
+    needs: [stage]
+    # The test gate is not repeated here: stage only accepts a candidate whose
+    # own `verify / verify` job passed on this exact commit, first attempt.
     permissions:
       contents: write
       actions: read

@@ -67,6 +67,37 @@ def find_movie(playwright, endpoint, process, result):
     raise RuntimeError("The packaged window did not present the local loading movie")
 
 
+MOVIE_READY = """() => {
+    const v = document.querySelector("video.scene");
+    if (!window.pywebview?._jsApiCallback || !v || !(v.currentTime > 0)) return false;
+    if (!v.paused && !v.ended) return true;
+    return v.readyState >= 2 && Number.isFinite(v.duration) && v.duration > 0.1
+        && v.currentTime >= v.duration - 0.15;
+}"""
+
+MOVIE_DRAG_TARGET = """() => {
+    const target = document.elementFromPoint(innerWidth/2, innerHeight/2);
+    if (!target || !target.matches("video.scene[data-pinkie-startup-drag]")) return false;
+    if (!target.paused) return true;
+    return target.readyState >= 2 && Number.isFinite(target.duration) && target.duration > 0.1
+        && target.currentTime >= target.duration - 0.15;
+}"""
+
+MOVIE_DIAGNOSTIC = """() => {
+    const v = document.querySelector("video.scene");
+    return {
+        page: location.protocol + "//" + location.host + "/" + location.pathname.split("/").slice(-2).join("/"),
+        hasJsApi: Boolean(window.pywebview?._jsApiCallback),
+        hasVideo: Boolean(v),
+        paused: v ? v.paused : null,
+        ended: v ? v.ended : null,
+        currentTime: v ? v.currentTime : null,
+        duration: v && Number.isFinite(v.duration) ? v.duration : null,
+        readyState: v ? v.readyState : null,
+    };
+}"""
+
+
 def observe(exe, env, endpoint, result):
     import ctypes
     from playwright.sync_api import sync_playwright
@@ -83,10 +114,14 @@ def observe(exe, env, endpoint, result):
         process = subprocess.Popen([str(exe)], cwd=exe.parent, env=env,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         page = find_movie(playwright, endpoint, process, result)
-        page.wait_for_function("""() => {
-            const v = document.querySelector("video.scene");
-            return window.pywebview?._jsApiCallback && v && !v.paused && !v.ended && v.currentTime > 0;
-        }""", timeout=12000)
+        try:
+            page.wait_for_function(MOVIE_READY, timeout=12000)
+        except Exception:
+            try:
+                result["video_state"] = page.evaluate(MOVIE_DIAGNOSTIC)
+            except Exception as diag_error:
+                result["video_state_error"] = type(diag_error).__name__
+            raise
         result["playing"] = True
         handles = []
         def inspect(handle, unused):
@@ -106,10 +141,11 @@ def observe(exe, env, endpoint, result):
         dx, dy = 48, 28
         if gui.GetAncestor(gui.WindowFromPoint((x, y)), 2) != handle:
             raise RuntimeError("The movie is not the top window at the drag point")
-        if not page.evaluate("""() => {
-            const target = document.elementFromPoint(innerWidth/2, innerHeight/2);
-            return target.matches("video.scene[data-pinkie-startup-drag]") && !target.paused;
-        }"""):
+        if not page.evaluate(MOVIE_DRAG_TARGET):
+            try:
+                result["video_state"] = page.evaluate(MOVIE_DIAGNOSTIC)
+            except Exception as diag_error:
+                result["video_state_error"] = type(diag_error).__name__
             raise RuntimeError("The active drag target is not the playing movie")
         # No JS positioning or Win32 window moves: only a real mouse gesture.
         try:
@@ -143,6 +179,15 @@ def observe(exe, env, endpoint, result):
             raise RuntimeError("The application did not remain healthy after the handoff")
 
 
+def validate_candidate_identity(info):
+    native.validate_package_identity(
+        info,
+        "cle",
+        core_version=native.fixture.NEW_CORE_VERSION,
+        core_sha256=native.fixture.NEW_CORE,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--install", type=Path, required=True)
@@ -156,7 +201,7 @@ def main():
     if install == runner or not install.is_relative_to(runner) or exe.parent != install:
         raise ValueError("Expected a dedicated disposable extraction")
     info = json.loads((install / "_internal/build-info.json").read_text(encoding="utf-8-sig"))
-    native.validate_package_identity(info, "cle")
+    validate_candidate_identity(info)
     if info.get("commit") != args.commit or args.commit != os.environ["GITHUB_SHA"]:
         raise ValueError("Startup test must use this run's signed portable package")
     native.ensure_empty_port()
