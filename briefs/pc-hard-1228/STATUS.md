@@ -1,26 +1,20 @@
 # 接力｜feat/pc-hard-ops → feat/pc-duet-1227
 
-草稿 #1367。勿动 Microsoft/，本机禁前台测试，云端只跑自己的分支，GH_CONFIG_DIR 用 C:\Users\34786\.gh-bot。默认关闭，不合并、不发布。最新收口见下，旧记录在后。
+草稿 [#1367](https://github.com/Cle0726/super-pinkie/pull/1367)，基于 fa04d89c7。沿用 PINKIE_PC_DUET，默认关闭。不合并、不发布、不打标签。保留未跟踪 Microsoft/。GH_CONFIG_DIR 用 C:\Users\34786\.gh-bot。
 
 ## 当前状态
 
-工具已支持 preview_page 按顺序传 1–8 个页码，隐藏 PowerPoint 六页图片逐字节核对通过，外部 THMX 强调色 33445C 读回通过，见 previews.json、theme.json。最新本机隔离复测 120/120，见 retest.txt，使用隔离 Playwright 依赖及无头 Chrome，无基线变更。第七轮 Explorer 卡在检出超过 16 分钟，取消旧任务，其余结果已存 drag/round-7.jsonl。第八轮 52427371021，Explorer、网页和系统滑块已过，待收全部证据。
+- Windows 拖动用 computer 的 window_path_view 和 window_path，见 skills/pinkie-desktop/SKILL.md。借前台前后核对新图，防用户接管，结果图取原生回执同一帧。只在分支托管 Windows 跑前台，禁本机和个人账号。
+- 第七轮 52426290697 系统滑块 RangeValue 和窗口消息各 10/10，画图 10/10 含 9 次撤销。签名首帧变动停一次，Explorer 卡在检出超 16 分钟，取消旧任务，保留 drag/round-7.jsonl 与 r7-signature 图。第八轮 52427371021 用软件光栅、校准后重新定位。九项真实前台拖动各 10/10，两种后台滑块各 10/10，模拟打断 5/5。见 drag/round-8.jsonl 和 r8-*.png。前台 70 次由外部复核，工具单独只报图变。
+- PPT 用 computer 的 ppt 批量改副本。decks/ 有三份成品、课程 PDF、原稿、逐页 PNG 和回读。geometry.json 是四类各 10 次 COM 变更。smartart、interactive 的同名 PPTX、PNG、JSON 验证简单可编辑图示、指定对象触发和视频。previews.json 六页逐字节匹配，theme.json 验证 THMX。见 REPORT.md。
+- 本机隔离回归 222 通过，4 跳过。云端补跑 52425789402 首次未就绪，52426721035 先编译离屏探针后 4/4，见 cloud-regression.txt。最新本机复测 120/120，见 retest.txt，无头 Chrome，未改视觉基线。
+- 本机仅可在没有运行实例时用临时文件和自建隐藏 PowerPoint，运行 tools/pc-hard/com-check.mjs 单项 geometry、features、smartart、interactive、previews、theme 或 failure。严禁抢前台。云端没有 PowerPoint，不能把 COM 回读当鼠标验证。未测真模型、真人接管、物理多屏、WPS、放映和全部软件兼容性。
 
-云端 52426721035 补跑四项 4/4，通过记录 cloud-regression.txt。隐藏 COM 实测对象点击触发要用 InteractiveSequences，已修正写入并回读。interactive.pptx、interactive.json、interactive.png 证明形状 2 触发形状 3 和自制无声 MP4 嵌入，未放映。下一步收第七八轮并汇总。
+收尾仅供接力。后续有独立装好 Office 的闲置桌面时补鼠标控制柄、放映和真人接管，勿在用户桌面测试。真模型需隔离环境。未合并、未打包、未发布。
 
-本机隐藏 PowerPoint 已补过 SmartArt 新建、编辑、重开。见 smartart.pptx、smartart.png、smartart.json，工具脚本 com-check.mjs smartart 强制核对类型 24 和两组文字。无布局库时支持新建横排列表，编辑已有单段节点先校验顺序，复杂图示不承诺。拖动回传原生同一帧，不再在交还后另截。待收云端 52426721035、52426290697 和 52427371021。
+## 前六轮开发记录
 
-第七轮系统滑块 RangeValue、TBM_SETPOS 各 10/10，画图 10/10（9 次工具撤销），签名 9/10，首次按下前 stale_source。对比首图与失败后屏幕，右上角装饰两像素各差一级灰度。第八轮画布组改用软件光栅并在校准后再取图，整图校验和误差门槛不变。隐藏 COM 已能读回自建 SmartArt 列表，正在补改字回归。
-
-第七轮准备。云端在初次定位之前预热 UIA，签名要求按住时先命中笔迹采样，画图用产品撤销上一笔并核对，新加系统鼠标属性滑块的 RangeValue 和窗口消息回读。尚待回执。本机只读探测隐藏 COM 布局库返回 Object does not exist，继续查 SmartArt。
-
-新增 pc-hard-gaps.yml，云端隔离 SDK 专跑原来跳过的四项，含 5 分钟 HUD。52425789402 首次 0/4，四项均未等到 HUD 就绪。改为和父分支云测一样先编译离屏探针，不修改生产超时和断言。52426290697 的新系统滑块和打断分组已绿，其他组待取回执。
-
-第六轮 [52424116695](https://github.com/Cle0726/super-pinkie/actions/runs/52424116695) 已结束。真软件 89/90，八项 10/10，签名 9/10 首次画面变化未按下，工作流红。五项模拟打断都停住。证据看 [REPORT.md](REPORT.md)、drag/round-6.jsonl、drag/last-*.png、decks/ 和 regression.txt。三份 PPTX、逐页图与回读已交付。本机 222 过、4 跳、0 失败，无本任务 PowerPoint 进程或长任务。
-
-剩余未过或未验项以 REPORT.md 为准。下一步可在独立装有 PowerPoint 的测试桌面核对鼠标控制柄和放映，调查隐藏实例 SmartArt 布局不可用及签名页首帧变化。现有机器不要抢前台，不连个人账号。WPS、真人接管、真模型、多屏与原生后台模式均不可按已验收处理。未合并、未打包、未发版。
-
-## 拖动初版｜草稿 #1367
+### 拖动初版｜草稿 #1367
 
 computer 的 window_path_view 与 window_path、独立 C# 执行器、安装清单和云端脚本已接线。本机仅编译；未动鼠标。云端 workflow pc-hard.yml 按分支推送触发，取 proof 验收，未确认不得重试。下一步补回归、检查云端和做 PPT。
 

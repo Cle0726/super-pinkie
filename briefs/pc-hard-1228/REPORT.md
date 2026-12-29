@@ -4,7 +4,7 @@
 
 ## 云端 Windows 2025
 
-第六轮 [52424116695](https://github.com/Cle0726/super-pinkie/actions/runs/52424116695) 使用 b86d1c9c0 的云测脚本，执行器为 9f3b77e6c。**九项共 89/90，通过八项完整十连。** 签名页首次画面变化，工作流如实报失败。每项十次连续尝试。网页位置误差取落点与操作后控件中心较大轴差，画布取最近墨迹到终点的距离。工具报告 errorPx 是鼠标坐标误差，不能代替软件内的结果。999 表示没找到墨迹，不纳入平均。changed_unconfirmed 仅表示图变了，表内成功数以外部复核为准。
+[第八轮 52427371021](https://github.com/Cle0726/super-pinkie/actions/runs/52427371021) 对应 a496f82c7。**前台九项 90/90，系统滑块后台两种方式 20/20，另测打断 5/5。** [逐次回执](drag/round-8.jsonl) 与 [r8- 首尾图](drag/) 已归档。每项十次连续尝试。网页位置误差取落点与操作后控件中心较大轴差，画布取最近墨迹到终点的距离。工具报告 errorPx 是鼠标坐标误差，不能代替软件内的结果。999 表示没找到墨迹，不纳入平均。changed_unconfirmed 仅表示图变了，表内成功数以外部复核为准。
 
 | 场景 | 成功 | 误差和失败原因 |
 |---|---:|---|
@@ -15,12 +15,16 @@
 | jQuery UI 滑块 | 10/10 | 每次 0.91 px，容差 3 px |
 | Split.js 分隔条 | 10/10 | 最大 0 px |
 | jQuery UI 拖拽排序 | 10/10 | 第一项移到第四位，偏差 0 位 |
-| Signature Pad 画布 | 9/10 | 首次 stale_source 未按下，九次已落笔的终点偏差 0–2 px，阈值 3 px |
+| Signature Pad 画布 | 10/10 | 松手前采到黑色笔迹，终点偏差 0–2 px，阈值 3 px |
 | vis-timeline 片段 | 10/10 | 吸附后每次偏差 12.26 px，验收上限 15 px |
+| Windows 鼠标属性滑块 · UIA RangeValue | 10/10 | 独立读回位置差 0，焦点与鼠标不动 |
+| 同一滑块 · TBM_SETPOS 消息 | 10/10 | 独立读回位置差 0，焦点与鼠标不动 |
+
+90 次前台操作的指针落点最大误差 0 px，均收到释放和归还回执。两种画布共 20 次有目标色确认，另 70 次工具只报 changed_unconfirmed，由控件位置、页面顺序、资源管理器选中数或文件内容独立核对。产品不会把图变直接报成成功。画图第 2–10 轮前用产品撤销上一笔，九次均有画面变化且新笔画起测前目标为空白。未核对整张画布逐像素复原。系统滑块的 20 次操作未按鼠标，读回值一致。测试对话框最后取消，未应用设置。
 
 打断另测五次。鼠标和键盘分别返回 user_input，关窗 window_changed，切窗 focus_changed，模态框 dialog。均已释放，未继续执行。用独立线程模拟，页面无用户文档，不能证明不同软件均可无损取消。打断后不争回用户焦点。画面已变、回执丢失或已发动作都不自动补做。
 
-逐轮精简回执与第五、六轮首尾图在 [drag](drag/)。last- 前缀为第六轮，逐次数据在 [round-6.jsonl](drag/round-6.jsonl)。第 1 轮 [52419199709](https://github.com/Cle0726/super-pinkie/actions/runs/52419199709) 资源管理器未启动，F7 拦住后续测试。第 2 轮 [52420273025](https://github.com/Cle0726/super-pinkie/actions/runs/52420273025) 修正分隔条，画图页加载超时。第 3 轮 [52421037149](https://github.com/Cle0726/super-pinkie/actions/runs/52421037149) 发现异步投递造成误移动和文件冲突。第 4 轮 [52421898028](https://github.com/Cle0726/super-pinkie/actions/runs/52421898028) 释放后保持修饰键，文件 5/10，源列表水平滚出。[第五轮](https://github.com/Cle0726/super-pinkie/actions/runs/52422636922) 改用系统图标视图，复制 10/10、框选 9/10、签名 7/10，总共 86/90。第六轮首次操作前增加只读稳定检查。签名页按前几轮笔迹落后量把指针目标沿线多走 (2,1) px，仍按原图目标 end 计分，实际指针目标为 aim。这项补偿只用于验收输入，没有按站点改产品。每次跑的页面均为公开项目自己的页面，未装插件或登录。
+逐轮精简回执与第五、六轮首尾图在 [drag](drag/)。last- 前缀为第六轮，逐次数据在 [round-6.jsonl](drag/round-6.jsonl)。第 1 轮 [52419199709](https://github.com/Cle0726/super-pinkie/actions/runs/52419199709) 资源管理器未启动，F7 拦住后续测试。第 2 轮 [52420273025](https://github.com/Cle0726/super-pinkie/actions/runs/52420273025) 修正分隔条，画图页加载超时。第 3 轮 [52421037149](https://github.com/Cle0726/super-pinkie/actions/runs/52421037149) 发现异步投递造成误移动和文件冲突。第 4 轮 [52421898028](https://github.com/Cle0726/super-pinkie/actions/runs/52421898028) 释放后保持修饰键，文件 5/10，源列表水平滚出。[第五轮](https://github.com/Cle0726/super-pinkie/actions/runs/52422636922) 改用系统图标视图，复制 10/10、框选 9/10、签名 7/10，总共 86/90。[第六轮](https://github.com/Cle0726/super-pinkie/actions/runs/52424116695) 首次操作前增加只读稳定检查，89/90，签名首次 stale_source。[第七轮](https://github.com/Cle0726/super-pinkie/actions/runs/52426290697) 预热 UIA 后签名仍为 9/10。首帧与停下后屏幕的右上角装饰两像素各差一级灰度。Explorer 检出卡住超过 16 分钟后取消旧任务，其余记录见 [round-7.jsonl](drag/round-7.jsonl)。第八轮画布使用软件光栅，签名页在视口校准后重新取图，全图哈希判据未改。签名页按前几轮笔迹落后量把指针目标沿线多走 (2,1) px，仍按原图目标 end 计分，实际指针目标为 aim。这项补偿只用于验收输入，没有按站点改产品。每次跑的页面均为公开项目自己的页面，未装插件或登录。
 
 ## 本机隐藏 PowerPoint 16.0
 
