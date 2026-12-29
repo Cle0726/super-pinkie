@@ -923,7 +923,8 @@ public sealed class PinkieHalo {
             }
             return;
         }
-        CloseCard();
+        Request(null);ClearFrame();
+        cardStatus=lastAction="";requestNumber=0;
         currentCard=new CardTarget{pid=pid,hwnd=new IntPtr(hwnd),since=now};
         try {using(var p=Process.GetProcessById((int)pid))currentCard.name=p.ProcessName;}catch{}
         if(String.IsNullOrEmpty(currentCard.name))currentCard.name="窗口";
