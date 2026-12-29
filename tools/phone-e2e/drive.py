@@ -944,7 +944,7 @@ def desk_history_states():
 extra('做过的任务和摘录', desk_history_states)
 
 
-# 输入法那一条还挂着时，App 按地方不够处理，点展开会直接进全屏。先收掉。
+# 硬键盘模拟器里，输入框有焦点时底下挂着一条输入法，挡着要拍的页面。
 def ime_state():
     return [line.strip() for line in adb('shell', 'dumpsys', 'input_method', check=False).splitlines()
             if re.search(r'mInputShown|mImeWindowVis|mShowRequested', line)][:8]
@@ -986,22 +986,12 @@ def steady(name):
     press(name)
 
 
-drop_keyboard()
+# 键盘开着点展开：收掉键盘原地展开，不进全屏。
+tap(wait('^让(?:碧琪| Pinkie )做点什么$', '输入框'))
+until(ime_bar, '输入法挂出来', 15)
 steady('展开电脑')
-for _ in range(8):
-    if has('收起电脑'):
-        break
-    time.sleep(1)
-else:
-    # 还是进了全屏：记下当时的输入法状态，退出来（全屏里没有输入框，那一条会收掉）再展开一次。
-    print('展开直接进了全屏，输入法：', ime_state(), flush=True)
-    shot('6x-full')
-    for _ in range(3):
-        if has('展开电脑'):
-            break
-        adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(2)
-    steady('展开电脑')
 fold = wait('^收起电脑$', '展开后显示收起键')
+until(lambda: not ime_bar(), '展开时键盘收掉', 15)
 time.sleep(1.5); shot('6a-expanded'); tap(fold)
 wait('^展开电脑$', '收起后显示展开键')
 small = wait('^电脑小窗口$', '收起后小窗可以放大')
