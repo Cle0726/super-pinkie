@@ -17,6 +17,7 @@
 import os
 import re
 import sys
+import hashlib
 import json
 import importlib.util
 import shutil
@@ -25,6 +26,7 @@ import tempfile
 import threading
 import time
 import traceback
+import uuid
 import urllib.request
 import urllib.parse
 from pathlib import Path
@@ -1029,9 +1031,31 @@ def pull_and_update(log):
         return False
 
 
+def compiled_release():
+    """CI 打正式包时编进 exe 的模块（build-win.ps1），带着校验器的指纹；源码和开发包里没有它。"""
+    try:
+        import pinkie_release_build
+    except ImportError:
+        return None
+    return pinkie_release_build
+
+
+def block_changed_guard(guard, release):
+    """校验器自己被删或被换：没法再信它的结论，直接留下「不给用」的提示。"""
+    try:
+        if hashlib.sha256(guard.read_bytes()).hexdigest() == release.GUARD_SHA256:
+            return False
+    except OSError:
+        pass
+    alert = windows_state_root() / "guard" / "pending-alert.json"
+    alert.parent.mkdir(parents=True, exist_ok=True)
+    alert.write_text(json.dumps({"id": uuid.uuid4().hex, "source": "startup", "blocked": True, "nonOfficial": True}), encoding="utf-8")
+    return True
+
+
 def bundled_settings_guard_enabled():
     # 带签名清单的就是正式包；build-info.json 的开关可能被人改过，交给校验器去认。
-    if resource_path("guard-manifest.sig").is_file():
+    if compiled_release() or resource_path("guard-manifest.sig").is_file():
         return True
     try:
         return json.loads(resource_path("build-info.json").read_text(encoding="utf-8-sig")).get("guard") is True
@@ -1046,12 +1070,16 @@ def run_settings_guard(log):
     后面的插件 setup 读到的已经是修好的配置。校验器自己出错不挡启动（它会写 status.json 标记）。
     """
     guard = resource_path("installer", "guard", "guard.mjs")
+    release = compiled_release()
+    if release and block_changed_guard(guard, release):
+        log("⚠️ 设定校验：校验器和官方版本不一样")
+        return {"guard": True, "nonOfficial": True, "blocked": True}
     if not guard.is_file() or not bundled_settings_guard_enabled():
         return None
     try:
         result = subprocess.run(
             node_command(guard, "startup", "--bundle", resource_path(), "--state-dir", prompts_dir(),
-                         "--app-state", windows_state_root()),
+                         "--app-state", windows_state_root(), *(["--expect-release"] if release else [])),
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, **hidden_process_kwargs())
         summary = json.loads((result.stdout or "").strip().splitlines()[-1]) if (result.stdout or "").strip() else {}
     except Exception as error:  # 不挡启动

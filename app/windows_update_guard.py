@@ -224,6 +224,15 @@ def mirrored_release_update(release, current_version, asset_url, portable=False)
 GUARD_UPDATE_REFUSED = "更新包的签名不对，没有安装，旧版没有改动。"
 
 
+def compiled_release():
+    """CI 打正式包时把这个模块编进 exe（build-win.ps1）；源码和开发包里没有它。"""
+    try:
+        import pinkie_release_build  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def guard_release_build(resource_root):
     """现装 App 是不是正式版（设定防护开）：只认包里写死的 build-info.json，不看环境变量。"""
     try:
@@ -231,7 +240,7 @@ def guard_release_build(resource_root):
             return True
     except (OSError, ValueError, AttributeError):
         pass
-    return release_switch_changed(resource_root)
+    return compiled_release() or release_switch_changed(resource_root)
 
 
 def release_switch_changed(resource_root):
@@ -428,6 +437,10 @@ def format_guard_alert(payload):
     count = int(payload.get("count") or GUARD_STRIKE_LIMIT)
     limit = int(payload.get("limit") or GUARD_STRIKE_LIMIT)
 
+    if payload.get("blocked") is True:
+        title = "碧琪的安装包被改动过，不能继续使用"
+        body = "安装包里的人设或签名和官方版本不一样。\n\n请到官网 cle0726.cv 重新下载安装，你的记忆、设置和项目都还在。"
+        return title, body, True, True
     if counter_tampered:
         title = "保护记录文件被删除或改动，应用即将退出"
         body = (
@@ -512,7 +525,7 @@ def process_guard_alerts(
         if isinstance(obj, dict):
             alert_id = str(obj.get("id") or "")
             already_seen = seen_ids is not None and alert_id and alert_id in seen_ids
-            if not already_seen or obj.get("limitReached") is True:
+            if not already_seen or obj.get("limitReached") is True or obj.get("blocked") is True:
                 if seen_ids is not None and alert_id:
                     seen_ids.add(alert_id)
                 pending_payload = obj

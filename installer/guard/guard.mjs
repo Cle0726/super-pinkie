@@ -564,10 +564,11 @@ function frontName(file) {
   try { return /^---[\s\S]*?^name:\s*["']?([^"'\n]+?)["']?\s*$/m.exec(fs.readFileSync(file, 'utf8'))?.[1]?.trim() || ''; } catch { return ''; }
 }
 
-export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, appState, key = PUBLIC_KEY, now = () => new Date()} = {}) {
+export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, appState, key = PUBLIC_KEY, now = () => new Date(), expectRelease = false} = {}) {
   const started = process.hrtime.bigint();
   const info = readJson(path.join(bundle, 'build-info.json'));
-  if (info?.guard !== true && !releaseSwitchChanged(bundle, key)) return {guard: false};
+  // expectRelease：启动器在 CI 打包时就编进了「正式版」，包里的文件被删光也改不了它。
+  if (info?.guard !== true && !expectRelease && !releaseSwitchChanged(bundle, key)) return {guard: false};
   const resolvedHome = home || os.homedir();
   stateDir ||= (!home && process.env.OPENCLAW_STATE_DIR) ? process.env.OPENCLAW_STATE_DIR : path.join(resolvedHome, '.openclaw');
   appState ||= process.platform === 'win32'
@@ -593,6 +594,10 @@ export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, a
   const bundleOk = trust.ok && tampered.length === 0;
   // 清单可信时，包里没被动过的文件照样能拿来恢复；被动过的那几个跳过。
   const changedInBundle = new Set(tampered);
+  // 包里的人设被改、签名对不上、正式包的签名没了：不给用，只能重装。
+  // Mac 旧更新在本机重新打的包本来就没有签名文件，不算（只提示）。
+  const blocked = !updating && (tampered.some(rel => rel.startsWith('personas/'))
+    || (!trust.ok && (expectRelease || fs.existsSync(path.join(bundle, 'guard-manifest.sig')))));
   const identity = bundleIdentity(bundle, info, trust.manifest);
 
   const previous = readJson(path.join(guardDir, 'status.json'));
@@ -804,7 +809,7 @@ export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, a
   const ms = Number(process.hrtime.bigint() - started) / 1e6;
   const event = {
     at: nowIso, version: identity.version, commit: identity.commit, manifestSha: identity.manifestSha, trusted: trust.ok, how: trust.how || '',
-    nonOfficial: !bundleOk, reason: trust.ok ? (tampered.length ? `包里有 ${tampered.length} 个文件和签名清单不一致` : '') : trust.reason,
+    nonOfficial: !bundleOk, blocked, reason: trust.ok ? (tampered.length ? `包里有 ${tampered.length} 个文件和签名清单不一致` : '') : trust.reason,
     tampered: tampered.slice(0, 20), restored, restoreFailed, configFixed: effectiveConfigFixed, problems, backup: backupPath,
     counterSchema: 1, configInitialized, strikesIn24h, limitReached, counterTampered, isBundleTransition, initialSeed, updating, ms: Math.round(ms),
   };
@@ -837,10 +842,11 @@ export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, a
       restoreFailed: hasFailedRestore,
       failedCount: restoreFailed.length || problems.length,
       nonOfficial: event.nonOfficial,
+      blocked,
       reason: event.reason,
     };
     const existingAlert = readJson(path.join(guardDir, 'pending-alert.json'));
-    if (!existingAlert?.limitReached || alertPayload.limitReached) {
+    if (blocked || !existingAlert?.limitReached || alertPayload.limitReached) {
       atomicWriteFileSync(path.join(guardDir, 'pending-alert.json'), JSON.stringify(alertPayload, null, 2) + '\n');
     }
   }
@@ -854,8 +860,8 @@ if (isMain) {
   const [command, ...rest] = process.argv.slice(2);
   try {
     if (command === 'startup') {
-      const result = startup({bundle: arg('--bundle', rest) || undefined, home: arg('--home', rest) || undefined, stateDir: arg('--state-dir', rest) || undefined, appState: arg('--app-state', rest) || undefined});
-      process.stdout.write(JSON.stringify({guard: result.guard, nonOfficial: result.nonOfficial, restored: result.restored?.length || 0, restoreFailed: result.restoreFailed?.length || 0, configFixed: result.configFixed || [], strikesIn24h: result.strikesIn24h || 0, limitReached: Boolean(result.limitReached), counterTampered: Boolean(result.counterTampered), ms: result.ms}) + '\n');
+      const result = startup({bundle: arg('--bundle', rest) || undefined, home: arg('--home', rest) || undefined, stateDir: arg('--state-dir', rest) || undefined, appState: arg('--app-state', rest) || undefined, expectRelease: rest.includes('--expect-release')});
+      process.stdout.write(JSON.stringify({guard: result.guard, nonOfficial: result.nonOfficial, blocked: Boolean(result.blocked), restored: result.restored?.length || 0, restoreFailed: result.restoreFailed?.length || 0, configFixed: result.configFixed || [], strikesIn24h: result.strikesIn24h || 0, limitReached: Boolean(result.limitReached), counterTampered: Boolean(result.counterTampered), ms: result.ms}) + '\n');
     } else if (command === 'manifest') {
       const dir = rest[0];
       fs.writeFileSync(path.join(dir, 'guard-manifest.json'), JSON.stringify(buildManifest(dir, {commit: arg('--commit', rest) || ''}), null, 1) + '\n');
