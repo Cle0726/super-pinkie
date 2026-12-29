@@ -89,6 +89,7 @@
     return null;
   }
   const entryIdOf = item => typeof item?.__openclaw?.id === 'string' ? item.__openclaw.id : '';
+  const lookup = (id, history) => historyItem(id, window.Pinkie?.historyReuse?.narrow(history, id) ?? history);
   function textOf(item) {
     const content = item?.content;
     if (typeof content === 'string') return content;
@@ -148,7 +149,7 @@
     if (!focusId) return;
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const target = [...pane.querySelectorAll('.chat-bubble[data-message-id]')]
-        .find(node => entryIdOf(historyItem(node.dataset.messageId, pane.state?.chatMessages)) === focusId);
+        .find(node => entryIdOf(lookup(node.dataset.messageId, pane.state?.chatMessages)) === focusId);
       target?.scrollIntoView({block: 'center', behavior: window.__pinkieMotion?.reduce ? 'auto' : 'smooth'});
     }));
   }
@@ -289,14 +290,14 @@
   function lastEntryIn(group, history) {
     const bubbles = [...group.querySelectorAll('.chat-bubble[data-message-id]')];
     for (let index = bubbles.length - 1; index >= 0; index--) {
-      const id = entryIdOf(historyItem(bubbles[index].dataset.messageId, history));
+      const id = entryIdOf(lookup(bubbles[index].dataset.messageId, history));
       if (id) return id;
     }
     return '';
   }
 
   function decorateUser(pane, key, bubble, history, editable, busy) {
-    const item = historyItem(bubble.dataset.messageId, history);
+    const item = lookup(bubble.dataset.messageId, history);
     const entryId = entryIdOf(item);
     const signature = [entryId, editable, busy, JSON.stringify(variants.get(entryId) || null)].join('|');
     if (bubble.dataset.pinkieActions === signature) return;
@@ -340,7 +341,7 @@
     if (streaming || !ownId) return;
     let slot = footer.querySelector('.chat-group-footer-actions'); if (!slot) { slot = el('div', 'chat-group-footer-actions'); footer.append(slot); }
     const messages = [...group.querySelectorAll('.chat-bubble[data-message-id]')]
-      .map(node => historyItem(node.dataset.messageId, history)).filter(Boolean);
+      .map(node => lookup(node.dataset.messageId, history)).filter(Boolean);
     const markdown = () => messages.map(textOf).filter(Boolean).join('\n\n');
     const row = el('div', 'pinkie-msg-row pinkie-msg-row--assistant');
     if (editable && userId) {
@@ -370,7 +371,6 @@
     row.append(up, down);
     slot.append(row);
   }
-
   // ── 失败卡：说清楚为什么没成，给一个「换成 xx 再发一次」 ──
   // 聊天记录不保留失败原因（errorMessage 会被网关删掉），原因由插件记着：pinkie.model.failure。
   // 只装饰对话里最后一张失败卡（插件只记每个会话最近一次失败）。不改 Lit 管的文字节点：

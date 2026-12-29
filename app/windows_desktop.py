@@ -1216,15 +1216,19 @@ def run_desktop(resource_root, prepare, update_health_token=None):
         except Exception as error:
             append_log("launcher", f"gateway start failed: {error}")
 
-    def sync_window_state(maximized):
-        bridge.maximized = bool(maximized)
+    def tell_page(state):
         try:
-            window.evaluate_js(
-                "window.__pinkieNativeWindowState?.(" +
-                json.dumps({"maximized": bridge.maximized}) + ")"
-            )
+            window.evaluate_js("window.__pinkieNativeWindowState?.(" + json.dumps(state) + ")")
         except Exception:
             pass
+
+    def sync_window_state(maximized):
+        bridge.maximized = bool(maximized)
+        tell_page({"maximized": bridge.maximized, "minimized": False})
+
+    def minimized(*_):
+        # WebView2 子窗口收不到最小化消息，页面还以为自己看得见，会照常画动画：这里告诉它。
+        tell_page({"minimized": True})
 
     def maximized(*_):
         sync_window_state(True)
@@ -1264,6 +1268,7 @@ def run_desktop(resource_root, prepare, update_health_token=None):
     window.events.before_show += before_show
     window.events.loaded += loaded
     window.events.maximized += maximized
+    window.events.minimized += minimized
     window.events.restored += restored
     window.events.closed += closed
 

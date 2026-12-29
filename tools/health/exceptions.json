@@ -64,5 +64,17 @@
     "metric": "lines",
     "value": 672,
     "reason": "账号条、短账号菜单、邮箱加邀请码注册和忘记密码；没有新增观察器或定时器。"
+  },
+  {
+    "file": "ui/injections/laolao-head.fragment.html",
+    "metric": "lines",
+    "value": 49,
+    "reason": "laolao-history-reuse.js 只能在这里登记加载（?v=@hash），功能全在新文件里。"
+  },
+  {
+    "file": "ui/injections/regions.json",
+    "metric": "lines",
+    "value": 206,
+    "reason": "新文件 laolao-history-reuse.js 登记一行，没有新区域、新根选择器或跨区域放行。"
   }
 ]
