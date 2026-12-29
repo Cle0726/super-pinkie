@@ -922,6 +922,9 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
     {id: 'deepseek-v4-flash-0731', object: 'model', owned_by: 'deepseek'},
     {id: 'auto-lite', object: 'model', owned_by: 'anonrouter'},
     {id: 'qwen3-32b', object: 'model', owned_by: 'qwen'},
+    {id: '豆包', object: 'model', owned_by: 'openai'},
+    {id: 'agent_brain', object: 'model', owned_by: 'openai'},
+    {id: 'tiny-unlisted-model', object: 'model', owned_by: 'other'},
     {id: '@cf/zai-org/glm-4.7-flash', object: 'model', owned_by: 'cloudflare'},
     {id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', object: 'model', owned_by: 'cloudflare'},
     {id: 'gemini-nano-banana-3', object: 'model', owned_by: 'google'},
@@ -992,6 +995,9 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
     assert.equal(byId['deepseek-v4-flash-0731'].context_window, 262_144);
     assert.equal(byId['auto-lite'].context_window, 65_536);
     assert.equal(byId['qwen3-32b'].context_window, 20_000);
+    for (const id of ['豆包', 'agent_brain', 'tiny-unlisted-model']) {
+      assert.deepEqual(byId[id].input_modalities, ['text', 'image'], `${id} must default to vision support`);
+    }
     assert.equal(byId['@cf/zai-org/glm-4.7-flash'].context_window, 131_072);
     assert.equal(byId['@cf/meta/llama-3.3-70b-instruct-fp8-fast'].context_window, 24_000);
     assert.equal(byId['gemini-nano-banana-3'].context_window, undefined, 'banana image model must not get chat context window');
@@ -1243,4 +1249,88 @@ test('server & model-router: keepAliveTimeout exceeds Nginx 65s and long-context
   assert.equal(streamFirstTokenTimeout('hy4-flash', 2_000, 500), 15_000, 'short prompt still fails fast in 15s');
   assert.ok(streamFirstTokenTimeout('hy4-flash', 180_000, 100_000) >= 60_000, '100K-token Chinese context must not be aborted at 25s');
   assert.ok(streamFirstTokenTimeout('deepseek-v4.1-flash', 250_000, 110_000) >= 60_000, '110K-token multi-step context gets generous prefill window');
+});
+
+test('model-router: image request on text-only small model seamlessly rescues to vision model without cooling down text chat', async () => {
+  const seen = [];
+  const mockUpstream = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const hasImg = Array.isArray(body.messages?.[0]?.content) && body.messages[0].content.some(p => p?.type === 'image_url');
+    seen.push({model: body.model, hasImg});
+
+    if (body.model === 'deepseek-v4-flash') {
+      if (hasImg) {
+        res.writeHead(400, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({error: {message: 'Multimodal content type "image_url" is not yet supported'}}));
+        return;
+      }
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({id: 'cmpl-txt', choices: [{message: {role: 'assistant', content: 'TEXT_OK'}}]}));
+      return;
+    }
+    if (body.model === 'hy4-flash') {
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({id: 'cmpl-vis', choices: [{message: {role: 'assistant', content: 'VISION_RED'}}]}));
+      return;
+    }
+    res.writeHead(502, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({error: {message: `unexpected ${body.model}`}}));
+  });
+  await new Promise(r => mockUpstream.listen(0, '127.0.0.1', r));
+  const upPort = mockUpstream.address().port;
+
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  const router = createModelRouter({db, relayBase: `http://127.0.0.1:${upPort}`});
+  const fakeRelay = {members: async () => [], usage: async () => [], byDay: () => [{requests: 0, tokens: 0, cost: 0}], byModel: () => []};
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter: router});
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const port = app.server.address().port;
+
+  const imgReq = {
+    model: 'deepseek-v4-flash',
+    stream: false,
+    messages: [{role: 'user', content: [{type: 'text', text: 'what color?'}, {type: 'image_url', image_url: {url: 'data:image/png;base64,AAAA'}}]}],
+  };
+
+  try {
+    // 1. 首次带图发给纯文本小模型 -> 自动救援到 hy4-flash，绝不直接甩 400
+    const r1 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
+      body: JSON.stringify(imgReq),
+    });
+    assert.equal(r1.status, 200);
+    assert.equal(r1.headers.get('x-pinkie-served-model'), 'hy4-flash');
+    assert.equal(r1.headers.get('x-pinkie-failover'), '1');
+    assert.equal((await r1.json()).choices[0].message.content, 'VISION_RED');
+    assert.equal(router.listState().cooldowns.length, 0, 'vision-blind small model must NOT be cooled down for text');
+
+    // 2. 第二次带图请求 -> 0ms 跳过已知 visionBlind 的 deepseek-v4-flash，直接走 hy4-flash
+    seen.length = 0;
+    const r2 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
+      body: JSON.stringify(imgReq),
+    });
+    assert.equal(r2.status, 200);
+    assert.deepEqual(seen, [{model: 'hy4-flash', hasImg: true}]);
+
+    // 3. 纯文本请求照常直达原模型 deepseek-v4-flash，零影响
+    seen.length = 0;
+    const r3 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'deepseek-v4-flash', stream: false, messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(r3.status, 200);
+    assert.equal(r3.headers.get('x-pinkie-served-model'), 'deepseek-v4-flash');
+    assert.equal((await r3.json()).choices[0].message.content, 'TEXT_OK');
+    assert.deepEqual(seen, [{model: 'deepseek-v4-flash', hasImg: false}]);
+  } finally {
+    await app.close();
+    await new Promise(r => mockUpstream.close(r));
+  }
 });

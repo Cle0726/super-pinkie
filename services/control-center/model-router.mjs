@@ -39,6 +39,21 @@ export const LIGHTWEIGHT_SAFETY_CHAIN = Object.freeze([
   'openai',
 ]);
 
+// 全档位实测可用看图的免费轻量级快模链：当用户给纯文本小模型发图片被上游拒绝（400 不支持 image_url/多模态）时，
+// 仅把这一轮带图请求无缝切到以下已验证能看图的免费轻量模型（不冷却原模型的纯文本对话，也不越级扣付费模型）。
+export const LIGHTWEIGHT_VISION_CHAIN = Object.freeze([
+  'hy4-flash',
+  'deepseek-v4.1-flash',
+  'glm-5.3-flash',
+  'mistral-medium',
+  'subq-savant-1.5',
+  'flash',
+  'qwen3.8-flash',
+  'qwen3.7-flash',
+  'muse-ember-1.1',
+  'spark-x2.6',
+]);
+
 // 手机端 / 日常轻量入口虚拟别名（映射到 LIGHTWEIGHT_SAFETY_CHAIN 首选与全链兜底）
 export const LIGHTWEIGHT_ALIAS_MODELS = new Set([
   'phone-default',
@@ -296,6 +311,35 @@ const EXHAUSTED_RE = /out of credits|usage_limit|usage limit|auth_unavailable|no
 // 在主模型上命中时，仅允许切向严格更大窗口的备模（绝不平级或往小窗口盲试）。
 const CONTEXT_OVERFLOW_RE = /context_length_exceeded|maximum context length|context window|too many tokens|prompt is too long|input is too long|exceeds.*(?:context|token|max)|token limit|上下文.*超|超出.*上下文/i;
 
+// 上游纯文本模型拒收图片报错特征：带图请求命中时绝不直接甩 400 给用户，也不冷却该模型的纯文本对话，
+// 仅记录该模型暂不能看图（visionBlind），把本轮带图请求无缝切到已验证能看图的同级免费/可用模型。
+const VISION_UNSUPPORTED_RE = /image_url|input_image|supports?\s+(?:image|vision|multi-?modal)|image\s+input|does\s+not\s+support\s+(?:image|vision|multi-?modal|this\s+(?:input|content))|multi-?modal\s+content|unsupported\s+(?:content|media|image|part)|vision\s+(?:is\s+)?not\s+supported|not\s+(?:a\s+)?vision|cannot\s+(?:read|process|accept)\s+image|expected\s+(?:a\s+)?string.*(?:array|list)|不支持(?:图片|图像|视觉|多模态)/i;
+
+// 检测 OpenAI /v1/chat/completions、/v1/responses 与 Anthropic /v1/messages 请求体中是否带图片
+export function requestHasImages(bodyObj) {
+  if (!bodyObj || typeof bodyObj !== 'object') return false;
+  const checkContent = content => {
+    if (!Array.isArray(content)) return false;
+    for (const part of content) {
+      if (!part || typeof part !== 'object') continue;
+      const t = String(part.type || '').toLowerCase();
+      if (t === 'image_url' || t === 'input_image' || t === 'image') return true;
+      if (part.image_url) return true;
+    }
+    return false;
+  };
+  if (Array.isArray(bodyObj.messages)) {
+    for (const m of bodyObj.messages) if (checkContent(m?.content)) return true;
+  }
+  if (Array.isArray(bodyObj.input)) {
+    for (const item of bodyObj.input) {
+      if (String(item?.type || '').toLowerCase() === 'input_image') return true;
+      if (checkContent(item?.content)) return true;
+    }
+  }
+  return false;
+}
+
 // 估算请求正文实际输入 token（区分 ASCII ~4B/tok 与中文等 UTF-8 多字节 ~2B/tok，剥离 base64 图片避免误判，留 10% 余量）
 export function estimateRequestInputTokens(rawBuf) {
   if (!rawBuf || !rawBuf.length) return 0;
@@ -401,26 +445,28 @@ export function isClientAuthOrTierRejection(status, bodyText) {
   return {clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
 }
 
-export function classifyAttemptFailure(status, bodyText) {
-  const reject = isClientAuthOrTierRejection(status, bodyText);
-  if (reject.clientReject) return {retryable: false, ...reject};
-  const errDb = parseErrorJson(bodyText);
-  const msgDb = String(errDb?.message || bodyText || '');
-  if (TRANSIENT_DB_ERROR_RE.test(msgDb)) {
-    return {retryable: true, transientRelayDb: true, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
+export function classifyAttemptFailure(status, bodyText, {hasImages = false} = {}) {
+  const errRaw = parseErrorJson(bodyText);
+  const msgRaw = String(errRaw?.message || bodyText || '');
+  // 带图请求被上游纯文本模型拒收（400/415/422/500）：走看图无缝救援，绝不直接甩 400 给用户
+  if (hasImages && (status === 400 || status === 415 || status === 422 || status === 500) && VISION_UNSUPPORTED_RE.test(msgRaw)) {
+    return {retryable: true, visionUnsupported: true, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
   }
-  if (RETRYABLE_STATUS.has(status)) return {retryable: true, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
+  const reject = isClientAuthOrTierRejection(status, bodyText);
+  if (reject.clientReject) return {retryable: false, visionUnsupported: false, ...reject};
+  if (TRANSIENT_DB_ERROR_RE.test(msgRaw)) {
+    return {retryable: true, transientRelayDb: true, visionUnsupported: false, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
+  }
+  if (RETRYABLE_STATUS.has(status)) return {retryable: true, visionUnsupported: false, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
   // 上游渠道自身的 401/402/403/404/400（如 AWS Quick 登录过期 401、a6api 未打卡 403、zrouter 免费模型下线 404、上游欠费 402）
   if (status === 400 || status === 401 || status === 402 || status === 403 || status === 404) {
-    const err = parseErrorJson(bodyText);
-    const type = String(err?.type || '').toLowerCase();
-    const msg = String(err?.message || bodyText || '');
+    const type = String(errRaw?.type || '').toLowerCase();
     if (type === 'upstream_error' || type === 'not_found_error' ||
-      /upstream|上游|amazon quick|refused the sign-in|invalid_grant|打卡|has ended|cooling|no.?account|账号|积分|credit|provider|rate.?limit|capacity|temporarily|unavailable|deprecated|retired|overloaded/i.test(msg)) {
-      return {retryable: true, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
+      /upstream|上游|amazon quick|refused the sign-in|invalid_grant|打卡|has ended|cooling|no.?account|账号|积分|credit|provider|rate.?limit|capacity|temporarily|unavailable|deprecated|retired|overloaded/i.test(msgRaw)) {
+      return {retryable: true, visionUnsupported: false, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
     }
   }
-  return {retryable: false, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
+  return {retryable: false, visionUnsupported: false, clientReject: false, fatalAuth: false, tierDenied: false, contextOverflow: false};
 }
 
 function tokenScopeOf(headers) {
@@ -656,13 +702,32 @@ export function createModelRouter({
 
   // 按 (tokenScope, model) 隔离的冷却表，绝不误伤同渠道的其他模型或不同账号/套餐
   const cooldowns = new Map(); // key -> {until, strikes, reason, lastFailAt, model}
+  // 按模型记录「暂不支持看图」缓存（10 分钟 TTL），仅用于带图请求快速切去可看图备模，绝不影响纯文本对话
+  const visionBlind = new Map(); // modelLower -> untilMs
+  const VISION_BLIND_TTL_MS = 10 * 60_000;
   const recentEvents = [];     // 最近 50 条故障转移记录（脱敏，不含密钥）
 
   function pruneCooldowns() {
     const t = now();
     for (const [k, v] of cooldowns) if (v.until <= t) cooldowns.delete(k);
     while (cooldowns.size > 2000) cooldowns.delete(cooldowns.keys().next().value);
+    for (const [k, until] of visionBlind) if (until <= t) visionBlind.delete(k);
   }
+  const isVisionBlind = model => {
+    const k = String(model || '').toLowerCase();
+    const until = visionBlind.get(k);
+    if (!until) return false;
+    if (until <= now()) { visionBlind.delete(k); return false; }
+    return true;
+  };
+  const markVisionBlind = model => {
+    const k = String(model || '').toLowerCase();
+    if (k) visionBlind.set(k, now() + VISION_BLIND_TTL_MS);
+  };
+  const clearVisionBlind = model => {
+    const k = String(model || '').toLowerCase();
+    if (k) visionBlind.delete(k);
+  };
 
   function recordEvent(ev) {
     recentEvents.unshift({at: now(), ...ev});
@@ -712,7 +777,7 @@ export function createModelRouter({
     return true;
   }
 
-  async function tryOneAttempt({pathname, headers, bodyObj, candidateModel, requestedModel, timeoutMs, isStream}) {
+  async function tryOneAttempt({pathname, headers, bodyObj, candidateModel, requestedModel, timeoutMs, isStream, hasImages = false}) {
     const ctl = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutMs);
@@ -747,16 +812,23 @@ export function createModelRouter({
       let text = '';
       try { text = await res.text(); } catch {}
       clearTimeout(timer);
-      const cls = classifyAttemptFailure(res.status, text);
+      const cls = classifyAttemptFailure(res.status, text, {hasImages});
       return {
         ok: false,
         retryable: cls.retryable,
         transientRelayDb: Boolean(cls.transientRelayDb),
+        visionUnsupported: Boolean(cls.visionUnsupported),
         fatalAuth: cls.fatalAuth,
         tierDenied: cls.tierDenied,
         contextOverflow: Boolean(cls.contextOverflow),
         status: res.status,
-        reason: cls.transientRelayDb ? `HTTP ${res.status} (relay_db_busy)` : cls.contextOverflow ? `HTTP ${res.status} (context_overflow)` : `HTTP ${res.status}`,
+        reason: cls.transientRelayDb
+          ? `HTTP ${res.status} (relay_db_busy)`
+          : cls.visionUnsupported
+            ? `HTTP ${res.status} (vision_unsupported)`
+            : cls.contextOverflow
+              ? `HTTP ${res.status} (context_overflow)`
+              : `HTTP ${res.status}`,
         body: text,
         contentType: ct,
       };
@@ -942,25 +1014,34 @@ export function createModelRouter({
     }
 
     const isImagePath = pathname === '/v1/images/generations';
+    const hasImages = !isImagePath && requestHasImages(bodyObj);
     const isStream = bodyObj.stream === true;
     const isLightAlias = !isImagePath && LIGHTWEIGHT_ALIAS_MODELS.has(requestedModel.toLowerCase());
     const effectiveModel = isLightAlias ? LIGHTWEIGHT_SAFETY_CHAIN[0] : requestedModel;
     const rule = getRule(isLightAlias ? requestedModel : effectiveModel, isImagePath);
     const scope = tokenScopeOf(req.headers);
 
-    // 构造本次尝试顺序：若主模型正在按模型冷却中，优先跳到健康兜底模型，把主模型放到最后兜底，避免每次都傻等超时
+    // 构造本次尝试顺序：若主模型正在按模型冷却中，优先跳到健康兜底模型，把主模型放到最后兜底，避免每次都傻等超时；
+    // 若本次请求带图片且候选模型已被实测标记为不支持看图（visionBlind），跳过它直奔可看图备模（绝不影响纯文本对话）。
     const dedup = list => [...new Set(list.filter(Boolean))];
-    const fallbacks = rule.enabled
+    const baseFallbacks = rule.enabled
       ? rule.fallbacks.filter(m => m !== effectiveModel && !LIGHTWEIGHT_ALIAS_MODELS.has(m.toLowerCase()))
       : [];
+    const fallbacks = hasImages
+      ? dedup([...baseFallbacks, ...LIGHTWEIGHT_VISION_CHAIN.filter(m => m !== effectiveModel)])
+      : baseFallbacks;
     let ordered;
-    if (fallbacks.length && isCooling(scope, effectiveModel)) {
-      const healthyFb = fallbacks.filter(m => !isCooling(scope, m));
-      const coolingFb = fallbacks.filter(m => isCooling(scope, m));
+    if (hasImages && isVisionBlind(effectiveModel) && fallbacks.length) {
+      const visionHealthy = fallbacks.filter(m => !isVisionBlind(m) && !isCooling(scope, m));
+      const visionCooling = fallbacks.filter(m => !isVisionBlind(m) && isCooling(scope, m));
+      ordered = dedup([...visionHealthy, ...visionCooling, effectiveModel]);
+    } else if (fallbacks.length && isCooling(scope, effectiveModel)) {
+      const healthyFb = fallbacks.filter(m => !isCooling(scope, m) && (!hasImages || !isVisionBlind(m)));
+      const coolingFb = fallbacks.filter(m => isCooling(scope, m) && (!hasImages || !isVisionBlind(m)));
       ordered = dedup([...healthyFb, ...coolingFb, effectiveModel]);
     } else {
-      const healthyFb = fallbacks.filter(m => !isCooling(scope, m));
-      const coolingFb = fallbacks.filter(m => isCooling(scope, m));
+      const healthyFb = fallbacks.filter(m => !isCooling(scope, m) && (!hasImages || !isVisionBlind(m)));
+      const coolingFb = fallbacks.filter(m => isCooling(scope, m) && (!hasImages || !isVisionBlind(m)));
       ordered = dedup([effectiveModel, ...healthyFb, ...coolingFb]);
     }
     const maxCandidates = Math.max(ordered.length > 0 ? Math.min(ordered.length, 16) : 1, maxAttempts);
@@ -994,7 +1075,7 @@ export function createModelRouter({
       triedChain.push(candidate);
       let attempt = await tryOneAttempt({
         pathname, headers, bodyObj, candidateModel: candidate, requestedModel,
-        timeoutMs: attemptTimeout, isStream,
+        timeoutMs: attemptTimeout, isStream, hasImages,
       });
 
       // 主模型遇瞬时连接闪断或中转库写锁（非超时）：先短退避重连 1 次同模型，仍失败再走链路降级
@@ -1007,12 +1088,13 @@ export function createModelRouter({
         const retryBudget = Math.max(3000, deadlineMs - (now() - reqStart));
         attempt = await tryOneAttempt({
           pathname, headers, bodyObj, candidateModel: candidate, requestedModel,
-          timeoutMs: Math.min(waitMs, retryBudget), isStream,
+          timeoutMs: Math.min(waitMs, retryBudget), isStream, hasImages,
         });
       }
 
       if (attempt.ok) {
         markHealthy(scope, candidate);
+        if (hasImages) clearVisionBlind(candidate);
         const didFailover = candidate !== requestedModel;
         if (didFailover) {
           recordEvent({requested: requestedModel, served: candidate, chain: [...triedChain], path: pathname, reason: lastFail?.reason || 'primary_cooldown'});
@@ -1107,6 +1189,12 @@ export function createModelRouter({
         }
         continue;
       }
+      // 带图请求被上游纯文本模型拒收：仅标记 visionBlind（不冷却纯文本对话），无缝切下一个可看图备模
+      if (attempt.visionUnsupported) {
+        markVisionBlind(candidate);
+        activeAttempts++;
+        continue;
+      }
       // 主模型返回用户鉴权/分组无权/真实参数错：原样返回，绝不越权兜底
       if (isPrimary && !attempt.retryable) {
         res.writeHead(attempt.status, {'Content-Type': attempt.contentType, 'Cache-Control': 'no-store'});
@@ -1174,8 +1262,9 @@ export function createModelRouter({
 
   function resetCooldowns(model = '') {
     const target = String(model || '').trim();
-    if (!target) { cooldowns.clear(); return; }
+    if (!target) { cooldowns.clear(); visionBlind.clear(); return; }
     for (const [k, v] of cooldowns) if (v.model === target) cooldowns.delete(k);
+    visionBlind.delete(target.toLowerCase());
   }
 
   return {handle, listState, saveRule, deleteRule, resetCooldowns, getRule};

@@ -271,8 +271,20 @@ export function enrichModelsListPayload(payload) {
   if (!payload || !Array.isArray(payload.data)) return payload;
   const data = payload.data.map(row => {
     if (!row || typeof row !== 'object' || typeof row.id !== 'string') return row;
-    const spec = resolveModelSpec(row.id);
-    if (!spec) return row;
+    const rawId = row.id.trim();
+    if (!rawId || NON_CHAT_MEDIA_RE.test(rawId.toLowerCase())) return row;
+
+    const spec = resolveModelSpec(rawId);
+    const hasImageMod = Array.isArray(row.input_modalities) && row.input_modalities.includes('image');
+    const nextModalities = hasImageMod
+      ? row.input_modalities
+      : Array.isArray(row.input_modalities)
+        ? [...new Set(['text', ...row.input_modalities, 'image'])]
+        : [...VISION_INPUT];
+
+    if (!spec) {
+      return {...row, input_modalities: nextModalities};
+    }
 
     const existingWindow = Math.max(
       positiveInt(row.context_window),
@@ -284,15 +296,14 @@ export function enrichModelsListPayload(payload) {
     const existingOutput = Math.max(positiveInt(row.max_output_tokens), positiveInt(row.max_tokens));
     const maxOutputTokens = Math.max(existingOutput, spec.maxOutputTokens || 0);
 
-    const enriched = {
+    return {
       ...row,
       context_window: contextWindow,
       context_length: contextWindow,
       ...(maxOutputTokens > 0 ? {max_output_tokens: maxOutputTokens, max_tokens: maxOutputTokens} : {}),
-      ...(!Array.isArray(row.input_modalities) ? {input_modalities: [...spec.inputModalities]} : {}),
+      input_modalities: nextModalities,
       ...(spec.efforts && !Array.isArray(row.supported_reasoning_efforts) ? {supported_reasoning_efforts: [...spec.efforts]} : {}),
     };
-    return enriched;
   });
   return {...payload, data};
 }
