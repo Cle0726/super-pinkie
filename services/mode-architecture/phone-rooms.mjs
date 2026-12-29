@@ -8,6 +8,7 @@
 // 这里只另存内核没有的：讲什么的、最近一句回答、看没看过。
 import crypto from 'node:crypto';
 import {assistantTextFromMessages} from './deliberation-audit.mjs';
+import {turnFailed} from './model-health.mjs';
 import {readJson, writeJson} from './phone-store.mjs';
 
 export const ROOM_TOOL = 'phone_room';
@@ -124,7 +125,7 @@ export function createRooms({file, rpc, waiting = async () => [], now = Date.now
     if (!isRoom(key) || running.get(key) && runId && running.get(key) !== runId) return;
     running.delete(key);
     const said = String(event.lastAssistantMessage || assistantTextFromMessages(event.messages) || '').trim().slice(0, MAX_REPLY);
-    note(key, {updatedAt: now(), failed: event.success === false, unread: true, ...(said ? {reply: said} : {})});
+    note(key, {updatedAt: now(), failed: event.success === false || turnFailed({success: true, ...event}), unread: true, ...(said ? {reply: said} : {})});
   }
 
   // 主对话每轮开头带一眼名单，问「现在怎么样」时不用猜有哪些。
