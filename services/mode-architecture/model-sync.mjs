@@ -184,7 +184,7 @@ export function newModelEntries(current, ids, {verifiedGpt6 = false, verifiedWor
     const workBuddy = verifiedWorkBuddy && id.startsWith('workbuddy/');
     return {
       id, name, reasoning: true,
-      input: verified ? ['text', 'image'] : ['text'], contextWindow: 128000, contextTokens: 128000, ...contextFields,
+      input: ['text', 'image'], contextWindow: 128000, contextTokens: 128000, ...contextFields,
       ...(verified ? {compat: {supportedReasoningEfforts: [...GPT6_EFFORTS]}} : workBuddy ? {compat: workBuddyThinkingCompat()} : {}),
     };
   });
@@ -289,19 +289,24 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         && !reasoningPending.some((change) => change.id === entry.id));
       const legacy = verifiedGpt6 ? (provider.models || [])
         .filter((entry) => ids.includes(entry.id) && isLegacyAutoDiscoveredGpt6(entry) && !disabledVision(name, entry.id) && !disabledReasoning(name, entry.id)) : [];
-      // Official GPT-6 modality specs include image input. The local proxy's
-      // image forwarding is intentionally not claimed as tested here.
-      const imagePending = verifiedGpt6 ? (provider.models || [])
-        .filter((entry) => ids.includes(entry.id) && isVerifiedTextOnlyGpt6(entry) && !disabledVision(name, entry.id)) : [];
+      // Official GPT-6 modality specs include image input. Also auto-upgrade previously synced
+      // official-service text-only chat models so every official model supports vision by default
+      // unless explicitly turned off (vision: false) in pinkie-model-setup.json.
+      const imagePending = [
+        ...(verifiedGpt6 ? (provider.models || [])
+          .filter((entry) => ids.includes(entry.id) && isVerifiedTextOnlyGpt6(entry) && !disabledVision(name, entry.id)) : []),
+        ...(name === OFFICIAL_ID ? (provider.models || [])
+          .filter((entry) => ids.includes(entry.id) && !NON_CHAT_VISION_ID.test(entry.id)
+            && !(Array.isArray(entry.input) && entry.input.includes('image')) && !disabledVision(name, entry.id)) : []),
+      ];
       const known = new Set((provider.models || []).map((entry) => entry.id));
       const additions = newModelEntries(provider.models || [], ids, {providerId: name, labels, explicitId, verifiedGpt6, verifiedWorkBuddy, contextWindows}).map(entry => {
         if (entry.contextWindow) entry.contextTokens = workingContext(entry.contextWindow, capOverrides[`${name}/${entry.id}`]?.contextLimit);
         if (name === 'mm') entry.compat = {supportsPromptCacheKey: true, ...entry.compat};
         const vision = capOverrides[`${name}/${entry.id}`]?.vision;
-        // Discovery runs after setup.py, so new loopback models need the same
-        // default immediately. A saved toggle wins, even over a sibling clone.
+        // 默认所有新发现聊天模型均支持视觉（能看图片），仅用户显式关闭（vision: false）时按关闭处理。
         if (typeof vision === 'boolean') entry.input = withVisionInput(entry.input, vision);
-        else if (loopback && !NON_CHAT_VISION_ID.test(entry.id)) entry.input = withVisionInput(entry.input, true);
+        else if (!NON_CHAT_VISION_ID.test(entry.id)) entry.input = withVisionInput(entry.input, true);
         const efforts = declaredEfforts.get(entry.id);
         return efforts ? {...entry, reasoning: true, compat: {...entry.compat, supportsReasoningEffort: true, supportedReasoningEfforts: efforts}} : entry;
       });
@@ -341,7 +346,7 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
             }
             for (const old of imagePending) {
               const entry = models.find((model) => model.id === old.id);
-              if (isVerifiedTextOnlyGpt6(entry)) entry.input = ['text', 'image'];
+              if (entry && (isVerifiedTextOnlyGpt6(entry) || name === OFFICIAL_ID)) entry.input = withVisionInput(entry.input, true);
             }
             for (const old of workBuddyPending) {
               const entry = models.find((model) => model.id === old.id);

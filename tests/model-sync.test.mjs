@@ -128,34 +128,42 @@ test('the gateway automatically refreshes /models after startup and adds image i
   assert.deepEqual(warnings, []);
 });
 
-test('new loopback models honor saved vision settings, and external catalogs do not default to image input', async (t) => {
+test('new models default to image input across all providers while honoring saved vision=false overrides', async (t) => {
   const fs = await import('node:fs');
   const os = await import('node:os');
   const path = await import('node:path');
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-new-vision-'));
   t.after(() => fs.rmSync(state, {recursive: true, force: true}));
   fs.writeFileSync(path.join(state, 'pinkie-model-setup.json'), JSON.stringify({capabilities: {
-    'clekk/gpt-6-sol': {vision: false}, 'local/gemini-2.5-flash-high': {vision: false},
+    'clekk/gpt-6-sol': {vision: false}, 'local/gemini-2.5-flash-high': {vision: false}, 'official/qwen3-32b': {vision: false},
   }}));
   const sibling = {id: 'gemini-2.5-flash', name: 'Saved Gemini', reasoning: true, input: ['text', 'image']};
   const providers = {
     local: {baseUrl: 'http://[::1]:1467/v1', apiKey: 'fixture', models: [sibling]},
     clekk: {baseUrl: 'http://localhost:1467/v1', apiKey: 'fixture', models: []},
     direct: {baseUrl: 'https://provider.invalid/v1', apiKey: 'fixture', models: []},
+    official: {baseUrl: 'https://api.cle0726.cv/v1', apiKey: 'fixture', models: [
+      {id: 'spark-x2.6', name: 'spark-x2.6', reasoning: true, input: ['text'], contextWindow: 128000, contextTokens: 128000},
+      {id: 'qwen3-32b', name: 'qwen3-32b', reasoning: true, input: ['text'], contextWindow: 20000, contextTokens: 20000},
+    ]},
   };
   const cfg = {models: {providers}};
   const sync = createModelSynchronizer({runtime: {state: {resolveStateDir: () => state}, config: {
     current: () => cfg, async mutateConfigFile({mutate}) {mutate(cfg);},
   }}}, {fetchImpl: async () => new Response(JSON.stringify({data: [
     {id: 'gpt-6-sol'}, {id: 'gemini-2.5-flash-high'}, {id: 'workbuddy/hy4flash'}, {id: 'gpt-4o-search-preview'},
+    {id: 'spark-x2.6'}, {id: 'qwen3-32b'}, {id: 'subq-savant-1.5'}, {id: 'auto-lite'},
   ]}))});
   await sync.sync();
   const input = (provider, id) => providers[provider].models.find(model => model.id === id).input;
   assert.deepEqual(input('local', 'workbuddy/hy4flash'), ['text', 'image']);
   assert.deepEqual(input('local', 'gemini-2.5-flash-high'), ['text']);
   assert.deepEqual(input('clekk', 'gpt-6-sol'), ['text']);
-  assert.deepEqual(input('direct', 'workbuddy/hy4flash'), ['text']);
-  assert.deepEqual(input('local', 'gpt-4o-search-preview'), ['text']);
+  assert.deepEqual(input('direct', 'workbuddy/hy4flash'), ['text', 'image']);
+  assert.deepEqual(input('official', 'spark-x2.6'), ['text', 'image']);
+  assert.deepEqual(input('official', 'qwen3-32b'), ['text']);
+  assert.deepEqual(input('official', 'subq-savant-1.5'), ['text', 'image']);
+  assert.deepEqual(input('official', 'auto-lite'), ['text', 'image']);
   assert.deepEqual(sibling.input, ['text', 'image']);
   assert.equal((await sync.sync({force: true})).added, 0);
 });
