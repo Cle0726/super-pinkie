@@ -454,7 +454,7 @@ if not CARDS_ONLY and COMPACT and os.environ.get('NIGHT') == 'true':
 
 if not CARDS_ONLY:
     letter_tour()
-    press('加图片或文件'); time.sleep(1); shot('37-attachments')
+    press('加图片或文件'); time.sleep(2.5); shot('37-attachments')
     key('KEYCODE_BACK'); time.sleep(1)
 
 
