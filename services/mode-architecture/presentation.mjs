@@ -24,7 +24,38 @@ function snapshot(file){
   }finally{fs.closeSync(fd);}
 }
 const types={picture:/\.(png|jpe?g|bmp)$/i,replace:/\.(png|jpe?g|bmp)$/i,media:/\.(mp4|wav|mp3|m4a)$/i,theme:/\.thmx$/i};
-const operations='slide delete duplicate order layout master placeholder text shape set remove picture replace crop align distribute layer group ungroup merge connector table chart data smartart theme palette animate transition notes link media inspect'.split(' ');
+const rect='name x y w h';
+const style=rect+' rotation fill line text font size color bold align after';
+const fields={
+  slide:'background layout',delete:'',duplicate:'',order:'to',layout:'layout',master:'design',
+  placeholder:'index '+style,text:style,shape:'type '+style,set:'id '+style,remove:'id',
+  picture:'file '+rect+' rotation',replace:'file id',crop:'id left top right bottom',
+  align:'ids mode',distribute:'ids mode',layer:'id mode',group:'ids name',ungroup:'id',merge:'ids mode',
+  connector:rect+' from to',table:rect+' rows size',chart:rect+' type categories series',
+  data:'id type categories series',smartart:rect+' id layout labels',theme:'file',palette:'colors',
+  animate:'id effect order duration trigger click',transition:'effect duration',notes:'text',
+  link:'id url',media:'file '+rect,inspect:'',
+};
+function validateStep(s){
+  ensure(typeof s?.op==='string' && Object.hasOwn(fields,s.op),'未知操作。');
+  const allowed=new Set(['op','page',...fields[s.op].split(' ')]);
+  ensure(Object.keys(s).every(k=>allowed.has(k)),'本步含不支持的参数。');
+  const number=['x','y','w','h','rotation','size','duration','left','right','top','bottom','after'];
+  for(const key of number)if(s[key]!==undefined)ensure(Number.isFinite(s[key]),'请使用数值尺寸或时长。');
+  for(const key of ['layout','design','mode','effect','trigger','index','order','type'])
+    if(allowed.has(key) && !(key==='layout' && (s.op==='slide'||s.id!==undefined)) && key!=='order')
+      ensure(Number.isInteger(s[key]),'请提供对应的 Office 枚举或索引。');
+  if(s.op==='order')ensure(Number.isInteger(s.to)&&s.to>0,'请提供目标页码。');
+  if(s.op==='set')ensure(Object.keys(s).some(k=>!['op','page','id'].includes(k)),'请指定修改内容。');
+  if(s.op==='crop')ensure(['left','right','top','bottom'].some(k=>s[k]!==undefined),'请指定裁剪量。');
+  if(s.op==='palette')ensure(Array.isArray(s.colors)&&s.colors.length>=1&&s.colors.length<=6,'请指定 1–6 个强调色。');
+  if(s.op==='smartart')ensure(Array.isArray(s.labels)&&s.labels.length>0,'请指定节点文字。');
+  if(s.op==='chart'||s.op==='data'){
+    ensure([4,5,51].includes(s.type) && Array.isArray(s.categories) && s.categories.length>0 &&
+      Array.isArray(s.series) && s.series.length>0 && s.series.every(row=>Array.isArray(row?.values) &&
+        row.values.length===s.categories.length && row.values.every(Number.isFinite)),'图表需要有效类型、分类和等长的数值数组。');
+  }
+}
 function run(dir,signal,end){
   ensure(process.platform==='win32','演示文稿接口需要 Windows。');
   const file=fileURLToPath(new URL('./presentation.ps1',import.meta.url));
@@ -50,6 +81,7 @@ export async function presentation(params,workspace,signal,execute=run){
     requireDuet();
     ensure(typeof workspace==='string' && path.isAbsolute(workspace),'需要工作区。');
     const root=fs.realpathSync(workspace);
+    ensure(Object.keys(params.arguments||{}).every(k=>['input_file','steps','pdf','preview_page'].includes(k)),'演示文稿参数无效。');
     const {input_file,steps,pdf=false,preview_page=1}=params.arguments||{};
     ensure(Array.isArray(steps)&&steps.length>0&&steps.length<=200 && JSON.stringify(steps).length<=512000,'每批提交 1–200 步。');
     ensure(typeof pdf==='boolean' && Number.isInteger(preview_page) && preview_page>=1,'请核对 pdf 和预览页。');
@@ -75,7 +107,7 @@ export async function presentation(params,workspace,signal,execute=run){
     const input=input_file===undefined?null:copy(input_file,/\.pptx$/i);
     const batch=steps.map((s,i)=>{
       step=i+1;
-      ensure(operations.includes(s?.op),'未知操作。');
+      validateStep(s);
       if(s.page!==undefined)ensure(Number.isInteger(s.page)&&s.page>0,'页码从 1 起。');
       if(['align','distribute','group','merge'].includes(s.op))
         ensure(Array.isArray(s.ids)&&s.ids.length>=2&&new Set(s.ids).size===s.ids.length,'需要不同的对象编号。');
@@ -91,6 +123,7 @@ export async function presentation(params,workspace,signal,execute=run){
     const receipt=await execute(dir,signal,end);
     if(!receipt.ok){
       const issue=receipt.error==='busy'||receipt.error==='user_instance'?'已有演示程序运行，为保护已打开的文件，本次停止。':
+        receipt.error==='smartart_layout_unavailable'?'隐藏实例没有 SmartArt 布局库，未新建。可按 id 编辑副本中的现有图示。':
         receipt.engine==='pptx'?'没有 PowerPoint 或 WPS，文件模式无法完成这一步。':receipt.error;
       return {...receipt,error:issue};
     }

@@ -2,10 +2,13 @@
  "height": 540,
  "pages": [
   {
-   "effects": [],
    "id": 256,
-   "master": "Office 主题​​",
    "warnings": [],
+   "effects": [],
+   "notes": "",
+   "page": 1,
+   "master": "Office 主题​​",
+   "layout": "标题幻灯片",
    "objects": [
     {
      "id": 4,
@@ -33,15 +36,16 @@
      "text": ""
     }
    ],
-   "layout": "标题幻灯片",
-   "transition": 0,
-   "page": 1
+   "transition": 0
   },
   {
-   "effects": [],
    "id": 257,
-   "master": "Office 主题​​",
    "warnings": [],
+   "effects": [],
+   "notes": "",
+   "page": 2,
+   "master": "Office 主题​​",
+   "layout": "空白",
    "objects": [
     {
      "id": 11,
@@ -78,17 +82,30 @@
      "rotation": 0,
      "z": 3,
      "text": ""
+    },
+    {
+     "id": 12,
+     "name": "audio",
+     "type": 16,
+     "x": 680,
+     "y": 100,
+     "w": 50,
+     "h": 50,
+     "rotation": 0,
+     "z": 4,
+     "text": ""
     }
    ],
-   "layout": "空白",
-   "transition": 0,
-   "page": 2
+   "transition": 0
   },
   {
-   "effects": [],
    "id": 258,
-   "master": "Office 主题​​",
    "warnings": [],
+   "effects": [],
+   "notes": "",
+   "page": 3,
+   "master": "Office 主题​​",
+   "layout": "空白",
    "objects": [
     {
      "id": 2,
@@ -116,9 +133,7 @@
      ]
     }
    ],
-   "layout": "空白",
-   "transition": 0,
-   "page": 3
+   "transition": 0
   }
  ],
  "ok": true,
@@ -292,13 +307,21 @@
   {
    "step": 22,
    "warnings": [],
+   "page": 2,
+   "count": 2,
+   "objects": 4,
+   "op": "media"
+  },
+  {
+   "step": 23,
+   "warnings": [],
    "page": 3,
    "count": 3,
    "objects": 0,
    "op": "slide"
   },
   {
-   "step": 23,
+   "step": 24,
    "warnings": [],
    "page": 3,
    "count": 3,
@@ -306,7 +329,7 @@
    "op": "chart"
   },
   {
-   "step": 24,
+   "step": 25,
    "warnings": [],
    "page": 3,
    "count": 3,
@@ -318,7 +341,7 @@
  "action": "ppt",
  "created": true,
  "verified": true,
- "saveStamp": "67282:1798506380412.5288:1798506380413.258",
+ "saveStamp": "92178:1798506806666.108:1798506806670.6062",
  "previews": [
   "features.pages\\slide-1.png",
   "features.pages\\slide-2.png",

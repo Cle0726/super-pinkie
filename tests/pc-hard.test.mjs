@@ -77,7 +77,7 @@ test('PPT bridge refuses aliases, unsafe media, invalid steps, cancellation and 
   const invoke=(args,execute=async()=>{runs++;throw Error();},signal)=>presentation(args,dir,signal,execute);
   for(const outputFile of ['source.pptx','..\\evil.pptx','bad.pdf','C:foo.pptx'])
     assert.equal((await invoke({...base,outputFile})).ok,false);
-  for(const bad of [{op:'link',id:1,url:'file://anything'},{op:'media',file:'../test.wav'},{op:'unknown'},{op:'set'},{op:'merge',ids:[1,1]}])
+  for(const bad of [{op:'link',id:1,url:'file://anything'},{op:'media',file:'../test.wav'},{op:'unknown'},{op:'set'},{op:'set',id:1,misspelled:2},{op:'chart',type:51,series:[]},{op:'order',to:0},{op:'merge',ids:[1,1]}])
     assert.equal((await invoke({...base,arguments:{steps:[{op:'slide'},bad]}})).step,2);
   assert.equal((await invoke(base,undefined,AbortSignal.abort())).ok,false);
   assert.equal(runs,0);
@@ -111,6 +111,12 @@ test('file-only fallback reads its own new and edited slides, fails unsupported 
     };
     const r=run([{op:'slide'},{op:'text',name:'note',text:'初稿',x:5,y:10,w:320,h:60},{op:'set',id:'note',text:'修订 & 核验'}]);
     assert.equal(r.pages[0].objects[0].text,'修订 & 核验');
+    // A deck without a master and layout can parse locally but fails in PowerPoint.
+    const inspect=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+      'Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[IO.Compression.ZipFile]::OpenRead((Join-Path $env:TEST_SLIDE result.pptx)); try{$z.Entries.FullName}finally{$z.Dispose()}'],
+      {env:{...process.env,TEST_SLIDE:dir},windowsHide:true,encoding:'utf8'});
+    for(const part of ['slideLayouts/slideLayout1.xml','slideMasters/slideMaster1.xml','theme/theme1.xml','slides/_rels/'])
+      assert.ok(inspect.includes('ppt/'+part));
     fs.unlinkSync(path.join(dir,'result.pptx'));
     assert.equal(run([{op:'slide'},{op:'animate'}]).step,2);
   });

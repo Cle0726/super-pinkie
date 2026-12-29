@@ -349,7 +349,7 @@ function planForIntent(prompt,platform) {
   if(platform==='win32'&&/陌生|新版|改版|换了|改名|新软件|新程序|新界面/.test(instruction)&&/表单|填表|填写|填入/.test(instruction))
     return {kind:'desktop',dedicated:true,hint:'【界面重新核对】先用 window_probe 确认当前窗口，传 window_form preview_only:true 制定只读计划，仅可传用户已确认的 aliases。重名、失效、已有内容或切换对象就停止；不要重放旧流程或已完成的步骤。'+PARALLEL_NOTICE};
   if(/拖动|拖拽|拖到/.test(instruction)&&!observeOnly.test(instruction)&&!readIntent.test(instruction))
-    return {kind:'desktop',dedicated:true,hint:'【窗口内拖动】先定位唯一窗口取图；window_drag 按住左键移动，duration_ms 只是移动时间。先原地长按再拖只能用有 PinkieHold1 接入的 window_hold_drag，传 route 和 hold_ms；画面变化、无路线或不支持就停下。'+PARALLEL_NOTICE};
+    return {kind:'desktop',dedicated:true,hint:'【窗口内拖动】先定位唯一窗口取图；window_drag 按住左键移动，duration_ms 只是移动时间。后台长按用有 PinkieHold1 接入的 window_hold_drag，传 route 和 hold_ms。已获准借前台的复杂路径可另用 window_path_view 与 window_path。画面变化或已发出动作就停下核对。'+PARALLEL_NOTICE};
   const task = /表单|填写|填入|填表|填好/.test(text) ? '按唯一标题与字段名用 window_form 一次填入并回读，不提交。' :
     /进度|完成了没|状态|报错|检查|盯着/.test(text) ? '查多个窗口用 window_status；单窗口可用 get_window_state，后续 since:"latest"，不点确认或关闭弹窗。' :
     /未读|消息|回复/.test(text) ? '先核对窗口、账号与对象，只读未读；仅在确认当前会话后用 window_form 填草稿，不按回车。' :

@@ -39,6 +39,13 @@ async function geometry(){
   console.log('40 COM changes read back');
 }
 async function features(){
+  // Tiny, silent PCM file. Embed only, never play it.
+  const wav=Buffer.alloc(8044);
+  wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);
+  wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
+  wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);
+  wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
+  fs.writeFileSync(path.join(workspaceDir,'silent.wav'),wav);
   const ids=['a','b','c'];
   const r=await run('features',[{op:'slide',layout:1},{op:'master',design:1},{op:'layout',layout:1},
     {op:'placeholder',index:1,text:'示例',size:36},{op:'duplicate'},{op:'delete',page:2},
@@ -47,10 +54,11 @@ async function features(){
     {op:'link',id:'a',url:'https://example.org/'},{op:'remove',id:'link'},
     {op:'picture',name:'image',file:'a.png',x:30,y:210,w:300,h:169},
     {op:'replace',id:'image',file:'b.png'},{op:'crop',id:'image',left:4,right:4},
-    {op:'merge',ids:['a','b'],mode:1},
+    {op:'merge',ids:['a','b'],mode:1},{op:'media',name:'audio',file:'silent.wav',x:680,y:100,w:50,h:50},
     slide,{op:'chart',name:'chart',x:50,y:40,w:590,h:298,type:51,categories:['A','B'],series:[{name:'value',values:[2,4]}]},
     {op:'data',id:'chart',type:4,categories:['C','D'],series:[{name:'updated',values:[7,9]}]}]);
   assert.equal(r.ok,true);
+  assert.ok(r.pages[1].objects.some(o=>o.type===16 && o.name==='audio'));
   assert.deepEqual(r.pages.at(-1).objects[0].series[0].values,[7,9]);
   fs.writeFileSync(proof+'features.json',JSON.stringify(r,null,1)+'\n');
   console.log('COM batch',r.steps.length);
@@ -58,7 +66,7 @@ async function features(){
 async function smartart(){
   const r=await run('smartart',[slide,{op:'smartart',name:'流程',layout:1,labels:['A','B','C'],x:100,y:100,w:650,h:280}]);
   fs.writeFileSync(proof+'smartart.json',JSON.stringify(r,null,1)+'\n');
-  if(!r.ok)assert.equal(r.error,'smartart_layout_unavailable');
+  if(!r.ok)assert.match(r.error,/SmartArt/);
 }
 async function failure(){
   const r=await run('failure',[slide,shape('x',50),{op:'set',id:'absent',x:100},{op:'delete'}]);

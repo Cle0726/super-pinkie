@@ -1,8 +1,8 @@
 {
- "error": "smartart_layout_unavailable",
+ "error": "隐藏实例没有 SmartArt 布局库，未新建。可按 id 编辑副本中的现有图示。",
  "step": 2,
  "ok": false,
- "line": 201,
+ "line": 206,
  "steps": [
   {
    "step": 1,

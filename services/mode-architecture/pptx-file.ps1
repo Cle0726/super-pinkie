@@ -13,10 +13,25 @@ try {
     $zip=[IO.Compression.ZipFile]::Open($file,'Update')
     $ns="xmlns:p='$presNs' xmlns:a='$drawNs' xmlns:r='$officeNs'"
     if(!$job.input){
-        Put-Part $zip '[Content_Types].xml' "<Types xmlns='$ctNs'><Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/><Default Extension='xml' ContentType='application/xml'/><Override PartName='/ppt/presentation.xml' ContentType='application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml'/></Types>"
+        Put-Part $zip '[Content_Types].xml' "<Types xmlns='$ctNs'><Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/><Default Extension='xml' ContentType='application/xml'/><Override PartName='/ppt/presentation.xml' ContentType='application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml'/><Override PartName='/ppt/slideMasters/slideMaster1.xml' ContentType='application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml'/><Override PartName='/ppt/slideLayouts/slideLayout1.xml' ContentType='application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml'/><Override PartName='/ppt/theme/theme1.xml' ContentType='application/vnd.openxmlformats-officedocument.theme+xml'/></Types>"
         Put-Part $zip '_rels/.rels' "<Relationships xmlns='$relNs'><Relationship Id='rId1' Type='$officeNs/officeDocument' Target='ppt/presentation.xml'/></Relationships>"
-        Put-Part $zip 'ppt/presentation.xml' "<p:presentation $ns><p:sldIdLst/><p:sldSz cx='12192000' cy='6858000'/><p:notesSz cx='6858000' cy='9144000'/></p:presentation>"
-        Put-Part $zip 'ppt/_rels/presentation.xml.rels' "<Relationships xmlns='$relNs'/>"
+        Put-Part $zip 'ppt/presentation.xml' "<p:presentation $ns><p:sldMasterIdLst><p:sldMasterId id='2147483648' r:id='master'/></p:sldMasterIdLst><p:sldIdLst/><p:sldSz cx='12192000' cy='6858000'/><p:notesSz cx='6858000' cy='9144000'/></p:presentation>"
+        Put-Part $zip 'ppt/_rels/presentation.xml.rels' "<Relationships xmlns='$relNs'><Relationship Id='master' Type='$officeNs/slideMaster' Target='slideMasters/slideMaster1.xml'/></Relationships>"
+        $empty="<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id='1' name=''/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld>"
+        $map="accent1='accent1' accent2='accent2' accent3='accent3' accent4='accent4' accent5='accent5' accent6='accent6' bg1='lt1' bg2='lt2' folHlink='folHlink' hlink='hlink' tx1='dk1' tx2='dk2'"
+        Put-Part $zip 'ppt/slideMasters/slideMaster1.xml' "<p:sldMaster $ns>$empty<p:clrMap $map/><p:sldLayoutIdLst><p:sldLayoutId id='2147483649' r:id='layout'/></p:sldLayoutIdLst></p:sldMaster>"
+        Put-Part $zip 'ppt/slideMasters/_rels/slideMaster1.xml.rels' "<Relationships xmlns='$relNs'><Relationship Id='layout' Type='$officeNs/slideLayout' Target='../slideLayouts/slideLayout1.xml'/><Relationship Id='theme' Type='$officeNs/theme' Target='../theme/theme1.xml'/></Relationships>"
+        Put-Part $zip 'ppt/slideLayouts/slideLayout1.xml' "<p:sldLayout $ns type='blank' preserve='1'>$empty<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>"
+        Put-Part $zip 'ppt/slideLayouts/_rels/slideLayout1.xml.rels' "<Relationships xmlns='$relNs'><Relationship Id='master' Type='$officeNs/slideMaster' Target='../slideMasters/slideMaster1.xml'/></Relationships>"
+        $palette=[ordered]@{dk1='123F3C';lt1='FFFFFF';dk2='17202B';lt2='F8F6ED';accent1='08685F';accent2='DD5439';accent3='FFB755';accent4='A8E2CA';accent5='254778';accent6='7D598B';hlink='005BA1';folHlink='753C85'}
+        $colors=foreach($key in $palette.Keys){"<a:$key><a:srgbClr val='$($palette[$key])'/></a:$key>"}
+        $face="<a:latin typeface='Arial'/><a:ea typeface='Microsoft YaHei'/><a:cs typeface='Arial'/>"
+        $fill="<a:solidFill><a:schemeClr val='phClr'/></a:solidFill>"
+        $line="<a:ln w='12700'>$fill<a:prstDash val='solid'/></a:ln>"
+        $shadow="<a:effectStyle><a:effectLst/></a:effectStyle>"
+        $format="<a:fmtScheme name='Basic'><a:fillStyleLst>$($fill*3)</a:fillStyleLst><a:lnStyleLst>$($line*3)</a:lnStyleLst><a:effectStyleLst>$($shadow*3)</a:effectStyleLst><a:bgFillStyleLst>$($fill*3)</a:bgFillStyleLst></a:fmtScheme>"
+        Put-Part $zip 'ppt/theme/theme1.xml' "<a:theme xmlns:a='$drawNs' name='Basic'><a:themeElements><a:clrScheme name='Basic'>$($colors -join '')</a:clrScheme><a:fontScheme name='Basic'><a:majorFont>$face</a:majorFont><a:minorFont>$face</a:minorFont></a:fontScheme>$format</a:themeElements></a:theme>"
+
     }
     $pres=Read-Part $zip 'ppt/presentation.xml'
     $rels=Read-Part $zip 'ppt/_rels/presentation.xml.rels'
@@ -32,6 +47,11 @@ try {
     foreach($op in $job.steps){
         $step++
         if(Test-Path -LiteralPath "$dir/stop"){throw 'cancelled'}
+        $supported=@{slide='op';text='op name x y w h size text page';set='op page id text';order='op page to';inspect='op page'}
+        if(!$supported.ContainsKey($op.op)){throw 'operation_needs_office'}
+        foreach($key in $op.PSObject.Properties.Name){
+            if($key -notin ($supported[$op.op] -split ' ')){throw 'field_needs_office'}
+        }
         $number=if($op.page){[int]$op.page}else{$list.ChildNodes.Count}
         if($op.op -eq 'slide'){
             if($op.background -or $op.layout -or $op.page){throw 'style_needs_office'}
@@ -48,6 +68,9 @@ try {
             $ct=$types.CreateElement('Override',$ctNs)
             $ct.SetAttribute('PartName',"/ppt/slides/$rid.xml");$ct.SetAttribute('ContentType','application/vnd.openxmlformats-officedocument.presentationml.slide+xml')
             $null=$types.DocumentElement.AppendChild($ct)
+            $layout=$zip.Entries | Where-Object FullName -Match '^ppt/slideLayouts/slideLayout[0-9]+\.xml$' | Select-Object -First 1
+            if(!$layout){throw 'layout_missing'}
+            Put-Part $zip "ppt/slides/_rels/$rid.xml.rels" "<Relationships xmlns='$relNs'><Relationship Id='layout' Type='$officeNs/slideLayout' Target='../slideLayouts/$($layout.Name)'/></Relationships>"
             Put-Part $zip "ppt/slides/$rid.xml" "<p:sld $ns><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id='1' name=''/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>"
             continue
         }
@@ -83,6 +106,7 @@ try {
     Put-Part $zip 'ppt/presentation.xml' $pres.OuterXml
     Put-Part $zip 'ppt/_rels/presentation.xml.rels' $rels.OuterXml
     Put-Part $zip '[Content_Types].xml' $types.OuterXml
+    if(!$list.ChildNodes.Count){throw 'empty'}
     $pages=@(for($i=1;$i -le $list.ChildNodes.Count;$i++){
         $xml=Read-Part $zip (PageFile $i)
         $items=@(foreach($node in $xml.sld.cSld.spTree.ChildNodes){

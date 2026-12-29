@@ -44,7 +44,7 @@ function Style($sh,$op) {
         $sh.Fill.ForeColor.RGB=Color $op.fill
     }
     if($op.line){$sh.Line.Visible=-1;$sh.Line.ForeColor.RGB=Color $op.line}
-    if($null -ne $op.text -or $op.font -or $op.size -or $op.color -or $op.align -or $null -ne $op.bold){
+    if($null -ne $op.text -or $op.font -or $op.size -or $op.color -or $op.align -or $null -ne $op.after -or $null -ne $op.bold){
         $frame=$sh.TextFrame
         $frame.AutoSize=0
         $frame.WordWrap=-1
@@ -80,6 +80,9 @@ function Inspect($slide) {
                 if(([Math]::Max($a,$b)+.05)/([Math]::Min($a,$b)+.05) -lt 3){$warnings+="contrast/$($sh.Id)"}
             }
         }
+        if($sh.HasSmartArt -eq -1){
+            $r.labels=@(foreach($node in $sh.SmartArt.AllNodes){$node.TextFrame2.TextRange.Text})
+        }
         if($sh.HasTable -eq -1){
             $r.cells=@(for($i=1;$i -le $sh.Table.Rows.Count;$i++){
                 ,@(for($j=1;$j -le $sh.Table.Columns.Count;$j++){$sh.Table.Cell($i,$j).Shape.TextFrame.TextRange.Text})
@@ -96,14 +99,16 @@ function Inspect($slide) {
         foreach($prev in $items){
             $dx=[Math]::Min(($r.x+$r.w),($prev.x+$prev.w))-[Math]::Max($r.x,$prev.x)
             $dy=[Math]::Min(($r.y+$r.h),($prev.y+$prev.h))-[Math]::Max($r.y,$prev.y)
-            if($dx -gt 2 -and $dy -gt 2 -and $r.text -and $prev.text){$warnings+="overlap/$($prev.id)/$($r.id)"}
+            if($dx -gt 2 -and $dy -gt 2 -and ($r.text -or $r.type -in 3,13,16,19,24) -and ($prev.text -or $prev.type -in 3,13,16,19,24)){$warnings+="overlap/$($prev.id)/$($r.id)"}
             $delta=[Math]::Abs($prev.x-$r.x)
-            if($delta -gt .5 -and $delta -lt 4 -and $dy -le 0){$warnings+="alignment/$($prev.id)/$($r.id)"}
+            $baseline=[Math]::Abs($prev.y-$r.y)
+            if(($delta -gt .5 -and $delta -lt 4 -and $dy -le 0) -or ($baseline -gt .5 -and $baseline -lt 4 -and $dx -le 0)){$warnings+="alignment/$($prev.id)/$($r.id)"}
         }
         $items+=$r
     }
     $effects=@(foreach($e in $slide.TimeLine.MainSequence){@{id=$e.Shape.Id;trigger=[int]$e.Timing.TriggerType;effect=[int]$e.EffectType}})
-    return @{page=$slide.SlideIndex;id=$slide.SlideID;objects=$items;warnings=$warnings;effects=$effects;
+    $notes=try{$slide.NotesPage.Shapes.Placeholders.Item(2).TextFrame.TextRange.Text}catch{''}
+    return @{page=$slide.SlideIndex;id=$slide.SlideID;objects=$items;warnings=$warnings;effects=$effects;notes=$notes;
         transition=[int]$slide.SlideShowTransition.EntryEffect;layout=$slide.CustomLayout.Name;master=$slide.Design.Name}
 }
 function Apply-Step($op) {
@@ -288,7 +293,11 @@ function Edit {
     if($job.pdf){$doc.SaveAs("$dir\result.pdf",32)}
     return @{ok=$true;engine=$engine;steps=$history;pages=$pages;width=$doc.PageSetup.SlideWidth;height=$doc.PageSetup.SlideHeight}
 }
+$mutex=New-Object Threading.Mutex($false,'Local\PinkiePresentationWorker')
+$locked=$false
 try{
+    try{$locked=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$locked=$true}
+    if(!$locked){throw 'busy'}
     $result=Edit
 }catch{
     $result=@{ok=$false;step=$index;engine=$engine;steps=$history;error=$_.Exception.Message;line=$_.InvocationInfo.ScriptLineNumber}
@@ -300,5 +309,7 @@ try{
     $app=$doc=$null
     [GC]::Collect()
     [GC]::WaitForPendingFinalizers()
+    if($locked){$mutex.ReleaseMutex()}
+    $mutex.Dispose()
 }
 $result | ConvertTo-Json -Compress -Depth 14 | Set-Content -LiteralPath "$dir/receipt.json" -Encoding UTF8
