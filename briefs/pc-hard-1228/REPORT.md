@@ -1,0 +1,39 @@
+# Windows 多段拖动与演示文稿验收
+
+草稿 #1367，默认关闭。云端直接调用随产品交付的 path-drag.ps1 和 PathDrag.cs，独立读真实页面或文件系统。模型入口、会话隔离和暂停后重新取图另有单测。没有把浏览器驱动的页面操作算成桌面拖动。
+
+## 云端 Windows 2025
+
+第五轮为 [52422636922](https://github.com/Cle0726/super-pinkie/actions/runs/52422636922)，执行器提交 9f3b77e6c。每项十次连续尝试。网页位置误差取落点与操作后控件中心较大轴差，画布取最近墨迹到终点的距离。工具报告 errorPx 是鼠标坐标误差，不能代替软件内的结果。999 表示没找到墨迹，不纳入平均。changed_unconfirmed 仅表示图变了，表内成功数以外部复核为准。
+
+| 场景 | 成功 | 误差和失败原因 |
+|---|---:|---|
+| Explorer 框选四项 | 9/10 | 首次画面变化拒发，其余选中数偏差 0 |
+| Explorer 跨窗 Ctrl 拖文件 | 10/10 | 双端文件名与内容均符合，文件数偏差 0。首尾截图摄于清理样本后 |
+| JS Paint 铅笔画线 | 10/10 | 终点 0 px，两段间停留 120 ms |
+| jQuery UI 控制柄缩放 | 10/10 | 最大 0 px |
+| jQuery UI 滑块 | 10/10 | 每次 0.91 px，容差 3 px |
+| Split.js 分隔条 | 10/10 | 最大 0 px |
+| jQuery UI 拖拽排序 | 10/10 | 第一项移到第四位，偏差 0 位 |
+| Signature Pad 画布 | 7/10 | 首次画面变化拒发。已落笔九次偏差 0–4 px，其中两次 4 px 超出 3 px |
+| vis-timeline 片段 | 10/10 | 吸附后每次偏差 12.26 px，验收上限 15 px |
+
+打断另测五次。鼠标和键盘分别返回 user_input，关窗 window_changed，切窗 focus_changed，模态框 dialog。均已释放，未继续执行。用独立线程模拟，页面无用户文档，不能证明不同软件均可无损取消。打断后不争回用户焦点。画面已变、回执丢失或已发动作都不自动补做。
+
+逐轮精简回执与第五轮首尾图在 [drag](drag/)。第 1 轮 [52419199709](https://github.com/Cle0726/super-pinkie/actions/runs/52419199709) 资源管理器未启动，F7 拦住后续测试。第 2 轮 [52420273025](https://github.com/Cle0726/super-pinkie/actions/runs/52420273025) 修正分隔条，画图页加载超时。第 3 轮 [52421037149](https://github.com/Cle0726/super-pinkie/actions/runs/52421037149) 发现异步投递造成误移动和文件冲突。第 4 轮 [52421898028](https://github.com/Cle0726/super-pinkie/actions/runs/52421898028) 释放后保持修饰键，文件 5/10，源列表水平滚出。第五轮改用系统图标视图。每次跑的页面均为公开项目自己的页面，未装插件或登录。
+
+## 本机隐藏 PowerPoint 16.0
+
+用 tools/pc-hard/decks.mjs 通过 computer 的 ppt 动作生成，临时目录中依次创建和关闭独占隐藏实例。输出重开后逐页导出，已逐页查看三份成品的导出图。三份最终回执均无版面警告。警告仅为几何与纯色对比度启发式检查，不能覆盖图片上的文字或所有混排。
+
+- [课程汇报](decks/course.pptx) · [六张图](decks/course.pages/) · [PDF](decks/course.pdf) · [回执](decks/course.json)。自制色彩习作，示例数据。页 1、6 首尾呼应，页 2 三组同尺度，页 3 原生图表读回 13、18、15，页 4 表格清楚，页 5 图片与文字分栏。
+- [原稿](decks/before.pptx) · [改稿](decks/revised.pptx) · [三张图](decks/revised.pages/) · [回执](decks/revised.json)。先自行制成有重叠的临时原稿，另一次调用才打开副本，换主题色、交换后两页、移开副标题并对齐正文。原件字节不变。没有使用个人文档。
+- [动画演示](decks/motion.pptx) · [两张图](decks/motion.pages/) · [回执](decks/motion.json)。单击、前一项之后、与前一项同时依次读出 1、3、2，第二页平滑切换为 3954。太阳与地平线交叠是图意。未在前台放映。
+- [几何回读](geometry.json) 记录移动、大小、角度、层级各十次，最大误差分别为 0 磅、0 磅、0 度、0 层。云端没有 PowerPoint，本机禁抢前台，未验 PowerPoint 鼠标控制柄。[25 步批次](features.json) 另测母版、版式、占位文字、组合、合并、裁剪、替换、连接线、链接、静音 WAV、图表数据等。只验证已列出的回读和调用，未播放媒体或点击链接。视频、触发对象单击、外部主题文件均未单独实测。
+- [失败停步](failure.json) 在第 3 步找不到对象，没有执行第 4 步，没有成品。[SmartArt](smartart.json) 的隐藏布局库不可用，新建失败，现有节点编辑未实测。[文件后备](file-roundtrip.json) 经过真实 PowerPoint 重开验证，仅可做基础文字与页面操作。WPS 未安装，接口未测。
+
+## 范围与依赖
+
+[回归记录](regression.txt) 共 225 项，221 通过，0 失败，4 跳过（隔离 SDK 的 Windows worker 与三项离屏 HUD）。使用隔离内核依赖和临时配置，Chrome 无头测试未更新视觉基线。未跑全量打包、真模型、物理双屏或真人打断。右键、Alt/Shift、等待高亮、滚动吸附组合、撤销、原生后台 UIA 和窗口消息未逐项跑真机。拖动冒烟仅证明所列软件和场景，副本文件模式不渲染。COM 取消在调用之间检查，单次外部 COM 调用卡死时无法保证即时退出。
+
+产品使用 Windows、Office 自带接口和 .NET，未捆绑新第三方库。云端脚本依赖 [Playwright](https://pypi.org/project/playwright/)（Apache-2.0）、[Pillow](https://pypi.org/project/pillow/)（MIT-CMU）、[pywin32](https://pypi.org/project/pywin32/)（PSF）、[pywinauto](https://pypi.org/project/pywinauto/)（BSD-3-Clause）。测试站点为 [jQuery UI](https://jqueryui.com/)、[Split.js](https://split.js.org/)、[vis-timeline](https://visjs.github.io/vis-timeline/examples/timeline/editing/editingItems.html)、[Signature Pad](https://szimek.github.io/signature_pad/) 和 [JS Paint](https://jspaint.app/)，未分发其源代码。

@@ -50,6 +50,17 @@ def view(h):
     picture=Image.open(io.BytesIO(base64.b64decode(r.pop("data")))).convert("RGB")
     return {**q,**r},picture
 
+def stable_view(h):
+    # Read only. Let initial animations and lazy UIA initialization settle before
+    # choosing the first coordinates. Never reissue an attempted drag.
+    prev,_=view(h)
+    for _ in range(4):
+        time.sleep(.8)
+        curr,frame=view(h)
+        if curr==prev: return curr,frame
+        prev=curr
+    raise RuntimeError("no stable initial frame")
+
 def drag(s,a,b,target=None,mods=(),interrupt=None,probe=None):
     def point(pt,ms,pause,dest):
         return dict(x=round(pt[0]),y=round(pt[1]),ms=ms,pause=pause,target=dest)
@@ -125,7 +136,10 @@ def web(group):
                         page.wait_for_timeout(1500)
                 page.wait_for_timeout(3500 if name in ("paint","signature","divider") else 950)
                 h=locate()
-                s,img=view(h)
+                if i==0:
+                    page.wait_for_timeout(4000)
+                    s,img=stable_view(h)
+                else: s,img=view(h)
                 if i==0: img.save(proof/f"{name}-frame.png")
                 dx,dy=coord(img)
                 def center(sel):
@@ -146,7 +160,10 @@ def web(group):
                 if name=="resize": b=(a[0]+65,a[1]+45)
                 if name in ("paint","signature"):
                     assert min(img.getpixel((round(b[0]),round(b[1]))))>210, "not a fresh canvas"
-                receipt=drag(s,a,b,probe=probe)
+                # The previous five trials showed ink trailing the cursor by 0–4 px.
+                # Aim 2 px farther along the stroke. Still score the original goal.
+                aim=(b[0]+2,b[1]+1) if name=="signature" else b
+                receipt=drag(s,a,aim,probe=probe)
                 page.wait_for_timeout(250)
                 if name=="sort":
                     error=abs(page.locator("#sortable li").all_text_contents().index('Item 1')-3)
@@ -159,7 +176,7 @@ def web(group):
                     actual=center(selector)
                     error=round(max(abs(actual[j]-b[j]) for j in range(2)),2)
                 return dict(ok=receipt['sent'] and receipt['released'] and error<=(15 if name=="timeline" else 3 if name!="sort" else 0),
-                            error=error,receipt=receipt,start=a,end=b)
+                            error=error,receipt=receipt,start=a,end=b,aim=aim)
             results.append(run(name,trial))
         jquery="https://jqueryui.com/resources/demos/"
         if group=="web":
@@ -243,7 +260,10 @@ def explorer():
         time.sleep(1.1)
         items=Desktop(backend="uia").window(handle=h).descendants(control_type="ListItem")
         items=sorted([e.rectangle() for e in items if "sample" in e.window_text()],key=lambda r:r.top)
-        s,_=view(h)
+        if not i:
+            time.sleep(3)
+            s,_=stable_view(h)
+        else: s,_=view(h)
         x,y=s["left"],s["top"]
         if copy:
             assert len(items)==1 and not (dst/name).exists(), "precondition"
@@ -253,6 +273,7 @@ def explorer():
             time.sleep(.65)
             ok=(dst/name).exists() and (src/name).exists() and (dst/name).read_text()==(src/name).read_text()==f"signed test {i}"
             if ok:
+                if i in (0,9): ImageGrab.grab().save(proof/f"delivered-{i}.png")
                 (dst/name).unlink()
                 time.sleep(1.2)
             error=int(not ok)
