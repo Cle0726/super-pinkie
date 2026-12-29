@@ -74,15 +74,24 @@ export function cancelled(text){
   if(negatives.some(s=>compact.includes(s))&&['传','发','交','附','分享'].some(s=>compact.includes(s)))return true;
   return /\b(no|not|never|don't|dont|cannot|can't|avoid|without)\b/.test(clean)&&/\b(upload|send|attach|share|submit|post|transfer)\b/.test(clean);
 }
+export function revokeTransfer(tasks,rec){
+  const task=tasks.get(rec.sessionKey);
+  if(task){
+    task.revoked=true;
+    // Keep only the receipt needed to query or cancel the current site's upload.
+    // Never carry the revoked file grants into the next turn.
+    if(task.sessionId===rec.sessionId&&task.expires>Date.now())rec.cancelPages=pages.get(task);
+    tasks.delete(rec.sessionKey);
+  }
+  rec.transferDenied=true;
+}
 export function rememberTransfer(tasks,rec,workspace,now=Date.now()){
   const key=rec.sessionKey, text=safeText(rec.transferText).trim();
   if(!rec.userOrigin)return;
   for(const [id,t] of tasks)if(t.expires<=now){t.revoked=true;tasks.delete(id);}
   const last=tasks.get(key);
   if(cancelled(text)){
-    if(last)last.revoked=true;
-    tasks.delete(key);
-    rec.transferDenied=true;
+    revokeTransfer(tasks,rec);
     return;
   }
   const resume=last&&!last.revoked&&last.sessionId===rec.sessionId;
@@ -406,7 +415,9 @@ export async function uploadStatus(ctx,p,request,options){
   const record=transfers.source(ctx);
   const status=await request('status',{tabId},options);
   const key=status.result?.tabId||tabId||'default';
-  const entry=pageUploads(record).get(key);
+  const entry=(record.cancelPages||pageUploads(record)).get(key);
+  if(p.action==='submit_files'&&(record.transferDenied||record.transferTask?.revoked||
+    record.transferTask?.expires<=Date.now()))stop('已取消或授权过期，不能提交。');
   if(!status.ok||!entry)stop('当前任务没有这个标签的选取记录。先核对网页，禁止重发。');
   const audit=async()=>{
     const reply=await request('snapshot',{tabId:key==='default'?undefined:key,recipient,fileAudit:true},options);

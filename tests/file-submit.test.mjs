@@ -86,3 +86,29 @@ test('浏览器可能已发出附件但回执丢失，下一次禁止重选',asy
   assert.match((await act(step)).reason,/不要重发/);
   assert.deepEqual(counts(),[1,0]);
 });
+
+test('另起一轮说取消上传，仍能查原站进度并停止，不能提交或重传',async t=>{
+  const {FileDeliveryTracker}=await import('../services/mode-architecture/file-delivery.mjs');
+  const {dir,files,act,state,counts}=setup(t);
+  const ctx={sessionKey:'test',agentId:'main',sessionId:'task',runId:'first'};
+  const turns=new Map();
+  const tracker=new FileDeliveryTracker({homeDirectory:dir,supervisor:{turns,boundContext:()=>({ctx,sessionKey:'test'})}});
+  transfers.bind(tracker,null,{full:true});
+  const say=(runId,content)=>{
+    ctx.runId=runId;
+    turns.set('test',{startedAt:Date.now(),runId});
+    tracker.noteTurn({content},ctx);
+  };
+  say('first','上传 '+files.join(' '));
+  const step={action:'upload',selector:'#field',files};
+  assert.ok((await act(step)).ok);
+  say('second','取消上传');
+  assert.deepEqual((await act({action:'upload_status'})).progress,[30]);
+  assert.equal((await act({action:'cancel_upload'})).stage,'failed');
+  state.stage='complete';
+  assert.match((await act({action:'submit_files',name:'发布'})).reason,/取消/);
+  assert.ok(!(await act(step)).ok);
+  say('third','继续');
+  assert.ok(!(await act(step)).ok);
+  assert.deepEqual(counts(),[1,1]);
+});

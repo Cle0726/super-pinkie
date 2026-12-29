@@ -1,4 +1,4 @@
-import {cancelled,rememberTransfer} from './file-transfer.mjs';
+import {cancelled,rememberTransfer,revokeTransfer} from './file-transfer.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -196,10 +196,7 @@ export class FileDeliveryTracker {
       this.active.set(key, record);
     }
     if(userOrigin && event.provenance?.kind!=='inter_session' && cancelled(event.content ?? event.body ?? event.prompt)){
-      const pending=this.transferTasks.get(key);
-      if(pending)pending.revoked=true;
-      this.transferTasks.delete(key);
-      record.transferDenied=true;
+      revokeTransfer(this.transferTasks,record);
     }
     // First hook can have a run id but no text. Bind only the first actual
     // inbound text and its metadata, never a later model/tool transcript.
