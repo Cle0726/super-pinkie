@@ -458,6 +458,9 @@ class BrowserDesk:
             task.cancelled.wait(ms / 1000)
             task.check()
             return {"waitedMs": ms}
+        elif body.get("independentInput"):
+            from inapp_browser_gestures import independent
+            result = self.with_surface(tab, lambda: independent(host, tab, body, deadline))
         elif action in ("move", "hover", "drag", "set_slider") or (action == "click" and (
                 body.get("input") == "native" or any(k in body for k in ("x", "button", "clickCount")))):
             result = self.with_surface(tab, lambda: host._pointer(tab, action, body, deadline))

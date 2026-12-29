@@ -19,7 +19,10 @@ verify_remote_tag
 work="$(mktemp -d "$RUNNER_TEMP/pinkie-release-stage.XXXXXX")"
 validator=tools/release/release_assets.py
 platforms="${RELEASE_PLATFORMS:-all}"
-python3 "$validator" plan "$tag" "$GITHUB_SHA" dist mirror/latest.json --platforms "$platforms" > "$work/plan.json"
+# Phone packages, when the same candidate built them, travel beside the desktop files.
+phone=()
+if [[ -d phone ]]; then phone=(--phone phone); fi
+python3 "$validator" plan "$tag" "$GITHUB_SHA" dist mirror/latest.json --platforms "$platforms" "${phone[@]}" > "$work/plan.json"
 gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
   --limit 100 --json tagName > "$work/published.json"
 python3 "$validator" not-older "$tag" "$work/published.json"

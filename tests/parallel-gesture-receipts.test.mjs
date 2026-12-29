@@ -9,10 +9,11 @@ import {createWorker} from '../services/mode-architecture/live-worker.mjs';
 test('gesture rendering: keep one hotspot, ignore missing, stale and failed coordinates',
  {skip:process.platform!=='win32',timeout:45000},async t=>{
   const {halo,sample,lines}=haloLab(t);
+  const started=performance.now();
   assert.ok(halo.acquire('lab'));
   // Cold start compiles the renderer; a loaded CI machine needs more than the 9 s product budget.
-  // Same allowance as tools/live-driver/cloud-visual.mjs: this test is about positions, not startup.
-  assert.ok(await halo.whenVisible(30000));
+  assert.ok(await halo.whenVisible(30_000));
+  t.diagnostic('halo cold start '+Math.round(performance.now()-started)+' ms');
   let response;
   const call=async()=>assert.fail('no desktop reads');
   call.raw=async(name,args)=>name==='set_agent_cursor_enabled'

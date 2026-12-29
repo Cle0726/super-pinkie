@@ -1,0 +1,87 @@
+{
+  "webview2": {
+    "typed": 1635,
+    "switches": 16,
+    "samples": 1635,
+    "rounds": 5,
+    "errors": [],
+    "medianMs": {
+      "sort": 564,
+      "slider": 627,
+      "divider": 747,
+      "canvas": 954,
+      "timeline": 655,
+      "text": 204,
+      "shortcut": 203,
+      "right": 282,
+      "wheel": 220
+    }
+  },
+  "chromium": {
+    "typed": 1250,
+    "switches": 12,
+    "samples": 1250,
+    "rounds": 5,
+    "errors": [],
+    "medianMs": {
+      "sort": 521,
+      "slider": 567,
+      "divider": 681,
+      "canvas": 900,
+      "timeline": 610,
+      "text": 184,
+      "shortcut": 179,
+      "right": 251,
+      "wheel": 181
+    }
+  },
+  "edit": {
+    "typed": 1307,
+    "switches": 19,
+    "samples": 1307,
+    "rounds": 5,
+    "errors": [],
+    "medianMs": {
+      "type": 1281,
+      "select": 1312,
+      "caret": 1297,
+      "left": 1312
+    }
+  },
+  "canvas": {
+    "typed": 1628,
+    "switches": 21,
+    "samples": 1628,
+    "rounds": 5,
+    "errors": [],
+    "medianMs": {
+      "click": 1375,
+      "line": 1797,
+      "wheel": 1312,
+      "slider": 1406
+    }
+  },
+  "transform": {
+    "typed": 1200,
+    "switches": 10,
+    "samples": 1200,
+    "rounds": 5,
+    "errors": [],
+    "medianMs": {
+      "move": 1391,
+      "resize": 1406
+    }
+  },
+  "unsupported": {
+    "typed": 1200,
+    "switches": 10,
+    "samples": 1200,
+    "rounds": 5,
+    "errors": [],
+    "medianMs": {
+      "shell-drop": 1703,
+      "notepad-right-drag": 1250,
+      "no-scroll": 1234
+    }
+  }
+}

@@ -1,0 +1,490 @@
+{
+  "ok": true,
+  "run_id": "52523561446",
+  "sha": "1e7207c5de41493461b8315aff56a9b4ed4cc3db",
+  "cold_start": {
+    "ok": true,
+    "cold_start_ms": 36580,
+    "pid": 5780
+  },
+  "dpi_geometry": {
+    "ok": true,
+    "cases": [
+      {
+        "dpi": 1,
+        "work": [
+          -2560,
+          0,
+          2560,
+          1392
+        ],
+        "card": [
+          -312,
+          1132,
+          296,
+          244
+        ]
+      },
+      {
+        "dpi": 1,
+        "work": [
+          0,
+          0,
+          1920,
+          1032
+        ],
+        "card": [
+          1608,
+          772,
+          296,
+          244
+        ]
+      },
+      {
+        "dpi": 1,
+        "work": [
+          0,
+          48,
+          1920,
+          1032
+        ],
+        "card": [
+          1608,
+          820,
+          296,
+          244
+        ]
+      },
+      {
+        "dpi": 1,
+        "work": [
+          80,
+          0,
+          1840,
+          1080
+        ],
+        "card": [
+          1608,
+          820,
+          296,
+          244
+        ]
+      },
+      {
+        "dpi": 1,
+        "work": [
+          1920,
+          0,
+          1920,
+          1032
+        ],
+        "card": [
+          3528,
+          772,
+          296,
+          244
+        ]
+      },
+      {
+        "dpi": 1.5,
+        "work": [
+          -2560,
+          0,
+          2560,
+          1392
+        ],
+        "card": [
+          -468,
+          1002,
+          444,
+          366
+        ]
+      },
+      {
+        "dpi": 1.5,
+        "work": [
+          0,
+          0,
+          1920,
+          1032
+        ],
+        "card": [
+          1452,
+          642,
+          444,
+          366
+        ]
+      },
+      {
+        "dpi": 1.5,
+        "work": [
+          0,
+          48,
+          1920,
+          1032
+        ],
+        "card": [
+          1452,
+          690,
+          444,
+          366
+        ]
+      },
+      {
+        "dpi": 1.5,
+        "work": [
+          80,
+          0,
+          1840,
+          1080
+        ],
+        "card": [
+          1452,
+          690,
+          444,
+          366
+        ]
+      },
+      {
+        "dpi": 1.5,
+        "work": [
+          1920,
+          0,
+          1920,
+          1032
+        ],
+        "card": [
+          3372,
+          642,
+          444,
+          366
+        ]
+      },
+      {
+        "dpi": 2,
+        "work": [
+          -2560,
+          0,
+          2560,
+          1392
+        ],
+        "card": [
+          -624,
+          872,
+          592,
+          488
+        ]
+      },
+      {
+        "dpi": 2,
+        "work": [
+          0,
+          0,
+          1920,
+          1032
+        ],
+        "card": [
+          1296,
+          512,
+          592,
+          488
+        ]
+      },
+      {
+        "dpi": 2,
+        "work": [
+          0,
+          48,
+          1920,
+          1032
+        ],
+        "card": [
+          1296,
+          560,
+          592,
+          488
+        ]
+      },
+      {
+        "dpi": 2,
+        "work": [
+          80,
+          0,
+          1840,
+          1080
+        ],
+        "card": [
+          1296,
+          560,
+          592,
+          488
+        ]
+      },
+      {
+        "dpi": 2,
+        "work": [
+          1920,
+          0,
+          1920,
+          1032
+        ],
+        "card": [
+          3216,
+          512,
+          592,
+          488
+        ]
+      }
+    ]
+  },
+  "pass1_production": {
+    "ok": true,
+    "steps": {
+      "appear": {
+        "ok": true,
+        "capture_status": "wgc",
+        "first_capture_ms": 422,
+        "card_rect": [
+          712,
+          460,
+          1008,
+          704
+        ],
+        "work_rect": [
+          0,
+          0,
+          1024,
+          720
+        ],
+        "monitor_rect": [
+          0,
+          0,
+          1024,
+          768
+        ],
+        "within_work_area": true,
+        "no_activate": true,
+        "display_affinity_hex": "0x11",
+        "desktop_capture_plum_leak_px": 0,
+        "occluded": true
+      },
+      "receipt_and_resize": {
+        "ok": true,
+        "secret_leaked_to_pipe": false,
+        "typing_receipt_sent": true,
+        "ctrlw_receipt_sent": true,
+        "capture_after_resize": "wgc"
+      },
+      "perf_prod": {
+        "ok": true,
+        "capture_status": "wgc",
+        "window_sec": 8.47,
+        "cpu_one_core_pct": 5.53,
+        "cpu_total_pct": 1.38,
+        "cpu_cores": 4,
+        "working_set_mb": 79.53,
+        "private_mb": 54.08,
+        "peak_ws_mb": 87.22
+      },
+      "pause": {
+        "ok": true,
+        "click": {
+          "tag": "pause",
+          "at_ms": 16593,
+          "point": [
+            767,
+            676
+          ],
+          "fg_preserved": true,
+          "fg_after": 66066,
+          "expected_fg": 66066
+        },
+        "gate_blocked": true,
+        "tool_blocked": true,
+        "kernel_barrier_blocked": true,
+        "post_pause_text_unchanged": true
+      },
+      "takeover_and_return": {
+        "ok": true,
+        "click_take": {
+          "tag": "take",
+          "at_ms": 17297,
+          "point": [
+            860,
+            676
+          ],
+          "fg_preserved": true,
+          "fg_after": 66066,
+          "expected_fg": 66066
+        },
+        "phone_blocked": true,
+        "ribbon_resume_ignored": true,
+        "ribbon_click": {
+          "tag": "ribbon_resume_while_taken",
+          "at_ms": 17390,
+          "point": [
+            626,
+            34
+          ],
+          "fg_preserved": true,
+          "fg_after": 66066,
+          "expected_fg": 66066
+        },
+        "click_back": {
+          "tag": "back",
+          "at_ms": 17718,
+          "point": [
+            953,
+            676
+          ],
+          "fg_preserved": true,
+          "fg_after": 66066,
+          "expected_fg": 66066
+        },
+        "barrier_rotated": true,
+        "card_closed_on_back": true,
+        "fresh_read_required": true
+      },
+      "error_states": {
+        "ok": true,
+        "recapture_after_back": "wgc",
+        "minimized": "minimized",
+        "restored": "wgc",
+        "protected": "protected",
+        "closed": "closed"
+      }
+    },
+    "foreground": {
+      "ok": true,
+      "typed_chars": 931,
+      "exact_match": true,
+      "lost_or_mismatched_chars": 0,
+      "focus_events": 11,
+      "unexpected_focus_changes": 0,
+      "cursor_samples": 931,
+      "faults": [],
+      "clicks": [
+        {
+          "tag": "pause",
+          "at_ms": 16593,
+          "point": [
+            767,
+            676
+          ],
+          "fg_preserved": true,
+          "fg_after": 66066,
+          "expected_fg": 66066
+        },
+        {
+          "tag": "take",
+          "at_ms": 17297,
+          "point": [
+            860,
+            676
+          ],
+          "fg_preserved": true,
+          "fg_after": 66066,
+          "expected_fg": 66066
+        },
+        {
+          "tag": "ribbon_resume_while_taken",
+          "at_ms": 17390,
+          "point": [
+            626,
+            34
+          ],
+          "fg_preserved": true,
+          "fg_after": 66066,
+          "expected_fg": 66066
+        },
+        {
+          "tag": "back",
+          "at_ms": 17718,
+          "point": [
+            953,
+            676
+          ],
+          "fg_preserved": true,
+          "fg_after": 66066,
+          "expected_fg": 66066
+        }
+      ]
+    }
+  },
+  "pass2_visual": {
+    "ok": true,
+    "capture_status": "wgc",
+    "active_frame_events": 34,
+    "unique_thumbnail_digests": 19,
+    "measured_fps": 3.36,
+    "canvas_thumbnail_changed": true,
+    "recorded_frames": 61,
+    "video": "walkthrough.gif",
+    "foreground": {
+      "ok": true,
+      "typed_chars": 843,
+      "exact_match": true,
+      "lost_or_mismatched_chars": 0,
+      "focus_events": 10,
+      "unexpected_focus_changes": 0,
+      "cursor_samples": 843,
+      "faults": [],
+      "clicks": [
+        {
+          "tag": "v_pause",
+          "at_ms": 15953,
+          "point": [
+            767,
+            676
+          ],
+          "fg_preserved": true,
+          "fg_after": 131640,
+          "expected_fg": 131640
+        },
+        {
+          "tag": "v_take",
+          "at_ms": 16453,
+          "point": [
+            860,
+            676
+          ],
+          "fg_preserved": true,
+          "fg_after": 131640,
+          "expected_fg": 131640
+        },
+        {
+          "tag": "v_back",
+          "at_ms": 16969,
+          "point": [
+            953,
+            676
+          ],
+          "fg_preserved": true,
+          "fg_after": 131640,
+          "expected_fg": 131640
+        }
+      ]
+    },
+    "shots": [
+      "01-card-crop-typing.png",
+      "01-card-live-typing.png",
+      "02-card-crop-ctrlw.png",
+      "02-card-receipt-ctrlw.png",
+      "03-card-canvas-before.png",
+      "03-card-crop-canvas-before.png",
+      "04-card-canvas-after.png",
+      "04-card-crop-canvas-after.png",
+      "05-card-crop-paused.png",
+      "05-card-paused.png",
+      "06-card-crop-taken.png",
+      "06-card-taken.png",
+      "07-card-returned.png",
+      "08-card-crop-minimized.png",
+      "09-card-crop-protected.png",
+      "10-card-crop-closed.png",
+      "dpi-100.png",
+      "dpi-150.png",
+      "dpi-200.png"
+    ]
+  }
+}

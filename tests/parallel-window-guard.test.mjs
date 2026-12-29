@@ -23,11 +23,15 @@ test('native target guard: independent documents vs nested dialogs, disabled and
             if(GetWindow(d,4)!=y || GetWindow(n,4)!=d)throw new Exception("test handles not linked");
             expect(y,pid,x,"ok");
             expect(x,pid,n,"ok");
-            expect(y,pid,y,"stop");
-            expect(y,pid,d,"stop");
-            expect(y,pid,n,"stop");
-            expect(n,pid,y,"stop");
-            expect(d,pid,n,"stop");
+            expect(y,pid,y,"busy");
+            expect(y,pid,d,"busy");
+            expect(y,pid,n,"busy");
+            expect(n,pid,y,"busy");
+            expect(d,pid,n,"busy");
+            // Hands off for two seconds: the front window may be used. A typing user keeps it.
+            if(TargetStatus(y,pid,y,1999)!="busy"||TargetStatus(y,pid,y,2000)!="ok"||TargetStatus(y,pid,d,2000)!="ok")throw new Exception("idle rule");
+            b.Text="付款确认";if(TargetStatus(y,pid,y,9000)!="stop")throw new Exception("sensitive window in front");b.Text="Document";
+            b.Enabled=false;if(TargetStatus(y,pid,d,9000)!="stop")throw new Exception("a dialog blocks its owner");b.Enabled=true;
             expect(child.Handle,pid,x,"stop");
             expect(y,pid+1,x,"stop");
             expect(y,pid,IntPtr.Zero,"switching");

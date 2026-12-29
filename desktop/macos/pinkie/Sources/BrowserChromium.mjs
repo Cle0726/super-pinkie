@@ -233,8 +233,57 @@ async function upload(slot,p) {
   }
 }
 
+async function independent(slot,p,deadline) {
+  const {navigation,cdp}=slot;
+  const check=()=>{
+    live(slot);
+    if(slot.dialog||slot.navigation!==navigation||performance.now()>=deadline)
+      throw Error('网页已变化或操作已取消，请核实后再继续。');
+  };
+  const args={...p,action:'independent-input',operation:p.action};
+  let result=await dom(slot,args);
+  while(result.retryable){check();await delay(60);result=await dom(slot,args);}
+  if(!result.events?.length)throw Error(result.reason||'网页输入目标无效。');
+  check();
+  if(performance.now()+result.events.reduce((total,e)=>total+(e.wait||0),0)>=deadline)
+    throw Error('剩余时间不足，未发送网页输入。');
+  let release;
+  const send=event=>{
+    if(!['dispatchMouseEvent','dispatchDragEvent','dispatchKeyEvent','insertText'].includes(event.method))
+      throw Error('不支持此网页输入。');
+    return cdp.send('Input.'+event.method,event.params);
+  };
+  slot.dragging=true;
+  try {
+    for(const event of result.events){
+      check();
+      if(event.wait){
+        const end=performance.now()+event.wait;
+        while(performance.now()<end){check();await delay(Math.min(25,Math.ceil(end-performance.now())));}
+        if(event.stable&&!(await dom(slot,{...p,action:'drag-check',plan:result.plan})).stable)
+          throw Error('拖动目标已变化，请重新观察。');
+        continue;
+      }
+      if(event.params.type!=='dragOver')release=event.release;
+      await send(event);
+    }
+  } finally {
+    try {if(release&&!slot.page.isClosed())await send(release);}
+    finally {slot.dragging=false;}
+  }
+  check();
+  if(p.action==='type'&&!(await dom(slot,{action:'input-check',ref:result.ref,text:p.text})).verified)
+    throw Error('未核对到预期文本，请先观察网页，不重发。');
+  const receipt={input:'cdp',dispatched:p.action,verified:p.action==='type'};
+  if(p.observe!==false){
+    await delay(60);
+    receipt.observation=await dom(slot,{action:'snapshot',maxChars:2000,limit:30});
+  }
+  return receipt;
+}
 async function interact(slot,p) {
   const deadline=performance.now()+Math.min(30000,p.timeoutMs||15000);
+  if(p.independentInput)return independent(slot,p,deadline);
   const navigation=slot.navigation;
   const {page}=slot, op=p.action;
   if(op==='wait' && ![p.ref,p.name,p.role,p.selector,p.text].some(Boolean)){

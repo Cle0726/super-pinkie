@@ -1,0 +1,51 @@
+name: PC window card
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/pc-window-card]
+    paths:
+      - '.github/workflows/pc-window-card.yml'
+      - 'tools/pc-window-card/**'
+      - 'services/mode-architecture/PinkieHalo.cs'
+      - 'services/mode-architecture/WindowCapture.cs'
+      - 'services/mode-architecture/windows-halo.mjs'
+      - 'services/mode-architecture/live-screen.mjs'
+      - 'services/mode-architecture/computer-tool.mjs'
+      - 'services/mode-architecture/desk.mjs'
+      - 'services/mode-architecture/path-drag.*'
+      - 'services/mode-architecture/PathDrag.cs'
+      - 'tests/pc-window-card.test.mjs'
+      - 'tests/parallel-gesture-receipts.test.mjs'
+      - 'tests/fixtures/duet-halo.mjs'
+permissions:
+  contents: read
+jobs:
+  window-card:
+    if: github.ref == 'refs/heads/feat/pc-window-card' && !contains(github.event.head_commit.message, '[wc-skip]')
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      PINKIE_PC_DUET: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: python -m pip install pywin32 pillow
+      - name: Isolated unit tests + gesture cold start
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path proof | Out-Null
+          node --test tests/pc-window-card.test.mjs tests/windows-halo.test.mjs tests/parallel-gesture-receipts.test.mjs tests/pc-duet-release.test.mjs tests/code-health-ratchet.test.mjs | Tee-Object -FilePath proof/unit-tests.txt
+          if ($LASTEXITCODE -ne 0) { throw "Unit tests failed" }
+      - name: Cloud Windows window-capture and PiP card acceptance
+        run: python tools/pc-window-card/verify.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-card-results
+          path: proof/
+          retention-days: 14

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -32,10 +32,14 @@ public sealed class PathDrag {
     public Probe highlight, expect;
     public int[] keys;
     public bool borrow, right, undo, windowTransform;
+    public string operation,content,detail;
+    public int first,last,delta,vk;
     public string automationId, pattern;
     public double value, second;
     public long deadline;
     public volatile bool cancelled;
+    public string barrier;
+    EventWaitHandle stopSignal;
     public bool sent, released, restored, changed, confirmed, dragProvider;
     public string route="none", reason, before, after;
     public byte[] ResultFrame { get; private set; }
@@ -52,6 +56,12 @@ public sealed class PathDrag {
     [DllImport("user32")] static extern int GetWindowThreadProcessId(IntPtr h,out int pid);
     [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder s,int n);
     [DllImport("user32")] static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
+    [DllImport("user32")] static extern IntPtr ChildWindowFromPointEx(IntPtr parent,Point pt,uint flags);
+    [DllImport("user32")] static extern int MapWindowPoints(IntPtr from,IntPtr to,ref Point pt,uint count);
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder name,int size);
+    [DllImport("user32",EntryPoint="GetWindowLongW")] static extern int Style(IntPtr h,int index);
+    [DllImport("user32",EntryPoint="SendMessageTimeoutW",CharSet=CharSet.Unicode)]
+    static extern IntPtr ReadMessage(IntPtr h,int msg,IntPtr w,StringBuilder l,int flags,int timeout,out IntPtr result);
     [DllImport("user32")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int width,int height,uint flags);
@@ -61,7 +71,7 @@ public sealed class PathDrag {
     [DllImport("user32")] static extern int GetSystemMetrics(int n);
     [DllImport("user32")] static extern void mouse_event(uint flags,int dx,int dy,int data,UIntPtr info);
     [DllImport("user32")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr info);
-    [DllImport("user32")] static extern IntPtr SendMessageTimeout(IntPtr h,int msg,IntPtr w,IntPtr l,int flags,int timeout,out IntPtr result);
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h,int msg,IntPtr w,IntPtr l,int flags,int timeout,out IntPtr result);
     [DllImport("user32")] static extern IntPtr SetWindowsHookEx(int n,Hook callback,IntPtr module,uint t);
     [DllImport("kernel32")] static extern IntPtr GetModuleHandle(string module);
     [DllImport("user32")] static extern bool UnhookWindowsHookEx(IntPtr h);
@@ -123,7 +133,9 @@ public sealed class PathDrag {
     void Guard(bool active) {
         Application.DoEvents();
         Require(!external,"user_input");
-        Require(!cancelled && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()<deadline,"cancelled");
+        Require(!cancelled && (stopSignal==null || !stopSignal.WaitOne(0)) &&
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()<deadline,"cancelled");
+        if(!borrow)Require(GetForegroundWindow()!=source.Handle,"target_active");
         Check(source,false);
         if(destination!=null)Check(destination,false);
         if(active)Require(GetForegroundWindow()==source.Handle,"focus_changed");
@@ -169,14 +181,14 @@ public sealed class PathDrag {
         Require(w>0 && h>0 && (long)w*h<=24000000,"geometry");
         var next=new Rectangle(x,y,w,h);
         Require(Array.Exists(Screen.AllScreens,s=>s.WorkingArea.IntersectsWith(new Rectangle(next.X,next.Y,next.Width,30))),"off_desktop");
-        IntPtr previous=GetForegroundWindow();
+
         Guard(false);
         route=move?"SetWindowPos.Move":"SetWindowPos.Resize";
         sent=true;
         Require(SetWindowPos(source.Handle,IntPtr.Zero,x,y,w,h,0x0214U|(move?1U:2U)),"transform_failed");
         Check(source,true);
         Wait(100,false);
-        Require(previous==GetForegroundWindow(),"focus_changed");
+        Require(source.Handle!=GetForegroundWindow(),"focus_changed");
         var actual=el.Current.BoundingRectangle;
         confirmed=Math.Abs(actual.X-x)<=1 && Math.Abs(actual.Y-y)<=1 &&
             Math.Abs(actual.Width-w)<=1 && Math.Abs(actual.Height-h)<=1;
@@ -186,6 +198,7 @@ public sealed class PathDrag {
     // is read-only. RangeValue and Transform have actual mutation methods.
     bool Background() {
         if(undo)return false;
+        if(!borrow && String.IsNullOrEmpty(pattern))return Messages();
         Point start=At(path[0]);
         AutomationElement el;
         if(windowTransform){
@@ -193,10 +206,9 @@ public sealed class PathDrag {
             el=AutomationElement.FromHandle(source.Handle);
         }else if(String.IsNullOrEmpty(automationId)){
             if(GetAncestor(WindowFromPoint(start),2)!=source.Handle){
-                Require(String.IsNullOrEmpty(pattern),"covered");
-                return false;
-            }
-            el=AutomationElement.FromPoint(new System.Windows.Point(start.X,start.Y));
+                if(String.IsNullOrEmpty(pattern))return false;
+                el=AutomationElement.FromHandle(Child(path[0]));
+            }else el=AutomationElement.FromPoint(new System.Windows.Point(start.X,start.Y));
             Require(el!=null && !el.Current.IsPassword,"protected_control");
         }else{
             var root=AutomationElement.FromHandle(source.Handle);
@@ -212,6 +224,24 @@ public sealed class PathDrag {
         var rect=el.Current.BoundingRectangle;
         Require(el.Current.IsEnabled && !el.Current.IsPassword && rect.Contains(start.X,start.Y),"control_changed");
         Guard(false);
+        // The WinForms RangeValue provider can activate its parent even
+        // when covered. Use its HWND for delivery and verify only the thumb.
+        if(pattern=="range" || pattern=="message"){
+            IntPtr h=Child(path[0]);
+            Require(Owned(h),"control_changed");
+            string cls=ClassOf(h);
+            if(cls=="msctls_trackbar32" || cls.StartsWith("WindowsForms10.msctls_trackbar32.",StringComparison.Ordinal)){
+                Require(String.IsNullOrEmpty(automationId) || el.Current.NativeWindowHandle==h.ToInt32(),"control_changed");
+                Require(value==Math.Truncate(value) && value>=unchecked((int)Message(h,0x401,0,0)) &&
+                        value<=unchecked((int)Message(h,0x402,0,0)),"range");
+                route="TBM_SETPOS"; Guard(false); sent=true;
+                Message(h,0x405,1,(int)value);
+                Wait(80,false);
+                reading=unchecked((int)Message(h,0x400,0,0)); confirmed=reading==value;
+                return true;
+            }
+            Require(pattern!="message","background_unsupported");
+        }
         if(pattern=="range" && el.TryGetCurrentPattern(RangeValuePattern.Pattern,out provider)){
             var range=(RangeValuePattern)provider;
             Require(!range.Current.IsReadOnly && value>=range.Current.Minimum && value<=range.Current.Maximum,"range");
@@ -222,14 +252,6 @@ public sealed class PathDrag {
             var scroll=(ScrollPattern)provider;
             route="Scroll"; Guard(false); sent=true; scroll.SetScrollPercent(-1,value); Wait(80,false);
             reading=scroll.Current.VerticalScrollPercent; confirmed=Math.Abs(reading-value)<.1; return true;
-        }
-        if(pattern=="message" && el.Current.ClassName=="msctls_trackbar32"){
-            var handle=new IntPtr(el.Current.NativeWindowHandle); IntPtr pos;
-            Require(handle!=IntPtr.Zero && GetAncestor(handle,2)==source.Handle,"control_changed");
-            route="TBM_SETPOS"; Guard(false); sent=true;
-            Require(SendMessageTimeout(handle,0x405,new IntPtr(1),new IntPtr((int)value),2,300,out pos)!=IntPtr.Zero &&
-                SendMessageTimeout(handle,0x400,IntPtr.Zero,IntPtr.Zero,2,300,out pos)!=IntPtr.Zero,"message_timeout");
-            reading=pos.ToInt32(); confirmed=reading==value; return true;
         }
         if(el.TryGetCurrentPattern(TransformPattern.Pattern,out provider)){
             var transform=(TransformPattern)provider;
@@ -255,6 +277,132 @@ public sealed class PathDrag {
         }
         Require(!windowTransform,"transform_unavailable");
         return false;
+    }
+    static string ClassOf(IntPtr h) {
+        var name=new StringBuilder(256);
+        Require(GetClassName(h,name,name.Capacity)>0,"control_changed");
+        return name.ToString();
+    }
+    Point Local(IntPtr h,Waypoint point) {
+        var p=new Point(point.x,point.y);
+        MapWindowPoints(source.Handle,h,ref p,1);
+        return p;
+    }
+    IntPtr Child(Waypoint point) {
+        IntPtr h=source.Handle;
+        for(int i=0;i<32;i++){
+            var next=ChildWindowFromPointEx(h,Local(h,point),7);
+            if(next==h || next==IntPtr.Zero)return h;
+            h=next;
+        }
+        throw new InvalidOperationException("control_changed");
+    }
+    bool Owned(IntPtr h) {
+        int pid;
+        return GetWindowThreadProcessId(h,out pid)!=0 && pid==source.pid &&
+            GetAncestor(h,2)==source.Handle && IsWindowVisible(h) && IsWindowEnabled(h);
+    }
+    long Message(IntPtr h,int msg,int w,int l) {
+        IntPtr result;
+        Require(Owned(h),"control_changed");
+        Require(SendMessageTimeout(h,msg,new IntPtr(w),new IntPtr(l),0x22,350,out result)!=IntPtr.Zero,"message_timeout");
+        return result.ToInt64();
+    }
+    string ReadEdit(IntPtr h) {
+        long length=Message(h,14,0,0);
+        Require(length>=0 && length<=65535,"background_unsupported");
+        var buf=new StringBuilder((int)length+1);
+        IntPtr result;
+        Require(ReadMessage(h,13,new IntPtr(buf.Capacity),buf,0x22,350,out result)!=IntPtr.Zero &&
+                result.ToInt64()==length && buf.Length==length,"edit_unreadable");
+        return buf.ToString();
+    }
+    void Edit(IntPtr h,string cls) {
+        Require(cls=="Edit" && (Style(h,-16)&0x20)==0,"background_unsupported");
+        string old=ReadEdit(h);
+        long sel=Message(h,0xb0,0,0);
+        int a=(int)(sel&65535),b=(int)((sel>>16)&65535);
+        Require(a<=b && b<=old.Length && sel!=-1,"edit_unreadable");
+        Guard(false);
+        if(operation=="select"){
+            Require(first>=0 && first<=last && last<=old.Length,"selection_range");
+            route="EM_SETSEL"; sent=true; Message(h,0xb1,first,last);
+            confirmed=(Message(h,0xb0,0,0)&0xffffffffL)==((long)(uint)first|((long)last<<16));
+        }else if(operation=="text"){
+            Require((Style(h,-16)&0x800)==0 && !String.IsNullOrEmpty(content),"background_unsupported");
+            string wanted=old.Remove(a,b-a).Insert(a,content);
+            Require(wanted.Length<=65535 && wanted!=old,"edit_range");
+            route="WM_CHAR";
+            foreach(char c in content){
+                Guard(false); sent=true; Message(h,0x102,c,1); step++;
+                // Classic Notepad adds a dirty marker on the first character.
+                if(step==1 && ClassOf(source.Handle)=="Notepad"){
+                    var now=new StringBuilder(1024);
+                    GetWindowText(source.Handle,now,now.Capacity);
+                    if(now.ToString()=="*"+source.window_title)source.window_title=now.ToString();
+                }
+            }
+            confirmed=ReadEdit(h)==wanted;
+        }else{
+            Require(operation=="key" && a==b && (vk==37||vk==39||vk==35||vk==36),"background_unsupported");
+            route="WM_KEYDOWN"; sent=true;
+            try { Message(h,0x100,vk,1); }
+            finally { Message(h,0x101,vk,unchecked((int)0xc0000001)); released=true; }
+            long next=Message(h,0xb0,0,0);
+            int caret=(int)(next&65535);
+            confirmed=next!=sel && caret==((next>>16)&65535) && ReadEdit(h)==old &&
+                (vk==37?caret==a-1:vk==39?caret==a+1:vk==35?caret>a:caret<a);
+        }
+    }
+    static int Packed(Point p) {
+        Require(p.X>=-32768 && p.X<=32767 && p.Y>=-32768 && p.Y<=32767,"coordinate_range");
+        return (p.X&65535)|(p.Y<<16);
+    }
+    bool Messages() {
+        detail="cross_window_or_unsupported_gesture";
+        Require(destination==null && highlight==null && Array.IndexOf(keys,18)<0,"background_unsupported");
+        var h=Child(path[0]);
+        Require(Owned(h),"control_changed");
+        string cls=ClassOf(h);
+        detail="protected_or_unverified_control";
+        Require(!cls.StartsWith("Chrome_") && cls!="DirectUIHWND" && cls!="SHELLDLL_DefView" &&
+                !AutomationElement.FromHandle(h).Current.IsPassword,"background_unsupported");
+        if(operation=="text" || operation=="select" || operation=="key"){
+            Edit(h,cls); detail=null; return true;
+        }
+        detail="expected_pixel_required";
+        Require(expect!=null,"background_unsupported");
+        int mask=(Array.IndexOf(keys,17)>=0?8:0)|(Array.IndexOf(keys,16)>=0?4:0);
+        Point current=Local(h,path[0]);
+        Guard(false);
+        detail=null;
+        if(operation=="wheel"){
+            route="WM_MOUSEWHEEL"; sent=true;
+            Message(h,0x20a,(delta<<16)|mask,Packed(At(path[0])));return true;
+        }
+        route="WM_MOUSE"; int held=mask|(right?2:1);
+        int pos=Packed(current);
+        sent=true; Message(h,0x200,mask,pos);
+        Guard(false);
+        try {
+            Message(h,right?0x204:0x201,held,pos);step=1;
+            Wait(path[0].pause,false);
+            for(int i=1;i<path.Length;i++){
+                var point=path[i]; Point end=Local(h,point);
+                var watch=Stopwatch.StartNew();
+                double t;
+                do{
+                    Wait(10,false);t=Math.Min(1.0,watch.Elapsed.TotalMilliseconds/point.ms);
+                    pos=Packed(new Point(current.X+(int)Math.Round((end.X-current.X)*t),
+                                         current.Y+(int)Math.Round((end.Y-current.Y)*t)));
+                    Message(h,0x200,held,pos);
+                }while(t<1);
+                current=end; step++; Wait(point.pause,false);
+            }
+        }finally{
+            Message(h,right?0x205:0x202,mask,pos);released=true;
+        }
+        return true;
     }
     sealed class Notice:Form {
         protected override bool ShowWithoutActivation {get{return true;}}
@@ -343,7 +491,7 @@ public sealed class PathDrag {
                     // Keep both stable briefly, without delaying release on takeover.
                     if(finishReady){
                         var drain=Stopwatch.StartNew();
-                        while(!external && !cancelled && drain.ElapsedMilliseconds<160 &&
+                        while(!external && !cancelled && (stopSignal==null || !stopSignal.WaitOne(0)) && drain.ElapsedMilliseconds<160 &&
                               GetForegroundWindow()==source.Handle){
                             Application.DoEvents(); Thread.Sleep(4);
                         }
@@ -367,11 +515,14 @@ public sealed class PathDrag {
         var monitor = new Thread(new ThreadStart(delegate { Console.ReadLine(); cancelled=true; }));
         monitor.IsBackground=true; monitor.Start();
         try {
+            if(!String.IsNullOrEmpty(barrier))stopSignal=EventWaitHandle.OpenExisting("Local\\PinkieStop-"+barrier);
             Require(SetThreadDpiAwarenessContext(new IntPtr(-4))!=IntPtr.Zero,"dpi");
-            mouse=(n,w,l)=>OnInput(n,w,l,true); keyboard=(n,w,l)=>OnInput(n,w,l,false);
-            mh=SetWindowsHookEx(14,mouse,GetModuleHandle(null),0);
-            kh=SetWindowsHookEx(13,keyboard,GetModuleHandle(null),0);
-            Require(mh!=IntPtr.Zero && kh!=IntPtr.Zero,"input_guard");
+            if(borrow){
+                mouse=(n,w,l)=>OnInput(n,w,l,true); keyboard=(n,w,l)=>OnInput(n,w,l,false);
+                mh=SetWindowsHookEx(14,mouse,GetModuleHandle(null),0);
+                kh=SetWindowsHookEx(13,keyboard,GetModuleHandle(null),0);
+                Require(mh!=IntPtr.Zero && kh!=IntPtr.Zero,"input_guard");
+            }
             Guard(false);
             var data=Capture(source,false);
             Require(Hash(data)==source.digest,"stale_source");
@@ -385,6 +536,7 @@ public sealed class PathDrag {
                 Require(Hash(Capture(source,false))==source.digest,"stale_source");
                 if(destination!=null)Require(Hash(Capture(destination,false))==destination.digest,"stale_destination");
                 Guard(false);
+                Require(borrow,"background_unsupported");
                 Foreground();
             }
             Wait(destination==null?300:850,false);
@@ -393,11 +545,15 @@ public sealed class PathDrag {
             Guard(false);
             ResultFrame=data;
             if(expect!=null)confirmed=changed && Matches(data,expect);
-            if(!confirmed)reason=changed?"changed_unconfirmed":"no_effect";
+            if(!confirmed){
+                detail=changed?"changed_unconfirmed":"no_effect";
+                reason=borrow?detail:"background_unsupported";
+            }
         }catch(Exception e){confirmed=false;reason=e.Message;}
         finally{
             if(mh!=IntPtr.Zero)UnhookWindowsHookEx(mh);
             if(kh!=IntPtr.Zero)UnhookWindowsHookEx(kh);
+            if(stopSignal!=null)stopSignal.Dispose();
         }
     }
 }

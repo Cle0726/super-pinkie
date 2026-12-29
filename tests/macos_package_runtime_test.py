@@ -25,7 +25,7 @@ class MacPackageRuntimeTests(unittest.TestCase):
         self.assertEqual(sorted(windows.setup_copy_list() - staged), [])
 
     def test_rejects_bundled_duet_labs_before_running_setup(self):
-        for relative in ("tools/live-driver", "tests/fixtures"):
+        for relative in ("tools/live-driver", "tools/pc-parallel", "tests/fixtures"):
             with self.subTest(relative=relative), tempfile.TemporaryDirectory() as tmp:
                 (Path(tmp) / relative).mkdir(parents=True)
                 with self.assertRaisesRegex(RuntimeError, "test-only directory"):

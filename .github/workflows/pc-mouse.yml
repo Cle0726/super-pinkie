@@ -1,0 +1,40 @@
+name: PC mouse basics
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/pc-mouse-basics]
+permissions:
+  contents: read
+jobs:
+  mouse:
+    if: "!contains(github.event.head_commit.message || '', '[mouse-skip]')"
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [native, edge]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the shipped desktop driver
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'mouse-driver'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          Set-Content -Encoding ascii -Path "$dir/package.json" -Value '{}'
+          node tools/live-driver/install.mjs $dir --with-photon
+          "MOUSE_DRIVER_ROOT=$dir/package.json" >> $env:GITHUB_ENV
+      - run: node --test tests/mouse-basics.test.mjs
+      - name: Scroll, drag and click real windows with shipped defaults
+        run: node tools/pc-mouse/verify.mjs ${{ matrix.app }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mouse-${{ matrix.app }}
+          path: proof/
+          retention-days: 14

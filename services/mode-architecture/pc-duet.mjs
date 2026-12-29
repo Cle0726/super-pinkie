@@ -1,5 +1,5 @@
 // One release default. Invalid overrides fail closed, including empty strings.
-export const DEFAULT_PC_DUET = false;
+export const DEFAULT_PC_DUET = true;
 // An unexpected resident-driver exit disables experiments until restart.
 // Do not treat a rejected target, a user pause or a normal idle exit as a crash.
 let failed = false;

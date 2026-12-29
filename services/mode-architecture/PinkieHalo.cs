@@ -1,4 +1,4 @@
-// Only the pause chip receives local clicks. All artwork stays click-through.
+// Only the pause chip and local card controls receive clicks.
 // The display process owns no input hooks and cannot send keyboard/mouse events.
 using System;
 using System.Drawing;
@@ -35,8 +35,16 @@ public sealed class PinkieHalo {
         public Point position;
         Size size;
         int alpha = -1;
+        readonly Action<Point> cardTap;
         readonly Action tap;
         protected override void WndProc(ref Message m) {
+            if(cardTap!=null) {
+                int pos=unchecked((int)m.LParam.ToInt64());
+                var pt=new Point((short)pos,(short)(pos>>16));
+                if(m.Msg==0x21){m.Result=new IntPtr(3);return;}
+                if(m.Msg==0x202){cardTap(pt);return;}
+                if(m.Msg==0x20){Cursor.Current=Cursors.Hand;m.Result=new IntPtr(1);return;}
+            }
             if(tap!=null) {
                 if(m.Msg==0x21) { m.Result=new IntPtr(3); return; } // MA_NOACTIVATE
                 if(m.Msg==0x202) { tap(); return; } // WM_LBUTTONUP
@@ -44,11 +52,12 @@ public sealed class PinkieHalo {
             }
             base.WndProc(ref m);
         }
-        public Surface(int x,int y,Bitmap data,Action onClick=null) {
+        public Surface(int x,int y,Bitmap data,Action onClick=null,Action<Point> onCard=null) {
+            cardTap=onCard;
             tap=onClick;
             position = new Point(x,y);
             // WS_POPUP, WS_EX_NOACTIVATE | LAYERED | TRANSPARENT | TOOLWINDOW | TOPMOST
-            CreateHandle(new CreateParams { Caption="Pinkie • 操作提示", Style=unchecked((int)0x80000000), ExStyle=tap==null?0x080800A8:0x08080088 });
+            CreateHandle(new CreateParams { Caption=onCard==null?"Pinkie • 操作提示":"Pinkie • 窗口", Style=unchecked((int)0x80000000), ExStyle=tap==null && onCard==null?0x080800A8:0x08080088 });
             dc=CreateCompatibleDC(IntPtr.Zero);
             Set(data);
         }
@@ -385,7 +394,21 @@ public sealed class PinkieHalo {
         Console.WriteLine(value);
         Console.Out.Flush();
     }
+    System.Threading.EventWaitHandle stopSignal;
+    void ArmStop() {
+        if(stopSignal!=null)stopSignal.Dispose();
+        string id=Guid.NewGuid().ToString("N");
+        stopSignal=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.ManualReset,"Local\\PinkieStop-"+id);
+        Report("barrier "+id);
+    }
     void SetPaused(bool value) {
+        if(value && stopSignal!=null)stopSignal.Set();
+        if(!value)ArmStop();
+        if(currentCard!=null) {
+            if(value) { Request(null);ClearFrame();lastAction=""; }
+            else CloseCard();
+        }
+        if(!value)taken=false;
         paused=value;
         if(!active) {
             if(!paused)return;
@@ -408,9 +431,16 @@ public sealed class PinkieHalo {
         if(!paused && !held){releasing=true;releaseAt=watch.ElapsedMilliseconds;}
     }
     void Toggle() {
+        if(taken)return;
         if(!paused && !held)return;
-        Report(paused?"resume":"pause");
-        SetPaused(!paused);
+        if(!paused) {
+            if(stopSignal!=null)stopSignal.Set();
+            Report("pause");
+            SetPaused(true);
+        } else {
+            SetPaused(false);
+            Report("resume");
+        }
     }
     bool writing;
     int homeY;
@@ -590,17 +620,379 @@ public sealed class PinkieHalo {
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         } catch { return true; }
     }
-    static string TargetStatus(IntPtr window,uint pid,IntPtr front) {
+    [StructLayout(LayoutKind.Sequential)] struct LastInput {public uint size,time;}
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
+    static uint IdleMs() {
+        var last=new LastInput();last.size=8;
+        return GetLastInputInfo(ref last)?unchecked((uint)Environment.TickCount-last.time):0;
+    }
+    const uint HandsOff=2000;
+    static string TargetStatus(IntPtr window,uint pid,IntPtr front,uint idle=0) {
         const uint Root=2;
         uint actual;
-        if(window==IntPtr.Zero || window==front || GetWindowThreadProcessId(window,out actual)==0 ||
+        if(window==IntPtr.Zero || GetWindowThreadProcessId(window,out actual)==0 ||
             actual!=pid || SensitiveTarget(window,pid) || !IsWindowEnabled(window) || GetAncestor(window,Root)!=window)return "stop";
         var owner=OwnerRoot(window);
         if(owner==IntPtr.Zero)return "stop";
         if(front==IntPtr.Zero)return "switching";
         var current=OwnerRoot(front);
         if(current==IntPtr.Zero)return "switching";
-        return owner==current?"stop":"ok";
+        // The target may simply be the window left in front, for instance when
+        // the request came from the phone. Only an active user keeps it.
+        return owner!=current || idle>=HandsOff?"ok":"busy";
+    }
+    // Window card. The halo owns the only bitmap and the only stop control
+    // channel. No pixels, window titles or free-form labels cross that pipe.
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr w);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w,out Rect r);
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int left,top,right,bottom; }
+    [DllImport("user32.dll",SetLastError=true)] static extern bool GetWindowDisplayAffinity(IntPtr w,out uint flags);
+    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr w,uint flags);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr w,IntPtr dc,uint flags);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr w,uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m,ref MonitorInfo info);
+    [StructLayout(LayoutKind.Sequential)] struct MonitorInfo {public int size;public Rect bounds,work;public int flags;}
+    static readonly Dictionary<string,string> cardLabels=new Dictionary<string,string>{
+        {"closed","窗口已关闭"},{"minimized","窗口已最小化"},{"protected","窗口受保护"},
+        {"unavailable","无法捕获窗口"},{"paused","已暂停"},{"taken","已接管"},
+        {"typing","正在输入"},{"click","已点击"},{"scroll","已滚动"},{"drag","已拖动"},
+        {"key","已按键"},{"ctrlw","已按下 Ctrl+W"},{"ctrls","已按下 Ctrl+S"},
+        {"ctrlc","已按下 Ctrl+C"},{"ctrlv","已按下 Ctrl+V"},{"ctrlz","已按下 Ctrl+Z"},
+        {"ctrla","已按下 Ctrl+A"},{"enter","已按下 Enter"},{"esc","已按下 Esc"},
+        {"tab","已按下 Tab"},{"select","已选择"},{"adjust","已调整"},
+        {"read","已查看窗口"},{"",""}
+    };
+    static string CheckCard(IntPtr h,uint pid) {
+        uint owner,flags;
+        if(GetWindowThreadProcessId(h,out owner)==0 || pid!=owner || GetAncestor(h,2)!=h)return "closed";
+        if(IsIconic(h))return "minimized";
+        if(!LayerShown(h))return "unavailable";
+        if(GetWindowDisplayAffinity(h,out flags)) { if(flags!=0)return "protected"; }
+        else if(Marshal.GetLastWin32Error()==5)return "protected";
+        if(SensitiveTarget(h,pid)) {
+            return GetWindowThreadProcessId(h,out owner)==0 || pid!=owner ? "closed" : "protected";
+        }
+        return "";
+    }
+    static Bitmap PrintCard(IntPtr h) {
+        Rect r;
+        if(!GetWindowRect(h,out r))return null;
+        int w=r.right-r.left,height=r.bottom-r.top;
+        if(w<=0 || height<=0 || (long)w*height>24000000)return null;
+        var bitmap=new Bitmap(w,height,PixelFormat.Format32bppRgb);
+        bool ok=false;
+        try {
+            using(var g=Graphics.FromImage(bitmap)) {
+                var dc=g.GetHdc();
+                try {ok=PrintWindow(h,dc,2) || PrintWindow(h,dc,0);}
+                finally {g.ReleaseHdc(dc);}
+            }
+            return ok?bitmap:null;
+        } finally { if(!ok)bitmap.Dispose(); }
+    }
+    static Func<IntPtr,Tuple<Func<Bitmap>,Action>> CompileCapture() {
+        string baseDir=Environment.GetEnvironmentVariable("PINKIE_HALO");
+        if(String.IsNullOrEmpty(baseDir))return null;
+        var meta=System.IO.Path.Combine(Environment.SystemDirectory,"WinMetadata");
+        var runtime=RuntimeEnvironment.GetRuntimeDirectory();
+        var options=new System.CodeDom.Compiler.CompilerParameters {GenerateInMemory=true};
+        options.ReferencedAssemblies.AddRange(new[]{"System.dll","System.Core.dll","System.Drawing.dll"});
+        foreach(var dll in new[]{"System.Runtime","System.Runtime.InteropServices.WindowsRuntime","System.Runtime.WindowsRuntime"})
+            options.ReferencedAssemblies.Add(System.IO.Path.Combine(runtime,dll+".dll"));
+        foreach(var name in new[]{"Foundation","Graphics","Storage"})
+            options.ReferencedAssemblies.Add(System.IO.Path.Combine(meta,"Windows."+name+".winmd"));
+        using(var compiler=System.CodeDom.Compiler.CodeDomProvider.CreateProvider("CSharp")) {
+            var code=System.IO.File.ReadAllText(System.IO.Path.Combine(baseDir,"WindowCapture.cs"));
+            var result=compiler.CompileAssemblyFromSource(options,code);
+            if(result.Errors.HasErrors)return null;
+            var open=result.CompiledAssembly.GetType("WindowCapture").GetMethod("Open");
+            return (Func<IntPtr,Tuple<Func<Bitmap>,Action>>)Delegate.CreateDelegate(typeof(Func<IntPtr,Tuple<Func<Bitmap>,Action>>),open);
+        }
+    }
+    sealed class CardTarget {
+        internal IntPtr hwnd;
+        internal uint pid;
+        internal long since;
+        internal string name="";
+    }
+    sealed class CardFrame : IDisposable {
+        internal Bitmap image;
+        internal string status="unavailable";
+        internal bool keep;
+        internal long at;
+        public void Dispose(){if(image!=null)image.Dispose();}
+    }
+    volatile CardTarget requested;
+    CardTarget currentCard;
+    CardFrame pendingCard,shownCard;
+    readonly object cardLock=new object();
+    readonly System.Threading.AutoResetEvent cardWake=new System.Threading.AutoResetEvent(false);
+    System.Threading.Thread captureThread;
+    Surface card;
+    Rectangle cardBounds;
+    string lastAction="",cardStatus="";
+    bool cardDirty,taken;
+    int requestNumber;
+    long nextCardCheck;
+    void Request(CardTarget next) {
+        lock(cardLock) {
+            requested=next;
+            if(pendingCard!=null)pendingCard.Dispose();
+            pendingCard=null;
+        }
+        if(next!=null && captureThread==null) {
+            captureThread=new System.Threading.Thread(CaptureLoop);
+            captureThread.IsBackground=true;
+            captureThread.Start();
+        }
+        cardWake.Set();
+    }
+    void CaptureLoop() {
+        try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch {}
+        Func<IntPtr,Tuple<Func<Bitmap>,Action>> open=null;
+        try {open=CompileCapture();} catch {}
+        while(!quit) {
+            var target=requested;
+            if(target==null){cardWake.WaitOne(500);continue;}
+            Tuple<Func<Bitmap>,Action> stream=null;
+            bool tryWgc=open!=null,wgcActive=false;
+            int wgcMiss=0;
+            try {
+                while(!quit && target==requested) {
+                    long start=watch.ElapsedMilliseconds;
+                    var output=new CardFrame();
+                    try {
+                        var h=target.hwnd;
+                        string state=CheckCard(h,target.pid);
+                        Bitmap frame=null;
+                        if(state=="" && tryWgc) {
+                            try {
+                                if(stream==null)stream=open(h);
+                                frame=stream.Item1();
+                                if(frame!=null){wgcActive=true;wgcMiss=0;}
+                                else if(!wgcActive && ++wgcMiss>=2)tryWgc=false;
+                            } catch(UnauthorizedAccessException) { state="protected"; }
+                            catch {
+                                if(stream!=null){try{stream.Item2();}catch{} stream=null;}
+                                tryWgc=false; wgcActive=false;
+                            }
+                        }
+                        bool frameFromWgc=frame!=null;
+                        if(frame==null && state=="" && target==requested && wgcActive) {
+                            state=CheckCard(h,target.pid);
+                            if(state==""){output.status="wgc";output.keep=true;}
+                            else output.status=state;
+                        }
+                        if(frame==null && !output.keep && state=="" && target==requested) {
+                            state=CheckCard(h,target.pid);
+                            if(state=="")frame=PrintCard(h);
+                        }
+                        using(frame) {
+                            if(state!="")output.status=state;
+                            else if(output.keep) {}
+                            else if(frame!=null && target==requested && watch.ElapsedMilliseconds-start<1200) {
+                                state=CheckCard(h,target.pid);
+                                if(state=="") {
+                                    double ratio=Math.Min(1,Math.Min(544.0/frame.Width,306.0/frame.Height));
+                                    output.image=new Bitmap(frame,Math.Max(1,(int)(frame.Width*ratio)),Math.Max(1,(int)(frame.Height*ratio)));
+                                    output.status=tryWgc && stream!=null && frameFromWgc?"wgc":"print";
+                                } else output.status=state;
+                            }
+                        }
+                    } catch {output.status="unavailable";}
+                    output.at=watch.ElapsedMilliseconds;
+                    lock(cardLock) {
+                        if(target!=requested){output.Dispose();break;}
+                        if(pendingCard!=null)pendingCard.Dispose();
+                        pendingCard=output;
+                    }
+                    if(output.status=="closed" || output.status=="protected")break;
+                    cardWake.WaitOne((int)Math.Max(1,180-(watch.ElapsedMilliseconds-start)));
+                }
+            } finally { if(stream!=null)try {stream.Item2();} catch {} }
+            while(!quit && target==requested)cardWake.WaitOne(500);
+        }
+    }
+    // Style entry point for the desktop corner card. All dimensions in DIPs.
+    const float CardWidth=296f,CardHeight=244f,CardGap=16f,CardRadius=18f,CardViewRadius=10f;
+    static readonly Color CardPlum=Color.FromArgb(51,34,57);
+    static readonly Color CardRose=Color.FromArgb(255,183,210);
+    static readonly Color CardRim=Color.FromArgb(110,255,213,229);
+    static Rectangle CardPlacement(Rectangle work,float dpi) {
+        float scale=Math.Min(dpi,Math.Min(work.Width/(CardWidth+24f),work.Height/(CardHeight+26f)));
+        int gap=(int)Math.Round(CardGap*scale),w=(int)Math.Round(CardWidth*scale),h=(int)Math.Round(CardHeight*scale);
+        return new Rectangle(work.Right-gap-w,work.Bottom-gap-h,w,h);
+    }
+    Rectangle Placement() {
+        IntPtr m=MonitorFromWindow(currentCard.hwnd,2);
+        if(m==IntPtr.Zero)m=MonitorFromPoint(Point.Empty,2);
+        var info=new MonitorInfo {size=Marshal.SizeOf(typeof(MonitorInfo))};
+        if(!GetMonitorInfo(m,ref info))return cardBounds;
+        var r=info.work;
+        uint dpi,y;
+        float factor=GetDpiForMonitor(m,0,out dpi,out y)==0?dpi/96f:1;
+        return CardPlacement(Rectangle.FromLTRB(r.left,r.top,r.right,r.bottom),factor);
+    }
+    static GraphicsPath RoundCard(float x,float y,float w,float h,float r) {
+        var path=new GraphicsPath();
+        float d=2*r;
+        path.AddArc(x,y,d,d,180,90);path.AddArc(x+w-d,y,d,d,270,90);
+        path.AddArc(x+w-d,y+h-d,d,d,0,90);path.AddArc(x,y+h-d,d,d,90,90);
+        path.CloseFigure();return path;
+    }
+    Bitmap CardArt() {
+        var img=Blank(cardBounds.Width,cardBounds.Height);
+        using(var g=Art(img,cardBounds.Width/CardWidth))
+        using(var shape=RoundCard(1,1,CardWidth-2,CardHeight-2,CardRadius))
+        using(var viewport=RoundCard(12,36,272,153,CardViewRadius))
+        using(var body=new SolidBrush(contrast?SystemColors.Window:CardPlum))
+        using(var ink=new SolidBrush(contrast?SystemColors.WindowText:Color.White))
+        using(var accent=new SolidBrush(contrast?SystemColors.Highlight:CardRose))
+        using(var dark=new SolidBrush(contrast?SystemColors.HighlightText:CardPlum))
+        using(var borderPen=new Pen(contrast?SystemColors.WindowText:CardRim))
+        using(var font=new Font("Microsoft YaHei UI",13,FontStyle.Regular,GraphicsUnit.Pixel))
+        using(var bold=new Font("Microsoft YaHei UI",14,FontStyle.Bold,GraphicsUnit.Pixel))
+        using(var fmt=new StringFormat {LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap}) {
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.FillPath(body,shape);g.DrawPath(borderPen,shape);
+            g.DrawString(currentCard.name,bold,ink,new RectangleF(14,0,123,36),fmt);
+            fmt.Alignment=StringAlignment.Far;
+            if(!paused)g.DrawString(cardLabels[lastAction],font,ink,new RectangleF(138,0,144,36),fmt);
+            fmt.Alignment=StringAlignment.Center;
+            g.FillPath(Brushes.Black,viewport);
+            if(shownCard!=null && shownCard.image!=null && !paused) {
+                var bmp=shownCard.image;
+                float zoom=Math.Min(272f/bmp.Width,153f/bmp.Height);
+                float w=bmp.Width*zoom,h=bmp.Height*zoom;
+                g.SetClip(viewport);
+                g.DrawImage(bmp,148-w/2,112.5f-h/2,w,h);
+                g.ResetClip();
+            } else {
+                string key=paused?(taken?"taken":"paused"):cardStatus;
+                if(cardLabels.ContainsKey(key))g.DrawString(cardLabels[key],bold,Brushes.White,new RectangleF(12,36,272,153),fmt);
+            }
+            string[] labels={"暂停","接管","放回"};
+            for(int i=0;i<3;i++)using(var pill=Pill(12+93*i,199,86,33)) {
+                bool selected=paused?i==2:i==0;
+                if(selected)g.FillPath(accent,pill);else g.DrawPath(borderPen,pill);
+                g.DrawString(labels[i],font,selected?dark:ink,new RectangleF(12+93*i,199,86,33),fmt);
+            }
+        }
+        return img;
+    }
+    void ClearFrame() {
+        if(shownCard!=null)shownCard.Dispose();
+        shownCard=null;cardDirty=true;
+    }
+    void CloseCard() {
+        if(currentCard==null)return;
+        Request(null);ClearFrame();
+        if(card!=null)card.Dispose();
+        card=null;currentCard=null;cardBounds=Rectangle.Empty;
+        cardStatus=lastAction="";requestNumber=0;
+    }
+    void CardTap(Point local) {
+        float scale=cardBounds.Width/296f;
+        float x=local.X/scale,y=local.Y/scale;
+        if(y<199 || y>=232 || x<12 || x>=284 || (x-12)%93>=86)return;
+        int index=(int)((x-12)/93);
+        if(index==0 && !paused)Toggle();
+        else if(index==1 && !taken) {
+            if(stopSignal!=null)stopSignal.Set();
+            taken=true;
+            Report("take");
+            SetPaused(true);
+        } else if(index==2 && paused) {
+            taken=false;
+            SetPaused(false);
+            Report("back");
+        }
+    }
+    void ShowCard(string[] parts,long now) {
+        uint pid;long hwnd;int id;
+        if(parts.Length!=4 || !Int32.TryParse(parts[1],out id))return;
+        if(!held || paused || !UInt32.TryParse(parts[2],out pid) || !Int64.TryParse(parts[3],out hwnd) || hwnd<=0) {
+            if(id!=0)Report("capture "+id+" unavailable");
+            return;
+        }
+        if(currentCard!=null && currentCard.pid==pid && currentCard.hwnd.ToInt64()==hwnd) {
+            if(id!=0) {
+                var state=CheckCard(currentCard.hwnd,currentCard.pid);
+                if(state!="") {
+                    ClearFrame();cardStatus=state;
+                    if(state=="closed" || state=="protected")Request(null);
+                    Report("capture "+id+" "+state);
+                } else if(shownCard!=null && shownCard.image!=null && (cardStatus=="wgc" || cardStatus=="print") && now-shownCard.at<=1000) {
+                    Report("capture "+id+" "+cardStatus);
+                } else {
+                    requestNumber=id;
+                    if(requested==null)Request(currentCard);
+                    else cardWake.Set();
+                }
+            }
+            return;
+        }
+        Request(null);ClearFrame();
+        cardStatus=lastAction="";requestNumber=0;
+        currentCard=new CardTarget{pid=pid,hwnd=new IntPtr(hwnd),since=now};
+        try {using(var p=Process.GetProcessById((int)pid))currentCard.name=p.ProcessName;}catch{}
+        if(String.IsNullOrEmpty(currentCard.name))currentCard.name="窗口";
+        nextCardCheck=0;
+        if(id!=0)requestNumber=id;
+        Request(currentCard);
+    }
+    void DrawCard(long now) {
+        if(currentCard==null)return;
+        if(now>=nextCardCheck) {
+            nextCardCheck=now+150;
+            Rectangle bounds=Placement();
+            if(bounds!=cardBounds){cardBounds=bounds;cardDirty=true;}
+            if(!paused && requested!=null) {
+                var state=CheckCard(currentCard.hwnd,currentCard.pid);
+                if(state!="") {
+                    ClearFrame();cardStatus=state;
+                    if(state=="closed" || state=="protected")Request(null);
+                }
+            }
+        }
+        if(!paused) {
+            CardFrame fresh;
+            lock(cardLock){fresh=pendingCard;pendingCard=null;}
+            if(fresh!=null) {
+                if(fresh.keep && shownCard!=null && shownCard.image!=null && shownCard.status=="wgc") {
+                    var state=CheckCard(currentCard.hwnd,currentCard.pid);
+                    if(state=="")shownCard.at=fresh.at;
+                    else { ClearFrame();cardStatus=state; }
+                    fresh.Dispose();
+                } else {
+                    ClearFrame();
+                    shownCard=fresh;cardStatus=fresh.status;
+                    if(fresh.image!=null) {
+                        var state=CheckCard(currentCard.hwnd,currentCard.pid);
+                        if(state!=""){ClearFrame();cardStatus=state;}
+                    }
+                }
+            }
+            if((shownCard!=null && shownCard.image!=null && now-shownCard.at>1000) ||
+                (cardStatus=="" && now-currentCard.since>2000)) {
+                ClearFrame();cardStatus="unavailable";
+            }
+        }
+        if(cardDirty && !cardBounds.IsEmpty) {
+            cardDirty=false;
+            if(card==null) {
+                card=new Surface(cardBounds.X,cardBounds.Y,CardArt(),null,CardTap);
+                // Exclude the local preview from desktop capture, including phone frames.
+                if(!SetWindowDisplayAffinity(card.Handle,0x11)) {
+                    ClearFrame();cardStatus="protected";Request(null);card.Set(CardArt());
+                }
+            } else {card.position=cardBounds.Location;card.Set(CardArt());}
+            card.Draw(1);
+        }
+        if(requestNumber!=0 && cardStatus!="") {
+            Report("capture "+requestNumber+" "+cardStatus);
+            requestNumber=0;
+        }
     }
     void Handle(string text,long now) {
         var parts=text.Split(' ');
@@ -611,18 +1003,28 @@ public sealed class PinkieHalo {
                 !Int64.TryParse(parts[3],out handle) || handle<=0)return;
             var window=new IntPtr(handle);
             var front=GetForegroundWindow();
-            var status=active && held && !paused && LayersReady()?TargetStatus(window,pid,front):"stop";
+            var status=active && held && !paused && LayersReady()?TargetStatus(window,pid,front,IdleMs()):"stop";
             // Alt+Tab can briefly clear or change the foreground handle.
             // Recheck permission only; never replay a delivered action.
             if(status=="ok" && GetForegroundWindow()!=front)status="switching";
             Report("check "+seq+" "+status);
             return;
         }
-        if(text=="hide") {active=false;held=false;releasing=false;CloseLayers();return;}
+        if(parts[0]=="card"){ShowCard(parts,now);return;}
+        if(text=="uncard"){CloseCard();return;}
+        if(parts.Length==4 && parts[0]=="receipt") {
+            if(!paused && held && currentCard!=null && parts[1]==currentCard.pid.ToString() &&
+                parts[2]==currentCard.hwnd.ToInt64().ToString() && cardLabels.ContainsKey(parts[3])) {
+                lastAction=parts[3];cardDirty=true;
+            }
+            return;
+        }
+        if(text=="hide") {CloseCard();taken=false;active=false;held=false;releasing=false;CloseLayers();return;}
         if(text=="paused") { SetPaused(true);return; }
         if(paused) { if(text=="release" || text=="stop")held=false; return; }
         if(parts.Length==2 && parts[0]=="stage") { if(held)Stage(parts[1],now); return; }
         if(text=="dock") { if(held)Dock(); return; }
+        if(text=="stop" || text=="release")CloseCard();
         if(text=="stop") { active=false; held=false; releasing=false; CloseLayers(); return; }
         if(text=="release") {
             held=false;
@@ -678,7 +1080,7 @@ public sealed class PinkieHalo {
     }
     long drawn=-1;
     void Tick(object sender,EventArgs args) {
-        if(quit){timer.Stop();CloseLayers();Application.ExitThread();return;}
+        if(quit){timer.Stop();CloseCard();CloseLayers();Application.ExitThread();return;}
         string input;
         while(inbox.TryDequeue(out input)) Handle(input,watch.ElapsedMilliseconds);
         if(!active){timer.Interval=55;return;}
@@ -689,11 +1091,12 @@ public sealed class PinkieHalo {
             var anchor=new Point((int)x,(int)y);
             MonitorAt(Screen.FromPoint(anchor).Bounds.Contains(anchor)?anchor:Screen.PrimaryScreen.Bounds.Location);
         }
+        DrawCard(now);
         var age=now-last;
         var elapsed=now-began;
         long fadeAt; double enter,leave; bool expired;
         double alpha=ComputeAlpha(animate,held || paused,releasing,began,last,releaseAt,now,out fadeAt,out enter,out leave,out expired);
-        if(expired){active=false;releasing=false;CloseLayers();timer.Interval=55;return;}
+        if(expired){CloseCard();active=false;releasing=false;CloseLayers();timer.Interval=55;return;}
         if(held && !paused && queued!="" && now-changedAt>=420)Stage(queued,now,true);
         var label=Label(now);
         if(stage=="blocked")writing=false;
@@ -748,9 +1151,13 @@ public sealed class PinkieHalo {
             }));
             pipe.IsBackground=true;pipe.Start();
             hud.timer.Interval=15;hud.timer.Tick+=hud.Tick;hud.timer.Start();
+            hud.ArmStop();
             Console.WriteLine("ready");Console.Out.Flush();
             try {Application.Run();}
-            finally {foreach(var line in score)line.Dispose();score.Clear();inkEnd=0;}
+            finally {
+                hud.stopSignal.Set();hud.stopSignal.Dispose();
+                foreach(var line in score)line.Dispose();score.Clear();inkEnd=0;
+            }
         }
     }
 }

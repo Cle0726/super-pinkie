@@ -256,7 +256,7 @@ export async function runSteps(steps, {platform = process.platform, runner, driv
     const writes=normalized.some(s=>s.op==='ui_click'||s.op==='ui_set');
     // The original PowerShell reader remains available without the SDK.
     // Never run it after a failed write or an interrupted operation.
-    if (signal?.aborted) throw Error(TAKEN);
+    if (signal?.aborted || agentHalo.paused) throw Error(TAKEN);
     let sdk;
     if (pcDuetEnabled()) {
       try { sdk=driver===undefined ? windowsDriver() : driver; }

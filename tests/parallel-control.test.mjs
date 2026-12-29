@@ -254,6 +254,18 @@ test('a momentary foreground gap during a user switch rechecks permission withou
   await new Promise(r=>setTimeout(r,80));
   assert.equal(sent.length,1);assert.ok(!lines.includes('check 4 42 83'));
 });
+test('a target left in front waits for the user to rest, and is refused while they keep working',async t=>{
+  const {halo,say}=fixture();t.after(()=>halo.close());
+  halo.acquire('test');say('visible');
+  const rested=halo.backgroundTarget(target,5000);
+  say('check 1 busy');
+  await new Promise(r=>setTimeout(r,260));
+  say('check 2 ok');
+  assert.equal(await rested,true);
+  const working=halo.backgroundTarget(target,150);
+  say('check 3 busy');
+  assert.equal(await working,false);
+});
 test('a prolonged missing foreground never authorizes an action',async t=>{
   const {halo,say}=fixture();t.after(()=>halo.close());
   halo.acquire('test');say('visible');
@@ -308,7 +320,7 @@ test('background-only: structural validation rejects the whole batch before any 
   const computer=createCuaComputerTool({},undefined,{}, {async run(x){calls.push(x);return {};}});
   const first={tool:'click',args:{element_token:'a'}};
   const rejected=[
-    {action:'launch_app',arguments:{name:'Example',start_minimized:true}},
+    {action:'launch_app',arguments:{name:'https://example.com'}},{action:'launch_app',arguments:{urls:['https://example.com']}},
     ...['run_script','bring_to_front','clipboard_write','set_config','set_window_frame','browser_cdp','other'].map(action=>({action,arguments:target})),
     ...[{...target,delivery_mode:'foreground'},{...target,foreground_fallback:true},{...target,target:{kind:'desktop'}},{pid:42},{...target,session:'other'}].map(args=>({action:'click',arguments:args})),
     {action:'press_key',arguments:{...target,key:'v',modifiers:['ctrl']}},

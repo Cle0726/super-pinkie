@@ -21,6 +21,7 @@ if($q.view) {
     $result=@{width=$w.width;height=$w.height;left=$w.origin.X;top=$w.origin.Y;digest=$w.digest;data=$data}
 } else {
     $task=New-Object PathDrag
+    $task.barrier=$q.barrier
     $task.source=$w
     if($q.destination){$task.destination=Read-Target $q.destination}
     $task.path=@(foreach($p in $q.path){[PathDrag+Waypoint]@{x=$p.x;y=$p.y;ms=$p.ms;pause=$p.pause;target=$p.target}})
@@ -28,10 +29,10 @@ if($q.view) {
         $p=$q.$name
         if($p){$task.$name=[PathDrag+Probe]@{x=$p.x;y=$p.y;rgb=$p.rgb;tolerance=$p.tolerance}}
     }
-    foreach($name in 'borrow','right','undo','deadline','automationId','pattern','value','second','windowTransform'){$task.$name=$q.$name}
+    foreach($name in 'borrow','right','undo','deadline','automationId','pattern','value','second','windowTransform','operation','content','first','last','delta','vk'){$task.$name=$q.$name}
     $task.keys=[int[]]@($q.keys)
     $task.Run()
-    $result=$task | Select-Object route,dragProvider,sent,step,released,restored,errorPx,confirmed,changed,reason,reading,before,after
+    $result=$task | Select-Object route,detail,dragProvider,sent,step,released,restored,errorPx,confirmed,changed,reason,reading,before,after
     if($q.preview -and $task.ResultFrame){
         $result | Add-Member -NotePropertyName data -NotePropertyValue ([Convert]::ToBase64String($task.ResultFrame))
     }

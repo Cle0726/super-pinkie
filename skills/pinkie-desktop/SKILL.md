@@ -42,11 +42,15 @@ Windows 标准打开框用 computer_flow 的 choose_files。核对 pid、window_
 
 ## 多段拖动
 
-先用 window_path_view 传 pid、window_id、window_title 看客户区图。45 秒内用 window_path，坐标取该图物理像素。
+能用文件或办公接口就先用。网页用 app_browser，后台标签的 drag 可传 via:[{x,y,ms,pause}]、holdMs、modifiers 或纯文本拖放 dragText。type、press、scroll 加 input=native，快捷键如 key=a、modifiers:["Ctrl"]。用 snapshot 或 screenshot 核实。
+
+原生控件优先 UIA。先用 window_path_view 传 pid、window_id、window_title 看客户区图。45 秒内用 window_path，坐标取该图物理像素。
 
 ```json
-{"capture_id":"本次截图编号","path":[{"x":80,"y":90,"pause":450},{"x":180,"y":90,"ms":700,"pause":250},{"x":270,"y":180,"ms":650}],"keys":["Ctrl"],"button":"left"}
+{"capture_id":"本次截图编号","path":[{"x":80,"y":90,"pause":450},{"x":180,"y":90,"ms":700,"pause":250},{"x":270,"y":180,"ms":650}],"keys":["Ctrl"],"button":"left","expect":{"x":270,"y":180,"color":"#0080ff"}}
 ```
+
+遮挡窗口在 path 放一个点，配 input，如 {"kind":"text","text":"内容"}、{"kind":"select","start":0,"end":2}、{"kind":"key","key":"ArrowLeft"}（经典编辑框）、{"kind":"click"} 或 {"kind":"wheel","delta":-120}。点击、滚轮和多点消息拖动须给 expect 预期像素。background_unsupported 时只读复核，不自动重试。
 
 控件支持时指定 control，如 `{"id":"Zoom","pattern":"range","value":70}`。也可用 move、resize（value 和 second 为宽高）、rotate、scroll 或原生滑块 message。仅用户同意借前台才加 borrow:true。跨窗先分别取图，destination_id 填目标截图编号，目标点加 target:true。拖至边缘 pause 等滚动，末段放慢并留吸附时间。可加 highlight 等高亮、expect 核对落点，格式均为 `{"x":80,"y":90,"color":"#168054","tolerance":12}`。
 
