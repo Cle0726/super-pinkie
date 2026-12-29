@@ -19,18 +19,20 @@ const firstPower = native.indexOf('#pinkie-power{--pp-ink:');
 const lastPower = native.indexOf('#pinkie-update-v2{', firstPower);
 assert.ok(firstPower >= 0 && lastPower > firstPower, 'native power settings stylesheet block');
 const PS = native.slice(firstPower, lastPower);
+// 内核改版后的面板（有轻量模式开关）颜色全走变量，没有 B80 的逐条补丁：只量对比度，旧写法的检查跳过。
+const redesigned = PS.includes('.pinkie-power__switch');
 const NIGHT = read('laolao-night.css');
 const ENTRIES = ['html[data-pinkie-night]', 'html[data-theme-mode="dark"]', 'html[data-theme="dark"]', 'html[data-color-scheme="dark"]'];
 const nightScope = ':is(html[data-pinkie-night],html[data-theme-mode="dark"],html[data-theme="dark"],html[data-color-scheme="dark"])';
 const firstB80 = PS.indexOf(nightScope + ' #pinkie-power .pinkie-power__close{');
 const entryEnd = PS.indexOf('html[data-pinkie-night][data-pinkie-power-open] #pinkie-power-entry{', firstB80);
-assert.ok(firstB80 >= 0 && entryEnd > firstB80, 'exact B80 corrections in the native sheet');
-const B80_BLOCK = PS.slice(firstB80, PS.indexOf('}', entryEnd) + 1);
+assert.ok(redesigned || (firstB80 >= 0 && entryEnd > firstB80), 'exact B80 corrections in the native sheet');
+const B80_BLOCK = redesigned ? '' : PS.slice(firstB80, PS.indexOf('}', entryEnd) + 1);
 const RESET_DAY = '#pinkie-power .pinkie-power__reset{border:1.5px solid #b0648c;';
 const RESET_DAY_OLD = '#pinkie-power .pinkie-power__reset{border:1.5px solid var(--pp-line);';
 const undoDay = (css) => { assert.ok(css.includes(RESET_DAY), '找到日间重置钮描边'); return css.replace(RESET_DAY, RESET_DAY_OLD); };
 
-test('静态：进阶调节夜间块每条规则都认 4 个入口；B80 新规则不用 !important', () => {
+test('静态：进阶调节夜间块每条规则都认 4 个入口；B80 新规则不用 !important', {skip: redesigned}, () => {
   const night = PS.slice(PS.indexOf(nightScope), PS.indexOf('#pinkie-power-entry{display:flex'));
   const rules = [...night.matchAll(/([^{}]+)\{[^}]*\}/g)].filter((m) => !m[1].includes('#pinkie-power-entry'));
   assert.ok(rules.length >= 14, `夜间块规则数 ${rules.length}`);
@@ -125,7 +127,7 @@ test('真浏览器：进阶调节在 4 个夜间入口下悬停 / 选中都达�
       const ps = await measure(browser, powerPage(PS, attrs), POWER_PROBES);
       t.diagnostic(`${theme} ${JSON.stringify(brief(ps))}`);
       if (theme === 'day') {
-        assert.equal(ps['close:hover'].bg, 'rgb(255, 255, 255)', '日间关闭钮悬停仍是白底');
+        if (!redesigned) assert.equal(ps['close:hover'].bg, 'rgb(255, 255, 255)', '日间关闭钮悬停仍是白底');
         assert.ok(ps.reset.ratio >= 3, `day 重置钮静息边框 ${ps.reset.fg}：${ps.reset.ratio}`);
         assert.ok(ps['reset:hover'].ratio >= 3, `day 重置钮悬停边框 ${ps['reset:hover'].fg}：${ps['reset:hover'].ratio}`);
         continue;
@@ -143,7 +145,7 @@ test('真浏览器：进阶调节在 4 个夜间入口下悬停 / 选中都达�
   } finally { await browser.close(); }
 });
 
-test('真浏览器反例：改回旧写法 → 夜间跌破阈值', {timeout: 90_000}, async (t) => {
+test('真浏览器反例：改回旧写法 → 夜间跌破阈值', {timeout: 90_000, skip: redesigned}, async (t) => {
   const browser = await launch(t); if (!browser) return;
   try {
     const psOld = undoDay(PS.replace(B80_BLOCK, ''));
