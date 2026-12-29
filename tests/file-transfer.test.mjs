@@ -7,7 +7,7 @@ import {createAppBrowserTool} from '../services/mode-architecture/app-browser.mj
 import {transfers,inspect,sensitive} from '../services/mode-architecture/file-transfer.mjs';
 
 function fixture(t) {
-  const tmp=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'pinkie-transfer-')));
+  const tmp=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'pinkie-transfer-')));
   t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
   const file=path.join(tmp,'作业 1.txt');
   fs.writeFileSync(file,'private');

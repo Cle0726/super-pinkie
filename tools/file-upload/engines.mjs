@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {writeFileSync} from 'node:fs';
+import {writeFileSync,realpathSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -7,7 +7,8 @@ import {AppBrowserServers,createAppBrowserTool} from '../../services/mode-archit
 import {transfers} from '../../services/mode-architecture/file-transfer.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS,'true');
-const [site,tmp]=process.argv.slice(2);
+const [site,temporary]=process.argv.slice(2);
+const tmp=realpathSync.native(temporary);
 const servers=new AppBrowserServers({memoryFile:''});
 const tool=createAppBrowserTool({sessionKey:'agent:main:upload-live'},{servers});
 const act=async p=>(await tool.execute('live',p)).details;

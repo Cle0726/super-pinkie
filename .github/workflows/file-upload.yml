@@ -43,4 +43,6 @@ jobs:
           python -m pip install "pywebview==6.2.1" pywin32 pillow
       - run: node --test tests/file-upload-review.test.mjs
       - run: node --test tests/file-transfer.test.mjs
-      - run: python tools/file-upload/cloud.py
+      - run: node --test tests/file-upload-plan.test.mjs
+      - if: ${{ !cancelled() }}
+        run: python tools/file-upload/cloud.py

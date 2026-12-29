@@ -6,7 +6,7 @@ import path from 'node:path';
 import {rememberTransfer,transfers,inspect} from '../services/mode-architecture/file-transfer.mjs';
 
 function start(t){
-  const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'transfer-')));
+  const home=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'transfer-')));
   t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
   const tasks=new Map();
   let record;
