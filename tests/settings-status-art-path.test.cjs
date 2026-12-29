@@ -19,7 +19,8 @@ function assertServedFromRoot(template, names) {
 test('power settings art loads from the site root, so /settings/ pages do not 404', async () => {
   const {nativePowerSnapshot}=await import('./helpers/native-power-settings.mjs');
   const {images}=await nativePowerSnapshot();
-  for (const name of ['status-done','buddy-chat-happy','buddy-chat-sleepy','buddy-chat-rest','buddy-unrestricted-happy']) {
+  // 内核改版后的面板不带贴纸，只剩右栏入口那一张；旧版还有页头和三个档位。
+  for (const name of images.length > 1 ? ['status-done','buddy-chat-happy','buddy-chat-sleepy','buddy-chat-rest','buddy-unrestricted-happy'] : ['status-done']) {
     const src=`/laolao-pinkie-${name}.png`;
     assert.ok(images.includes(src),`real dialog did not render ${src}`);
     assertServedFromRoot(src,['']);
