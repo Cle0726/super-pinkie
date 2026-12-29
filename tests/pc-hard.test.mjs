@@ -2,6 +2,7 @@ import './fixtures/enable-pc-duet.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -45,8 +46,11 @@ test('bounded, physical multi-leg plan preserves modifiers, pauses and target pi
   assert.equal(job.expect.rgb,0xff1005);assert.equal(job.duration,2120);assert.equal(job.borrow,false);
   for(const bad of [{keys:['F4']},{borrow:1,path:[]},{path:[points[0],{x:100,y:2}]},
     {path:[points[0],{x:1,y:-1}]},{path:[points[0],{x:1,y:1,ms:1e9}]},{button:'middle'},
-    {path:[points[0],{x:1,y:1,target:true}]},{undo:true},{control:{id:'x',pattern:'click'}}])
+    {path:[points[0],{x:1,y:1,target:true}]},{undo:true},{control:{id:'x',pattern:'click'}},
+    {borrow:'true'},{path:[points[0],{x:1,y:1,target:'false'}]}])
     assert.throws(()=>dragPlan({...args,...bad},frame));
+  for(const control of [{pattern:'scroll',value:101},{pattern:'message',value:1.5}])
+    assert.throws(()=>dragPlan({path:points,control},frame));
   assert.equal(dragPlan({borrow:true,undo:true},frame).undo,true);
   assert.equal(dragPlan({path:points,control:{id:'Zoom',pattern:'range',value:70}},frame).value,70);
 });
@@ -71,12 +75,19 @@ test('receipts expire on replacement, session change, interruption and first att
 test('post-drag preview must match the exact target digest, never retry uncertain input',async()=>{
   const owner={driver:{epoch:1},sessionKey:'one'};
   for(const change of [false,true]){
-    let writes=0;
-    const send=async job=>job.view?frame:{sent:++writes>0,confirmed:false,changed:true,after:change?'different':frame.digest};
+    let writes=0,views=0;
+    const data=Buffer.from('png').toString('base64');
+    const digest=createHash('sha256').update('png').digest('base64');
+    const send=async job=>{
+      if(job.view){views++;return frame;}
+      assert.equal(job.preview,true);
+      return {sent:++writes>0,confirmed:false,changed:true,data,after:change?'different':digest};
+    };
     const call=(action,args)=>pathDrag({},action,args,owner,Date.now()+30000,send);
     const {capture_id}=await call('window_path_view',a);
     const r=await call('window_path',{capture_id,path:points});
-    assert.equal(r.image?.data,change?undefined:'png');assert.equal(writes,1);assert.equal(r.ok,false);
+    assert.equal(r.image?.data,change?undefined:data);assert.equal(writes,1);assert.equal(r.ok,false);
+    assert.equal(views,1);assert.equal(r.data,undefined);
   }
 });
 test('PPT bridge refuses aliases, unsafe media, invalid steps, cancellation and output races',async t=>{

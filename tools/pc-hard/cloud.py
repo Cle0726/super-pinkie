@@ -89,7 +89,12 @@ def run(name,fn,n=10):
 def web(group):
     results=[]
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(channel="chrome",headless=False,args=["--start-maximized","--disable-features=Translate"])
+        args=["--start-maximized","--disable-features=Translate"]
+        if group=="canvas":
+            # Two background pixels on the diagonal ribbon varied by one gray
+            # level. Keep full-frame matching, render with one software raster thread.
+            args+=["--disable-gpu","--num-raster-threads=1","--force-color-profile=srgb"]
+        browser=pw.chromium.launch(channel="chrome",headless=False,args=args)
         page=browser.new_page(no_viewport=True)
         page.set_default_timeout(4500)
         def locate():
@@ -150,8 +155,13 @@ def web(group):
                     page.wait_for_timeout(4000)
                     s,img=stable_view(h)
                 else: s,img=view(h)
-                if i==0: img.save(proof/f"{name}-frame.png")
                 dx,dy=coord(img)
+                # Viewport calibration takes another screenshot. Capture the actual
+                # source after calibration so a compositor change cannot be hidden.
+                if name=="signature" and i==0:
+                    page.wait_for_timeout(1200)
+                    s,img=stable_view(h)
+                if i==0: img.save(proof/f"{name}-frame.png")
                 def center(sel):
                     b=box(sel)
                     return (b['x']+b['width']/2+dx,b['y']+b['height']/2+dy)

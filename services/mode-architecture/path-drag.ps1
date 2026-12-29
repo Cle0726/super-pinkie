@@ -32,5 +32,8 @@ if($q.view) {
     $task.keys=[int[]]@($q.keys)
     $task.Run()
     $result=$task | Select-Object route,dragProvider,sent,step,released,restored,errorPx,confirmed,changed,reason,reading,before,after
+    if($q.preview -and $task.ResultFrame){
+        $result | Add-Member -NotePropertyName data -NotePropertyValue ([Convert]::ToBase64String($task.ResultFrame))
+    }
 }
 [Console]::WriteLine(($result | ConvertTo-Json -Compress))

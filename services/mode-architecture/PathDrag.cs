@@ -38,6 +38,7 @@ public sealed class PathDrag {
     public volatile bool cancelled;
     public bool sent, released, restored, changed, confirmed, dragProvider;
     public string route="none", reason, before, after;
+    public byte[] ResultFrame { get; private set; }
     public int step, errorPx;
     public double reading;
     [DllImport("user32")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -346,6 +347,7 @@ public sealed class PathDrag {
             data=Capture(destination??source,false);
             after=Hash(data);changed=before!=after;
             Guard(false);
+            ResultFrame=data;
             if(expect!=null)confirmed=changed && Matches(data,expect);
             if(!confirmed)reason=changed?"changed_unconfirmed":"no_effect";
         }catch(Exception e){confirmed=false;reason=e.Message;}

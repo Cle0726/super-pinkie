@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {requireDuet} from './pc-duet.mjs';
@@ -33,6 +33,7 @@ function invoke(job,signal) {
 }
 export function dragPlan(a,src,dst) {
   only(a,['capture_id','destination_id','path','button','keys','borrow','expect','highlight','control','undo']);
+  for(const key of ['borrow','undo'])assert(a[key]===undefined || typeof a[key]==='boolean');
   const undo=a.undo===true;
   assert(!undo || (!dst && !a.path && !a.keys && !a.button && !a.control && !a.highlight && a.borrow===true));
   assert(a.button===undefined || ['left','right'].includes(a.button));
@@ -44,6 +45,7 @@ export function dragPlan(a,src,dst) {
   function point(p,w){assert(w && integer(p.x,w.width-1) && integer(p.y,w.height-1),'点位超出窗口截图。');}
   const path=points.map((p,i)=>{
     only(p,['x','y','ms','pause','target']);
+    assert(p.target===undefined||typeof p.target==='boolean');
     const target=p.target===true;
     assert(i!==0 || !target);
     point(p,target?dst:src);
@@ -66,6 +68,8 @@ export function dragPlan(a,src,dst) {
     assert(!dst && !mods.length && !a.highlight && a.button!=='right' && (c.id===undefined || typeof c.id==='string' && c.id.length>0 && c.id.length<=160));
     assert(['message','range','scroll','move','resize','rotate'].includes(c.pattern));
     assert(c.pattern==='move'||Number.isFinite(c.value));
+    if(c.pattern==='scroll')assert(c.value>=0 && c.value<=100);
+    if(c.pattern==='message')assert(integer(c.value,2147483647,-2147483648));
     if(c.pattern==='resize')assert(c.value>0 && Number.isFinite(c.second)&&c.second>0);
   }
   return {path,undo,keys,right:a.button==='right',borrow:a.borrow===true,expect:sample(a.expect),highlight:sample(a.highlight),
@@ -103,19 +107,11 @@ export async function pathDrag(driver,action,args,owner,end,send=invoke){
   assert(end-Date.now()>plan.duration+3000,'操作剩余时间不足。');
   cache.clear();
   driver.activity?.('dragging');
-  const receipt=await send({...plan,source,destination,deadline:end},driver.cancel);
-  // Give the model the same post-action pixels that were hashed for the receipt.
-  // A later app state must never be presented as evidence for this gesture.
-  let image;
-  if(receipt.sent && receipt.after && !driver.cancel?.aborted && end-Date.now()>1800){
-    const w=destination||source;
-    try{
-      const {pid,window_id,window_title}=w;
-      const view=await send({view:true,source:{pid,window_id,window_title},deadline:end},driver.cancel);
-      if(view.digest===receipt.after && view.data && !driver.cancel?.aborted)
-        image={type:'image',mimeType:'image/png',data:view.data};
-    }catch{ /* do not repeat the gesture or discard the native receipt */ }
-  }
+  const {data,...receipt}=await send({...plan,source,destination,deadline:end,preview:true},driver.cancel);
+  // Never take another screenshot after releasing the desktop to the user.
+  const image=receipt.sent && data && !driver.cancel?.aborted &&
+    createHash('sha256').update(data,'base64').digest('base64')===receipt.after
+    ? {type:'image',mimeType:'image/png',data}:undefined;
   const ok=receipt.confirmed===true && !driver.cancel?.aborted;
   const note=ok?'已回读目标状态。':
     receipt.reason==='user_input'||driver.cancel?.aborted?'用户接管，已停止。先检查结果，不补做。':
