@@ -1,4 +1,4 @@
-﻿"""Only the disposable GitHub desktop may synthesize foreground input."""
+"""Only the disposable GitHub desktop may synthesize foreground input."""
 import ctypes as c
 import json
 import os
@@ -107,6 +107,13 @@ class Person:
                         api.mouse_event(2, 0, 0)
                         api.mouse_event(4, 0, 0)
                         time.sleep(.025)
+                        # Clicking inside the document moves the caret. Append via
+                        # the same physical keyboard as the simulated typist.
+                        api.keybd_event(17, 0, 0, 0)
+                        api.keybd_event(35, 0, 1, 0)
+                        api.keybd_event(35, 0, 3, 0)
+                        api.keybd_event(17, 0, 2, 0)
+                        time.sleep(.02)
                     ch = "abcdefghijklmnopqrstuvwx"[j%24]
                     api.keybd_event(ord(ch.upper()), 0, 0, 0)
                     api.keybd_event(ord(ch.upper()), 0, 2, 0)
