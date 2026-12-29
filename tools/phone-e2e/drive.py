@@ -942,10 +942,32 @@ def desk_history_states():
 
 
 extra('做过的任务和摘录', desk_history_states)
+
+
+# 输入法那一条还挂着时，App 按地方不够处理，点展开会直接进全屏。先收掉。
+def ime_state():
+    return [line.strip() for line in adb('shell', 'dumpsys', 'input_method', check=False).splitlines()
+            if re.search(r'mInputShown|mImeWindowVis|mShowRequested', line)][:8]
+
+
+def ime_bar():
+    # 只有硬键盘时 mInputShown 是假的，可底下那一条照样占地方；看它的可见位。
+    return any('mInputShown=true' in line or re.search(r'mImeWindowVis=(?:0x)?[2367]\b', line) for line in ime_state())
+
+
+def drop_keyboard():
+    # 硬键盘的模拟器里，输入框一有焦点底下就挂一条输入法，返回键收不掉；开侧栏时 App 会让输入框丢焦点。
+    if ime_bar():
+        press('菜单'); time.sleep(1.5)
+        adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
+    print('输入法：', ime_state(), flush=True)
+
+
 desk_clip = start_clip('02-window')
 if RECORD:
     (work / 'checking-window').touch()
 say('use the computer')
+drop_keyboard()
 small = wait('^电脑小窗口$', '小窗口自己出来', 60); time.sleep(1.5); shot('6-mini'); print('✓ 碧琪一动电脑，小窗口就出来')
 # Exercise both directions while the desktop task is still running. After handback it
 # can finish between two accessibility reads, legitimately removing the whole tray.
@@ -964,19 +986,7 @@ def steady(name):
     press(name)
 
 
-# 输入法那一条还挂着时，App 按地方不够处理，点展开会直接进全屏。先收掉。
-def ime_state():
-    return [line.strip() for line in adb('shell', 'dumpsys', 'input_method', check=False).splitlines()
-            if re.search(r'mInputShown|mImeWindowVis|mShowRequested', line)][:8]
-
-
-def ime_bar():
-    # 只有硬键盘时 mInputShown 是假的，可底下那一条照样占地方；看它的可见位。
-    return any('mInputShown=true' in line or re.search(r'mImeWindowVis=(?:0x)?[2367]\b', line) for line in ime_state())
-
-
-if ime_bar():
-    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
+drop_keyboard()
 steady('展开电脑')
 for _ in range(8):
     if has('收起电脑'):
