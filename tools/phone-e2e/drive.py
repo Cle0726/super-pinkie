@@ -1024,6 +1024,10 @@ press('打到电脑上')
 until(lambda: pc_state().get('text') == 'hello-from-phone', '手机打的字出现在电脑上'); print('✓ 手机打字到了电脑')
 time.sleep(3); shot('7-control')
 press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ 交还')
+time.sleep(1)
+if has('这条没有完成'):
+    shot('7x-broken')
+    print('交还后冒出中断信笺：', adb('logcat', '-d', '-s', 'PinkieChat:W', check=False)[-800:], flush=True)
 
 # 回复边写边显示：最后一句还没出来时，前面的已经在屏幕上。发布的内核带上这个改动以前只报告，不算失败。
 # 电脑画面收起时曾经闪退（弹簧冲成负的边距）。开着动效，展开、收起，再等它自己撤掉，App 得还在。
