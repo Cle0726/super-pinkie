@@ -63,6 +63,11 @@ public sealed class PathDrag {
     [DllImport("user32",EntryPoint="SendMessageTimeoutW",CharSet=CharSet.Unicode)]
     static extern IntPtr ReadMessage(IntPtr h,int msg,IntPtr w,StringBuilder l,int flags,int timeout,out IntPtr result);
     [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32")] static extern bool PostMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
+    [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr h,int key,out Edges value,int size);
+    [StructLayout(LayoutKind.Sequential)] struct Edges { public int left,top,right,bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint size,time; }
+    [DllImport("user32")] static extern bool GetLastInputInfo(ref LastInput info);
     [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int width,int height,uint flags);
     [DllImport("user32")] static extern IntPtr WindowFromPoint(Point p);
@@ -277,6 +282,89 @@ public sealed class PathDrag {
         }
         Require(!windowTransform,"transform_unavailable");
         return false;
+    }
+    // Wheel and drag for the driver's own window screenshots. Messages go to the
+    // surface under the point, so the user's cursor and focus are never touched.
+    // Chromium drops them at its frame window but takes them on this child.
+    public sealed class Pointer {
+        public int pid,x,y,toX,toY,width,height,amount,ms;
+        public long window_id;
+        public string kind,direction,barrier;
+        public string text;
+        public bool ok,sent,skip;
+        volatile bool stopped;
+        EventWaitHandle stop;
+        IntPtr top,target;
+        void Live() {
+            Require(!stopped && (stop==null || !stop.WaitOne(0)),"cancelled");
+            int owner;
+            GetWindowThreadProcessId(top,out owner);
+            Require(owner==pid && IsWindowVisible(top) && !IsIconic(top),"window_changed");
+            Require(IsWindowEnabled(top) && GetLastActivePopup(top)==top,"dialog");
+            if(GetForegroundWindow()!=top)return;
+            var last=new LastInput(); last.size=8;
+            Require(GetLastInputInfo(ref last) && unchecked((uint)Environment.TickCount-last.time)>=400,"user_input");
+        }
+        void Pause(int time) {
+            var clock=Stopwatch.StartNew();
+            do { Live(); Thread.Sleep((int)Math.Max(1,Math.Min(10,time-clock.ElapsedMilliseconds))); } while(clock.ElapsedMilliseconds<time);
+        }
+        Point Screen(int px,int py) {
+            Edges r;
+            Require(DwmGetWindowAttribute(top,9,out r,16)==0 && width>0 && height>0 && px>=0 && py>=0 && px<width && py<height,"geometry");
+            int w=r.right-r.left,h=r.bottom-r.top;
+            // The driver leaves out the one-pixel frame and shrinks large windows.
+            double sx=Math.Abs(w-width)<=4?1:(double)w/width, sy=Math.Abs(h-height)<=4?1:(double)h/height;
+            return new Point((int)Math.Round(r.left+(w-width*sx)/2+px*sx),(int)Math.Round(r.top+(h-height*sy)/2+py*sy));
+        }
+        static IntPtr Under(IntPtr h,Point screen) {
+            for(int i=0;i<32;i++){
+                var p=screen; MapWindowPoints(IntPtr.Zero,h,ref p,1);
+                var next=ChildWindowFromPointEx(h,p,3);
+                if(next==h || next==IntPtr.Zero)return h;
+                h=next;
+            }
+            return h;
+        }
+        void Send(int msg,int w,Point screen,bool client) {
+            var p=screen;
+            if(client)MapWindowPoints(IntPtr.Zero,target,ref p,1);
+            Require(PostMessage(target,msg,new IntPtr(w),new IntPtr((p.X&65535)|(p.Y<<16))),"refused");
+        }
+        public void Run() {
+            var monitor=new Thread(new ThreadStart(delegate { Console.ReadLine(); stopped=true; }));
+            monitor.IsBackground=true; monitor.Start();
+            try {
+                Require(SetThreadDpiAwarenessContext(new IntPtr(-4))!=IntPtr.Zero,"dpi");
+                if(!String.IsNullOrEmpty(barrier))stop=EventWaitHandle.OpenExisting("Local\\PinkieStop-"+barrier);
+                top=new IntPtr(window_id);
+                Live();
+                Point a=Screen(x,y); target=Under(top,a);
+                if(kind=="scroll"){
+                    bool flat=direction=="left"||direction=="right";
+                    int delta=direction=="up"||direction=="right"?120:-120;
+                    for(int i=0;i<amount;i++){ Live(); sent=true; Send(flat?0x20e:0x20a,delta<<16,a,false); Pause(25); }
+                    text="Scrolled "+direction+" "+amount+" at screen ("+a.X+", "+a.Y+")";
+                }else{
+                    if(!ClassOf(top).StartsWith("Chrome_") && !ClassOf(target).StartsWith("Chrome_")){ skip=true; return; }
+                    Point b=Screen(toX,toY),now=a; bool down=false;
+                    try {
+                        sent=true; Send(0x200,0,a,true); Pause(30);
+                        down=true; Send(0x201,1,a,true); Pause(60);
+                        var clock=Stopwatch.StartNew(); double t;
+                        do {
+                            Pause(12); t=Math.Min(1.0,clock.Elapsed.TotalMilliseconds/ms);
+                            now=new Point(a.X+(int)Math.Round((b.X-a.X)*t),a.Y+(int)Math.Round((b.Y-a.Y)*t));
+                            Send(0x200,1,now,true);
+                        } while(t<1);
+                        Pause(40);
+                    } finally { if(down)Send(0x202,0,now,true); }
+                    text="Dragged from screen ("+a.X+", "+a.Y+") → ("+b.X+", "+b.Y+")";
+                }
+                ok=true;
+            }catch(Exception e){ text=e.Message; }
+            finally { if(stop!=null)stop.Dispose(); }
+        }
     }
     static string ClassOf(IntPtr h) {
         var name=new StringBuilder(256);

@@ -6,18 +6,18 @@ import {mouseArgs, mouseRun} from '../services/mode-architecture/mouse-basics.mj
 
 const target={pid:42,window_id:7};
 const frame=n=>({data:{...target,screenshot_width:800,screenshot_height:600},images:[{data:Buffer.from('f'+n).toString('base64'),mimeType:'image/jpeg'}]});
-// 假驱动：reacts 决定后台、前台的动作会不会让画面变。
-function fake({background=true,foreground=true,refuse=false}={}) {
+// 假驱动：works 决定动作会不会让画面变。
+function fake({works=true,refuse=false}={}) {
   const sent=[]; let page=0;
   return {sent,async run({tool,args}) {
     if (tool==='get_window_state') return frame(page);
     sent.push({tool,args});
-    if (refuse && args.delivery_mode==='background') return {isError:true,text:'background_unavailable: use foreground'};
-    if (args.delivery_mode==='foreground'?foreground:background) page++;
+    if (refuse) return {isError:true,text:'background_unavailable: use foreground'};
+    if (works) page++;
     return {text:'OK',data:{}};
   }};
 }
-const run=(driver,action,args,idle=async()=>true,web=async()=>false)=>mouseRun({owner:driver,action,args:parallelArgs(action,{...target,...args}),idle,web,settleMs:0,
+const run=(driver,action,args)=>mouseRun({action,args:parallelArgs(action,{...target,...args}),settleMs:0,
   send:a=>driver.run({tool:action,args:a}),look:()=>driver.run({tool:'get_window_state'})});
 
 test('drag in four directions becomes start and end points',()=>{
@@ -37,71 +37,39 @@ test('scroll needs a direction and sane steps',()=>{
     assert.throws(()=>parallelArgs('scroll',{...target,...bad}),/未执行/);
 });
 
-test('a background scroll that works is reported with the new picture and never borrows the mouse',async()=>{
+test('a scroll that works comes back with the new picture',async()=>{
   const driver=fake(), r=await run(driver,'scroll',{direction:'down'});
   assert.equal(r.changed,true);
   assert.equal(r.after.images.length,1);
   assert.deepEqual(driver.sent.map(s=>s.args.delivery_mode),['background']);
 });
 
-test('no visible effect offers the mouse, and only then may it be borrowed',async()=>{
-  const driver=fake({background:false});
-  await assert.rejects(run(driver,'scroll',{direction:'down',delivery_mode:'foreground'}),/先在后台做一次/);
-  assert.equal(driver.sent.length,0);
-  const first=await run(driver,'scroll',{direction:'down'});
-  assert.equal(first.changed,false); assert.match(first.note,/foreground/);
-  await assert.rejects(run(driver,'drag',{x:9,y:9,direction:'right',distance:20,delivery_mode:'foreground'}),/先在后台做一次/,'another action needs its own attempt');
-  const second=await run(driver,'scroll',{direction:'down',delivery_mode:'foreground'});
-  assert.equal(second.changed,true);
-  assert.deepEqual([driver.sent[1].args.x,driver.sent[1].args.y],[400,300],'the wheel turns over the middle of the window');
+test('no visible effect is said plainly and never repeated',async()=>{
+  const driver=fake({works:false});
+  assert.match((await run(driver,'scroll',{direction:'right'})).note,/滚动条/);
+  const down=await run(driver,'scroll',{direction:'down'});
+  assert.equal(down.changed,false); assert.doesNotMatch(down.note,/滚动条/);
+  assert.match((await run(driver,'drag',{x:9,y:9,direction:'right',distance:20})).note,/拖不动/);
+  assert.equal(driver.sent.length,3);
 });
 
-test('a drag on a web page is never sent as a pen stroke that would pan the page',async()=>{
-  const driver=fake(), at={x:9,y:9,direction:'right',distance:20}, web=async()=>true, idle=async()=>true;
-  const first=await run(driver,'drag',at,idle,web);
-  assert.equal(first.refused,true); assert.match(first.note,/foreground/);
-  assert.equal(driver.sent.length,0,'nothing reaches the page');
-  assert.equal((await run(driver,'drag',{...at,delivery_mode:'foreground'},idle,web)).changed,true);
-  assert.equal((await run(driver,'scroll',{direction:'down'},idle,web)).changed,true,'other actions still try the background first');
-});
-
-test('a pen drag that changed the picture still says it may have scrolled instead',async()=>{
-  const driver=fake(), send=driver.run.bind(driver);
-  driver.run=async job=>{ const r=await send(job); return job.tool==='drag'?{...r,text:'Sent drag via synthetic-pen injection'}:r; };
-  const r=await run(driver,'drag',{x:9,y:9,direction:'right',distance:20});
-  assert.equal(r.changed,true); assert.match(r.note,/滚动.*foreground/);
-});
-
-test('a sideways wheel that does nothing points at the scroll bar',async()=>{
-  const driver=fake({background:false,foreground:false});
-  await run(driver,'scroll',{direction:'right'});
-  assert.match((await run(driver,'scroll',{direction:'right',delivery_mode:'foreground'})).note,/滚动条/);
-  await run(driver,'scroll',{direction:'down'});
-  assert.doesNotMatch((await run(driver,'scroll',{direction:'down',delivery_mode:'foreground'})).note,/滚动条/);
-});
-
-test('the mouse is never taken while the user is using it',async()=>{
-  const driver=fake({background:false});
-  await run(driver,'scroll',{direction:'up'});
-  await assert.rejects(run(driver,'scroll',{direction:'up',delivery_mode:'foreground'},async()=>false),/用户正在用/);
-  assert.equal(driver.sent.length,1);
-});
-
-test('left, right and double click: a refused background click can be repeated with the mouse',async()=>{
-  for (const action of ['click','right_click','double_click']) {
-    const driver=fake({refuse:true}), refused=await run(driver,action,{x:5,y:6});
-    assert.equal(refused.refused,true); assert.match(refused.note,/foreground/);
-    assert.equal((await run(driver,action,{x:5,y:6,delivery_mode:'foreground'})).reply.text,'OK');
+test('a refused action says what the software will not do',async()=>{
+  for (const [action,args,word] of [['click',{x:5,y:6},'点不动'],['right_click',{x:5,y:6},'点不动'],['double_click',{x:5,y:6},'点不动'],['scroll',{direction:'up'},'滚不动']]) {
+    const r=await run(fake({refuse:true}),action,args);
+    assert.equal(r.refused,true); assert.ok(r.note.includes(word),r.note);
   }
 });
 
-test('only a single mouse action may borrow the mouse',()=>{
-  const args={...target,x:1,y:1,delivery_mode:'foreground'};
-  assert.equal(parallelArgs('click',args).delivery_mode,'foreground');
-  for (const action of ['type_text','press_key','set_value']) assert.throws(()=>parallelArgs(action,args),/前台/);
-  assert.throws(()=>parallelArgs('run_steps',{...target,steps:[{tool:'click',args:{x:1,y:1,delivery_mode:'foreground'}}]}),/前台/);
-  assert.throws(()=>parallelArgs('click',{...args,window_title:'付款确认'}),/敏感/);
-  assert.throws(()=>parallelArgs('click',{...args,foreground_fallback:true}),/前台/);
+test('the user\'s own mouse is never used and never mentioned',async()=>{
+  const at={...target,x:1,y:1};
+  for (const action of ['click','right_click','double_click','scroll','drag','type_text'])
+    assert.throws(()=>parallelArgs(action,{...at,direction:'down',distance:5,text:'a',delivery_mode:'foreground'}),/不允许前台|background_unavailable/);
+  assert.throws(()=>parallelArgs('run_steps',{...target,steps:[{tool:'click',args:{x:1,y:1,delivery_mode:'foreground'}}]}));
+  const notes=[];
+  for (const driver of [fake(),fake({works:false}),fake({refuse:true})]) for (const [action,args] of [['scroll',{direction:'left'}],['drag',{x:9,y:9,direction:'up',distance:5}],['click',{x:1,y:1}]])
+    notes.push((await run(driver,action,args)).note||'');
+  const guide=createCuaComputerTool({},undefined,{},{}).description;
+  assert.doesNotMatch(notes.join('')+guide,/借|foreground/);
 });
 
 test('the computer tool returns the picture after a scroll, with and without the window tools',async t=>{

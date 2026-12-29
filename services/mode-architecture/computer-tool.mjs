@@ -61,7 +61,7 @@ const WINDOWS_GUIDE = [
   '3. 已经知道的动作放进一次 run_steps，直接调用无需先 describe_tool：arguments 传 {pid, window_id, steps:[{tool:"set_value", args:{element_token:"...", value:"..."}}, {tool:"click", args:{element_token:"..."}}], observe:{}}，一轮做完并带回结果。不要一步一轮。',
   '   有明确的结果提示时，在 run_steps 的 arguments 填 expect_label（预期出现的完整新状态文本，非输入值），并带 pid、window_id；若已返回「已确认预期状态文字」及/或文件更新回执，即已完成主机核验，直接回复用户，无需再额外截图重读。未验证不代表失败，先核实，切勿重复提交。',
   '优先文件/办公接口，网页用 app_browser，原生控件用后台 UIA。遮挡窗口可用 window_path_view + window_path，单点 path 配 input:{kind:"text",text}、{kind:"select",start,end}、{kind:"key",key}、{kind:"click"} 或 {kind:"wheel",delta}。点击、滚轮和消息拖动必须给 expect:{x,y,color:"#RRGGBB"}。未确认只读核查。',
-  '复杂拖动例外：window_path_view 传 pid、window_id、window_title，45 秒内 window_path 传 capture_id、path:[{x,y,pause},{x,y,ms}]，可加 keys、button、control、expect。只有用户允许借前台才传 borrow:true，操作中人一动就停。跨窗先分别取图，传 destination_id，终点加 target:true。',
+  '复杂拖动例外：window_path_view 传 pid、window_id、window_title，45 秒内 window_path 传 capture_id、path:[{x,y,pause},{x,y,ms}]，可加 keys、button、control、expect。跨窗先分别取图，传 destination_id，终点加 target:true。',
   '常规后台拖动用 window_drag：先 get_window_state 传 pid、window_id、include_screenshot:true 取原图，45 秒内传 pid、window_id、window_title、capture_id、截图像素 from_x/from_y、to_x/to_y、duration_ms（200–3000）和 expect_label（预期新状态文字）。不用于聊天、敏感操作和文件投递。无凭据、画面变化、后台不支持就停下，不改用低层拖动。原地长按再移动：网页用 app_browser drag 的 holdMs。原生后台长按仅支持明确提供 PinkieHold1:路线:标识:ready 的应用，先确认用户指定的路线含义，改用 window_hold_drag，传相同的窗口身份、capture_id、expect_label 及 route（仅路线名）、hold_ms（200–3000），不传坐标。禁止直接点击协议按钮；无接入就停下，慢拖不是长按。',
   '找窗口 window_find：title_contains 给至少两字的标题片段，只列候选。后续 window_probe 和 window_wait 均需核对过的 pid、window_id、window_title（完整标题）。',
   '核对窗口按钮和字段 window_probe：names 给 1–8 个准确名称，只读不点，不回传输入值。状态 listed 不代表可安全操作。',
@@ -76,7 +76,7 @@ const WINDOWS_GUIDE = [
   'window_relay 返回 resume_id 表示存在未完成接力，断点仅在当前会话、同一驱动内暂存 15 分钟。先把 resume_id 加到原 arguments，传 preview_only:true 重新核对；reviewed:true 且用户确认后才带同一断点继续。缺失、冲突或过期不自动重发。',
   '填表模板 window_form：传入已核对的 pid、window_id、window_title 和 fields:[{name:"标题",value:"草稿"}]。精确定位空白 Edit，批量填写并回读；不覆盖已有内容，不提交，不能用于密码。',
   '4. 鼠标：click 左键、right_click 右键、double_click 双击，用 element_token 或截图里的 x、y。滚轮 scroll {direction:"up|down|left|right", amount:3, x?, y?}。按住左键拖 drag {x, y, direction:"up|down|left|right", distance} 或 {from_x, from_y, to_x, to_y, duration_ms?}。都要带 pid、window_id。滚轮和拖动会自动带回做完后的截图。',
-  '5. 鼠标动作先在后台做。回执说后台没有效果时，用同样的参数加 delivery_mode:"foreground" 再做一次，会借用鼠标不到一秒，不用先问用户。其他动作遇到 background_unavailable 就停下说明，不重放已经执行的步骤。',
+  '5. 鼠标动作都在后台做，不动用户的鼠标。回执说没有效果就换控件编号、键盘或别的位置再试；还不行就告诉用户这个软件现在操作不了哪一步。遇到 background_unavailable 就停下说明，不重放已经执行的步骤。',
   '6. 常规动作只操作已核对窗口内的控件或窗口截图坐标，禁止 target:desktop、run_script、系统剪贴板。软件没开时用 launch_app {name} 或 {path} 打开，不抢前台。',
   '陌生或改版表单：window_form 使用 preview_only:true 核对每个目标，字段可附 aliases（最多 3 个已核准同义名称，不要推测），plan.fieldIndex 是字段序号，choiceIndex 从原名 1 算起。只有唯一的 empty 可写，同值跳过，冲突或 unconfirmedIndex 只读核对，禁止重放。预览不代表写入授权。',
   '参数不确定时用 describe_tool（动作名放 arguments.name），全部动作用 list_tools，详细用法用 get_guide。',
@@ -184,7 +184,7 @@ async function runWindows(driver, action, args, timeoutMs, signal, update, show,
   if (action==='drag') progress(update,'dragging','碧琪正在按住拖动…');
   if (MOUSE.has(action)) {
     const left=()=>Math.max(1,end-Date.now());
-    const {reply,note,after,changed,refused}=await mouseRun({owner:relayOwner?.driver||driver,action,args,signal,
+    const {reply,note,after,changed,refused}=await mouseRun({action,args,signal,
       send:sent=>driver.run({op:'tool',tool:action,args:sent},{timeoutMs:left()}),
       look:()=>driver.run({op:'tool',tool:'get_window_state',args:{pid:args.pid,window_id:args.window_id,include_screenshot:true}},{timeoutMs:Math.min(8000,left())})});
     return {content:[{type:'text',text:[note,refused?'（background_unavailable）':reply.text||JSON.stringify(reply.data??{ok:!reply.isError,action})].filter(Boolean).join('\n')},
@@ -275,7 +275,7 @@ export function createCuaComputerTool(
     name: 'computer',
     label: '电脑操控',
     description: (pcDuetEnabled() ? OFFICE_GUIDE + TABLE_GUIDE : '') + (driver ? (pcDuetEnabled() ? WINDOWS_GUIDE :
-      '先在后台做，不抢用户的鼠标和焦点。查看窗口用 list_windows 或 get_window_state，软件没开用 launch_app。已核对的窗口用 pid、window_id 和控件编号调用 click、right_click、double_click、set_value 或 run_steps，滚轮用 scroll {direction, amount}，拖动用 drag {x, y, direction, distance}。鼠标动作的回执说后台没有效果时，用同样的参数加 delivery_mode:"foreground" 再做一次。网页只用 app_browser。不得使用剪贴板或重发未确认的写入。密码、验证码请本人输入，发送、付款、删除须按授权规则确认。') : process.platform==='win32' ? '本机未发现后台执行器。网页使用 app_browser，桌面仅可通过 computer_flow 只读查看。'+PARALLEL_NOTICE : '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。'),
+      '先在后台做，不抢用户的鼠标和焦点。查看窗口用 list_windows 或 get_window_state，软件没开用 launch_app。已核对的窗口用 pid、window_id 和控件编号调用 click、right_click、double_click、set_value 或 run_steps，滚轮用 scroll {direction, amount}，拖动用 drag {x, y, direction, distance}。鼠标动作都在后台做，不动用户的鼠标。网页只用 app_browser。不得使用剪贴板或重发未确认的写入。密码、验证码请本人输入，发送、付款、删除须按授权规则确认。') : process.platform==='win32' ? '本机未发现后台执行器。网页使用 app_browser，桌面仅可通过 computer_flow 只读查看。'+PARALLEL_NOTICE : '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。'),
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -309,7 +309,7 @@ export function createCuaComputerTool(
               desktopDrag:enabled?'held_motion_and_opt_in_hold':'unavailable',
               halo:agentHalo.paused?'paused':agentHalo.ready?'ready':'not_ready',
               templates:enabled?[...WINDOW_CHECKS,'window_find','window_probe','window_wait','window_status','window_drag','window_hold_drag','window_capture','window_path_view','window_path','window_form','window_transfer','window_relay']:[],
-              note:'仅检查本机配置。网页用 app_browser，桌面优先控件。仅已授权的 window_path 可借前台。'}:
+              note:'仅检查本机配置。网页用 app_browser，桌面优先控件。'}:
               {desktop:'not_verified'})});
         }
         const timeout = Math.min(600_000, Number(params.timeout_ms) || (driver ? 120_000 : 300_000));

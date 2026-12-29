@@ -66,7 +66,7 @@ const sensitiveWindow=/密码|验证码|支付|付款|转账|授权登录|安全
 const input = new Set(['click','double_click','right_click','drag','type_text','press_key','hotkey','set_value','scroll']);
 const flowOps = ['windows','ui','ui_click','ui_set','wait_window','wait','screenshot'];
 export const WINDOWS_FLOW_OPS = Object.freeze(flowOps);
-export const PARALLEL_NOTICE = '严格并行：不借用用户的鼠标、键盘、焦点和剪贴板。不能在后台完成时，停下说明卡在哪一步，不改用前台或脚本。';
+export const PARALLEL_NOTICE = '只在后台操作，不碰用户的鼠标、键盘、焦点和剪贴板。不能在后台完成时，停下说明卡在哪一步，不改用前台或脚本。';
 // Defense in depth at the agent's command boundaries, not a script sandbox.
 // Dynamic programs and separately installed plugins are outside this check.
 export function inputCommand(tool,params={},platform=process.platform) {
@@ -106,12 +106,8 @@ function checkDrag(args) {
       args.modifiers!==undefined || (args.button!==undefined && args.button!=='left'))
     refused('后台拖动不使用修饰键，只支持左键。');
 }
-// Only a single mouse action may borrow the pointer. The tool layer allows it
-// after a background attempt on the same window; batches never do.
-const borrows=(action,args)=>MOUSE.has(action) && args?.delivery_mode==='foreground';
 function background(action, args, parent) {
-  const borrow=parent===undefined && borrows(action,args);
-  checkMode(borrow ? {...args,delivery_mode:undefined} : args);
+  checkMode(args);
   pinned(args, parent);
   if (MOUSE.has(action)) args=mouseArgs(action,args);
   if (sensitiveWindow.test(String(args.window_title||''))) refused('敏感窗口请本人接管。');
@@ -132,7 +128,7 @@ function background(action, args, parent) {
         keys.length>1 && keys.some(k=>/^(?:c|v|x|delete|del|escape|esc)$/i.test(k.trim())))
       refused('该快捷键可能使用系统剪贴板或系统快捷键。');
   }
-  return {...args,delivery_mode:borrow?'foreground':'background'};
+  return {...args,delivery_mode:'background'};
 }
 
 // Use a single, unambiguous SDK shape. In particular, never validate a
@@ -160,7 +156,6 @@ function normalizeStep(step, parent) {
 }
 
 export function parallelArgs(action, args) {
-  if (borrows(action,args)) return background(action,args);
   checkMode(args);
   if (inspect.has(action)) return args;
   // The driver shows a new window without activating it. Web pages stay in the
@@ -307,9 +302,9 @@ function planForIntent(prompt,platform) {
   if(platform==='win32' && !webTarget && !observeOnly.test(text) && !/如何|怎么|微信|QQ|密码|验证码|付款|转填|抄到|复制到/.test(text)){
     if(/拖动|拖拽|拖到/.test(text) || (gesture && /框选|画线/.test(text))){
       if(/框选|跨窗|分隔条|时间轴|滑块|控制点|修饰键|多段|画布|资源管理器|按住.{0,8}(Ctrl|Shift|Alt)/i.test(text))
-        return {kind:'desktop',dedicated:true,hint:'先用 window_path_view 取图，window_path 优先控件接口。被遮挡时可用后台消息，按预期像素 expect 核实。只在用户同意时借前台，打断或未确认时停止并复查。'};
+        return {kind:'desktop',dedicated:true,hint:'先用 window_path_view 取图，window_path 优先控件接口。被遮挡时可用后台消息，按预期像素 expect 核实。打断或未确认时停止并复查。'};
     }else if(gesture && /后台|遮挡|不抢/.test(text) && /记事本|原生窗口|后台窗口/.test(text))
-      return {kind:'desktop',dedicated:true,hint:'优先后台控件接口。遮挡窗口用 window_path_view 取图，再用 window_path 的 input 指定单点输入或选区。核对回执，不自动借前台。'};
+      return {kind:'desktop',dedicated:true,hint:'优先后台控件接口。遮挡窗口用 window_path_view 取图，再用 window_path 的 input 指定单点输入或选区。核对回执。'};
   }
   if (!(webTarget && gesture) && !readIntent.test(text) && !/打开|操作|访问|点开|对比|比较|搜索|整理|查一下|汇总|查重|合计|求和|统计数量|填写|填入|填表|查询|下载|上传|读出|导出|帮我|控制|切换|保存|检索|监看|查官网|操控|筛选|等待|盯住|盯一下|提醒我|告诉我|通知我|出现过|转填|抄到|转抄|复制到|填到|填进|搬到|搬运|补齐|填好|填上|填草稿|批量填|预检|接力|拖动|拖拽|拖到/.test(text)) return;
   if(platform==='win32' && /窗口|客户端|桌面软件/.test(text) &&

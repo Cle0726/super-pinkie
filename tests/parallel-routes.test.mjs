@@ -34,7 +34,7 @@ test('desktop and phone route read-only requests without loading, recommending o
       assert.ok(hint.includes(template),prompt+' => '+hint);
       assert.doesNotMatch(hint,/run_steps|outputFile|bad-flow|save_flow|computer_flow|window_form|expect_label\b|replay/);
       if(template.startsWith('window_')){
-        assert.match(hint,/严格并行/);
+        assert.match(hint,/只在后台操作/);
         assert.doesNotMatch(hint,/app_browser/);
       }else{
         assert.match(hint,/app_browser/);
@@ -69,7 +69,7 @@ test('mixed tasks isolate the web and desktop; new helpers do not override other
   assert.ok(plan.inspection);
   for(const planner of [deskHintBlock,phonePlaybookBlock]){
     const hint=planner(mixed,{isPhone:true,platform:'win32'});
-    assert.match(hint,/混合操控.*app_browser.*原标签.*template=prices.*window_probe.*严格并行/);
+    assert.match(hint,/混合操控.*app_browser.*原标签.*template=prices.*window_probe.*只在后台操作/);
     assert.doesNotMatch(hint,/save_flow|outputFile|run_steps/);
   }
   assert.equal(controlHint('检查桌面软件的导出按钮','darwin'),'');
@@ -88,7 +88,7 @@ test('execution is scoped to an existing tab or two verified local windows, not 
     assert.match(draft,/app_browser fast template=draft.*tabId.*url.*fields/);
     const transfer=planner('帮我把项目窗口的标题转填到另一个软件的备注框',opts);
     assert.match(transfer,/window_transfer.*source.*mapping/);
-    assert.match(transfer,/严格并行/);
+    assert.match(transfer,/只在后台操作/);
     assert.doesNotMatch(draft+transfer,/OLD|run_steps|save_flow|outputFile|run_flow/);
     assert.doesNotMatch(planner('只检查窗口，别转填或修改',opts),/window_transfer|window_form|run_steps/);
     assert.doesNotMatch(planner('帮我把验证码从软件转填到另一个窗口',opts),/window_transfer/);

@@ -36,8 +36,8 @@ description: 在 Windows 用 computer 批量编辑演示文稿副本，或完成
 
 遮挡窗口在 path 放一个点，配 input，如 {"kind":"text","text":"内容"}、{"kind":"select","start":0,"end":2}、{"kind":"key","key":"ArrowLeft"}（经典编辑框）、{"kind":"click"} 或 {"kind":"wheel","delta":-120}。点击、滚轮和多点消息拖动须给 expect 预期像素。background_unsupported 时只读复核，不自动重试。
 
-控件支持时指定 control，如 `{"id":"Zoom","pattern":"range","value":70}`。也可用 move、resize（value 和 second 为宽高）、rotate、scroll 或原生滑块 message。仅用户同意借前台才加 borrow:true。跨窗先分别取图，destination_id 填目标截图编号，目标点加 target:true。拖至边缘 pause 等滚动，末段放慢并留吸附时间。可加 highlight 等高亮、expect 核对落点，格式均为 `{"x":80,"y":90,"color":"#168054","tolerance":12}`。
+控件支持时指定 control，如 `{"id":"Zoom","pattern":"range","value":70}`。也可用 move、resize（value 和 second 为宽高）、rotate、scroll 或原生滑块 message。跨窗先分别取图，destination_id 填目标截图编号，目标点加 target:true。拖至边缘 pause 等滚动，末段放慢并留吸附时间。可加 highlight 等高亮、expect 核对落点，格式均为 `{"x":80,"y":90,"color":"#168054","tolerance":12}`。
 
-移动或缩放整个窗口时在 control 里加 window:true，传两点，不借前台。移动用两点之差，缩放用外框物理像素。只移动窗口内的对象时省略 window。
+移动或缩放整个窗口时在 control 里加 window:true，传两点。移动用两点之差，缩放用外框物理像素。只移动窗口内的对象时省略 window。
 
-用户接管、弹窗、失焦立即停。changed 仅表示画面变化，检查结果后才能报成功。错拖后先确认应用当前的撤销项确实是刚才的拖动，再凭新图用 undo:true、borrow:true 请求一次撤销并复查。
+用户接管、弹窗、失焦立即停。changed 仅表示画面变化，检查结果后才能报成功。错拖后先看新图，用应用菜单或按钮里的撤销改回来，再复查。
