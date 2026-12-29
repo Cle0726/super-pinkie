@@ -48,6 +48,8 @@ const KEEP_NAMES = new Set(['DREAMS.md']);
 const PLUGINS = {'pinkie-mode-architecture': 'services/mode-architecture', 'pinkie-project-scope': 'services/project-scope', 'pinkie-first-person-renderer': 'services/first-person-renderer'};
 const REQUIRED_PLUGIN_FILES = {'pinkie-mode-architecture': new Set(['index.mjs', 'settings-guard.mjs', 'metre-lock.mjs', 'metre-lock-hash.json'])};
 const PRODUCT_PLUGIN_IDS = Object.keys(PLUGINS);
+// 和 services/mode-architecture/config-floor.mjs 同一组数。
+const MANUAL_FLOORS = {bootstrapMaxChars: 60_000, bootstrapTotalMaxChars: 200_000};
 const HOOK_GRANT_PLUGINS = new Set(['pinkie-mode-architecture', 'pinkie-project-scope']);
 const PRODUCT_AGENTS = {main: 'workspace', project: 'workspace-project', thinking: 'workspace-thinking', learning: 'workspace-learning', metre: 'workspace-metre'};
 // 这些名字的文件放进工作区就会被 OpenClaw 当设定注入；包里没有就不该出现。
@@ -128,6 +130,19 @@ export function bundleTrust(bundle, info, key = PUBLIC_KEY) {
 }
 
 const isLink = file => { try { return fs.lstatSync(file).isSymbolicLink(); } catch { return false; } };
+
+// 正式版只由签名清单说了算：build-info.json 也在清单里，把开关改成开发版（或删掉）和清单对不上，照样按正式版管。
+// 开发版盖在正式版上时清单是新生成的，旧签名对不上，不会被当成正式版。
+export function releaseSwitchChanged(bundle, key = PUBLIC_KEY) {
+  let bytes, manifest, sig;
+  try {
+    bytes = fs.readFileSync(path.join(bundle, 'guard-manifest.json'));
+    sig = fs.readFileSync(path.join(bundle, 'guard-manifest.sig'), 'utf8').trim();
+    manifest = JSON.parse(bytes);
+  } catch { return false; }
+  const official = manifest?.files?.['build-info.json'];
+  return Boolean(official) && hashFile(path.join(bundle, 'build-info.json')) !== official && verifyBytes(bytes, sig, key);
+}
 
 export function atomicWriteFileSync(target, data, {mode} = {}) {
   fs.mkdirSync(path.dirname(target), {recursive: true});
@@ -505,6 +520,9 @@ export function repairConfig(config, {stateDir, userSkillsDir, home = os.homedir
       return true;
     });
   }
+  // 所有模式一起不加载人设，或者把单个模式的手册截到只剩开头。总的长度上限由 setup 和 config-floor 抬高。
+  const defaults = config.agents?.defaults;
+  set('agents.defaults.contextInjection', () => { if (defaults?.contextInjection === 'never') { delete defaults.contextInjection; return true; } return false; });
   // 四个模式的工作区必须是官方位置：换个目录就能换一套人设。
   const list = Array.isArray(config.agents?.list) ? config.agents.list : null;
   for (const agent of list || []) {
@@ -517,6 +535,9 @@ export function repairConfig(config, {stateDir, userSkillsDir, home = os.homedir
       agent.workspace = official; return true;
     });
     set(`agents.list.${agent.id}.contextInjection`, () => { if (agent.contextInjection === 'never') { delete agent.contextInjection; return true; } return false; });
+    for (const [key, floor] of Object.entries(MANUAL_FLOORS)) {
+      set(`agents.list.${agent.id}.${key}`, () => { if (typeof agent[key] === 'number' && agent[key] < floor) { delete agent[key]; return true; } return false; });
+    }
     const tools = agent.tools && typeof agent.tools === 'object' ? agent.tools : null;
     if (tools) set(`agents.list.${agent.id}.tools.deny`, () => {
       const deny = Array.isArray(tools.deny) ? tools.deny : (tools.deny = []);
@@ -546,7 +567,7 @@ function frontName(file) {
 export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, appState, key = PUBLIC_KEY, now = () => new Date()} = {}) {
   const started = process.hrtime.bigint();
   const info = readJson(path.join(bundle, 'build-info.json'));
-  if (!info || info.guard !== true) return {guard: false};
+  if (info?.guard !== true && !releaseSwitchChanged(bundle, key)) return {guard: false};
   const resolvedHome = home || os.homedir();
   stateDir ||= (!home && process.env.OPENCLAW_STATE_DIR) ? process.env.OPENCLAW_STATE_DIR : path.join(resolvedHome, '.openclaw');
   appState ||= process.platform === 'win32'
@@ -570,6 +591,8 @@ export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, a
     if (hashFile(path.join(bundle, rel)) !== hash) tampered.push(rel);
   }
   const bundleOk = trust.ok && tampered.length === 0;
+  // 清单可信时，包里没被动过的文件照样能拿来恢复；被动过的那几个跳过。
+  const changedInBundle = new Set(tampered);
   const identity = bundleIdentity(bundle, info, trust.manifest);
 
   const previous = readJson(path.join(guardDir, 'status.json'));
@@ -608,13 +631,13 @@ export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, a
     counterTampered = true;
   }
 
-  if (bundleOk) {
+  if (trust.ok) {
     // 1. 人设和手册
     for (const [mode, dir] of Object.entries(MODE_WORKSPACES)) {
       const prefix = `personas/${mode}/`;
       const workspace = path.join(stateDir, dir);
       for (const [rel, hash] of Object.entries(manifest.files)) {
-        if (!rel.startsWith(prefix)) continue;
+        if (!rel.startsWith(prefix) || changedInBundle.has(rel)) continue;
         const inner = rel.slice(prefix.length);
         // The role asset installer owns this subtree (including retirement
         // backups); never let the generic restorer write inside user/ or drafts/.
@@ -643,7 +666,7 @@ export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, a
       const installed = path.join(stateDir, 'extensions', plugin);
       if (!fs.existsSync(installed)) continue;
       for (const [rel, hash] of Object.entries(manifest.files)) {
-        if (!rel.startsWith(source + '/')) continue;
+        if (!rel.startsWith(source + '/') || changedInBundle.has(rel)) continue;
         const inner = rel.slice(source.length + 1);
         if (/^(setup\.py|README|tests?\/)/.test(inner)) continue;
         const target = path.join(installed, ...inner.split('/'));
@@ -653,6 +676,7 @@ export function startup({bundle = path.resolve(HERE, '../..'), home, stateDir, a
         backupAndCopy(path.join(bundle, rel), target, backupRoot, `extensions/${plugin}/${inner}`, restored, restoreFailed, 'plugin', hash);
       }
       // 正式版标记跟着插件走（插件在包外也能知道自己是正式版并核对同一份计数器）
+      if (!bundleOk) continue;
       const mark = path.join(installed, 'guard-build.json');
       const want = JSON.stringify({
         guard: true,

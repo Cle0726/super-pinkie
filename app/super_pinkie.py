@@ -1030,6 +1030,9 @@ def pull_and_update(log):
 
 
 def bundled_settings_guard_enabled():
+    # 带签名清单的就是正式包；build-info.json 的开关可能被人改过，交给校验器去认。
+    if resource_path("guard-manifest.sig").is_file():
+        return True
     try:
         return json.loads(resource_path("build-info.json").read_text(encoding="utf-8-sig")).get("guard") is True
     except (OSError, ValueError, AttributeError):
