@@ -772,6 +772,8 @@ def gesture_tour():
         press('电脑在线')
         press('电脑主对话 · 电脑记忆')
         time.sleep(2)
+        # 带着软键盘发：字是从键盘上方的输入框里托起来的。
+        adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
         closeup('main', '让 Pinkie 做点什么')
         # 直连只在电脑不在时出现。
         link('link-down')
@@ -786,6 +788,7 @@ def gesture_tour():
         press('手机主对话 · 手机记忆')
         time.sleep(2)
     finally:
+        adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
         adb('shell', 'settings', 'put', 'global', 'animator_duration_scale', '4')
         finish_clip(clip)
     print('✓ 半途停住、回弹、快划、反向、侧栏、代码块、长短句、连发、断线、两路重试、图文附件、关闭动画、发送特写', flush=True)
