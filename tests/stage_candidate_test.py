@@ -83,7 +83,11 @@ class StageCandidateTests(unittest.TestCase):
         ]}
         reports = {"windows_portable": migration("windows_portable"),
                    "windows_onefile": migration("windows_onefile"), "macos": migration("macos"),
-                   "mac_native": native, "windows_startup": startup}
+                   "mac_native": native, "windows_startup": startup,
+                   "windows_setup": {"status": "passed", "commit": self.commit,
+                                     "candidate_sha256": self.asset_hashes["windows_setup"],
+                                     "portable_sha256": self.asset_hashes["windows_portable"],
+                                     "checks": {name: True for name in evidence.SETUP_CHECKS}}}
         self.receipt = evidence.assemble_receipt(
             paths=self.paths, reports=reports, run_id=self.run_id, commit=self.commit,
             version="2.5.55", previous_commit=self.old, previous_version="2.5.54")
@@ -104,7 +108,7 @@ class StageCandidateTests(unittest.TestCase):
                                  "repository_id": 999, "head_repository_id": 999},
             })
         archive(1, "windows-release", {self.paths[k].name: self.paths[k].read_bytes()
-                                        for k in ("windows_portable", "windows_onefile")})
+                                        for k in ("windows_portable", "windows_onefile", "windows_setup")})
         archive(2, "macos-release", {self.paths["macos"].name: self.paths["macos"].read_bytes()})
         archive(3, "release-acceptance", {"release-acceptance.json": json.dumps(self.receipt)})
         self.artifacts["total_count"] = len(self.artifacts["artifacts"])
@@ -215,8 +219,8 @@ class StageCandidateTests(unittest.TestCase):
             for name in sorted(gate.REQUIRED_JOBS)
         ]}
         win_jobs["total_count"] = len(win_jobs["jobs"])
-        win_paths = {k: self.paths[k] for k in ("windows_portable", "windows_onefile")}
-        win_reports = {k: self.receipt["reports"][k] for k in ("windows_portable", "windows_onefile", "windows_startup")}
+        win_paths = {k: self.paths[k] for k in ("windows_portable", "windows_onefile", "windows_setup")}
+        win_reports = {k: self.receipt["reports"][k] for k in ("windows_portable", "windows_onefile", "windows_startup", "windows_setup")}
         win_receipt = evidence.assemble_receipt(
             paths=win_paths, reports=win_reports, run_id=self.run_id, commit=self.commit,
             version="2.5.55", previous_commit=self.old, previous_version="2.5.54", platforms="windows",
