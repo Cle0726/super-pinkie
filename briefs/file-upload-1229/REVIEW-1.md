@@ -26,4 +26,4 @@
 2. 已改。登录好了，继续、上轮附件与成品、跨会话隔离与过期用例通过。任务期限 30 分钟。
 3. 已改。完整路径经过文件夹链接，指向敏感目录拒绝。8.3 采用系统 realpath，没验短名卷。
 4. 已改。file-upload-review 9/9，file-transfer 4/4。保留原安全反例。
-5. 已加双引擎假站点和服务端 SHA-256 检查，等云端结果。
+5. 已改。[52495187602](https://github.com/Cle0726/super-pinkie/actions/runs/52495187602) WebView2 和 Chromium 各 9/9，服务端逐个核对 SHA-256。

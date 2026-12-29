@@ -26,7 +26,7 @@ export const ACTIONS = Object.freeze(['list', 'search', 'read', 'create', 'renam
 const METRE_ONLY = new Set(['delete', 'restore']);
 // detach 也要卡片（F8 ②，Fable 11-15）：解绑后子会话的汇报不再叫醒父会话，而且没有「绑回去」。规矩：动别人的会话、又收不回来的，出卡片。
 const CONFIRMED = new Set(['archive', 'stop', 'rename', 'detach']);
-const ACTION_NAMES = {transfer:'传文件', archive: '归档', stop: '停下', rename: '改名', detach: '解绑'};
+const ACTION_NAMES = {fileChoice:'选这个文件', transfer:'传文件', archive: '归档', stop: '停下', rename: '改名', detach: '解绑'};
 const CARD_TTL = 24 * 60 * 60_000;
 const READ_LIMIT = 20;
 const READ_MAX = 50;
@@ -558,7 +558,7 @@ export class SessionManager {
     else if (action === 'run') {
       try {
         const caller = this.caller(callerKey);
-        const result = card.action === 'transfer' ? {message: '本次已确认，等待核对文件与目标。'} : await this.perform(caller, card.action, card.target, {title: card.title});
+        const result = ['transfer','fileChoice'].includes(card.action) ? {message: '本次已确认，等待核对文件与目标。'} : await this.perform(caller, card.action, card.target, {title: card.title});
         final = {...card, state: 'done', result: oneLine(result?.message || result, 160)};
       } catch (error) {
         final = {...card, state: 'failed', error: oneLine(error.message, 160)};

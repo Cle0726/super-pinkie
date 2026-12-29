@@ -41,6 +41,8 @@ jobs:
           "PINKIE_NODE_BIN=$((Get-Command node.exe).Source)" >> $env:GITHUB_ENV
           "PINKIE_OPENCLAW_ENTRY=$(Join-Path $deps 'node_modules/openclaw/openclaw.mjs')" >> $env:GITHUB_ENV
           python -m pip install "pywebview==6.2.1" pywin32 pillow
+      - run: node briefs/file-upload-1229/probe2.mjs
+      - run: node --test tests/file-upload-language.test.mjs
       - run: node --test tests/file-upload-review.test.mjs
       - run: node --test tests/file-transfer.test.mjs
       - run: node --test tests/file-upload-plan.test.mjs

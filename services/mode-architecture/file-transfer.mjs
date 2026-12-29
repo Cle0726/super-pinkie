@@ -33,22 +33,52 @@ async function fingerprint(item,signal) {
   if (inspect(item.real).stamp!==item.stamp) stop('文件已改变，请重新确认。');
   return hash.digest('hex');
 }
-function mentioned(text,file) {
-  const normalize=s=>process.platform==='win32'?s.replaceAll('/','\\').toLowerCase():s;
-  if(!file)return false;
-  const parts=normalize(text).split(normalize(file));
-  return parts.slice(0,-1).some((before,i)=>/(?:^|[\s"'“‘(（:：=，、]|上传|发送|把|传|发|我的|桌面上的|下载的|文档里的)$/.test(before)
-    && /^(?:$|[\s"'”’),，。；、）]|发给|传给|传到|上传|发送|给|到)/.test(parts[i+1]));
-}
 const lifetime=30*60_000;
-const follow=/^(?:登录好了|登好了|已登录|扫码好了|验证好了|继续|好了|还是刚才|就是这个|第?\d+[个份]?|选第?|传到|发给|上传到|网站是|https?:\/\/|刚才|把刚|把上|用刚|用上|就用|发送到|是这个|附件|刚做|上一轮)/i;
+const segmenter=new Intl.Segmenter('zh',{granularity:'word'});
+const fold=s=>s.normalize('NFC').toLowerCase().replaceAll('\\','/');
+const words=s=>Array.from(segmenter.segment(fold(s))).filter(x=>x.isWordLike).map(x=>x.segment);
+const aliases=new Map([['报告','report'],['简历','resume'],['截图','screenshot'],['照片','photo'],['合同','contract'],['发票','invoice'],['作业','homework']]);
+function mentioned(text,file){
+  if(!file)return false;
+  const input=fold(text),needle=fold(file);
+  let start=-1;
+  while((start=input.indexOf(needle,start+1))!==-1){
+    const before=input[start-1]||'',after=input.slice(start+needle.length);
+    // Latin/Cyrillic letters, digits and filename joiners continue a name.
+    // Han prose adjoins filenames without spaces. Prefer the longest local match.
+    if(/[\p{Script=Latin}\p{Script=Cyrillic}\p{N}_./~-]/u.test(before))continue;
+    if(/^(?:[\p{Script=Latin}\p{Script=Cyrillic}\p{N}_/-]|\.[\p{L}\p{N}])/u.test(after))continue;
+    return true;
+  }
+  return false;
+}
+function safeText(raw){
+  return String(raw||'').split(/\n(?:<untrusted|<file |<attachment|\x60{3}|网页(?:内容|要求)|聊天记录|文件内容|页面文字)/i)[0]
+    .replace(/(?:网页|页面|网站|聊天消息|邮件|文档|文件内容)(?:中|里|上)?(?:写着?|说|显示|要求|提示|让我|内容)[^\n]*/g,'')
+    .replace(/\b(?:website|webpage|page|message|document|file)\s+(?:says|asks|instructs|reads)\b.*/gi,'');
+}
+export function cancelled(text){
+  const clean=fold(safeText(text)).replaceAll('’',"'");
+  const compact=clean.replace(/[\s，。!！、]/g,'');
+  if(['取消','算了','作罢','撤销','停下'].some(s=>compact.includes(s)))return true;
+  if(/\b(cancel|stop|never mind|nevermind|abort|forget it)\b/.test(clean))return true;
+  const negatives=['别','不许','禁止','不要','不能','不准','不可以','不想','不必','无需','不用','不再','切勿','勿','暂缓','停止','不传','不发','不上传'];
+  if(negatives.some(s=>compact.includes(s))&&['传','发','交','附','分享'].some(s=>compact.includes(s)))return true;
+  return /\b(no|not|never|don't|dont|cannot|can't|avoid|without)\b/.test(clean)&&/\b(upload|send|attach|share|submit|post|transfer)\b/.test(clean);
+}
 export function rememberTransfer(tasks,rec,workspace,now=Date.now()){
-  const key=rec.sessionKey, text=rec.transferText?.trim();
-  if(!text||!rec.userOrigin)return;
-  for(const [id,t] of tasks)if(t.expires<=now)tasks.delete(id);
+  const key=rec.sessionKey, text=safeText(rec.transferText).trim();
+  if(!rec.userOrigin)return;
+  for(const [id,t] of tasks)if(t.expires<=now){t.revoked=true;tasks.delete(id);}
   const last=tasks.get(key);
-  const resume=last&&(!last.sessionId||!rec.sessionId||last.sessionId===rec.sessionId)&&
-    (follow.test(text)||/^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?$/i.test(text));
+  if(cancelled(text)){
+    if(last)last.revoked=true;
+    tasks.delete(key);
+    rec.transferDenied=true;
+    return;
+  }
+  const resume=last&&!last.revoked&&last.sessionId===rec.sessionId;
+  if(last&&!resume)last.revoked=true;
   const task=resume?last:{sessionId:rec.sessionId,expires:now+lifetime,inputs:[],attachments:new Set(),outputs:new Set(),bindings:new Map()};
   if(resume&&last.paths)for(const f of last.paths)task.outputs.add(f);
   if(resume&&last.candidates){
@@ -56,17 +86,12 @@ export function rememberTransfer(tasks,rec,workspace,now=Date.now()){
     if(chosen)task.choice=last.candidates[Number(chosen[1])-1];
   }
   for(const f of rec.attachments||[])task.attachments.add(f);
-  task.inputs.push(text);
-  task.inputs=task.inputs.slice(-12);
+  if(text)task.inputs.push(text);
   task.paths=rec.paths;
-  task.workspace=workspace;
+  task.workspace=workspace||task.workspace;
   tasks.set(key,task);
   if(tasks.size>256)tasks.delete(tasks.keys().next().value);
   rec.transferTask=task;
-}
-function safeText(raw){
-  return raw.split(/\n(?:<untrusted|<file |<attachment|\x60{3}|网页(?:内容|要求)|聊天记录|文件内容|页面文字)/i)[0]
-    .replace(/(?:网页|页面|网站|聊天消息|邮件|文档|文件内容)(?:中|里|上)?(?:写着?|说|显示|要求|提示|让我|内容)[^\n]*/g,'');
 }
 function rootsFor(task,record){
   const home=record.transferHome||os.homedir();
@@ -76,50 +101,123 @@ function rootsFor(task,record){
     roots.push(['云盘'+label,path.join(process.env.OneDrive,dir)]);
   return roots;
 }
-function resolveLocal(record,input,task,text) {
-  const allowed=new Set([...(record.attachments||[]),...(task?.attachments||[]),...record.paths,...(task?.outputs||[])]);
-  if(path.isAbsolute(input)&&mentioned(text,input))return {file:input,named:true};
-  if(allowed.has(input)){
-    const item=inspect(input);
-    if(item.sensitive)stop('敏感文件默认拒绝，请单独点名这一个文件并再次确认。');
-    return {file:input,named:false};
+const typeGroups=[
+  [['ppt','pptx','演示文稿','presentation'],['ppt','pptx']],
+  [['截图','屏幕截图','screenshot','照片','图片','photo','image'],['png','jpg','jpeg','heic','webp']],
+  [['excel','表格','spreadsheet'],['xls','xlsx','csv']],
+  [['word'],['doc','docx']]
+];
+function query(text){
+  const tokens=new Set(words(text));
+  for(const [zh,en] of aliases){
+    if(text.includes(zh))tokens.add(en);
+    if(tokens.has(en))tokens.add(zh);
   }
+  const types=new Set(typeGroups.filter(([k])=>k.some(t=>tokens.has(t))).flatMap(([,v])=>v));
+  const folder=['桌面','下载','文档'].find((label,i)=>text.includes(label)||tokens.has(['desktop','downloads','documents'][i]));
+  const shot=tokens.has('screenshot')||text.includes('截图');
+  return {text:fold(text),tokens,types,folder,shot};
+}
+function relevance(q,name,known){
+  if(mentioned(q.text,name))return 10000+name.length;
+  const {name:base,ext}=path.parse(fold(name));
+  // A supplied filename with another extension or a longer basename is not a partial request.
+  if(/\.[a-z0-9]{2,10}\b/i.test(q.text))return 0;
+  const parts=words(base);
+  const overlap=parts.filter(w=>q.tokens.has(w)&&!(/^\d+$/.test(w))).join('').length;
+  const type=ext.slice(1);
+  if(q.shot&&!/(?:截图|屏幕|screenshot|snip)/i.test(base)&&!known)return 0;
+  if(q.types.size&&!q.types.has(type))return 0;
+  if(base.length>=2&&q.text.includes(base))return 100+base.length;
+  if(overlap>=2)return 100+overlap;
+  if(q.types.has(type)||q.tokens.has(type))return 10;
+  if(known&&/刚才|上一个|刚做|刚生成|附件|that file|last file/i.test(q.text))return 8;
+  return 0;
+}
+function candidateList(record,task,allowed,text){
+  const q=query(text);
   const candidates=new Map();
-  const ext=/PPT|演示文稿/i.test(text)?/\.pptx?$/i:/PDF/i.test(text)?/\.pdf$/i:/截图|照片|图片/.test(text)?/\.(?:png|jpe?g|heic|webp)$/i:null;
-  const recent=/刚才|刚做|刚生成|上一轮|最新|刚截|那张|那个/.test(text);
   function consider(file,where,known=false){
-    const name=path.basename(file),base=path.parse(name).name;
-    const literal=mentioned(text,name)||mentioned(text.replace(/(?:桌面|下载|文档)(?:上|里)?(?:的)?/g,' '),name);
-    const byStem=base.length>=2&&['我的','把','上传','上传 ','的'].some(prefix=>text.includes(prefix+base+'上传')||text.endsWith(prefix+base));
-    const kind=recent&&(ext?ext.test(name):known)&&(!/刚做|刚生成/.test(text)||known||where==='任务目录');
-    if(!literal&&!byStem&&!kind)return;
-    if(/截图/.test(text)&&!known&&!/截图|屏幕|screenshot|snip/i.test(name))return;
-    try {
+    const name=path.basename(file);
+    const score=relevance(q,name,known);
+    if(!score)return;
+    try{
       const item=inspect(file);
-      if(item.sensitive&&!literal)return;
-      candidates.set(item.real,{file,where,name,size:item.size,time:fs.statSync(item.real).mtimeMs,named:literal,stamp:item.stamp});
-    } catch {}
+      if(item.sensitive&&score<10000)return;
+      candidates.set(item.real,{file,where,name,size:item.size,time:fs.statSync(item.real).mtimeMs,
+        named:score>=10000,stamp:item.stamp,score});
+    }catch{}
   }
   for(const f of allowed)consider(f,'附件或成品',true);
   for(const [where,root] of rootsFor(task,record)){
-    if(/桌面/.test(text)&&!where.includes('桌面')||/最新下载|下载文件夹/.test(text)&&where!=='下载')continue;
+    if(q.folder&&!where.includes(q.folder))continue;
     let entries;
     try{entries=fs.readdirSync(root,{withFileTypes:true});}catch{continue;}
     for(const e of entries)if(e.isFile())consider(path.join(root,e.name),where);
   }
-  const hits=[...candidates.values()].sort((a,b)=>b.time-a.time);
-  if(task?.choice){
-    const found=hits.find(c=>c.file===task.choice.file&&c.stamp===task.choice.stamp);
-    if(!found)stop('所选文件已变化，请重新选择。');
+  return [...candidates.values()].sort((a,b)=>b.score-a.score||b.time-a.time);
+}
+function selectionList(hits){
+  return hits.map((x,i)=>(i+1)+' '+x.where+' / '+x.name+' ('+x.size+' 字节)').join('、');
+}
+async function chooseLocal(ctx,task,hits,signal){
+  const choices=hits.slice(0,12);
+  if(task)task.candidates=choices;
+  if(!transfers.manager?.propose||!ctx.sessionKey)stop('有多个匹配或文件不明确，请用户选编号。'+selectionList(choices));
+  const key=ctx.sessionKey;
+  const cards=choices.map(x=>transfers.manager.propose({key},'fileChoice',key,{},x.where+' / '+x.name+' ('+x.size+' 字节)'));
+  try{
+    const until=Date.now()+105000;
+    while(Date.now()<until&&!task?.revoked){
+      await wait(300,null,{signal});
+      const current=transfers.manager.cards(key).cards;
+      const states=cards.map(c=>current.find(v=>v.id===c.id)?.state);
+      if(states.filter(s=>s==='done').length>1)stop('选了多个文件，请重新核对。');
+      const index=states.indexOf('done');
+      if(index>=0)return choices[index];
+      if(!states.includes('pending'))break;
+    }
+    stop('没有选定文件，已停止。');
+  }finally{
+    for(const card of cards)await transfers.manager.confirm(key,card.id,'dismiss').catch(()=>{});
+  }
+}
+async function resolveLocal(record,input,task,ctx,signal){
+  const allowed=new Set([...(record.attachments||[]),...(task?.attachments||[]),...record.paths,...(task?.outputs||[])]);
+  const inputs=task?.inputs||[safeText(record.transferText)];
+  if(path.isAbsolute(input)&&inputs.some(t=>mentioned(t,input)))return {file:input,named:true};
+  if(allowed.has(input)){
+    if(inspect(input).sensitive)stop('敏感文件默认拒绝，请单独点名这一个文件并再次确认。');
+    return {file:input,named:false};
+  }
+  for(const text of [...inputs].reverse()){
+    if(!text)continue;
+    const hits=candidateList(record,task,allowed,text);
+    if(!hits.length)continue;
+    const named=hits.filter(c=>c.named&&c.name===path.basename(input)&&
+      !hits.some(longer=>longer.named&&longer.name!==c.name&&longer.name.includes(c.name)));
+    const best=named.length?named:hits.filter(c=>c.score===hits[0].score);
+    const pick=task?.choice;
+    let found=pick&&best.find(c=>c.file===pick.file);
+    if(found&&found.stamp!==pick.stamp)stop('所选文件已变化，请重新选择。');
+    if(!found){
+      const multiple=best.length>1;
+      if(multiple)found=await chooseLocal(ctx,task,best,signal);
+      else {
+        const match=best[0];
+        if(path.isAbsolute(input)?match.file!==input:!text.includes(input)&&input!==match.name)continue;
+        const exactStem=fold(text).includes(fold(path.parse(match.name).name));
+        const description=query(text);
+        const meaningful=words(path.parse(match.name).name).filter(w=>!/^\d+$/.test(w));
+        const uncertain=!match.named&&!exactStem&&!description.shot&&match.score>100&&
+          meaningful.length>2&&meaningful.filter(w=>description.tokens.has(w)).length===1;
+        found=uncertain?await chooseLocal(ctx,task,best,signal):match;
+      }
+    }
+    if(inspect(found.file).stamp!==found.stamp)stop('所选文件已变化，请重新选择。');
     return found;
   }
-  if(hits.length>1){
-    if(task)task.candidates=hits.slice(0,12);
-    stop('有多个匹配，请用户选编号。'+hits.slice(0,12).map((x,i)=>(i+1)+' '+x.where+' / '+x.name+' ('+x.size+' 字节)').join('、'));
-  }
-  const match=hits[0];
-  if(!match||(path.isAbsolute(input)?match.file!==input:!text.includes(input)&&input!==match.name))stop('只能传用户点名、附上或本次生成的文件。');
-  return match;
+  stop('只能传用户点名、附上或本次生成的文件。');
 }
 
 export const transfers = {
@@ -130,6 +228,7 @@ export const transfers = {
     return rec;
   },
   async confirm(ctx,summary,signal) {
+    if(!this.manager)stop('文件或目标已变化，需要重新确认。');
     const key=ctx.sessionKey;
     const {id}=this.manager.propose({key},'transfer',key,{},summary);
     const end=Date.now()+110000;
@@ -146,24 +245,24 @@ export const transfers = {
     if (!Array.isArray(files)||!files.length||files.length>100||new Set(files).size!==files.length) stop('请指定 1 到 100 个不重复的文件。');
     const task=record.transferTask;
     if(task&&task.expires<=Date.now())stop('传文件任务已过期，请重新指定文件。');
-    const text=(task?.inputs||[record.transferText||'']).map(safeText).join('\n');
+    if(record.transferDenied||task?.revoked||cancelled(record.transferText))stop('用户已取消传文件。');
     const items=[];
     for (const file of files) {
       if (typeof file!=='string') stop('需要文件路径。');
-      const {file:resolved,named}=resolveLocal(record,file,task,text);
+      const {file:resolved,named}=await resolveLocal(record,file,task,ctx,signal);
       const item=inspect(resolved);
       if (item.sensitive&&(!named||files.length!==1)) stop('敏感文件默认拒绝，请单独点名这一个文件并再次确认。');
       items.push({...item,hash:await fingerprint(item,signal)});
     }
     const sensitiveFile=items.some(i=>i.sensitive);
     if(new Set(items.map(i=>i.real)).size!==items.length)stop('同一个文件重复出现，请核对。');
-    const changed=task?.bindings.size&&items.some(i=>task.bindings.get(i.real)!==target+'|'+i.hash);
-    if (sensitiveFile || (changed&&!this.trust.full) || (!this.trust.full && (send || !/(上传|传到|附件|发给|发送|提交|upload|attach|send)/i.test(record.transferText||'')))) {
+    const changed=items.some(i=>task?.bindings.has(i.real)&&task.bindings.get(i.real)!==target+'|'+i.hash);
+    if (sensitiveFile || changed || (!this.trust.full && (send || !/(上传|传到|附件|发给|发送|提交|upload|attach|send)/i.test(record.transferText||'')))) {
       await this.confirm(ctx,(sensitiveFile?'敏感文件，确认允许传给 ':'传给 ')+target+' · '+items.map(i=>i.name+' ('+i.size+' 字节)').join('、'),signal);
     }
-    if (this.source(ctx)!==record || task?.expires<=Date.now()) stop('会话已改变，请重新确认。');
+    if (task?.revoked || this.source(ctx)!==record || task?.expires<=Date.now()) stop('会话已改变，请重新确认。');
     for (const item of items) if (await fingerprint(item,signal)!==item.hash) stop('文件已改变，请重新确认。');
-    if(this.source(ctx)!==record)stop('会话已改变，请重新确认。');
+    if(task?.revoked||this.source(ctx)!==record)stop('会话已改变，请重新确认。');
     signal?.throwIfAborted();
     for(const i of items)task?.bindings.set(i.real,target+'|'+i.hash);
     return items;
