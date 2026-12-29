@@ -374,6 +374,16 @@ public sealed class PathDrag {
                     text="Scrolled "+direction+" "+amount+" at screen ("+a.X+", "+a.Y+")";
                 }else{
                     if(!web){ skip=true; return; }
+                    if(kind!="drag"){
+                        bool second=kind=="right_click"; int press=second?0x204:0x201, held=second?2:1;
+                        sent=true; Send(0x200,0,a,true); Pause(20);
+                        for(int i=0;i<(kind=="double_click"?2:1);i++){
+                            try { Send(i==1?0x203:press,held,a,true); Pause(20); }
+                            finally { Send(press+1,0,a,true); }
+                        }
+                        for(int i=0;i<12;i++){ Pause(10); Restore(front); }
+                        text="Clicked at screen ("+a.X+", "+a.Y+")"; ok=true; return;
+                    }
                     Point b=Screen(toX,toY),now=a; bool down=false;
                     try {
                         sent=true; Send(0x200,0,a,true); Pause(30);
