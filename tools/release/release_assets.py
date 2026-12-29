@@ -6,13 +6,18 @@ from pathlib import Path
 import re
 import sys
 
+if __package__:
+    from . import phone_packages
+else:
+    import phone_packages
+
 
 def version_tuple(tag):
     match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag)
     return tuple(map(int, match.groups())) if match else None
 
 
-def local_assets(tag, commit, dist, latest, platforms="all"):
+def local_assets(tag, commit, dist, latest, platforms="all", phone=None):
     if platforms not in ("all", "windows"):
         raise ValueError("expected platforms to be all or windows")
     version = tag.removeprefix("v")
@@ -56,6 +61,16 @@ def local_assets(tag, commit, dist, latest, platforms="all"):
     if latest.name != "latest.json":
         raise ValueError("the signed index must upload as latest.json")
     add(latest)
+    if phone is not None:
+        # Phones read a list of their own; latest.json and the desktop updaters stay exactly as they were.
+        # The set is checked whole and dropped whole: it never holds the computer release back.
+        try:
+            names = phone_packages.verify(phone, version)
+        except Exception as error:
+            print(f"::warning title=不带手机包::手机包没有通过核对，这次发版只带电脑版：{error}", file=sys.stderr)
+        else:
+            for name in names:
+                add(phone / name)
     return upload
 
 
@@ -90,13 +105,15 @@ def main(command, *args):
         return json.loads(Path(path).read_text(encoding="utf-8"))
 
     if command == "plan":
-        platforms = "all"
+        options = {"--platforms": "all", "--phone": ""}
         rest = list(args)
-        if len(rest) == 6 and rest[4] == "--platforms":
-            platforms = rest[5]
-            rest = rest[:4]
+        while len(rest) > 4 and rest[-2] in options:
+            options[rest[-2]] = rest[-1]
+            del rest[-2:]
         tag, commit, dist, latest = rest
-        print(json.dumps(local_assets(tag, commit, Path(dist), Path(latest), platforms=platforms)))
+        phone = Path(options["--phone"]) if options["--phone"] else None
+        print(json.dumps(local_assets(tag, commit, Path(dist), Path(latest), platforms=options["--platforms"],
+                                      phone=phone)))
     elif command == "verify-upload":
         tag, plan, remote = args
         verify_uploaded(tag, read(plan), read(remote))
