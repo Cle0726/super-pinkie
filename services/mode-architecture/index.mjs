@@ -754,7 +754,7 @@ export default {
     sharePluginState(integrity, 'integrity', ['runs']);
     sharePluginState(architecture, 'architecture', ['lastUserPrompts', 'active', 'lastRuns', 'recentCompaction', 'pendingByParent', 'parentByChild', 'lastChildEventAt', 'liveParentRuns', 'lastParentEventAt']);
     sharePluginState(reasoning, 'reasoning', ['completed', 'independent', 'controllers']);
-    sharePluginState(fileDelivery, 'fileDelivery', ['active', 'finals']);
+    sharePluginState(fileDelivery, 'fileDelivery', ['active', 'finals','transferTasks']);
     // 聊天里那张失败卡：这一轮为什么没成、换哪个模型能接着用。
     api.registerGatewayMethod('pinkie.model.failure', ({params, respond}) => {
       try {

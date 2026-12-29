@@ -1,3 +1,4 @@
+import {rememberTransfer} from './file-transfer.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -152,6 +153,7 @@ export class FileDeliveryTracker {
     this.now = now;
     this.finalTtlMs = Math.min(FINAL_TTL_MS, Math.max(1, finalTtlMs));
     this.active = new Map();
+    this.transferTasks = new Map();
     this.generationByTurn = new WeakMap();
     this.nextGeneration = 0;
     // Only hashes and up to six validated paths survive agent_end. No reply
@@ -187,7 +189,7 @@ export class FileDeliveryTracker {
     const automatic = Boolean(ctx.jobId || event.jobId || (ctx.trigger && !['user', 'manual'].includes(ctx.trigger)));
     const userOrigin = MODES.has(agent) && !INTERNAL_SESSION.test(key) && !automatic && !control;
     if (!record || record.generation !== bound.generation || record.startedAt !== turn.startedAt) {
-      this.clear(key);
+      this.clear(key,true);
       record = {sessionKey: key, sessionId: String(ctx.sessionId || event.sessionId || ''), startedAt: turn.startedAt, generation: bound.generation,
         userOrigin, paths: new Set(), runIds: new Set(), allowedRuns: new Set(), continuations: new Set()};
       if (userOrigin && event.provenance?.kind !== 'inter_session') {
@@ -195,6 +197,7 @@ export class FileDeliveryTracker {
         record.attachments = new Set([...(Array.isArray(event.attachments)?event.attachments:[]),
           ...(Array.isArray(event.mediaPaths)?event.mediaPaths:[])].map(a=>typeof a==='string'?a:a?.path).filter(Boolean));
       }
+      rememberTransfer(this.transferTasks,record,bound.ctx.workspaceDir);
       this.active.set(key, record);
     }
     const runId = String(ctx.runId || event.runId || turn.runId || '');
@@ -335,13 +338,15 @@ export class FileDeliveryTracker {
     return ended;
   }
 
-  clear(key) {
+  clear(key,keepTask=false) {
+    if (!keepTask) { if(key)this.transferTasks.delete(key);else this.transferTasks.clear(); }
     if (!key) { this.active.clear(); this.finals.clear(); return; }
     this.active.delete(key);
     for (const [runId, final] of this.finals) if (final.sessionKey === key) this.finals.delete(runId);
   }
 
   sessionEnded(event = {}, ctx = {}) {
+    this.transferTasks.delete(ctx.sessionKey||event.sessionKey);
     for (const [key, record] of this.active) if (sameSession(record, event, ctx)) this.active.delete(key);
     for (const [runId, final] of this.finals) if (sameSession(final, event, ctx)) this.finals.delete(runId);
   }

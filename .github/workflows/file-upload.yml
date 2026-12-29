@@ -1,0 +1,46 @@
+name: File upload Windows
+on:
+  push:
+    branches: [feat/file-upload]
+    paths:
+      - '.github/workflows/file-upload.yml'
+      - 'tools/file-upload/**'
+permissions:
+  contents: read
+concurrency:
+  group: file-upload-windows
+  cancel-in-progress: false
+jobs:
+  live:
+    if: github.ref == 'refs/heads/feat/file-upload'
+    runs-on: windows-2025
+    timeout-minutes: 16
+    env:
+      PYTHONUTF8: '1'
+      PINKIE_TEST_WIN_DESK: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated engines
+        shell: pwsh
+        run: |
+          $deps = Join-Path $env:RUNNER_TEMP 'upload-deps'
+          $v = (Get-Content 'tools/pinkie-toolbox/toolbox-manifest.json' -Raw | ConvertFrom-Json).playwrightVersion
+          npm install --prefix $deps --no-save --no-package-lock "playwright@$v"
+          if ($LASTEXITCODE) { exit 1 }
+          & (Join-Path $deps 'node_modules/.bin/playwright.cmd') install chromium-headless-shell
+          if ($LASTEXITCODE) { exit 1 }
+          "NODE_PATH=$(Join-Path $deps 'node_modules')" >> $env:GITHUB_ENV
+          "PINKIE_NODE_BIN=$((Get-Command node.exe).Source)" >> $env:GITHUB_ENV
+          "PINKIE_OPENCLAW_ENTRY=$(Join-Path $deps 'node_modules/openclaw/openclaw.mjs')" >> $env:GITHUB_ENV
+          python -m pip install "pywebview==6.2.1" pywin32 pillow
+      - run: node --test tests/file-upload-review.test.mjs
+      - run: node --test tests/file-transfer.test.mjs
+      - run: python tools/file-upload/cloud.py
