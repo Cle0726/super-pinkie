@@ -24,7 +24,6 @@ def local_assets(tag, commit, dist, latest, platforms="all"):
     if manifest.get("version") != version or manifest.get("commit") != commit:
         raise ValueError("signed index is not for this version and commit")
     packages = (
-        f"super-pinkie-full-{version}.zip",
         *([] if platforms == "windows" else [f"super-pinkie-macos-{version}.zip"]),
         f"super-pinkie-windows-{version}.exe",
         f"super-pinkie-windows-{version}-portable.zip",
