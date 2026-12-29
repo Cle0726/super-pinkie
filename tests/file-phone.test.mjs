@@ -54,3 +54,20 @@ test('手机拒绝、确认后换文件都不能传，过期卡不能再点',asy
   manager.now=()=>Date.now()+120000;
   await assert.rejects(cards.decide({id:'file:'+id,decision:'approve'}),/失效/);
 });
+
+test('手机专用会话可用附件，空正文不能被后来的工具文字覆盖',async t=>{
+  const {FileDeliveryTracker}=await import('../services/mode-architecture/file-delivery.mjs');
+  const {file,manager}=setup(t);
+  const home=path.dirname(file),sessionKey='agent:phone:pinkie-phone';
+  const ctx={sessionKey,agentId:'phone',sessionId:'mobile',runId:'r',workspaceDir:home};
+  const turns=new Map([[sessionKey,{startedAt:Date.now(),runId:'r'}]]);
+  const tracker=new FileDeliveryTracker({homeDirectory:home,supervisor:{turns,boundContext:()=>({ctx,sessionKey})}});
+  transfers.bind(tracker,manager,{full:true});
+  tracker.noteTurn({attachments:[{path:file}]},ctx);
+  const extra=path.join(home,'未授权资料.pdf');
+  fs.writeFileSync(extra,'unrelated');
+  tracker.noteTurn({prompt:'上传 '+extra},ctx);
+  assert.equal((await transfers.authorize(ctx,[file],'site'))[0].real,file);
+  await assert.rejects(transfers.authorize(ctx,[extra],'site'),/用户点名/);
+  assert.equal(tracker.record({},ctx),null);
+});

@@ -23,7 +23,7 @@
 | 17 网络中断与刷新 | app-browser.mjs:1146 失败停止 | 按上传记录及页面标识核验并阻止重复提交，file-submit 通过。真站没验 |
 | 18 扫码、验证 | app-browser.mjs:97 接管 | 同会话授权续用通过，登录隔离测试 file-submit 通过，真站没验 |
 | 19 进度与取消 | BrowserControl.js:313 只回读一次 | upload_status 和 cancel_upload，file-submit 通过。真站没验 |
-| 20 手机发起 | session-manage.mjs:535 复用卡，thread-runtime.mjs:115 接入 | phone-work.mjs 的 withApprovals 将同一张卡提供给手机，file-phone 验证六模式、换文件与拒绝。手机真机没验 |
+| 20 手机发起 | session-manage.mjs:535 复用卡，thread-runtime.mjs:115 接入 | phone-work.mjs 的 withApprovals 将同一张卡提供给手机，file-phone 验证六模式、换文件与拒绝。另测手机专用会话附件和空正文，手机真机没验 |
 | 21 把下载的回执再作为附件 | 现有下载被取消 | 补下载完成后用户选定，没验 |
 | 22 同一份文件改名重发或用户中途改主意 | file-transfer.mjs:60 撤销、:250 哈希 | 取消、改内容复核隔离测试通过 |
 | 23 邮箱草稿里已有附件、共享电脑上同时两个打开框 | FileDialog.cs:92 限定唯一窗口 | 补错窗口和现有附件检测。没验 |

@@ -187,7 +187,7 @@ export class FileDeliveryTracker {
     const control = INTERNAL_CONTROL.test(String(event.prompt ?? event.content ?? ''));
     const agent = String(bound.ctx.agentId || /^agent:([^:]+):/.exec(key)?.[1] || '');
     const automatic = Boolean(ctx.jobId || event.jobId || (ctx.trigger && !['user', 'manual'].includes(ctx.trigger)));
-    const transferOnly = agent==='unrestricted';
+    const transferOnly = agent==='unrestricted'||agent==='phone'&&key==='agent:phone:pinkie-phone';
     const userOrigin = (MODES.has(agent)||transferOnly) && !INTERNAL_SESSION.test(key) && !automatic && !control;
     if (!record || record.generation !== bound.generation || record.startedAt !== turn.startedAt) {
       this.clear(key,true);
@@ -203,7 +203,7 @@ export class FileDeliveryTracker {
     }
     // First hook can have a run id but no text. Bind only the first actual
     // inbound text and its metadata, never a later model/tool transcript.
-    if (userOrigin && record.userOrigin && !record.transferText && event.provenance?.kind !== 'inter_session') {
+    if (userOrigin && record.userOrigin && !record.attachments && event.provenance?.kind !== 'inter_session') {
       const raw=event.content ?? event.body ?? event.prompt;
       const text=typeof raw==='string'?raw.trim():'';
       if (text || event.attachments?.length || event.mediaPaths?.length || event.MediaPaths?.length) {

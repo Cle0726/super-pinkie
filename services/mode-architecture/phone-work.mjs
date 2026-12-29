@@ -74,7 +74,7 @@ export function withApprovals(cards, rpc, fileManager) {
   };
 }
 
-export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner, driverRoot, access, fileManager, trusted = () => false, isBusy = () => false, platform = process.platform, slot = globalThis, worker} = {}) {
+export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner, driverRoot, access, trusted = () => false, isBusy = () => false, platform = process.platform, slot = globalThis, worker} = {}) {
   // 插件会在同一进程里注册多次，计时器和卡片只能有一份。
   const work = slot[SLOT] ||= (() => {
     const send = ({session, key, message}) => access.rpc('chat.send', {sessionKey: session, message, deliver: false, idempotencyKey: key});
@@ -96,6 +96,7 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner,
       snapshot: (session, slot) => ({waitingCards: cards.list().cards.filter(card => card.state === 'waiting'), watches: watches.list(session), classes: timetable.briefingInfo(slot), todos: todos.briefingInfo(slot)})});
     return {cards, watches, awake, ledger, briefing, timetable, todos, remindTodo, phoneMemory, stop() { watches.stop(); awake.stop(); briefing.stop(); todos.stop(); eyes?.stop(); eyes = null; }};
   })();
+  const fileManager = access?.fileManager;
   const {cards, watches, awake, ledger, briefing, timetable, todos, phoneMemory} = work, shown = withApprovals(cards, (...args) => access.rpc(...args), fileManager);
   if (fileManager) fileManager.notifyFileCard = session => {
     try { Promise.resolve(phone.notify({kind:'approval', title:'有文件需要确认', session})).catch(()=>{}); } catch {}
