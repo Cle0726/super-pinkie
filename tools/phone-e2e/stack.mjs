@@ -90,9 +90,9 @@ const relayServer = http.createServer(async (req, res) => {
   if (at === 'POST /api/user/auth/logout') return reply(null);
   if (at === 'GET /v1/models') return reply([{id: 'deepseek-v4.1-flash'}]);
   // 过一会儿才报错：手机先退出子聊天，名单上才看得到「没做成」。
-  if (at === 'POST /v1/chat/completions' && JSON.stringify((body.messages || []).filter(item => item.role === 'user').at(-1) || '').includes('break this')) {
+  if (at === 'POST /v1/chat/completions' && (body.messages || []).some(item => item.role === 'user' && JSON.stringify(item.content).includes('break this'))) {
     await new Promise(resolve => setTimeout(resolve, 12_000));
-    return res.writeHead(400, {'content-type': 'application/json'}).end(JSON.stringify({error: {message: 'bad request', type: 'invalid_request_error'}}));
+    return res.writeHead(500, {'content-type': 'application/json'}).end(JSON.stringify({error: {message: 'server error', type: 'server_error'}}));
   }
   if (at === 'POST /v1/chat/completions') return await replyAsModel(body, res, answer);
   if (at === 'GET /api/usage/token/') return reply({user_quota: {total_available: 5_000_000}});
