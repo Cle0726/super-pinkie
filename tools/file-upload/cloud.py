@@ -105,6 +105,7 @@ class Site(http.server.BaseHTTPRequestHandler):
 def main():
     assert os.environ.get("GITHUB_ACTIONS") == "true" and sys.platform == "win32"
     from inapp_browser import BrowserManager
+    profile = {k:os.environ.get(k) for k in ("USERPROFILE","HOME")}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, patch.dict(os.environ, {
             "USERPROFILE": tmp, "HOME": tmp, "OPENCLAW_STATE_DIR": tmp, "PINKIE_STATE_ROOT": tmp}):
         manager = BrowserManager(Path(tmp), log=lambda *_: None)
@@ -115,6 +116,13 @@ def main():
             site = "http://127.0.0.1:" + str(server.server_port)
             engines = subprocess.run(["node", "tools/file-upload/engines.mjs", site, tmp], timeout=300)
             from desktop import desktop
+            # Edge and Windows shell components require the runner's real known folders.
+            # The browser profile, fixtures and every destination are still under tmp.
+            for key, value in profile.items():
+                if value is not None:
+                    os.environ[key] = value
+                else:
+                    os.environ.pop(key,None)
             desktop(site,Path(tmp).resolve(),received)
             engines.check_returncode()
         finally:

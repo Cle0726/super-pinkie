@@ -112,7 +112,12 @@ try {
     [IO.File]::Move($stage,$dest)
     @{ok=$true;state='saved'}|ConvertTo-Json -Compress
 } catch {
-    @{ok=$false;reason=$failure}|ConvertTo-Json -Compress
+    $report=@{ok=$false;reason=$failure}
+    if($env:GITHUB_ACTIONS -eq 'true'){
+        $report.line=$_.InvocationInfo.ScriptLineNumber
+        $report.category=$_.Exception.GetBaseException().GetType().Name
+    }
+    $report|ConvertTo-Json -Compress
 } finally {
     if([IO.File]::Exists($stage)){[IO.File]::Delete($stage)}
 }

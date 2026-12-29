@@ -24,6 +24,7 @@ public sealed class FileDialogTask {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int id);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder text,int n);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder text,int n);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr hwnd,uint msg,IntPtr w,IntPtr l,uint flags,uint timeout,out IntPtr result);
@@ -35,9 +36,10 @@ public sealed class FileDialogTask {
     }
     A Root() {
         Require(Mine(owner),"目标窗口已关闭或进程不符。");
-        A root=A.FromHandle(owner);
-        Require(root.Current.Name==window_title,"目标窗口标题已变化。");
-        return root;
+        var title=new StringBuilder(1024);
+        GetWindowText(owner,title,title.Capacity);
+        Require(title.ToString()==window_title,"目标窗口标题已变化。");
+        return A.FromHandle(owner);
     }
     List<IntPtr> Dialogs() {
         var list=new List<IntPtr>();
@@ -86,15 +88,18 @@ public sealed class FileDialogTask {
                 Require(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant()==hashes[i],"确认后文件已改变。");
         }
     }
-    void CheckDialog(IntPtr dialog) {
+    void CheckDialog(IntPtr dialog,string step) {
         Root();
         var dialogs=Dialogs();
-        Require(dialogs.Count==1 && dialogs[0]==dialog,"选择窗口不属于目标软件、已变化或出现错误框。");
+        Require(dialogs.Contains(dialog),step+"时选择窗口不属于目标软件或已变化。");
+        Require(dialogs.Count==1,step+"时发现多个对话框，请先处理提示或报错。");
     }
     void Choose(bool save) {
         var dialog=new IntPtr(dialog_id);
-        CheckDialog(dialog);
+        CheckDialog(dialog,"定位");
         var root=A.FromHandle(dialog);
+        Require(Wait(()=>root.FindFirst(TreeScope.Descendants,new PropertyCondition(A.AutomationIdProperty,"1"))!=null,3500),
+            "没有找到系统文件窗口的确认按钮。");
         var controls=Children(root);
         var edit=Unique(controls.Where(e=>Is(e,ControlType.Edit) && Visible(e) &&
             (e.Current.AutomationId=="1148" || e.Current.AutomationId=="1001" ||
@@ -106,13 +111,15 @@ public sealed class FileDialogTask {
         var value=(ValuePattern)edit.GetCurrentPattern(ValuePattern.Pattern);
         var text=files.Length==1?files[0]:String.Join(" ",files.Select(f=>"\""+f+"\""));
         if(!save)ValidateFiles();
-        CheckDialog(dialog);
+        CheckDialog(dialog,"填写前");
         if(!String.IsNullOrEmpty(recipient))Chat();
         value.SetValue(text);
         Require(value.Current.Value==text,"文件名回读不一致，已停止。");
-        CheckDialog(dialog);
+        CheckDialog(dialog,"回读后");
         if(!String.IsNullOrEmpty(recipient))Chat();
         if(save)Require(!File.Exists(text),"文件已存在，未覆盖。");
+        CheckDialog(dialog,"确认前");
+        Require(value.Current.Value==text,"确认前文件名已改变。");
         Invoke(submit);
         Require(Wait(()=>!IsWindowVisible(dialog)||Dialogs().Count>1,6500),"文件窗口仍打开，请查看提示。");
         Thread.Sleep(350);
@@ -211,7 +218,7 @@ public sealed class FileDialogTask {
             var button=Unique(buttons,"没有唯一的发送文件入口。");
             Chat();
             Invoke(button);
-            Require(Wait(()=>Dialogs().Count>0,4500),"没有打开文件选择窗口。");
+            Require(Wait(()=>Dialogs().Count>0,6500),"没有打开文件选择窗口。");
             dialog_id=Dialogs().Single().ToInt64();
             Choose(false);
         }

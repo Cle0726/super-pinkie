@@ -43,11 +43,14 @@ def call(hwnd, filename, op, recipient="", dialog=0, wrong=False):
 def edge(site, root, received):
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="msedge",headless=False,args=["--no-first-run","--disable-sync"])
+        profile=root.parent/"edge-isolated"
+        browser = pw.chromium.launch_persistent_context(str(profile),channel="msedge",headless=False,
+            args=["--no-first-run","--disable-sync","--no-default-browser-check","--disable-features=msEdgeFirstRunExperience"],
+            ignore_default_args=["--disable-component-update","--disable-extensions"])
         try:
-            page = browser.new_page()
+            page = browser.pages[0] if browser.pages else browser.new_page()
             page.goto(site+"/")
-            page.evaluate("document.title='Pinkie File Window Fixture'")
+            page.bring_to_front()
             hwnd = until(lambda: next((h for h in windows() if "Pinkie File Window Fixture" in win32gui.GetWindowText(h)),None))
             page.locator("#plain").click(timeout=6000)
             dialog = until(lambda: next((h for h in windows() if win32gui.GetClassName(h)=="#32770"
@@ -91,10 +94,12 @@ def chat(app,mode,root,file):
         result=call(hwnd,file,"send",target)
         assert result["ok"]==(mode=="success"), (app,mode,result)
         if mode in ("success","failure"):
-            assert counter.read_text()=="1", "must only click once"
+            assert counter.exists() and counter.read_text()=="1", ("must only click once",result)
             again=call(hwnd,file,"send",target)
             assert not again["ok"] and counter.read_text()=="1", "must not resend"
         else:
+            expected={"wrong":"全名","duplicate":"唯一","switch":"全名","login":"登录","large":"过大"}
+            assert expected[mode] in result["reason"],result
             assert not counter.exists()
         print("PASS",app,mode)
     finally:
@@ -111,13 +116,19 @@ def desktop(site,root,received):
         try:
             fn()
         except Exception as error:
-            print("FAIL",label,type(error).__name__,str(error).replace(str(root),"<tmp>")[:180])
+            reason=str(error).replace(str(root),"<tmp>").splitlines()[0][:160]
+            if "BrowserType" in reason:
+                import re
+                print("Edge launch",re.findall(r"exitCode=[-0-9]+|signal=[a-zA-Z]+|error 0x[0-9a-fA-F]+",str(error)))
+            print("FAIL",label,type(error).__name__,reason if "\\" not in reason else "fixture error")
             failures.append(label)
     check("Edge",lambda:edge(site,file,received))
     check("save",lambda:chat("Office","save",root,file))
     check("copies",lambda:copies(root,file))
     for app in ["WeChat","QQ","DingTalk"]:
         check(app+" receive",lambda:chat(app,"receive",root,file))
+    for app in ["DingTalk","Lark","WeCom","Telegram"]:
+        check(app+" success",lambda:chat(app,"success",root,file))
     for app in ["WeChat","QQ"]:
         for mode in ["success","wrong","failure","duplicate","switch","login","large"]:
             check(app+" "+mode,lambda:chat(app,mode,root,file))
@@ -138,7 +149,9 @@ def copies(root,file):
                               "Bypass","-File",str(HANDLER.with_name("file-copy.ps1"))],
                              input=json.dumps(payload).encode(),capture_output=True,timeout=25,
                              creationflags=subprocess.CREATE_NO_WINDOW)
-        assert child.returncode==0 and json.loads(child.stdout.decode("utf-8-sig"))["ok"], fmt
+        assert child.returncode==0, (fmt,"helper exited",child.returncode)
+        outcome=json.loads(child.stdout.decode("utf-8-sig"))
+        assert outcome["ok"], (fmt,outcome)
         assert dest.stat().st_size<200000 and before==source.read_bytes()
         if fmt=="jpg":
             with Image.open(dest) as converted:

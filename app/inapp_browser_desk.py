@@ -350,7 +350,10 @@ class BrowserDesk:
                 if task.engine == "chromium":
                     tab.url, tab.title = data.get("url", tab.url), data.get("title", tab.title)
                 task.record(LABELS[action] + "完成", tab.url)
-                data.update(info(tab))
+                meta = info(tab)
+                if action == "download":
+                    meta["taskState"] = meta.pop("state")
+                data.update(meta)
             else:
                 if task.failed:
                     reply["result"] = info(tab)
@@ -442,7 +445,7 @@ class BrowserDesk:
             result = {"open": True, "page": host._page(tab)}
         elif action == "download":
             from inapp_browser_download import download
-            return download(host, tab, body, deadline)
+            return self.with_surface(tab, lambda: download(host, tab, body, deadline))
         elif action == "upload":
             from inapp_browser_upload import upload
             return self.with_surface(tab, lambda: upload(host, tab, body, deadline))

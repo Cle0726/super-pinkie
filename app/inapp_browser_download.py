@@ -51,6 +51,8 @@ def wire(tab, core):
             current.update(state="downloading", name=name, op=op, size=0)
 
             def changed(*_):
+                if current.get("op") is None:
+                    return
                 state = str(op.State).split(".")[-1]
                 current["size"] = int(op.BytesReceived)
                 if state in ("Completed", "Interrupted"):
@@ -61,7 +63,7 @@ def wire(tab, core):
                                            executable=dest.suffix.lower() in RISK)
                         else:
                             current.update(state="cancelled" if current.get("cancel") else "failed")
-                    except OSError:
+                    except (ValueError, OSError):
                         current["state"] = "failed"
                     finally:
                         current.pop("op", None)
@@ -76,6 +78,8 @@ def wire(tab, core):
 
 def download(host, tab, body, deadline):
     current = getattr(tab, "download", None)
+    if current and current["state"] == "waiting" and time.monotonic() >= current["until"]:
+        current["state"] = "failed"
     start = any(body.get(k) for k in ("selector", "name", "ref"))
     if body.get("cancelDownload") and current:
         def cancel():
@@ -90,7 +94,7 @@ def download(host, tab, body, deadline):
             raise RuntimeError("上次下载尚未结束，请先查询状态。")
         current = tab.download = dict(state="waiting", until=time.monotonic()+8)
         try:
-            host._dom(tab, "click", {k: body[k] for k in ("ref", "selector", "name") if k in body}, deadline)
+            host._pointer(tab, "click", {k: body[k] for k in ("ref", "selector", "name") if k in body}, deadline)
         except Exception:
             if current["state"] == "waiting":
                 current["state"] = "failed"

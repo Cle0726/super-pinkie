@@ -4,8 +4,8 @@
 
 | 场景 | 起点和依据 | 补充与结果 |
 |---|---|---|
-| 1 浏览器下载到本机 | 不能。inapp_browser_host.py:734 取消，BrowserChromium.mjs:26 禁用 | 已接 download 和取消，云端案例见 engines.mjs。没验 |
-| 2 保存窗口 | FileDialog.cs:94 有保存判断，无入口 | 已接 save_as，自动编号并核实大小。隔离测试见 desktop-files。真实窗口没验 |
+| 1 浏览器下载到本机 | 不能。inapp_browser_host.py:734 取消，BrowserChromium.mjs:26 禁用 | 52498720033 发现任务状态覆盖下载结果，已分开并改用浏览器内部点击。file_download_test 通过，待云端复测 |
+| 2 保存窗口 | FileDialog.cs:94 有保存判断，无入口 | 已接 save_as，自动编号并核实大小。隔离测试见 desktop-files。52498720033 未通过，待复测 |
 | 3 收到的附件另存 | FileDialog.cs:169 仅选择和发送 | SaveReceived 按会话全名、收件区、文件名和同一行另存为核对。真客户端没验 |
 | 4 网页邮箱 | upload 已支持。52495187602 多选通过 | auditFiles 核对收件人、额外附件和网页完成证据。隔离测试 file-submit 通过，真站没验 |
 | 5 作业报名多框 | app-browser.mjs:1146 batch 可重复定位 | upload_status 按 field 回读，每个框核对顺序。隔离测试 file-submit 通过，真站没验 |

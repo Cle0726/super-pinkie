@@ -788,10 +788,10 @@ class BrowserApp:
             self._sync_chrome()
 
         def new_window(sender, args):
-            if tab.desk:
+            if tab.desk or getattr(tab, "download", {}).get("state") == "waiting":
                 args.Handled = True
                 uri = str(args.Uri or "")
-                if uri.startswith(("http://", "https://")) and not tab.desk.stopped:
+                if uri.startswith(("http://", "https://")) and (not tab.desk or not tab.desk.stopped):
                     core.Navigate(uri)
                 return
             deferral = args.GetDeferral()
@@ -1342,7 +1342,7 @@ class BrowserApp:
         return str(self._await(task, max(0.5, deadline - time.monotonic())) or "")
 
     def _run_control(self, tab: Tab, params: Dict[str, Any], deadline: float) -> Dict[str, Any]:
-        if tab.desk:
+        if tab.desk or params.get("fileAudit") or params.get("fileSubmit"):
             return self.desk.control(tab, params, deadline)
         if not self.control_js:
             raise RuntimeError("浏览器控制脚本缺失，请重新安装。")
