@@ -97,19 +97,26 @@ def web(group):
             return page.locator(sel).first.bounding_box()
         def scenario(name,url,selector):
             def trial(i):
-                if i==0 or not page.url.startswith(url):
+                if i and name=="paint":
+                    page.keyboard.press("Control+z")
+                elif i and name=="signature":
+                    page.get_by_text("Clear",exact=True).first.click()
+                elif i==0 or not page.url.startswith(url):
                     page.goto(url,wait_until="domcontentloaded",timeout=15000)
                 else: page.reload(wait_until="domcontentloaded",timeout=15000)
                 page.locator(selector).first.wait_for(state="visible")
                 if name=="timeline":
                     page.locator(selector).first.click()
-                if name=="paint":
-                    page.keyboard.press("Escape")
-                if name=="paint":
+                if name=="paint" and i==0:
                     page.evaluate("localStorage.setItem('jspaint disable seasonal theme','true')")
-                    page.reload(wait_until='load')
+                    page.reload(wait_until='domcontentloaded',timeout=15000)
                     page.locator(selector).first.wait_for(state='visible')
-                    page.mouse.click(14,69)
+                    page.wait_for_timeout(1200)
+                    page.context.new_cdp_session(page).send("Page.stopLoading")
+                    page.mouse.click(14,107)
+                if name in ("paint","signature"):
+                    page.mouse.move(900,420)
+                    if not i: page.wait_for_timeout(2500)
                 page.wait_for_timeout(3500 if name in ("paint","signature","divider") else 950)
                 h=locate()
                 s,img=view(h)
@@ -131,6 +138,8 @@ def web(group):
                     b=(a[0]+110,a[1])
                 if name=="slider": b=(a[0]+round(box('#slider')['width']*.35),a[1])
                 if name=="resize": b=(a[0]+65,a[1]+45)
+                if name in ("paint","signature"):
+                    assert min(img.getpixel((round(b[0]),round(b[1]))))>210, "not a fresh canvas"
                 receipt=drag(s,a,b,probe=probe)
                 page.wait_for_timeout(250)
                 if name=="sort":
@@ -213,10 +222,14 @@ def explorer():
     other,out=folder(dst,win32api.GetSystemMetrics(0)//2)
     h,doc=folder(src,0)
     def trial(i,copy):
-        gui.SetForegroundWindow(h)
+        # User-like activation of the test folder before taking a fresh frame.
+        win32api.SetCursorPos((320,450))
+        win32api.mouse_event(2,0,0)
+        win32api.mouse_event(4,0,0)
+        time.sleep(.25)
         win32api.SetCursorPos((40,650))
         doc.SelectItem(doc.Folder.Items().Item(0),8)
-        time.sleep(.6)
+        time.sleep(1.1)
         items=Desktop(backend="uia").window(handle=h).descendants(control_type="ListItem")
         items=sorted([e.rectangle() for e in items if "sample" in e.window_text()],key=lambda r:r.top)
         s,_=view(h)
@@ -228,7 +241,9 @@ def explorer():
             name="sample0.txt"
             time.sleep(.65)
             ok=(dst/name).exists() and (dst/name).read_text()=="signed test" and (src/name).exists()
-            if ok:(dst/name).unlink()
+            if ok:
+                (dst/name).unlink()
+                time.sleep(1.2)
             error=int(not ok)
         else:
             a=(items[0].left+115-x,items[-1].bottom+60-y)
