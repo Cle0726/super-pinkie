@@ -156,3 +156,31 @@ test('only the active desktop pane claims metadata and the empty loading shell r
     assert.deepEqual(checks, {active: true, other: false, calls: []});
   });
 });
+
+test('busy changes keep old rows mounted, copy available and retry/edit reversible', async () => {
+  await withMessage('保留原文', async page => {
+    const timeline = await page.evaluate(async () => {
+      const pane = document.querySelector('openclaw-chat-pane');
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      const refresh = async () => { window.__pinkieMessageActions.paint(); await frame(); };
+      pane.state.chatMessages.push({id:'a1',role:'assistant',content:'回答',__openclaw:{id:'a1'}});
+      pane.querySelector('.chat-thread-inner').insertAdjacentHTML('beforeend',
+        '<div class="chat-group assistant"><div class="chat-bubble" data-message-id="msg:a1"></div><div class="chat-group-footer"></div></div>');
+      await refresh();
+      const rows = [...pane.querySelectorAll('.pinkie-msg-row')];
+      const controls = ['编辑','重新回答','复制'].map(label=>pane.querySelector('[aria-label="'+label+'"]'));
+      const initial = controls.map(b=>b.title);
+      const seen = [];
+      for (const id of ['one','','two','']) {
+        pane.state.chatRunId = id;
+        await refresh();
+        seen.push([rows.length, rows.every(row=>row.isConnected), ...controls.map(b=>b.disabled)]);
+      }
+      return {seen,restored:controls.every((b,i)=>b.title===initial[i])};
+    });
+    const busy = [2,true,true,true,false], idle = [2,true,false,false,false];
+    assert.deepEqual(timeline,{seen:[busy,idle,busy,idle],restored:true});
+    await press(page,'复制');
+    assert.deepEqual(await page.evaluate(()=>window.copied),['保留原文']);
+  });
+});

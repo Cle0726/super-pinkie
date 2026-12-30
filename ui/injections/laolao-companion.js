@@ -1120,8 +1120,9 @@
       raf = requestAnimationFrame(draw);
       // A hidden or transitioning chat card can briefly have no draw area.
       if (!canvas.width || !canvas.height) return;
-      // 30 fps unless 进阶调节 picks another rate.
-      const fps = tuned("effects.ambientFps", 30);
+      // While WebView2 is streaming, save the GPU for the text and live glyph, not the full-window backdrop.
+      const root = document.documentElement, busy = root.hasAttribute("data-pinkie-running") || root.hasAttribute("data-cle-live");
+      const rate = tuned("effects.ambientFps", 30), fps = busy && root.dataset?.pinkiePlatform === "windows" ? Math.min(12, rate) : rate;
       if (fps === 30 ? now - last < 33 : now - last < 1000 / fps - 1) return;
       const imm = window.__pinkieImmersion, ptr = imm?.pointer && now - imm.pointer.t < 1500 ? imm.pointer : null;
       // 你打字、碧琪干活时，氛围跟着稍微快一点；停下来又慢慢回到原样
@@ -1183,7 +1184,7 @@
       if ((window.__pinkieRest?.away || document.documentElement.hasAttribute("data-pinkie-minimized")) && canvas && canvas.parentElement === card && currentMode === mode()) { stop(); return; }
       if (!canvas || canvas.parentElement !== card) { canvas?.remove(); canvas = el("canvas", "pinkie-ambient"); ctx = canvas.getContext("2d"); card.prepend(canvas); currentMode = ""; sizer?.disconnect(); sizer = new ResizeObserver(() => canvas && resize()); sizer.observe(card); }
       if (currentMode !== mode()) { currentMode = mode(); resize(); }
-      canvas.classList.add("is-on");
+      if (!canvas.classList.contains("is-on")) canvas.classList.add("is-on");
       if (!raf) { last = performance.now(); raf = requestAnimationFrame(draw); }
     };
     document.addEventListener("visibilitychange", sync);
@@ -1197,7 +1198,6 @@
     window.addEventListener("laolao:mode-transition-finished", () => setTimeout(sync, 300));
     return {sync};
   })();
-
   const beat = () => { try { loop(); ambient.sync(); } catch (e) { console.error("[pinkie-buddy]", e); } };
   let loopTimer = setInterval(beat, 400);
   const dropRig = () => { if (rig) { const old = rig; rig = null; old.destroy(); } buddy?.classList.remove("is-rig"); rigTried = false; };
