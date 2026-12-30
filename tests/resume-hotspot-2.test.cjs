@@ -26,7 +26,7 @@ function loadResume(sessionKey, request, options = {}) {
   const windowListeners = new Map();
   const timers = new Map();
   let timerId = 0;
-  const nowAt = options.now ?? Date.now();
+  let nowAt = options.now ?? Date.now();
   const TestDate = options.clock ? class extends Date { static now() { return nowAt; } } : Date;
   const pane = {
     active: true,
@@ -83,7 +83,7 @@ function loadResume(sessionKey, request, options = {}) {
       return id;
     },
     clearTimeout(id) { timers.delete(id); },
-    setInterval() { return ++timerId; },
+    setInterval(fn, ms) { const id = ++timerId; timers.set(id, {fn, ms}); return id; },
     clearInterval() {},
     __laolaoSidebar: {gwRequest: request},
     addEventListener(name, handler) {
@@ -103,7 +103,7 @@ function loadResume(sessionKey, request, options = {}) {
   }, {filename: 'laolao-resume.js'});
   const flush = () => new Promise((resolve) => setImmediate(resolve));
   return {
-    window, pane, attrs, polls, flush,
+    window, pane, page, gateway, attrs, polls, flush, advance(ms) { nowAt += ms; },
     emit(name, detail) { for (const handler of windowListeners.get(name) || []) handler({type: name, detail}); },
     timerCount(ms) { return [...timers.values()].filter((timer) => timer.ms === ms).length; },
     async tick(ms) {
@@ -290,4 +290,67 @@ test('a mid-run refresh restores earlier turns too, not only the active turn', a
   assert.deepEqual(Array.from(h.pane.state.chatMessages, (m) => m.__openclaw.id),
     ['earlier-user', 'earlier-reply', 'active-user', 'active-call', 'active-result']);
   assert.equal(h.window.__laolaoHistoryStatus().activeTurnBoundary, true);
+});
+
+test('切换后首轮巡检不重读，显式重选、后续巡检及无事件路由仍会同步', async () => {
+  const calls = [];
+  const h = loadResume('agent:main:home', async (method, params) => {
+    if (method === 'sessions.list') {
+      calls.push(['list', params.agentId]);
+      return {sessions: [{key: h.pane.sessionKey, hasActiveRun: false}]};
+    }
+    if (method === 'chat.history') {
+      calls.push(['history', params.sessionKey]);
+      return {messages: [], hasMore: false, totalMessages: 0};
+    }
+    return {};
+  }, {clock: true});
+  const route = key => {
+    h.window.location.search = '?session=' + encodeURIComponent(key);
+    h.page.data.sessionKey = h.pane.sessionKey = h.pane.state.sessionKey = key;
+  };
+  const registered = h.polls.length;
+  await h.tick(400);
+  const poll = h.polls.slice(registered).find(item => item.ms === 1000).fn;
+  calls.length = 0;
+  const key = 'agent:main:dashboard:next';
+  route(key);
+  h.emit('pinkie:session-selected', {sessionKey: key});
+  await h.flush();
+  poll(); await h.flush();
+  await h.tick(5000);
+  assert.deepEqual(calls, [['list', 'main'], ['history', key]]);
+  calls.length = 0;
+  h.emit('pinkie:session-selected', {sessionKey: key});
+  await h.flush();
+  assert.deepEqual(calls, [['list', 'main'], ['history', key]]);
+  calls.length = 0;
+  h.advance(5100);
+  await h.window.__laolaoTerminalSync.reconcile();
+  assert.deepEqual(calls, [['list', 'main'], ['history', key]]);
+  calls.length = 0;
+  route('agent:learning:dashboard:other');
+  poll(); await h.flush();
+  assert.deepEqual(calls, [['list', 'learning'], ['history', h.pane.sessionKey]]);
+});
+
+test('刚切换后若已开始生成、换了连接或未核实空闲，仍检查服务端状态', async () => {
+  const key = 'agent:learning:dashboard:test';
+  for (const scenario of ['busy', 'reconnect', 'unknown']) {
+    let checks = 0;
+    const request = async method => {
+      if (method === 'sessions.list') {
+        checks++;
+        return {sessions: scenario === 'unknown' ? [] : [{key, hasActiveRun: checks > 1}]};
+      }
+      return {messages: [], totalMessages: 0};
+    };
+    const h = loadResume(key, request, {clock: true});
+    await h.window.__laolaoSyncSelectedSession(key);
+    assert.equal(checks, 1);
+    if (scenario === 'busy') h.pane.state.chatRunId = 'started-after-selection';
+    if (scenario === 'reconnect') h.gateway.snapshot.client = {request};
+    await h.tick(5000);
+    assert.equal(checks, 2, scenario);
+  }
 });
