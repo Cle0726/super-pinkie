@@ -274,11 +274,27 @@ class StartupCheck:
         self.check, self.on_fail, self.log = check, on_fail, log
         self.rest_delay, self.repeat = rest_delay, repeat
         self.kernel_done, self.failed = threading.Event(), None
+        self._quick = self._kernel = None
+
+    def begin(self):
+        """进程一开就核对，和开窗口同时做；before()、start() 照旧等结果，过不了一样不开。"""
+        worker = ThreadPoolExecutor(1, thread_name_prefix="pinkie-package-early")
+        self._quick = worker.submit(self._timed, "quick", self.check.quick)
+        self._kernel = worker.submit(self._early_kernel)
+        worker.shutdown(wait=False)
+        return self
+
+    def _early_kernel(self):
+        self._quick.result()  # quick 没过就不再往下哈希，也不记“通过”
+        self._timed("kernel", self.check.kernel)
+
+    def _timed(self, name, step):
+        started = time.monotonic()
+        step()
+        self.log(f"package {name} check ok in {time.monotonic() - started:.1f}s")
 
     def before(self):
-        started = time.monotonic()
-        self.check.quick()
-        self.log(f"package quick check ok in {time.monotonic() - started:.1f}s")
+        self._quick.result() if self._quick else self._timed("quick", self.check.quick)
 
     def start(self, stop):
         threading.Thread(target=self._run, args=(stop,), name="pinkie-package-check", daemon=True).start()
@@ -290,9 +306,7 @@ class StartupCheck:
 
     def _run(self, stop):
         try:
-            started = time.monotonic()
-            self.check.kernel(stop)
-            self.log(f"package kernel check ok in {time.monotonic() - started:.1f}s")
+            self._kernel.result() if self._kernel else self._timed("kernel", lambda: self.check.kernel(stop))
             self.kernel_done.set()
             delay = self.rest_delay
             while not stop.wait(delay):
@@ -328,7 +342,7 @@ def release_check():
 
 def startup_check(on_fail, log):
     check = release_check()
-    return StartupCheck(check, on_fail, log) if check else None
+    return StartupCheck(check, on_fail, log).begin() if check else None
 
 
 def require_package():
