@@ -1,0 +1,47 @@
+/* Keep the native 46 × 22 footprint. Only the live particles need contrast. */
+.pinkie-process__summary > .cle-glyph--live canvas {
+  filter: saturate(1.3) drop-shadow(0 0 0.45px #4541b8);
+}
+html[data-pinkie-night] .pinkie-process__summary > .cle-glyph--live canvas {
+  filter: brightness(1.25) drop-shadow(0 0 0.55px #b4caff);
+}
+
+/* The status above the reply already describes the work. */
+.pinkie-public-progress .chat-bubble.streaming[data-pinkie-streaming]::after,
+.pinkie-public-progress .chat-bubble.streaming::after {
+  content: none;
+  display: none;
+}
+.pinkie-public-progress .chat-bubble.streaming > .pinkie-stream-cursor {
+  display: none;
+}
+
+/* Keep the native feather mask on arrival but don't move the whole paragraph.
+   The streaming text itself is revealed by range, including across line wraps. */
+@property --pinkie-reply-edge {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 148%;
+}
+.pinkie-public-progress .chat-thread .chat-group.assistant.r3-in--assistant,
+.pinkie-public-progress .chat-thread .chat-group.assistant.r3-settled .chat-bubble.fade-in {
+  animation: none;
+}
+.pinkie-public-progress .chat-thread .chat-group.assistant.r3-in--assistant
+  .chat-bubble.fade-in:not(.chat-bubble--tool-shell) {
+  animation: pinkie-arrive 380ms ease-out both;
+  mask-image: linear-gradient(to bottom, #000 calc(var(--pinkie-reply-edge) - 45%), transparent var(--pinkie-reply-edge));
+}
+@keyframes pinkie-arrive {
+  from { --pinkie-reply-edge: 12%; filter: blur(2px); }
+  to { --pinkie-reply-edge: 148%; filter: none; }
+}
+
+/* Custom highlights leave Lit, links and text selection intact. */
+::highlight(pinkie-ink-0) { color: color-mix(in srgb, var(--chat-text, CanvasText) 12%, transparent); }
+::highlight(pinkie-ink-1) { color: color-mix(in srgb, var(--chat-text, CanvasText) 25%, transparent); }
+::highlight(pinkie-ink-2) { color: color-mix(in srgb, var(--chat-text, CanvasText) 42%, transparent); }
+::highlight(pinkie-ink-3) { color: color-mix(in srgb, var(--chat-text, CanvasText) 60%, transparent); }
+::highlight(pinkie-ink-4) { color: color-mix(in srgb, var(--chat-text, CanvasText) 76%, transparent); }
+::highlight(pinkie-ink-5) { color: color-mix(in srgb, var(--chat-text, CanvasText) 89%, transparent); }
+::highlight(pinkie-ink-6) { color: color-mix(in srgb, var(--chat-text, CanvasText) 96%, transparent); }

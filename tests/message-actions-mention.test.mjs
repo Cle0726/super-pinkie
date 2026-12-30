@@ -14,6 +14,49 @@ const data = JSON.stringify({mention: label, session: 'agent:project:dashboard:t
 const block = `【引用的会话：周末去杭州的行程】\n${NOTE}\n${data}\n【引用结束】`;
 const note = '（提到的文件：docs/plan.md）';
 
+test('streaming text and command labels skip history scans, mixed mutations still update buttons', async t => {
+  const browser = await playwright().chromium.launch({headless: true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(`<openclaw-chat-pane><div class="chat-thread-inner">
+    <div class="chat-group assistant"><div class="chat-bubble streaming"><div class="chat-text"></div></div></div>
+    <details class="pinkie-process"><span class="cle-status"><b></b></span><button class="cle-run"><span></span></button></details>
+  </div></openclaw-chat-pane>`);
+  await page.evaluate(() => {
+    const pane = document.querySelector('openclaw-chat-pane');
+    pane.active = true;
+    pane.state = {sessionKey:'agent:main:test', chatMessages:[], chatRunId:'running'};
+    window.Pinkie = {domWatch:{createObserver(callback) {
+      const observer = new MutationObserver(callback);
+      observer.watch = target => observer.observe(target, {subtree:true, childList:true});
+      return observer;
+    }, poll() {}}};
+    const thread = document.querySelector('.chat-thread-inner');
+    window.scans = 0;
+    thread.querySelectorAll = function(selector) {
+      if (selector === '.chat-group.assistant') window.scans++;
+      return Element.prototype.querySelectorAll.call(this, selector);
+    };
+  });
+  await page.addScriptTag({content:SOURCE});
+  await page.waitForFunction(() => window.scans > 0);
+  const counts = await page.evaluate(async () => {
+    const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await settle();
+    window.scans = 0;
+    document.querySelector('.chat-text').innerHTML = '<p>正在整理</p>';
+    document.querySelector('.cle-status b').textContent = '执行命令';
+    document.querySelector('.cle-run span').textContent = 'pwd';
+    await settle();
+    const during = window.scans;
+    document.querySelector('.chat-text').innerHTML = '<p>整理完成</p>';
+    document.querySelector('.chat-thread-inner').insertAdjacentHTML('beforeend','<div class="chat-group assistant"></div>');
+    await settle();
+    return [during, window.scans];
+  });
+  assert.deepEqual(counts,[0,1]);
+});
+
 async function withMessage(text, run, full = text) {
   const browser = await playwright().chromium.launch({headless: true});
   try {
