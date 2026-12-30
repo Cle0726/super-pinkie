@@ -427,13 +427,13 @@
     menu.id = MENU_ID;
     menu.className = "laolao-deep-think-menu";
     menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", "极致思考强度");
+    menu.setAttribute("aria-label", "极致思考档位");
     const head = document.createElement("div");
     head.className = "laolao-deep-think-menu__head";
     head.innerHTML =
       "<span class='laolao-deep-think-menu__mark' aria-hidden='true'>" +
       "<svg viewBox='0 0 24 24'><path d='M12 2.8l2.05 6.1L20.2 11l-6.15 2.1L12 19.2l-2.05-6.1L3.8 11l6.15-2.1L12 2.8Z'/><circle cx='12' cy='11' r='2.15'/></svg></span>" +
-      "<span>思考强度</span>";
+      "<span>极致思考</span>";
     menu.append(head);
     const choices = document.createElement("div");
     choices.className = "laolao-deep-think-menu__choices";

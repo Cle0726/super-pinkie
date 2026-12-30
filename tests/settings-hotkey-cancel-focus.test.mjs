@@ -48,7 +48,7 @@ test('cancelling quick-question shortcut recording returns keyboard focus withou
           const edit = settings.getByRole('button', {name: '修改', exact: true});
           const group = edit.locator('..');
           const kbd = group.locator('kbd');
-          const next = group.getByRole('button', {name: '关闭', exact: true});
+          const next = group.getByRole('button', {name: '停用', exact: true});
           const isFocused = (locator) => locator.evaluate((el) => el === document.activeElement);
           const old = await kbd.textContent();
           for (const activate of ['Enter', 'Space']) {

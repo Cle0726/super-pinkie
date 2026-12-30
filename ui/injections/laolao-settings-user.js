@@ -379,7 +379,7 @@
     const hotkeyRow = row(notifyCard, "快速提问快捷键", "在任何地方按下，弹出小窗直接问碧琪。");
     const hotkeyLabel = element("kbd", "pinkie-user-settings__kbd", hotkeyRow.control, prettyHotkey(defaultHotkey()));
     const record = button("修改", "pinkie-user-settings__button pinkie-user-settings__button--small", hotkeyRow.control);
-    button("关闭", "pinkie-user-settings__button pinkie-user-settings__button--small", hotkeyRow.control, () => applyHotkey(null)); button("全部快捷键", "pinkie-user-settings__button pinkie-user-settings__button--small pinkie-user-settings__all-keys", hotkeyRow.control, () => void window.PinkieArtifacts?.openShortcuts?.());   // K4：快捷键一览（⌘/ · Ctrl+/）在设置里的入口
+    button("停用", "pinkie-user-settings__button pinkie-user-settings__button--small", hotkeyRow.control, () => applyHotkey(null)); button("全部快捷键", "pinkie-user-settings__button pinkie-user-settings__button--small pinkie-user-settings__all-keys", hotkeyRow.control, () => void window.PinkieArtifacts?.openShortcuts?.());   // K4：快捷键一览（⌘/ · Ctrl+/）在设置里的入口
     const applyHotkey = async accelerator => {
       let result = {ok: true, accelerator};
       try { result = await bridge()?.pinkieNative({type: "setHotkey", accelerator}) || result; }
@@ -456,7 +456,7 @@
     // 官方服务登录（laolao-official-service.js），下面是小白配模型：自己的服务商和密钥（laolao-model-setup.js）。都放在「模型与思考」前面。
     window.Pinkie?.official?.mount(scroll); window.Pinkie?.about?.mount(scroll); window.__pinkieModelSetup?.mount(scroll);
     const modelCard = card(scroll, "model", "模型与思考", "选择碧琪默认使用的模型和回答节奏。" );
-    const modelRow = row(modelCard, "默认模型", "显示名称来自可用模型目录。" );
+    const modelRow = row(modelCard, "默认模型");
     state.modelButton = button("正在读取…", "pinkie-user-settings__model-button", modelRow.control,
       () => { if (state.models.length) setModelMenuOpen(state.modelMenu.hidden); });
     state.modelButton.setAttribute("aria-haspopup", "listbox");
@@ -482,7 +482,7 @@
         () => saveConfigPatch(config => thinkingChanges(value, config), "thinking"));
       state.reasoningButtons.set(value, node);
     }
-    const speedRow = row(modelCard, "回复速度");
+    const speedRow = row(modelCard, "回复速度", "只对部分模型有效（如 OpenAI、Claude）；其他模型选哪个都一样。");
     const speedGroup = element("div", "pinkie-user-settings__segments", speedRow.control);
     for (const [value, label] of SPEED_OPTIONS) {
       const node = button(label, "pinkie-user-settings__choice", speedGroup,
@@ -505,10 +505,10 @@
       "当前配置：自定义（在高级设置中修改）");
     state.customPreset.hidden = true;
     element("p", "pinkie-user-settings__soft-note", permissionCard,
-      "权限修改会按现有设置流程应用；如网关提示需要重启，重启后生效。" );
+      "改完如果提示要重启，重启后生效。" );
     makeStatus(permissionCard, "permissions");
 
-    const appearanceCard = card(scroll, "tone", "外观与声音", "只显示当前已有的外观设置。" );
+    const appearanceCard = card(scroll, "tone", "外观与声音");
     const addThemeRow = (label, options, buttons, rowIndex, groupClass) => {
       const group = element("div", groupClass, row(appearanceCard, label).control);
       for (const [index, [value, text]] of options.entries()) {
@@ -539,7 +539,7 @@
     window.addEventListener("pinkie:motion-change", syncMotion);
     // 计划书 B：看不到页面时的三层提醒，各自能关（laolao-run-notify.js）。
     // 系统通知只在「通知与快捷」开关（同一份 pinkie.prefs.notify），这里只管界面里的两层。
-    const notifyRow = row(appearanceCard, "碧琪做完时提醒我", "切到别的窗口时，做完、出错或等你确认，碧琪会在界面上标出来。点亮的是开着的。系统通知在「通知与快捷」里开关。" );
+    const notifyRow = row(appearanceCard, "界面上的提醒", "切到别的窗口时，做完、出错或等你确认，碧琪会在界面上标出来。点亮的是开着的。系统通知在「通知与快捷」里开关。" );
     const notifyGroup = element("div", "pinkie-user-settings__segments pinkie-user-settings__segments--wrap", notifyRow.control);
     const notifyButtons = [["list", "会话列表标记"], ["title", "标题和图标"]].map(([key, label]) => {
       const node = button(label, "pinkie-user-settings__choice", notifyGroup, () => {
@@ -593,7 +593,7 @@
     const gameFxHost = element("div", "pinkie-user-settings__gamefx", appearanceCard);
     const mountGameFx = () => window.__pinkieGameFx?.buildSettings?.(gameFxHost, {row, setPressed});
     if (!mountGameFx()) window.addEventListener("pinkie:gamefx-ready", mountGameFx, {once: true});
-    element("p", "pinkie-user-settings__soft-note", appearanceCard, "语音输入和朗读可在聊天输入区使用；目前没有单独的开关。");
+    element("p", "pinkie-user-settings__soft-note", appearanceCard, "语音输入和朗读在聊天页使用。");
     makeStatus(appearanceCard, "appearance");
 
     const connectionCard = card(scroll, "phone", "连接", "管理手机配对和已连接的应用。" );
@@ -657,7 +657,7 @@
     state.metreAction = button("重新上锁", "pinkie-user-settings__button pinkie-user-settings__button--small", metreControls, () => {
       void handleMetreAction();
     });
-    const updateRow = row(aboutCard, "检查更新");
+    const updateRow = row(aboutCard, "软件更新");
     button("检查更新", "pinkie-user-settings__button", updateRow.control, checkForUpdates);
     makeStatus(aboutCard, "updates");
     const usageLabel = element("div", "pinkie-user-settings__usage-label", aboutCard, "用量统计");
@@ -1185,7 +1185,7 @@
       state.snapshot = snapshot;
       state.config = config;
       renderConfigValues();
-      setStatus("permissions", "已读取当前设置。", "success");
+      setStatus("permissions", "");
     } catch (error) {
       setStatus("permissions", `读取失败：${friendlyError(error)}`, "error");
       setStatus("thinking", `读取失败：${friendlyError(error)}`, "error");
@@ -1461,7 +1461,7 @@
       else if (key === "cost") value = Number.isFinite(usage.cost) ? `$${usage.cost.toFixed(2)}` : "—";
       ownText(node, value);
     }
-    setStatus("usage", "用量数据已更新。", "success");
+    setStatus("usage", "");
   }
   async function checkForUpdates() {
     setStatus("updates", "正在打开更新检查…", "busy");

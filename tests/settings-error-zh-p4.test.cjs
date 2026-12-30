@@ -93,8 +93,8 @@ test('网关超时：保存回答风格失败时状态行是中文，不带英�
 test('原生端抛 Python 异常：改快捷键失败时状态行不带 Traceback', async () => {
   const failure = new Error('Traceback (most recent call last):\n  File "app/windows_bridge.py", line 386, in pinkieNative\nKeyError: \'accelerator\'');
   const page = mount({savePrefs: () => Promise.resolve({}), loadPrefs: () => Promise.resolve({}), pinkieNative: () => Promise.reject(failure)});
-  const off = page.all.find(node => node.tagName === 'BUTTON' && node.textContent === '关闭');
-  assert.ok(off, '找不到快捷键「关闭」按钮');
+  const off = page.all.find(node => node.tagName === 'BUTTON' && node.textContent === '停用');
+  assert.ok(off, '找不到快捷键「停用」按钮');
   off.click();
   await settle();
   const shown = page.statuses().filter(node => node.dataset.state === 'error').map(node => node.textContent).find(Boolean);
