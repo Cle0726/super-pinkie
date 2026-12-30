@@ -83,7 +83,9 @@ test('pause, interruption and already reported state never cause a second write'
 test('no stationary hold passed to the Windows SDK, even as the last step of a batch',async()=>{
   const {log,driver}=lab();
   const tool=createCuaComputerTool({},undefined,{},driver);
-  for(const bad of [{holdMs:800},{hold_ms:800},{durationMs:300},{modifier:['shift']},{button:'right'},{steps:0}]){
+  // 右键拖和带修饰键的拖不在这里拦：发得出去就发，后台做不到的由驱动自己拒绝。
+  for(const free of [{button:'right'},{modifier:['shift']}])assert.equal(parallelArgs('drag',{...target,...path,...free}).delivery_mode,'background');
+  for(const bad of [{holdMs:800},{hold_ms:800},{durationMs:300},{steps:0}]){
     assert.throws(()=>parallelArgs('drag',{...target,...path,...bad}),/background_unavailable/);
     for(const step of [{tool:'drag',args:{...path,...bad}},{drag:{...path,...bad}},{tool:'drag',...path,...bad}]){
       const result=await tool.execute('a',{action:'run_steps',arguments:{...target,steps:[{click:{element_token:'s:1'}},step]}});
