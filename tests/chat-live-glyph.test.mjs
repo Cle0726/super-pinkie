@@ -7,6 +7,9 @@ import {openNativeCleStage} from './helpers/native-cle-stage-fixture.mjs';
 test('live Three.js canvas and static steps keep their original dimensions and streaming respects reduced motion', async t => {
   const file = name => readFileSync(new URL('../ui/injections/' + name, import.meta.url), 'utf8');
   assert.match(file('laolao-head.fragment.html'), /href="\/laolao-chat-live\.css\?v=@hash"/);
+  const ink = file('laolao-chat-live.css').split('\n').filter(line=>line.includes('::highlight(pinkie-ink-'));
+  assert.equal(ink.length, 7);
+  for (const line of ink) assert.match(line, /^\.chat-bubble\.streaming \.chat-text::highlight\(pinkie-ink-/);
   const browser = await launchRealBrowser();
   t.after(() => browser.close());
   const page = await openNativeCleStage(browser);
@@ -46,6 +49,12 @@ test('live Three.js canvas and static steps keep their original dimensions and s
     await text.evaluate((el, value)=>el.innerHTML=value,html);
     await page.waitForFunction(()=>[...CSS.highlights.keys()].some(k=>k.startsWith('pinkie-ink-')));
   }
+  await chunk('<div class="markdown-plain-text-fallback">旧段落</div>');
+  await settle();
+  await text.evaluate(el=>{el.firstElementChild.firstChild.data+='继续输出';});
+  await page.waitForFunction(()=>[...CSS.highlights.keys()].some(k=>k.startsWith('pinkie-ink-')));
+  assert.match(await highlighted(),/继续输出/);
+  await settle();
   await chunk('<p>旧段落</p><p>第一行</p>');
   await settle();
   await chunk('<p>旧段落</p><p>第一行</p><p><strong>新增</strong>内容👩‍💻</p>');
@@ -65,7 +74,7 @@ test('command rows fade in place and the last command stops glowing as soon as e
   t.after(() => browser.close());
   const page = await openNativeCleStage(browser);
   await page.addStyleTag({content:readFileSync(new URL('../ui/injections/laolao-tool-rows.css',import.meta.url),'utf8')});
-  await page.evaluate(()=>{
+  const firstFrame=await page.evaluate(()=>{
     window.__pinkieMotion.set(false);
     document.documentElement.removeAttribute('data-pinkie-lite');
     document.body.innerHTML = '<div class="chat-thread-inner"><div class="chat-group chat-group--process"><details class="pinkie-process" open data-live="1"><summary class="pinkie-process__summary"></summary><div class="pinkie-process__rows"></div></details></div></div>';
@@ -83,10 +92,16 @@ test('command rows fade in place and the last command stops glowing as soon as e
     }
     stage.handleGatewayEvent({event:'agent',payload:{stream:'tool',data:{phase:'start',name:'exec',toolCallId:'run-1',args:{command:'pwd'}}}});
     stage.scan();
+    // Sample the first frame here: a second Playwright round trip can outlast
+    // the 260ms animation, which now removes data-bump on animationend.
+    const btn=document.querySelector('.cle-run');
+    return [btn.parentElement,btn.querySelector('b'),btn.querySelector('span'),btn.querySelector('i')]
+      .map(el=>getComputedStyle(el).animationName);
   });
   const run=page.locator('.cle-run');
   const animations=()=>run.evaluate(btn=>[btn.parentElement,btn.querySelector('b'),btn.querySelector('span'),btn.querySelector('i')].map(el=>getComputedStyle(el).animationName));
-  assert.deepEqual(await animations(),['tr-step-in','tr-update','tr-update','tr-exec']);
+  assert.deepEqual(firstFrame,['tr-step-in','tr-update','tr-update','tr-exec']);
+  await page.waitForFunction(()=>!document.querySelector('.cle-run')?.hasAttribute('data-bump'),null,{timeout:3500});
   assert.equal(await run.evaluate(btn=>btn.parentNode.getAnimations({subtree:true}).some(a=>a.effect.getKeyframes().some(k=>k.transform))),false);
   await page.evaluate(()=>{
     const stage=window.Pinkie.cleStage.controller;
