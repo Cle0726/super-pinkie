@@ -127,11 +127,13 @@ test('real Windows: computer_flow opens, clicks, types and presses keys with her
   let lost = user().lost;
   const taken = [];
   // 每做一步都看一次用户的窗口：哪一步让它丢过焦点，最后一起报出来。
-  const step = async (label, steps) => {
+  // 只有打开软件例外：新软件可能自己跳一下前台、驱动马上还回去（记事本在这台测试机上就是这样），只要求还回来。
+  const step = async (label, steps, {opens = false} = {}) => {
     const results = await flow(steps);
     await new Promise(r => setTimeout(r, 500));
-    const now = user();
-    if (now.lost !== lost || !now.active) taken.push(`${label}（丢了 ${now.lost - lost} 次，现在${now.active ? '已还回' : '没还回'}）`);
+    const now = user(), times = now.lost - lost;
+    if (times) t.diagnostic(`${label}：用户的窗口丢过 ${times} 次焦点`);
+    if (!now.active || (times && !opens)) taken.push(`${label}（丢了 ${times} 次，现在${now.active ? '已还回' : '没还回'}）`);
     lost = now.lost;
     return results;
   };
@@ -152,7 +154,7 @@ test('real Windows: computer_flow opens, clicks, types and presses keys with her
   assert.match(chord[0].error, /系统限制/);
   assert.equal(work().text, 'hello');
 
-  allOk(await step('打开记事本', [{op: 'open_app', name: 'notepad'}, {op: 'wait_window', window: 'notepad'}]));
+  allOk(await step('打开记事本', [{op: 'open_app', name: 'notepad'}, {op: 'wait_window', window: 'notepad'}], {opens: true}));
   const listed = await driver.run({op: 'tool', tool: 'list_windows', args: {}});
   const pad = listed.data.windows.find(item => /notepad/i.test(item.title || ''));
   assert.ok(pad, JSON.stringify(listed.data.windows.map(item => item.title)));
