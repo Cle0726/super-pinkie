@@ -124,28 +124,40 @@ test('real Windows: computer_flow opens, clicks, types and presses keys with her
   const allOk = results => assert.ok(results.every(item => item.ok), JSON.stringify(results));
   const work = await open('pinkie-work', 60), user = await open('pinkie-user', 520);
   await until(() => user().active && !work().active, '用户的窗口没有在最前');
-  const lost = user().lost;
-  const kept = () => { assert.equal(user().active, true, '用户的窗口应该还在最前'); assert.equal(user().lost, lost, '用户的窗口一下都不该丢焦点'); };
+  let lost = user().lost;
+  const taken = [];
+  // 每做一步都看一次用户的窗口：哪一步让它丢过焦点，最后一起报出来。
+  const step = async (label, steps) => {
+    const results = await flow(steps);
+    await new Promise(r => setTimeout(r, 500));
+    const now = user();
+    if (now.lost !== lost || !now.active) taken.push(`${label}（丢了 ${now.lost - lost} 次，现在${now.active ? '已还回' : '没还回'}）`);
+    lost = now.lost;
+    return results;
+  };
+  const form = 'pinkie-work';
 
   // 坐标是这个窗口截图里的坐标：按钮在客户区 (20,20)-(220,80)，输入框在 y=120 起。
-  allOk(await flow([{op: 'screenshot', window: 'pinkie-work'}, {op: 'click', x: 120, y: 80}]));
+  allOk(await step('截图', [{op: 'screenshot', window: form}]));
+  allOk(await step('点按钮', [{op: 'click', window: form, x: 120, y: 80}]));
   await until(() => work().clicks === 1, `点击没有生效：${JSON.stringify(work())}`);
-  kept();
-  allOk(await flow([{op: 'screenshot', window: 'pinkie-work'}, {op: 'click', x: 100, y: 162}, {op: 'type', text: 'hello2'}, {op: 'keys', keys: 'backspace'}]));
+  allOk(await step('点输入框', [{op: 'click', window: form, x: 100, y: 162}]));
+  allOk(await step('打字', [{op: 'type', window: form, text: 'hello2'}]));
+  allOk(await step('按键', [{op: 'keys', window: form, keys: 'backspace'}]));
   await until(() => work().text === 'hello', `打字或按键没有生效：${JSON.stringify(work())}`);
-  kept();
 
   // 后台发不出去的组合键要照实报，不能假装按过。
-  const chord = await flow([{op: 'keys', window: 'pinkie-work', keys: 'ctrl+a'}]);
+  const chord = await step('组合键', [{op: 'keys', window: form, keys: 'ctrl+a'}]);
   assert.equal(chord[0].ok, false);
   assert.match(chord[0].error, /系统限制/);
   assert.equal(work().text, 'hello');
 
-  allOk(await flow([{op: 'open_app', name: 'notepad'}, {op: 'wait_window', window: 'notepad'}, {op: 'type', text: 'pinkie own keyboard'}]));
+  allOk(await step('打开记事本', [{op: 'open_app', name: 'notepad'}, {op: 'wait_window', window: 'notepad'}]));
   const listed = await driver.run({op: 'tool', tool: 'list_windows', args: {}});
   const pad = listed.data.windows.find(item => /notepad/i.test(item.title || ''));
   assert.ok(pad, JSON.stringify(listed.data.windows.map(item => item.title)));
+  allOk(await step('记事本打字', [{op: 'type', window: pad.title, text: 'pinkie own keyboard'}]));
   await until(async () => (await driver.run({op: 'tool', tool: 'get_window_state', args: {pid: pad.pid, window_id: pad.window_id, include_screenshot: false}}))
     .data.tree_markdown.includes('pinkie own keyboard'), '记事本里没有打上字');
-  kept();
+  assert.deepEqual(taken, [], '这些步骤让用户的窗口丢过焦点');
 });
