@@ -433,14 +433,8 @@ final class ChatGPTBackgroundWorker: NSObject, WKNavigationDelegate {
         configuration.userContentController.addUserScript(WKUserScript(source: Self.helpers, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .page))
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 900), configuration: configuration)
         web.navigationDelegate = self
-        // An off-screen window gives the page a real desktop-sized layout
-        // without showing anything to the user.
-        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1280, height: 900), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.ignoresMouseEvents = true
-        window.isExcludedFromWindowsMenu = true
+        let window = DeskHostPanel.parked(size: web.frame.size)
         window.contentView = web
-        window.orderBack(nil)
         self.window = window
         self.webView = web
         return web
