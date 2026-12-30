@@ -234,7 +234,7 @@
   };
   const nudge = (cls) => {
     rig?.impulse(cls === "is-boop" ? "boop" : "perk");
-    buddy.classList.remove(cls); void buddy.offsetWidth; buddy.classList.add(cls); setTimeout(() => buddy.classList.remove(cls), 700);
+    buddy.classList.remove(cls); requestAnimationFrame(() => { if (buddy?.isConnected) { buddy.classList.add(cls); setTimeout(() => buddy.classList.remove(cls), 700); } });
   };
 
   /* ── 气泡 & 菜单 ─────────────────────────────────────────────────────── */
@@ -1120,9 +1120,9 @@
       raf = requestAnimationFrame(draw);
       // A hidden or transitioning chat card can briefly have no draw area.
       if (!canvas.width || !canvas.height) return;
-      // 30 fps unless 进阶调节 picks another rate.
-      const fps = tuned("effects.ambientFps", 30);
-      if (fps === 30 ? now - last < 33 : now - last < 1000 / fps - 1) return;
+      // 15 fps 默认足够慢飘的氛围粒子与光带流畅，同时大幅减轻 Windows 透明玻璃重绘
+      const fps = tuned("effects.ambientFps", 15);
+      if (now - last < 1000 / Math.max(1, fps) - 1) return;
       const imm = window.__pinkieImmersion, ptr = imm?.pointer && now - imm.pointer.t < 1500 ? imm.pointer : null;
       // 你打字、碧琪干活时，氛围跟着稍微快一点；停下来又慢慢回到原样
       const boost = 1 + (document.documentElement.hasAttribute("data-pinkie-running") ? .7 : 0) + (imm?.energy || 0) * .9;

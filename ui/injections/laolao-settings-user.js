@@ -5,9 +5,9 @@
   if (window.__laolaoUserSettingsPageLoaded) return;
   window.__laolaoUserSettingsPageLoaded = true;
 
-  const MODE_KEY = "laolao:active-mode";
+  const DEFAULT_MODE_KEY = "laolao:default-mode"; // 打开软件时进哪个模式，laolao-default-mode.js 读它
   const MODE_OPTIONS = [
-    ["chat", "唠嗑"], ["project", "项目"], ["thinking", "想法"],
+    ["", "接着上次"], ["chat", "唠嗑"], ["project", "项目"], ["thinking", "想法"],
     ["learning", "学习"], ["unrestricted", "无限制"], ["metre", "Metre"],
   ];
   const CHILD_SESSION_TOOLS = Object.freeze(["pinkie_session_start", "pinkie_session_message", "pinkie_session_list", "pinkie_mode_ask", "pinkie_sessions", "pinkie_model_capability"]);
@@ -440,8 +440,8 @@
     element("h2", "pinkie-user-settings__title", intro, "碧琪的常用设置");
     element("p", "pinkie-user-settings__intro-copy", intro, "把常用的几件事调成顺手的样子。修改后会自动保存。");
 
-    const modeCard = card(scroll, "mode", "碧琪", "选择新建聊天时先进入的模式。" );
-    const modeRow = row(modeCard, "默认模式", "会影响之后新建的聊天。" );
+    const modeCard = card(scroll, "mode", "碧琪", "选择打开软件时进哪个模式。" );
+    const modeRow = row(modeCard, "默认模式", "下次打开软件时生效。" );
     const modeGroup = element("div", "pinkie-user-settings__segments pinkie-user-settings__segments--wrap", modeRow.control);
     for (const [value, label] of MODE_OPTIONS) {
       const node = button(label, "pinkie-user-settings__choice", modeGroup, () => saveDefaultMode(value));
@@ -482,7 +482,7 @@
         () => saveConfigPatch(config => thinkingChanges(value, config), "thinking"));
       state.reasoningButtons.set(value, node);
     }
-    const speedRow = row(modelCard, "回复速度");
+    const speedRow = row(modelCard, "回复速度", "只对部分模型有效（如 OpenAI、Claude）；其他模型选哪个都一样。");
     const speedGroup = element("div", "pinkie-user-settings__segments", speedRow.control);
     for (const [value, label] of SPEED_OPTIONS) {
       const node = button(label, "pinkie-user-settings__choice", speedGroup,
@@ -1264,7 +1264,7 @@
   }
   function renderConfigValues() {
     if (!state.config) return;
-    const mode = localMode();
+    const mode = defaultMode();
     for (const [value, node] of state.modeButtons) setPressed(node, value === mode);
     syncConfigValues();
     syncChannels();
@@ -1350,20 +1350,16 @@
       }
     });
   }
-  function localMode() {
-    try {
-      const stored = window.localStorage?.getItem(MODE_KEY);
-      if (MODE_OPTIONS.some(([value]) => value === stored)) return stored;
-      const session = new URLSearchParams(window.location?.search || "").get("session") || "";
-      for (const [value] of MODE_OPTIONS) if (session.startsWith(`agent:${value}:`)) return value;
-    } catch { /* The first mode is a safe presentation fallback. */ }
-    return "chat";
+  function defaultMode() {
+    try { return window.localStorage?.getItem(DEFAULT_MODE_KEY) || ""; } catch { return ""; }
   }
   function saveDefaultMode(value) {
     try {
-      window.localStorage.setItem(MODE_KEY, value);
+      if (value) window.localStorage.setItem(DEFAULT_MODE_KEY, value);
+      else window.localStorage.removeItem(DEFAULT_MODE_KEY);
       for (const [mode, node] of state.modeButtons) setPressed(node, mode === value);
-      setStatus("mode", "已保存，之后新建的聊天会使用这个模式。", "success");
+      const label = MODE_OPTIONS.find(([mode]) => mode === value)?.[1];
+      setStatus("mode", value ? `已保存，下次打开软件时进“${label}”。` : "已保存，下次打开软件时接着上次的地方。", "success");
     } catch (error) {
       setStatus("mode", `保存失败：${friendlyError(error)}`, "error");
     }

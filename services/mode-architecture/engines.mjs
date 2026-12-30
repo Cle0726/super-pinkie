@@ -21,6 +21,7 @@ export const RELEASE_BASE = 'https://github.com/pingdotgg/t3code/releases/downlo
 const READY = /T3 Code server is ready/;
 const MAX_RESTARTS = 3;
 const RESTART_WINDOW_MS = 10 * 60_000;
+const DEFAULT_IDLE_STOP_MS = 10 * 60_000;
 
 export const isAscii = value => /^[\x20-\x7e]*$/.test(String(value));
 
@@ -209,14 +210,17 @@ async function freePort(preferred = 3790) {
 
 export class EngineService {
   constructor({root = engineRoot(), version = T3_VERSION, platform = process.platform, arch = process.arch,
-    exec = runProcess, spawnImpl = spawn, proxy = localProxy, logger = null, now = () => Date.now()} = {}) {
-    Object.assign(this, {root, version, platform, arch, exec, spawnImpl, proxy, logger, now});
+    exec = runProcess, spawnImpl = spawn, proxy = localProxy, logger = null, now = () => Date.now(),
+    idleStopMs = DEFAULT_IDLE_STOP_MS, isBusy = () => false} = {}) {
+    Object.assign(this, {root, version, platform, arch, exec, spawnImpl, proxy, logger, now, idleStopMs, isBusy});
     this.child = null;
     this.starting = null;
     this.port = 0;
     this.error = '';
     this.restarts = [];
     this.wanted = false;
+    this.idleTimer = null;
+    this.lastActivityAt = 0;
   }
 
   get dir() { return path.join(this.root, 'versions', this.version); }
@@ -279,12 +283,34 @@ export class EngineService {
     }
   }
 
-  // 开机自启和引擎台 / 开关可能同时调：正在起的时候后来的人等同一个，不再各下一遍、各起一个 t3（先起的那个会变孤儿进程）。
+  // 引擎台 / 开关可能同时调：正在起的时候后来的人等同一个，不再各下一遍、各起一个 t3（先起的那个会变孤儿进程）。
   start() {
     this.wanted = true;
     if (this.starting) return this.starting; // 已经 spawn、还没等到 ready 的那一段也算正在起，后来的人等 ready
-    if (this.child) return Promise.resolve(this.status());
+    if (this.child) { this.touch(); return Promise.resolve(this.status()); }
     return this.starting = this.boot().finally(() => { this.starting = null; });
+  }
+
+  touch() {
+    this.lastActivityAt = this.now();
+    this.armIdle();
+  }
+
+  armIdle() {
+    if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
+    if (!this.child || !(this.idleStopMs > 0)) return;
+    const wait = Math.max(1, this.idleStopMs - Math.max(0, this.now() - this.lastActivityAt));
+    this.idleTimer = setTimeout(() => this.checkIdle(), wait);
+    this.idleTimer.unref?.();
+  }
+
+  checkIdle() {
+    this.idleTimer = null;
+    if (!this.child) return;
+    if (this.isBusy?.()) { this.touch(); return; }
+    if (this.now() - this.lastActivityAt < this.idleStopMs) { this.armIdle(); return; }
+    this.log('info', 't3 idle, stopping to save memory');
+    this.stop();
   }
 
   async boot() {
@@ -303,6 +329,7 @@ export class EngineService {
       child.once('exit', code => { clearTimeout(timer); reject(new Error(`外部引擎启动后退出（${code}）`)); });
     }).catch(error => { this.error = error.message; this.stopChild(); throw error; });
     child.on('exit', code => this.onExit(child, code));
+    this.touch();
     this.log('info', `t3 serving on 127.0.0.1:${this.port}`);
     return this.status();
   }
@@ -324,6 +351,7 @@ export class EngineService {
   }
 
   stopChild() {
+    if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
     const child = this.child;
     this.child = null;
     if (!child?.pid) return;
@@ -342,6 +370,7 @@ export class EngineService {
 
   async cli(args, {input = null, timeout = 120_000} = {}) {
     if (!this.installed()) throw new Error('外部引擎还没有安装');
+    if (this.child) this.touch();
     const result = await this.exec(this.exe, args, {env: await this.env(), input, timeout});
     const data = parseJsonOutput(result.stdout);
     if (data) return data;
@@ -445,9 +474,13 @@ export function registerEngines(api, {base = '', register, lineage = null, model
     // 用户在 Metre 里选的外部引擎当主脑：它也能派活，走同一条路（engines-dispatch.mjs）。
     shared.dispatch ||= registerEngineDispatch(api, {bridge: shared.bridge, lineage, tasks: shared.tasks, service, isEnabled: () => prefs().enabled === true});
   }
+  service.isBusy = () => Boolean(shared.tasks?.busyKeys?.size || shared.bridge?.hasActiveWork?.());
   if (!shared.booted) {
     shared.booted = true;
-    if (prefs().enabled === true) service.start().catch(error => service.log('warn', `autostart failed: ${error.message}`));
+    // 不再随网关启动常驻 350MB 的 t3：按需启动，只在重启前仍有未交回的外部子任务时才续起。
+    if (prefs().enabled === true && shared.tasks?.watched?.().length) {
+      service.start().catch(error => service.log('warn', `resume autostart failed: ${error.message}`));
+    }
     process.once('exit', () => { try { service.stop(); } catch {} });
   }
   return service;

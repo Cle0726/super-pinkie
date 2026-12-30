@@ -12,7 +12,6 @@
 (() => {
   'use strict';
   if (window.__pinkieRunStatus) return;
-
   // ---------- 文案与模型（纯函数） ----------
   const PHRASE = {
     thinking: '碧琪在动小脑瓜…', working: '碧琪在抛气球干活…', writing: '碧琪在比划着回你…',
@@ -224,7 +223,6 @@
   }
 
   const model = {describe, layoutFor, median, recordDuration, duration, packOffline, unpackOffline, PHRASE, TOOL_PHRASE};
-
   // ---------- 运行时：没有页面（测试）时到这里为止 ----------
   if (typeof HTMLElement === 'undefined') {
     window.__pinkieRunStatus = model;
@@ -297,35 +295,38 @@
       schedule();
     } catch { /* 读不到：不下结论 */ } finally { checking.delete(key); }
   }
-
   // ---------- 读状态 ----------
   // One request per session at a time; a refresh asked for meanwhile runs right
   // after it (a state change must not wait for the next 3-second poll).
   const inflight = new Map();
   const again = new Map();
-  function refresh(key, {plan = false} = {}) {
+  function refresh(key, {plan = false, selection = false} = {}) {
     if (!key || !SESSION.test(key)) return Promise.resolve(null);
     if (inflight.has(key)) {
       again.set(key, again.get(key) || plan);
       return inflight.get(key).then(() => (again.has(key) ? refresh(key, {plan: again.get(key)}) : statuses.get(key)?.value || null));
     }
-    const job = fetchStatus(key, plan).finally(() => inflight.delete(key));
+    const job = fetchStatus(key, plan, selection).finally(() => inflight.delete(key));
     inflight.set(key, job);
     return job;
   }
-  async function fetchStatus(key, plan) {
+  async function fetchStatus(key, plan, selection) {
     again.delete(key);
     try {
       const value = await request('pinkie.run.status', {sessionKey: key}, 8000);
       statuses.set(key, {value: value || null, at: Date.now()});
       if (plan || value?.active) {
-        try { const result = await request('pinkie.plan.get', {sessionKey: key}, 8000); plans.set(key, result?.plan || null); } catch {}
+        try {
+          const pane = selection && !value?.active && [...document.querySelectorAll('openclaw-chat-pane')].find(item => item.active);
+          const recent = pane?.recentSessionPlan?.(key);
+          const next = recent === undefined ? (await request('pinkie.plan.get', {sessionKey: key}, 8000))?.plan : recent;
+          plans.set(key, next || null);
+        } catch {}
       }
       return value;
     } catch { return null; } // 老网关没有这个接口：只用实时事件
     finally { schedule(); }
   }
-
   // ---------- 实时事件 ----------
   const textOf = (value) => {
     if (typeof value === 'string') return value;
@@ -411,7 +412,6 @@
       schedule();
     }
   });
-
   // ---------- 断线与重连（只读原生网关仓库，不碰连接本身） ----------
   const gatewayStore = () => document.querySelector('openclaw-app-shell')?.context?.gateway || null;
   function connected() {
@@ -629,7 +629,7 @@
         live: {active: Boolean(live.active), state: live.state || '', tool: live.tool || '', toolName: live.toolName || '', toolError: live.toolError || 0},
         ended: endings.get(key) || null}}));
     } catch {}
-    if (!view.visible) {
+    if (!isMetre() || !view.visible) {
       if (bar && !bar.hidden) {
         bar.classList.remove('is-shown'); bar.hidden = true; open = false;
         window.__pinkieComposerDock?.track('run', bar);
@@ -676,7 +676,7 @@
     watchStore();
     checkConnection();
     const key = currentSession();
-    if (key !== lastKey) { lastKey = key; open = false; skipped = ''; void refresh(key, {plan: true}); }
+    if (key !== lastKey) { lastKey = key; open = false; skipped = ''; void refresh(key, {plan: true, selection: true}); }
     const live = liveOf(key);
     const active = live.active || freshStatus(key)?.active;
     if (conn.online && active && beat % 3 === 0) void refresh(key);

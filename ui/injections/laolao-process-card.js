@@ -548,14 +548,14 @@
   let scrollHoldSeq = 0;
   // Keep the scroll position anchored when an injected card resizes while not at bottom.
   function preserveSlot(slot, change) {
-    const pane = slot.closest?.('openclaw-chat-pane'), viewport = window.__pinkieChatViewport, snapshot = viewport?.capture?.(pane);
+    const pane = slot.closest?.('openclaw-chat-pane'), viewport = window.__pinkieChatViewport, isNative = Boolean(pane?.querySelector?.('.chat-thread-inner--virtual'));
     const thread = slot.closest?.('.chat-thread') || pane?.querySelector?.('.chat-thread') || document.querySelector('.chat-thread');
     if (!thread || !thread.dataset || thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 2) {
-      return viewport?.preserve && !snapshot?.native ? viewport.preserve(pane, change) : change();
+      return viewport?.preserve && !isNative ? viewport.preserve(pane, change) : change();
     }
     const top = thread.scrollTop, token = String(++scrollHoldSeq);
     thread.dataset.pinkieHold = token;
-    const result = viewport?.preserve && !snapshot?.native ? viewport.preserve(pane, change) : change();
+    const result = viewport?.preserve && !isNative ? viewport.preserve(pane, change) : change();
     thread.scrollTop = top;
     requestAnimationFrame(() => {
       if (thread.isConnected) thread.scrollTop = top;

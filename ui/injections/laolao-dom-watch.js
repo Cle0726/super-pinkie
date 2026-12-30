@@ -48,7 +48,7 @@
         nodes = queryCache.get(entry.selector);
         if (!nodes) { nodes = Array.from(document.querySelectorAll(entry.selector)); queryCache.set(entry.selector, nodes); }
       }
-      if (!nodes || nodes.length > 0 || entry.always) entry.handler(nodes ? nodes.slice() : [], batch);
+      if (!nodes || nodes.length > 0 || entry.always) { try { entry.handler(nodes ? nodes.slice() : [], batch); } catch (err) { console.error('[dom-watch]', err); } }
     }
   }
 

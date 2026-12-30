@@ -221,3 +221,16 @@ test('a failed cursor-disable receipt cannot leave two pointers or dispatch the 
     assert.deepEqual(calls,['set_agent_cursor_enabled','set_agent_cursor_enabled','get_window_state']);
   }
 });
+
+test('official-service does not prewarm standby halo on startup and non-standby halo auto-closes when idle', async () => {
+  const official = readFileSync(new URL('../services/mode-architecture/official-service.mjs', import.meta.url), 'utf8');
+  assert.match(official, /prewarmHalo:\s*false\b/, 'gateway startup must not keep PinkieHalo PowerShell resident on standby');
+  let ended = false;
+  const proc = Object.assign(new EventEmitter(), {stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough()});
+  proc.stdin.on('finish', () => { ended = true; });
+  const halo = createHalo({platform: 'win32', launch: () => proc, idleMs: 25});
+  assert.equal(halo.warm(), true);
+  assert.equal(ended, false);
+  await new Promise(resolve => setTimeout(resolve, 70));
+  assert.equal(ended, true, 'non-standby halo should close its PowerShell process after idleMs');
+});

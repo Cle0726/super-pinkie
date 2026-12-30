@@ -51,6 +51,11 @@ if "_PINKIE_DESKTOP_PART" not in globals():
 
 
 class GatewaySupervisor:
+    # Avoid entry.respawn.ts double-spawning node.exe on Windows and bound V8
+    # old-space so major GC runs before the gateway grows unbounded.
+    NODE_ARGS = ("--stack-size=8192", "--max-old-space-size=768")
+    CLI_NODE_ARGS = ("--stack-size=8192", "--max-old-space-size=512")
+
     def __init__(self, runtime):
         self.runtime = runtime
         self.process = None
@@ -207,7 +212,7 @@ class GatewaySupervisor:
             self.exit_inspected = False
             self.good_saved = False
             command = [
-                str(self.runtime.node), str(self.runtime.openclaw),
+                str(self.runtime.node), *self.NODE_ARGS, str(self.runtime.openclaw),
                 "gateway", "run", "--port", str(self.port()), "--bind", "loopback", "--auth", "none", "--allow-unconfigured",
             ]
             try:
@@ -247,7 +252,7 @@ class GatewaySupervisor:
         environment = self.runtime.environment()
         environment["OPENCLAW_SERVICE_KIND"] = "cli"
         return subprocess.run(
-            [str(self.runtime.node), str(self.runtime.openclaw), *arguments],
+            [str(self.runtime.node), *self.CLI_NODE_ARGS, str(self.runtime.openclaw), *arguments],
             cwd=str(self.runtime.openclaw.parent), env=environment,
             stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
             **hidden_process_kwargs(),

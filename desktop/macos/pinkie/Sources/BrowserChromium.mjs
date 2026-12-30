@@ -15,9 +15,33 @@ const profile = process.argv[3] || join(homedir(), 'Library/Application Support/
 const viewport = {width:1100,height:740};
 const pages = new Map();
 let launch, snapshots;
+let idleTimer, closing, requests = 0, downloads = 0;
+
+// Both desktop launchers keep the pipe open for the next task. Release the
+// heavyweight persistent context only after the last tab and command are gone.
+function scheduleIdleClose() {
+  if (!launch || requests || downloads || pages.size || idleTimer || closing) return;
+  idleTimer = setTimeout(() => {
+    idleTimer = undefined;
+    if (!launch || requests || downloads || pages.size) return;
+    const previous = launch;
+    closing = previous.then(async ctx => {
+      await ctx.close();
+      if (launch === previous) launch = undefined;
+    }).catch(() => {
+      // Keep the original handle if the profile could not be released.
+    }).finally(() => {
+      closing = undefined;
+      scheduleIdleClose();
+    });
+  }, 30_000);
+  idleTimer.unref();
+}
 const handoff = '网页要求确认，请在「网页」接管并手动完成，交还后重新观察。';
 
 async function context() {
+  // A command may arrive while Chromium is flushing its profile.
+  if (closing) await closing;
   if (!launch) {
     mkdirSync(profile, {recursive:true,mode:0o700});
     // Launch only Playwright's dedicated headless shell. On macOS even a
@@ -50,7 +74,10 @@ async function makePage(id, slot) {
   page.on('framenavigated',frame=>{ if(frame===page.mainFrame())slot.navigation++; });
   if(pages.get(id)!==slot) { await page.close(); throw Error('操作已停止'); }
   page.setDefaultTimeout(4000);
-  page.on('close',()=>{if(pages.get(id)===slot) pages.delete(id);});
+  page.on('close',()=>{
+    if (pages.get(id) === slot) pages.delete(id);
+    scheduleIdleClose();
+  });
   page.on('dialog',d=>{slot.dialog=true; d.dismiss().catch(()=>{});});
   page.on('download',file=>saveDownload(slot,file));
   page.on('popup',async popup=>{
@@ -139,6 +166,7 @@ async function saveDownload(slot,file){
   if(!job||job.state!=='waiting'||Date.now()>job.until){await file.cancel().catch(()=>{});return;}
   job.file=file;
   job.state='downloading';
+  downloads++;
   try{
     const name=basename(file.suggestedFilename()).replace(/[<>:"/\\|?*\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,'_').replace(/[ .]+$/,'');
     if(!name||name.length>200||/^(con|nul|aux|prn|com\d|lpt\d)(\.|$)/i.test(name))throw Error();
@@ -160,7 +188,12 @@ async function saveDownload(slot,file){
     }
     throw Error();
   }catch{job.state=job.cancel?'cancelled':'failed';}
-  finally{delete job.file;await file.delete().catch(()=>{});}
+  finally {
+    delete job.file;
+    await file.delete().catch(()=>{});
+    downloads--;
+    scheduleIdleClose();
+  }
 }
 async function download(slot,p){
   const start=p.ref||p.name||p.selector;
@@ -400,6 +433,9 @@ async function handle(p) {
 }
 const input=createInterface({input:process.stdin});
 input.on('line',async line=>{
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
+  requests++;
   let p;
   try {
     p=JSON.parse(line);
@@ -412,6 +448,9 @@ input.on('line',async line=>{
       : /Timeout .* exceeded/.test(e.message) ? '网页操作超时，请确认页面状态。'
       : /^[\u4e00-\u9fff]/.test(e.message)? e.message.split('\n')[0] : 'Chromium 操作未完成，请检查页面后重试。';
     process.stdout.write(JSON.stringify({id:p?.id,ok:false,reason,mayHaveExecuted:!reason.includes('接管')&&['upload','type','select','press','click','drag','set_slider'].includes(p?.action)})+'\n');
+  } finally {
+    requests--;
+    scheduleIdleClose();
   }
 });
-input.on('close',async()=>{try{await (await launch)?.close();}finally{process.exit(0);}});
+input.on('close',async()=>{try{await closing;await (await launch)?.close();}finally{process.exit(0);}});

@@ -154,23 +154,6 @@ private final class CardContent:NSView {
         if event.clickCount == 2 { onDoubleClick() } else { window?.performDrag(with:event) }
     }
     var onDoubleClick:()->Void = {}
-    var onHover: (Bool)->Void = { _ in }
-    private var zone:NSTrackingArea?
-    private var zoneRect = NSRect.zero
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        // Observe only this card. No event tap or pointer tracking in the chat.
-        let rect = NSRect(x:0,y:0,width:bounds.width,height:min(66,bounds.height))
-        guard rect != zoneRect else { return }
-        if let zone { removeTrackingArea(zone) }
-        zoneRect = rect
-        let area = NSTrackingArea(rect:rect,options:[.activeAlways,.mouseEnteredAndExited,.enabledDuringMouseDrag],owner:self,userInfo:nil)
-        addTrackingArea(area)
-        zone = area
-    }
-    override func mouseEntered(with event:NSEvent) { onHover(true) }
-    override func mouseExited(with event:NSEvent) { onHover(false) }
-
 }
 
 final class BrowserPanel:NSObject, NSWindowDelegate {
@@ -180,14 +163,8 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     private let toolbar = CardContent()
     private lazy var surface = glassSurface(radius:19,content:toolbar)
     private let avatar = NSImageView()
-    private var hot = false
-    private var hideWork:DispatchWorkItem?
-    private var menuOpen = false
-    private var exposed:Bool {
-        selected == nil || folded || manual || hot || menuOpen || reviewText != nil || selected?.failedTarget != nil || NSWorkspace.shared.isVoiceOverEnabled
-    }
-    private var overlay:Bool { !manual && !folded }
-    private var pageTop:CGFloat { manual ? header : inset }
+    // Keep a visible window's identity and close control outside page content.
+    private var pageTop: CGFloat { header }
     private let dot = NSView()
     private let picker = DeskButton("切换网页")
     private let take = DeskButton("接管")
@@ -200,7 +177,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     private let hint = NSTextField(labelWithString:"")
     private weak var selected:BrowserTask?
     private var timer:Timer?, playback:Timer?
-    private var fetching:String?
+    private var fetching: UUID?
     private var folded = false
     private var wide = false
     private var reviewText:String?
@@ -229,9 +206,9 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.hidesOnDeactivate = false
+        panel.hidesOnDeactivate = true
         panel.becomesKeyOnlyIfNeeded = true
-        panel.level = .floating
+        panel.level = .normal
         panel.isExcludedFromWindowsMenu = true
         panel.acceptsMouseMovedEvents = true
         panel.collectionBehavior = [.fullScreenAuxiliary]
@@ -239,7 +216,6 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         chrome.resize = { [weak self] rect in self?.layout(rect) }
         chrome.onDoubleClick = { [weak self] in self?.expand() }
         toolbar.onDoubleClick = chrome.onDoubleClick
-        chrome.onHover = { [weak self] inside in self?.hover(inside) }
         avatar.image = NSApp.applicationIconImage
         avatar.imageScaling = .scaleProportionallyUpOrDown
         dot.wantsLayer = true
@@ -266,8 +242,6 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         canvas.addSubview(hint)
         canvas.addSubview(preview)
         for item in [canvas,surface,avatar,dot] { chrome.addSubview(item) }
-        surface.isHidden = true
-        surface.alphaValue = 0
         toolbar.resize = { [weak self] rect in self?.layoutButtons(rect) }
         for (button,handler) in [(picker,#selector(choose)),(take,#selector(takeOver)),(pause,#selector(togglePause)),
                                  (more,#selector(options)),(fold,#selector(collapse)),(close,#selector(hide))] {
@@ -280,38 +254,8 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         }
         applySize(animate:false)
     }
-    private func hover(_ inside:Bool) {
-        hideWork?.cancel()
-        if inside {
-            hot = true
-            reveal()
-        } else {
-            let work = DispatchWorkItem { [weak self] in
-                self?.hot = false
-                self?.reveal()
-            }
-            hideWork = work
-            DispatchQueue.main.asyncAfter(deadline:.now() + 0.35,execute:work)
-        }
-    }
-    private func reveal(animated:Bool = true) {
-        let visible = exposed
-        let opacity:CGFloat = visible ? 1 : 0
-        guard opacity != surface.alphaValue || visible == surface.isHidden else { return }
-        if visible { surface.isHidden = false }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = animated && deskMotion ? (visible ? 0.15 : 0.2) : 0
-            context.timingFunction = CAMediaTimingFunction(name:.easeOut)
-            surface.animator().alphaValue = opacity
-        } completionHandler: { [weak self] in
-            guard let self, !self.exposed else { return }
-            self.surface.isHidden = true
-        }
-    }
     private func layout(_ rect:NSRect) {
-        let offset:CGFloat = overlay ? 11 : 3
-        let margin:CGFloat = overlay ? 11 : 4
-        let bar = NSRect(x:margin,y:offset,width:max(0,rect.width-margin*2),height:38)
+        let bar = NSRect(x: inset, y: 3, width: max(0, rect.width - inset * 2), height: 38)
         surface.frame = bar
         toolbar.needsLayout = true
         avatar.frame = NSRect(x:bar.minX+5,y:bar.minY+5,width:28,height:28)
@@ -362,18 +306,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         guard let window else { return }
         let entering = !window.isVisible
         if entering && deskMotion { window.alphaValue = 0 }
-        if entering { hot = false; hideWork?.cancel() }
         window.orderFront(nil)
-        let mouse = chrome.convert(window.mouseLocationOutsideOfEventStream,from:nil)
-        if chrome.bounds.contains(mouse) && mouse.y <= 66 { hover(true) }
-        if let event = NSApp.currentEvent, event.type == .keyDown {
-            hover(true)
-            DispatchQueue.main.asyncAfter(deadline:.now()+2.5) { [weak self] in
-                guard let self, let window = self.window else { return }
-                let p = self.chrome.convert(window.mouseLocationOutsideOfEventStream,from:nil)
-                if !self.chrome.bounds.contains(p) || p.y > 66 { self.hover(false) }
-            }
-        }
         if entering {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = deskMotion ? 0.16 : 0
@@ -408,9 +341,10 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
             return
         }
         let id = tab.id
-        fetching = id
+        let request = UUID()
+        fetching = request
         let display:(NSImage?)->Void = { [weak self] image in
-            guard let self, self.fetching == id else { return }
+            guard let self, self.fetching == request else { return }
             self.fetching = nil
             if self.selected?.id == id && self.window?.isVisible == true && !self.folded {
                 self.preview.image = image
@@ -468,7 +402,6 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         if tab == nil { hint.stringValue = "让碧琪打开网页，或点上方「打开」输入网址"; hint.isHidden = false }
         chrome.needsLayout = true
         toolbar.needsLayout = true
-        reveal()
     }
     @objc private func collapse() {
         guard !manual else { return }
@@ -533,8 +466,6 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         showMenu(menu,under:more)
     }
     private func showMenu(_ menu:NSMenu,under button:DeskButton) {
-        menuOpen = true
-        defer { menuOpen = false; hover(false) }
         menu.popUp(positioning:nil,at:NSPoint(x:button.frame.minX,y:39),in:toolbar)
     }
     @objc private func review() {
@@ -552,7 +483,12 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         }
         playback?.fire()
     }
-    @objc private func pin() { window?.level = window?.level == .floating ? .normal : .floating }
+    @objc private func pin() {
+        guard let window else { return }
+        let pinned = window.level != .floating
+        window.hidesOnDeactivate = !pinned
+        window.level = pinned ? .floating : .normal
+    }
     @objc private func openAddress() {
         let dialog = NSAlert()
         dialog.messageText = "打开网址"
@@ -572,6 +508,8 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
             _ = desk.route(["deskOwner":tab.owner,"action":"reload","tabId":tab.id]) { [weak self] _ in self?.capture() }
             return
         }
+        fetching = nil
+        preview.image = nil
         tab.manual = true
         tab.safeRestore = nil
         desk.pause(tab,true)
@@ -597,12 +535,14 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     }
     private func releaseTab(_ tab:BrowserTask,paused:Bool,closing:Bool = false) {
         tab.manual = false
+        fetching = nil
         preview.input = nil
         preview.image = nil
         if tab.web != nil { tab.park() }
         window?.endTakeover(closing:closing)
         desk.pause(tab,paused)
-        applySize()
+        applySize(animate: !closing)
+        guard !closing else { return }
         capture()
         schedule()
     }

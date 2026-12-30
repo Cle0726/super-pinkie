@@ -52,14 +52,9 @@
     const panes = [...document.querySelectorAll('openclaw-chat-pane')];
     return panes.find(pane => pane.active === true) || panes[0] || null;
   }
-  function currentKey(pane = activePane()) {
-    if (!pane) return '';
-    return new URL(location.href).searchParams.get('session') || pane.state?.sessionKey || '';
-  }
-  const running = pane => {
-    const state = pane?.state;
-    return Boolean(state?.chatRunId || state?.chatSending || state?.chatStream);
-  };
+  const currentKey = (pane = activePane()) => pane
+    ? new URL(location.href).searchParams.get('session') || pane.state?.sessionKey || '' : '';
+  const running = pane => Boolean(pane?.state?.chatRunId || pane?.state?.chatSending || pane?.state?.chatStream);
   const readonlyKey = key => /:subagent:/i.test(key) || /:persona[:-]/i.test(key);
   function isChannel(key) {
     const row = [...document.querySelectorAll('.session-row-host')].find(item => item.dataset.sessionKey === key);
@@ -127,7 +122,6 @@
       const restore = document.activeElement === area; area.remove(); if (restore && anchor?.isConnected) anchor.focus?.({preventScroll: true});
     }
   }
-  // ── per-session data ──
   let session = '', variants = new Map(), ratings = {}, loadSeq = 0, lastLength = -1;
   const pendingRatings = new Map();
   async function loadMeta(key, pane) {
@@ -468,6 +462,7 @@
   }
   function paint() {
     frame = 0;
+    if (document.hidden) return;
     const pane = activePane();
     const key = currentKey(pane);
     if (!pane || !key) return;
@@ -477,7 +472,8 @@
     const history = pane.state?.chatMessages;
     const busy = running(pane) || Boolean(window.Pinkie?.sideBySide?.active?.(key));
     const length = Array.isArray(history) ? history.length : 0;
-    if (length !== lastLength && !running(pane)) { lastLength = length; void loadMeta(key, pane); }
+    if (!length) lastLength = -1;
+    else if (length !== lastLength && !running(pane)) { lastLength = length; void loadMeta(key, pane); }
     const editable = !readonlyKey(key) && !isChannel(key);
     const thread = pane.querySelector('.chat-thread-inner') || pane;
     for (const bubble of thread.querySelectorAll('.chat-group.user .chat-bubble[data-message-id]')) {
@@ -502,6 +498,10 @@
     schedule();
   };
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start, {once: true});
+  document.addEventListener?.('visibilitychange', schedule);
   window.Pinkie?.domWatch?.poll(schedule, 1500);
-  window.__pinkieMessageActions = Object.freeze({plainText, historyItem, reloadHistory, paint: schedule, failureSay: FAILURE_SAY});
+  // Other panes keep their native reader.
+  const ownsMetadata = pane => Boolean(pane && pane === activePane() &&
+    pane.state?.sessionKey === currentKey(pane) && typeof window.__laolaoSidebar?.gwRequest === 'function');
+  window.__pinkieMessageActions = Object.freeze({plainText, historyItem, reloadHistory, ownsMetadata, paint: schedule, failureSay: FAILURE_SAY});
 })();

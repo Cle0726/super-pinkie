@@ -1081,8 +1081,7 @@
     document.body?.removeAttribute("data-laolao-watchdog-message");
   };
 
-  // 只读刷新会话列表。正文恢复不能靠 sessions.list；它读取 chat.history，
-  // 而不是重载聊天页或向模型再发送一轮。
+  // 只读刷新列表，正文恢复另走 chat.history。
   const refreshSession = async () => {
     const client = gatewayClient();
     if (!client || !gatewayConnected()) return;
@@ -1208,8 +1207,7 @@
         // re-checks backend idleness and de-duplicates against this history
         // before it ever retries an item.
         if (!isBusy(pane)) scheduleQueueRecovery(pane, `history:${reason}`, recent);
-        // Normal first-load/manual history sync is silent.  Only close the
-        // ribbon when a real offline/retry state was previously announced.
+        if (options.idleSelection) lastRecoveryAt.set(pane, {sessionKey, at: now, state, client});
         if (document.documentElement.getAttribute?.("data-laolao-watchdog-state")
           && stoppedNoticeSession !== currentSessionKey() && stoppedNoticeSession !== "*") {
           setWatchdogStatus("recovered", "连接已恢复，当前回复已同步");
@@ -1624,7 +1622,8 @@
     if (!recoveryTransportAvailable()) return null;
     let payload;
     try {
-      payload = await requestRecovery("sessions.list", {limit: 1000}, 6000, client);
+      const agentId = /^agent:([^:]+):/.exec(sessionKey)?.[1];
+      payload = await requestRecovery("sessions.list", agentId ? {agentId, limit: 1000} : {limit: 1000}, 6000, client);
     } catch {
       return null;
     }
@@ -2338,8 +2337,9 @@
       const aligned = reconcileSelectedSession();
       const pane = activePane();
       if (aligned && pane && paneSessionKey(pane) === key) {
-        // A page reload loses the previous lifecycle events. Read the current
-        // run state so a restored card is live only while the gateway says so.
+        // The route and pane agree. Its next poll must not repeat this selection.
+        observedSessionKey = key;
+        observedPaneKeys.set(pane, key);
         const backendActive = await backendHasActiveRun(key);
         if (revision !== selectedSessionRevision || routedSessionKey() !== key) return false;
         if (backendActive === true) {
@@ -2350,9 +2350,7 @@
           if (backendActive !== false) return false; // Unknown or genuine run: never clear it.
           forceIdleComposerState(pane, {verifiedIdle: true});
         }
-        if (!isBusy(pane) && await recoverPaneChat(pane, "session-selected", {manual: true})) {
-          return true;
-        }
+        if (!isBusy(pane) && await recoverPaneChat(pane, "session-selected", {manual: true, idleSelection: backendActive === false})) return true;
       }
       await new Promise((resolve) => window.setTimeout(resolve, 200));
     }
@@ -2363,8 +2361,7 @@
     void syncSelectedSession(event.detail?.sessionKey);
   });
 
-  // 不造一个假的输入框；只要聊天路由的真实 composer 意外掉线，就低频
-  // 请求原生界面重新同步。这样发送、录音、附件和模型选择仍是原功能。
+  // 真实 composer 意外掉线时低频请求原生界面同步。
   let observedSessionKey = "";
   const observedPaneKeys = new WeakMap();
   window.setTimeout(() => {
@@ -2422,13 +2419,16 @@
     }, 1000);
   }, 400);
 
-  // This timer is intentionally separate from the ordinary idle poll: WebKit
-  // may report a visible chat as hidden, and a stale native busy flag can
-  // suppress normal history recovery indefinitely after a watchdog retry.
+  // Even hidden/busy panes need this watchdog. Only skip an idle pane just verified on selection.
   window.setInterval(() => {
     if (!location.pathname.startsWith("/chat")) return;
     const panes = chatPanes();
-    for (const pane of panes) void reconcilePersistedFinal(pane);
+    for (const pane of panes) {
+      const synced = lastRecoveryAt.get(pane);
+      if (synced?.state && synced.state === pane.state && synced.client === gatewayClient()
+          && synced.sessionKey === paneSessionKey(pane) && Date.now() - synced.at < RECOVERY_THROTTLE_MS && !isBusy(pane)) continue;
+      void reconcilePersistedFinal(pane);
+    }
   }, TERMINAL_PROBE_MS);
 
   // The new injection itself is network-first, so it can evict an older

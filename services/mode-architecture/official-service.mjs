@@ -388,7 +388,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
   api.on?.('gateway_start', () => { try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); } });
   api.on?.('gateway_start', () => service.buildReport.start());
   api.on?.('gateway_stop', () => { service.phone.stop(); service.buildReport.stop(); interruptDesk(); interruptComputer(); });
-  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, browserShot: createBrowserShot(), pointer: async () => windowsDriver()?.run({op: 'pointer'}, {timeoutMs: 2000}) ?? null, interrupt: () => { interruptDesk(); interruptComputer(); }, interruptBrowser: interruptBrowserTasks, prewarmHalo: Boolean(windowsDriver()), ...options.live});
+  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, browserShot: createBrowserShot(), pointer: async () => windowsDriver()?.run({op: 'pointer'}, {timeoutMs: 2000}) ?? null, interrupt: () => { interruptDesk(); interruptComputer(); }, interruptBrowser: interruptBrowserTasks, prewarmHalo: false, ...options.live});
   const away = work && registerPhoneWork(api, {phone: service.phone, memoryOwner: service.memoryOwner, stateDir, driverRoot: windowsDriver() ? path.join(dist, '..', 'package.json') : '', ...work});
   service.phoneMemory = away?.phoneMemory || null;
   if (service.phoneMemory) service.phoneMemory.preference = service.profile.preference;

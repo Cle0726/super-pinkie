@@ -21,7 +21,7 @@
         "laolao-motion-preference.js",
         "laolao-motion.js",
         "laolao-motion-system.css",
-        "laolao-quiet.js",
+        "laolao-quiet.js", "laolao-default-mode.js",
         "laolao-theme.css",
         "laolao-classic-shell.js",
         "laolao-redesign.css",
@@ -73,7 +73,7 @@
       "allowedCrossRegionCss": [],
       "files": [
         "laolao-model-picker.css", "laolao-model-kinds.css",
-        "laolao-model-picker.js", "laolao-model-kinds.js", "laolao-generation-picker.js"
+        "laolao-session-display.js", "laolao-model-picker.js", "laolao-model-kinds.js", "laolao-generation-picker.js"
       ]
     },
     {

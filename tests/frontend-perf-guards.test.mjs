@@ -167,4 +167,21 @@ test('GSAP tickers sleep on load and classic-shell / companion guard no-op DOM a
   assert.match(classicSrc, /if \(!more\.classList\.contains\("laolao-classic-more"\)\)/);
   assert.match(classicSrc, /if \(more\.getAttribute\("type"\) !== "button"\)/);
   assert.match(companionSrc, /if \(caption\.classList\.contains\("is-shown"\)\) caption\.classList\.remove\("is-shown"\)/);
+  assert.doesNotMatch(companionSrc, /void buddy\.offsetWidth/);
+  assert.match(companionSrc, /tuned\("effects\.ambientFps",\s*15\)/);
+
+  const rigSrc = read('ui/injections/laolao-buddy-rig.js');
+  assert.match(rigSrc, /this\.visTimer\s*=\s*setTimeout/);
+  assert.doesNotMatch(rigSrc, /if \(this\.hiddenNow\) \{ this\.last = now; this\.raf = requestAnimationFrame/);
+
+  const procSrc = read('ui/injections/laolao-process-card.js');
+  assert.doesNotMatch(procSrc, /snapshot = viewport\?\.capture\?\.\(pane\)/);
+
+  const bridgeSrc = read('app/windows_bridge_scripts.py');
+  assert.doesNotMatch(bridgeSrc, /observer\?\.observe\(document\.body,\{subtree:true/);
+  assert.doesNotMatch(bridgeSrc, /const interval=setInterval\(update,1200\)/);
+  assert.match(bridgeSrc, /new ResizeObserver\(schedule\)/);
+
+  const domWatchSrc = read('ui/injections/laolao-dom-watch.js');
+  assert.match(domWatchSrc, /try \{ entry\.handler\(/);
 });

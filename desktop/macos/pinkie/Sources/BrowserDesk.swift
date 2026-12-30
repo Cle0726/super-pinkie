@@ -86,7 +86,24 @@ final class BrowserChromium {
     }
 }
 
-private final class DeskHostPanel: NSPanel {
+// A WKWebView needs a desktop-sized host for layout, not an ordered window.
+// AppKit can move an off-screen window back onto a display after a Space or
+// monitor change. Keep it out of the window list, including during reparenting.
+final class DeskHostPanel: NSPanel {
+    static func parked(size: NSSize) -> DeskHostPanel {
+        let panel = DeskHostPanel(contentRect: NSRect(origin: .zero, size: size),
+                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.isRestorable = false
+        panel.ignoresMouseEvents = true
+        panel.isExcludedFromWindowsMenu = true
+        panel.collectionBehavior = [.transient, .ignoresCycle]
+        panel.hasShadow = false
+        panel.alphaValue = 0
+        panel.orderOut(nil)
+        return panel
+    }
+
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
@@ -124,15 +141,8 @@ final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
         web = browser
         browser.navigationDelegate = self
         browser.uiDelegate = self
-        let hidden = DeskHostPanel(contentRect:NSRect(origin:NSPoint(x:-20000,y:-20000),size:size),
-                             styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
-        hidden.isReleasedWhenClosed = false
-        hidden.ignoresMouseEvents = true
-        hidden.isExcludedFromWindowsMenu = true
-        hidden.hidesOnDeactivate = false
-        window = hidden
+        window = DeskHostPanel.parked(size: size)
         park()
-        hidden.orderBack(nil)
         control.webView = { [weak self] in self?.web }
         control.openWorkspace = { [weak self] _ in self?.web }
         control.isOpen = { [weak self] in self?.web != nil }
@@ -140,6 +150,7 @@ final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
     func park() {
         guard let window, let web else { return }
+        window.orderOut(nil)
         web.removeFromSuperview()
         web.autoresizingMask = [.width,.height]
         web.frame = NSRect(x:0,y:0,width:1100,height:740)

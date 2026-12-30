@@ -3,8 +3,9 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const resetCardScript = new vm.Script(readFileSync(new URL('../ui/injections/laolao-reset-card.js', import.meta.url), 'utf8'));
-const script = new vm.Script(readFileSync(new URL('../ui/injections/laolao-official-service.js', import.meta.url), 'utf8'));
+// Load the same prerequisite as the desktop shell before mounting the account menu.
+const script = new vm.Script(['laolao-reset-card.js', 'laolao-official-service.js']
+  .map(file => readFileSync(new URL(`../ui/injections/${file}`, import.meta.url), 'utf8')).join('\n'));
 
 // Exercise the actual account menu without a gateway, a browser, or a network request.
 async function openMenu(status) {
@@ -37,7 +38,6 @@ async function openMenu(status) {
     __laolaoSidebar: {gwRequest: async () => status},
   };
   const ctx = {window, document, AbortController, CustomEvent: class {}, setTimeout() {}};
-  resetCardScript.runInNewContext(ctx);
   script.runInNewContext(ctx);
   await window.Pinkie.official.refresh();
   window.Pinkie.membership.barClick(element('button'), false);

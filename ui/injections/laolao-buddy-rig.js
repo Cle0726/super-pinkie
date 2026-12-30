@@ -388,17 +388,17 @@ void main() {
       const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
       if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; this.kick(); }
     }
-    kick() { if (!this.raf && !this.dead && !this.paused && !document.hidden && !document.documentElement?.hasAttribute("data-pinkie-minimized") && !window.__pinkieRest?.rest) { this.last = 0; this.raf = requestAnimationFrame((t) => this.frame(t)); } }
+    kick() { if (!this.raf && !this.visTimer && !this.dead && !this.paused && !document.hidden && !document.documentElement?.hasAttribute("data-pinkie-minimized") && !window.__pinkieRest?.rest) { this.last = 0; this.raf = requestAnimationFrame((t) => this.frame(t)); } }
     /* 转场盖住页面时先停，省下 GPU 给转场 */
-    pause(on) { this.paused = Boolean(on); if (this.paused) { cancelAnimationFrame(this.raf); this.raf = 0; } else this.kick(); }
+    pause(on) { this.paused = Boolean(on); if (this.paused) { cancelAnimationFrame(this.raf); this.raf = 0; clearTimeout(this.visTimer); this.visTimer = 0; } else this.kick(); }
     frame(now) {
       this.raf = 0;
       if (this.dead || this.paused || document.hidden || !this.front) return;
       // 打盹（没人在看、手上也没活，见 laolao-rest.js）：停在当前姿势，醒来接着动。
       if (window.__pinkieRest?.rest || document.documentElement?.hasAttribute("data-pinkie-minimized")) return;
-      // 被输入框的菜单挡住（她会先躲起来）时不画，隔一会儿再看
+      // 被输入框的菜单挡住（她会先躲起来）时不画，改低频定时器检查，不再 60fps 空转 rAF
       if ((this.visCheck = (this.visCheck || 0) + 1) % 20 === 0) this.hiddenNow = this.figure.checkVisibility ? !this.figure.checkVisibility({checkVisibilityCSS: true, checkOpacity: true}) : false;
-      if (this.hiddenNow) { this.last = now; this.raf = requestAnimationFrame((t) => this.frame(t)); return; }
+      if (this.hiddenNow) { this.last = now; if (!this.visTimer) this.visTimer = setTimeout(() => { this.visTimer = 0; this.hiddenNow = false; this.visCheck = 19; this.kick(); }, 500); return; }
       const dt = this.last ? Math.min(.05, (now - this.last) / 1000) : 1 / 60;
       this.last = now; this.t += dt;
       const s = this.s, m = MOODS[this.mood] || MOODS.rest;
@@ -451,7 +451,7 @@ void main() {
         mix = Math.min(1, (now - this.mixFrom) / 260);
         if (mix >= 1) { this.front = this.back; this.back = null; mix = 0; }
       }
-      if (lively || mix || now - (this.lastDraw || 0) > 32) { this.draw(mix, m); this.lastDraw = now; }
+      if (lively || mix || now - (this.lastDraw || 0) > 50) { this.draw(mix, m); this.lastDraw = now; }
       cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame((t) => this.frame(t));
     }
     draw(mix, m) {
@@ -495,7 +495,7 @@ void main() {
       if (!this.shown) { this.shown = true; this.onReady?.(); }
     }
     destroy() {
-      cancelAnimationFrame(this.raf); this.raf = 0; this.dead = true;
+      cancelAnimationFrame(this.raf); this.raf = 0; clearTimeout(this.visTimer); this.visTimer = 0; this.dead = true;
       this.ro?.disconnect(); document.removeEventListener("visibilitychange", this.onVis); window.removeEventListener("pinkie:rest-change", this.onVis); window.removeEventListener("pinkie:window-state", this.onVis);
       // 真的释放显卡上下文：只把画布拿掉，上下文要等垃圾回收，期间还占着（Metre 批 6 量到的）。
       try { this.gl?.getExtension("WEBGL_lose_context")?.loseContext(); } catch {}
