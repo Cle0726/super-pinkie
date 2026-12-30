@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import {HttpError, bad} from './relay.mjs';
 import {enrichModelsListPayload, resolveModelSpec} from './model-catalog-meta.mjs';
+import {createRouterMetrics} from './router-metrics.mjs';
 
 export const ROUTED_V1_PATHS = new Set([
   '/v1/models',
@@ -730,6 +731,7 @@ export function createModelRouter({
     updated_at INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS kv (name TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+  const metrics = createRouterMetrics(db, {now});
 
   function lookupModelPrompt(candidateModel, requestedModel) {
     try {
@@ -1103,6 +1105,7 @@ export function createModelRouter({
     const deadlineMs = isStream && !isImagePath ? Math.min(streamDeadlineMs, totalDeadlineMs) : totalDeadlineMs;
     const triedChain = [];
     let activeAttempts = 0;
+    let upstreamFails = 0;
     let lastFail = null;
     for (let i = 0; i < ordered.length; i++) {
       if (res.destroyed || res.writableEnded) return;
@@ -1130,6 +1133,7 @@ export function createModelRouter({
       // 主模型遇瞬时连接闪断或中转库写锁（非超时）：先短退避重连 1 次同模型，仍失败再走链路降级
       if (!attempt.ok && i === 0 && (attempt.transientNetwork || attempt.transientRelayDb) && !res.destroyed && !res.writableEnded &&
           (now() - reqStart) + primaryReconnectDelayMs + 3000 < deadlineMs) {
+        upstreamFails++;
         const retryWait = attempt.transientRelayDb ? Math.max(primaryReconnectDelayMs, 800) : primaryReconnectDelayMs;
         try { log(`[model-router] reconnect ${candidate} (${attempt.reason})`); } catch {}
         if (retryWait > 0) await new Promise(r => setTimeout(r, retryWait));
@@ -1164,12 +1168,14 @@ export function createModelRouter({
           res.writeHead(attempt.status, respHeaders);
           for (const b of attempt.buffered) res.write(b);
           if (attempt.streamEof) {
+            metrics.recordSuccess({path: pathname, requestedModel, servedModel: candidate, failover: didFailover, status: attempt.status, latencyMs: now() - reqStart, attempts: triedChain.length, upstreamFails, tokenScope: scope, chain: triedChain, reason: lastFail?.reason || ''});
             try { await attempt.reader.cancel(); } catch {}
             if (!res.writableEnded) res.end();
             return;
           }
           let clientAborted = false;
           let streamIdleTimedOut = false;
+          let streamFailed = false;
           const onClientClose = () => {
             if (!res.writableEnded) {
               clientAborted = true;
@@ -1199,14 +1205,19 @@ export function createModelRouter({
               if (value && value.length) res.write(Buffer.from(value));
             }
           } catch (err) {
+            streamFailed = true;
             const abortKind = clientAborted ? 'client_abort' : streamIdleTimedOut ? 'idle_timeout' : `stream_error:${err?.message || 'aborted'}`;
             recordEvent({requested: requestedModel, served: candidate, chain: [...triedChain], path: pathname, reason: abortKind});
+            metrics.recordFailure({path: pathname, requestedModel, servedModel: candidate, status: 502, latencyMs: now() - reqStart, attempts: triedChain.length, upstreamFails: upstreamFails + (clientAborted ? 0 : 1), tokenScope: scope, chain: triedChain, reason: abortKind, clientAbort: clientAborted});
             // 说到一半断了要告诉客户端，不能悄悄结束，看起来像已经说完。
             if (!clientAborted && !res.writableEnded && !res.destroyed && pathname === '/v1/chat/completions') {
               try { res.write(`\n\ndata: ${JSON.stringify({error: {message: '回答中途断线，请重试。', type: 'router_stream_interrupted'}})}\n\n`); } catch {}
             }
             try { log(`[model-router] stream_abort model=${candidate} reason=${abortKind} elapsed=${now() - reqStart}ms`); } catch {}
           } finally {
+            if (!streamFailed) {
+              metrics.recordSuccess({path: pathname, requestedModel, servedModel: candidate, failover: didFailover, status: attempt.status, latencyMs: now() - reqStart, attempts: triedChain.length, upstreamFails, tokenScope: scope, chain: triedChain, reason: lastFail?.reason || ''});
+            }
             if (idleTimer) clearTimeout(idleTimer);
             if (pingTimer) clearInterval(pingTimer);
             res.off('close', onClientClose);
@@ -1215,14 +1226,17 @@ export function createModelRouter({
           }
           return;
         }
+        metrics.recordSuccess({path: pathname, requestedModel, servedModel: candidate, failover: didFailover, status: attempt.status, latencyMs: now() - reqStart, attempts: triedChain.length, upstreamFails, tokenScope: scope, chain: triedChain, reason: lastFail?.reason || ''});
         res.writeHead(attempt.status, respHeaders);
         res.end(attempt.body);
         return;
       }
 
       lastFail = attempt;
+      if (!attempt.tierDenied) upstreamFails++;
       // 用户令牌无效或用户自身额度用尽：无论在哪一跳都立即终止，绝不继续探测
       if (attempt.fatalAuth) {
+        metrics.recordFailure({path: pathname, requestedModel, servedModel: candidate, status: attempt.status, latencyMs: now() - reqStart, attempts: triedChain.length, upstreamFails, tokenScope: scope, chain: triedChain, reason: attempt.reason, bodyText: attempt.body});
         res.writeHead(attempt.status, {'Content-Type': attempt.contentType, 'Cache-Control': 'no-store'});
         res.end(attempt.body);
         return;
@@ -1232,6 +1246,7 @@ export function createModelRouter({
         if (candCtx < Infinity) minRequiredCtx = Math.max(minRequiredCtx, candCtx + 1);
         const hasLarger = ordered.slice(i + 1).some(m => (resolveModelSpec(m)?.contextWindow || 0) >= Math.max(minRequiredCtx, primaryCtx + 1));
         if (isPrimary && !hasLarger) {
+          metrics.recordFailure({path: pathname, requestedModel, servedModel: candidate, status: attempt.status, latencyMs: now() - reqStart, attempts: triedChain.length, upstreamFails, tokenScope: scope, chain: triedChain, reason: attempt.reason, bodyText: attempt.body});
           res.writeHead(attempt.status, {'Content-Type': attempt.contentType, 'Cache-Control': 'no-store'});
           res.end(attempt.body);
           return;
@@ -1246,6 +1261,7 @@ export function createModelRouter({
       }
       // 主模型返回用户鉴权/分组无权/真实参数错：原样返回，绝不越权兜底
       if (isPrimary && !attempt.retryable) {
+        metrics.recordFailure({path: pathname, requestedModel, servedModel: candidate, status: attempt.status, latencyMs: now() - reqStart, attempts: triedChain.length, upstreamFails, tokenScope: scope, chain: triedChain, reason: attempt.reason, bodyText: attempt.body});
         res.writeHead(attempt.status, {'Content-Type': attempt.contentType, 'Cache-Control': 'no-store'});
         res.end(attempt.body);
         return;
@@ -1260,6 +1276,7 @@ export function createModelRouter({
       }
     }
 
+    metrics.recordFailure({path: pathname, requestedModel, status: lastFail?.status || 504, latencyMs: now() - reqStart, attempts: Math.max(1, triedChain.length), upstreamFails, tokenScope: scope, chain: triedChain, reason: lastFail?.reason || '模型及备用路由均暂不可用', bodyText: lastFail?.body || ''});
     try { log(`[model-router] exhausted requested=${requestedModel} attempts=${activeAttempts} last=${lastFail?.status || 504} reason=${lastFail?.reason || 'exhausted'} chain=${triedChain.join('->')}`); } catch {}
     res.writeHead(lastFail?.status || 504, {
       'Content-Type': lastFail?.contentType || 'application/json; charset=utf-8',
@@ -1316,5 +1333,14 @@ export function createModelRouter({
     visionBlind.delete(target.toLowerCase());
   }
 
-  return {handle, listState, saveRule, deleteRule, resetCooldowns, getRule};
+  return {
+    handle,
+    listState,
+    saveRule,
+    deleteRule,
+    resetCooldowns,
+    getRule,
+    metricsSummary: opts => metrics.summary(opts),
+    metricsLogs: opts => metrics.logs(opts),
+  };
 }

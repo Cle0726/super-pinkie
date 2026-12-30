@@ -29,6 +29,7 @@ import {enrichModelsListPayload} from './model-catalog-meta.mjs';
 import {buildZip} from './zip.mjs';
 import {createLoginBrowser} from './login-browser.mjs';
 import {createMemberMemory} from '../cloud-link/member-memory.mjs';
+import {readRemoteTraffic} from '../cloud-link/traffic.mjs';
 
 const BASE = '/console/', SESSION_MS = 12 * 3600_000, COOKIE = 'pinkie_console';
 const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon'};
@@ -506,9 +507,16 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     ['GET', 'pools/:p/login/:a', ({p, a}) => pools.loginState(p, a)],
     ['GET', 'logs', ({query}) => {
       const before = Number(query.get('before')) || 0, member = Number(query.get('member')) || 0;
-      if (query.get('kind') !== 'admin') return relay.logs({before, member});
-      const rows = db.prepare('SELECT id, at, who, what FROM acts WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT 51').all(before, before);
-      return {items: rows.slice(0, 50), next: rows.length > 50 ? rows[49].id : null};
+      const kind = query.get('kind') || 'request';
+      if (kind === 'admin') {
+        const rows = db.prepare('SELECT id, at, who, what FROM acts WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT 51').all(before, before);
+        return {items: rows.slice(0, 50), next: rows.length > 50 ? rows[49].id : null};
+      }
+      if (kind === 'failed' || kind === 'router') {
+        if (!modelRouter?.metricsLogs) return {items: [], next: null};
+        return modelRouter.metricsLogs({before, ok: kind === 'failed' ? 0 : null});
+      }
+      return relay.logs({before, member});
     }],
     ['GET', 'browser/status', () => (browser ? browser.available() : {available: false})],
     ['POST', 'browser/start', ({body}) => { if (!browser) throw new HttpError(503, 'NO_BROWSER', '当前环境未启用内置浏览器。'); return browser.start(body); }],
@@ -534,7 +542,23 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       act(name, `恢复默认模型超时路由：${decodeURIComponent(a)}`);
       return {ok: true};
     }],
-    ['GET', 'services', services],
+    ['GET', 'services', async () => {
+      const raw = await services();
+      const {linkLive = null, ...rest} = raw || {};
+      const traffic = readRemoteTraffic(links, {days: 7, now});
+      let topUsers = traffic.topUsers;
+      if (topUsers.length) {
+        try {
+          const names = new Map((await relay.members()).map(m => [m.id, m.displayName || m.username]));
+          topUsers = topUsers.map(u => ({...u, member: names.get(u.userId) || `#${u.userId}`}));
+        } catch {
+          topUsers = topUsers.map(u => ({...u, member: `#${u.userId}`}));
+        }
+      }
+      const remoteTraffic = {...traffic, topUsers, live: linkLive};
+      const requestHealth = modelRouter?.metricsSummary ? modelRouter.metricsSummary({days: 7, recentLimit: 15}) : null;
+      return {...rest, remoteTraffic, requestHealth};
+    }],
   ].map(([method, shape, run, limit]) => ({method, run, limit, pattern: new RegExp(`^${shape.replace(/:n/g, '(?<n>[1-9]\\d{0,9})').replace(/:k/g, '(?<k>[1-9]\\d{0,9})').replace(/:x/g, '(?<x>[0-9a-f]{16})').replace(/:t/g, `(?<t>${PLANS.map(plan => plan.id).join('|')})`).replace(/:p/g, '(?<p>[a-z]{1,20})').replace(/:q/g, '(?<q>[a-z][a-z0-9-]{0,39})').replace(/:id/g, '(?<id>[A-Za-z0-9][A-Za-z0-9._-]{0,79})').replace(/:a/g, '(?<a>[\\w.@-]{1,120})')}$`)}));
 
   async function api(req, res, url) {
@@ -800,9 +824,23 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
 export function serviceProbe({targets, backupDir, dataDir, fetchImpl = globalThis.fetch, now = Date.now}) {
   const since = new Map();
   return async () => {
+    let linkLive = null;
     const services = await Promise.all(targets.map(async ({id, name, url}) => {
       const started = now(); let ok = false, detail = '没有回应';
-      try { const res = await fetchImpl(url, {signal: AbortSignal.timeout(8000)}); ok = res.status < 500; detail = ok ? `${now() - started} 毫秒` : `出错（${res.status}）`; } catch {}
+      try {
+        const res = await fetchImpl(url, {signal: AbortSignal.timeout(8000)});
+        ok = res.status < 500;
+        detail = ok ? `${now() - started} 毫秒` : `出错（${res.status}）`;
+        if (ok && id === 'link') {
+          try {
+            const j = await res.json();
+            if (j && typeof j === 'object') {
+              linkLive = {hosts: Number(j.hosts) || 0, phones: Number(j.phones) || 0};
+              detail = `${now() - started} 毫秒 · 在线电脑 ${linkLive.hosts} / 远程连接 ${linkLive.phones}`;
+            }
+          } catch {}
+        }
+      } catch {}
       const before = since.get(id);
       if (before?.ok !== ok) since.set(id, {ok, at: now()});
       return {id, name, ok, since: since.get(id).at, detail};
@@ -811,7 +849,7 @@ export function serviceProbe({targets, backupDir, dataDir, fetchImpl = globalThi
     const free = Number(/MemAvailable:\s+(\d+)/.exec(meminfo)?.[1]) * 1024 || os.freemem();
     let backupAt = null;
     for (const name of await fs.readdir(backupDir).catch(() => [])) backupAt = Math.max(backupAt ?? 0, (await fs.stat(path.join(backupDir, name)).catch(() => ({mtimeMs: 0}))).mtimeMs);
-    return {services, host: {diskPercent: disk ? Math.round((1 - disk.bavail / disk.blocks) * 100) : null, memoryPercent: Math.round((1 - free / os.totalmem()) * 100)}, backupAt: backupAt ? Math.round(backupAt) : null};
+    return {services, linkLive, host: {diskPercent: disk ? Math.round((1 - disk.bavail / disk.blocks) * 100) : null, memoryPercent: Math.round((1 - free / os.totalmem()) * 100)}, backupAt: backupAt ? Math.round(backupAt) : null};
   };
 }
 

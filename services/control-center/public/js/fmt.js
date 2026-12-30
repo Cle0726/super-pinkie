@@ -8,6 +8,15 @@ export const short = (n) => {
   if (n >= 1e4) return (n / 1e4).toFixed(n >= 1e6 ? 0 : 1) + ' 万';
   return int(n);
 };
+export const bytes = (n) => {
+  const v = Math.max(0, Number(n) || 0);
+  if (v === 0) return '0 B';
+  if (v < 1024) return `${Math.round(v)} B`;
+  if (v < 1024 ** 2) return `${(v / 1024).toFixed(v < 10 * 1024 ? 1 : 0)} KB`;
+  if (v < 1024 ** 3) return `${(v / 1024 ** 2).toFixed(v < 100 * 1024 ** 2 ? 1 : 0)} MB`;
+  return `${(v / 1024 ** 3).toFixed(2)} GB`;
+};
+export const pct = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? '—' : `${Number(n).toFixed(1).replace(/\.0$/, '')}%`);
 const pad = (n) => String(n).padStart(2, '0');
 export const clock = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 export const date = (t) => {

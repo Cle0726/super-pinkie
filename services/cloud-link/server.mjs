@@ -22,6 +22,7 @@ import {pathToFileURL} from 'node:url';
 import {createMembership} from './membership.mjs';
 import {createSignup} from './signup.mjs';
 import {createMemberMemory} from './member-memory.mjs';
+import {createTrafficRecorder} from './traffic.mjs';
 import {OPEN, TEXT, BINARY, CLOSE, MAX_FRAME, encode, decode, safeCode, safeReason} from '../mode-architecture/phone-link-protocol.mjs';
 
 const MAX_BODY = 64 * 1024;
@@ -98,6 +99,7 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
   const signup = admin && createSignup({db: store.db, base: relay.base, fetchImpl: relay.fetchImpl, admin, HttpError, now, throttle});
   const membership = admin && createMembership({db: store.db, HttpError, now, allowed: signup.allowed, request: (route, init) => relay.request(admin.token, route, {...init, userId: admin.userId})});
   const memberMemory = createMemberMemory(store.db, {HttpError, now});
+  const traffic = createTrafficRecorder(store.db, {now});
   const hosts = new Map();   // 电脑编号 → {ws, userId, phones: Map<路号, ws>, next}
   const hits = new Map();
   const wss = new WebSocketServer({noServer: true, maxPayload: MAX_FRAME, perMessageDeflate: false});
@@ -184,7 +186,12 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
   async function route(req) {
     const at = `${req.method} ${pathOf(req)}`;
     // features：中控台靠它知道这里认不认它改的会员设置。
-    if (at === 'GET /health') { store.db.prepare('SELECT 1').get(); return {ok: true, hosts: hosts.size, ...(membership ? {features: ['console-settings', 'member-memory']} : {})}; }
+    if (at === 'GET /health') {
+      store.db.prepare('SELECT 1').get();
+      let phones = 0;
+      for (const host of hosts.values()) phones += host.phones.size;
+      return {ok: true, hosts: hosts.size, phones, ...(membership ? {features: ['console-settings', 'member-memory', 'remote-traffic']} : {})};
+    }
     throttle(`ip:${ipOf(req)}`, perMinute * 4);
     if (/^(GET|POST) \/(signup|password)(\/|$)/.test(at)) {
       if (!signup) throw new HttpError(503, 'SIGNUP_CLOSED', '现在还不能注册。');
@@ -277,9 +284,10 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
       }
       if (frame.type !== TEXT && frame.type !== BINARY) return;
       if (phone.bufferedAmount > MAX_BUFFER) return phone.close(1013, 'too slow');
+      traffic.recordHostToPhone(device.user_id, frame.payload.length);
       phone.send(frame.payload, {binary: frame.type === BINARY});
     });
-    ws.on('close', () => { if (hosts.get(device.id) === host) dropHost(device.id, 1000, ''); });
+    ws.on('close', () => { traffic.flush(); if (hosts.get(device.id) === host) dropHost(device.id, 1000, ''); });
   }
 
   function acceptPhone(ws, device, host, ip) {
@@ -287,13 +295,15 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
     do { channel = host.next; host.next = host.next % 0xfffffffe + 1; } while (host.phones.has(channel));
     ws.deviceId = device.id;
     host.phones.set(channel, ws);
+    traffic.recordSession(device.user_id);
     const send = (type, payload) => { if (host.ws.readyState === 1) host.ws.send(encode(channel, type, payload)); };
     send(OPEN, JSON.stringify({ip, device: device.id}));
     ws.on('message', (data, binary) => {
       if (host.ws.bufferedAmount > MAX_BUFFER) return ws.close(1013, 'too slow');
+      traffic.recordPhoneToHost(device.user_id, Buffer.isBuffer(data) ? data.length : Buffer.byteLength(String(data || '')));
       send(binary ? BINARY : TEXT, data);
     });
-    ws.on('close', (code, reason) => { if (host.phones.delete(channel)) send(CLOSE, JSON.stringify({code: safeCode(code), reason: safeReason(reason)})); });
+    ws.on('close', (code, reason) => { traffic.flush(); if (host.phones.delete(channel)) send(CLOSE, JSON.stringify({code: safeCode(code), reason: safeReason(reason)})); });
   }
 
   const server = http.createServer({requestTimeout: 30_000, headersTimeout: 10_000}, async (req, res) => {
@@ -351,7 +361,7 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
     for (const ws of wss.clients) { if (!ws.alive) ws.terminate(); else { ws.alive = false; ws.ping(); } }
   }, pingMs);
   timer.unref();
-  const close = () => new Promise(resolve => { clearInterval(timer); for (const ws of wss.clients) ws.terminate(); server.close(resolve); server.closeAllConnections(); });
+  const close = () => new Promise(resolve => { clearInterval(timer); traffic.close(); for (const ws of wss.clients) ws.terminate(); server.close(resolve); server.closeAllConnections(); });
   return {server, close, signup};
 }
 

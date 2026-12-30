@@ -1367,3 +1367,121 @@ test('reset cards: issue, filter, keep secrets and void only unclaimed cards', a
   assert.equal((await r.call('DELETE', 'codes/' + rows[1].id)).status, 200);
   assert.equal((await r.call('GET', 'codes?kind=weekly_reset')).body.length, 199);
 });
+
+test('services: remote computer traffic daily visualization and separated success/failure request metrics', async t => {
+  const {createTrafficRecorder} = await import('../services/cloud-link/traffic.mjs');
+  const {createModelRouter} = await import('../services/control-center/model-router.mjs');
+  const {createConsole} = await import('../services/control-center/server.mjs');
+  const {createRelay} = await import('../services/control-center/relay.mjs');
+  const {DatabaseSync} = await import('node:sqlite');
+  const http = await import('node:http');
+
+  // 1. 假上游：ok-model 直接 200；flaky-model 首次 502 后备模 rescue-model 200；dead-model 全线 502；bad-auth 401
+  const upstream = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    if (body.model === 'ok-model' || body.model === 'rescue-model') {
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({id: 'c1', choices: [{message: {role: 'assistant', content: 'OK'}}]}));
+      return;
+    }
+    if (body.model === 'bad-auth') {
+      res.writeHead(401, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {type: 'new_api_error', message: '无效的令牌 sk-secret123456'}}));
+      return;
+    }
+    res.writeHead(502, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({error: {message: 'upstream http://10.0.0.9:8080 rate limit 429'}}));
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  const upPort = upstream.address().port;
+
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  let clock = Date.UTC(2026, 11, 29, 12, 0, 0);
+  const now = () => clock;
+
+  // 写入昨天与今天的远程控制电脑流量
+  const rec = createTrafficRecorder(links, {now, flushMs: 0});
+  clock = Date.UTC(2026, 11, 28, 12, 0, 0);
+  rec.recordSession(2);
+  rec.recordHostToPhone(2, 2_000_000);
+  rec.recordPhoneToHost(2, 100_000);
+  rec.flush();
+  clock = Date.UTC(2026, 11, 29, 12, 0, 0);
+  rec.recordSession(2);
+  rec.recordHostToPhone(2, 5_000_000);
+  rec.recordPhoneToHost(2, 250_000);
+  rec.recordSession(3);
+  rec.recordHostToPhone(3, 1_500_000);
+  rec.flush();
+  rec.close();
+
+  const router = createModelRouter({db, relayBase: `http://127.0.0.1:${upPort}`, now, maxAttempts: 2, primaryReconnectDelayMs: 0, log: () => {}});
+  router.saveRule({model: 'flaky-model', timeoutMs: 5000, cooldownMs: 60_000, fallbacks: ['rescue-model']});
+  router.saveRule({model: 'dead-model', timeoutMs: 5000, cooldownMs: 60_000, fallbacks: []});
+
+  const fakeRelay = {
+    signIn: async () => ({id: 1, username: 'admin', name: '管理员'}),
+    members: async () => [{id: 2, username: 'alice', displayName: '小爱'}, {id: 3, username: 'bob', displayName: '阿博'}],
+    logs: async () => ({items: [], next: null}),
+  };
+  const app = createConsole({
+    db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter: router, now,
+    services: async () => ({services: [{id: 'link', name: '手机连接', ok: true, since: clock, detail: '5 毫秒'}], linkLive: {hosts: 2, phones: 1}, host: {diskPercent: 45, memoryPercent: 31}, backupAt: clock}),
+  });
+  await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  const port = app.server.address().port;
+  t.after(async () => {
+    await app.close();
+    await new Promise(resolve => upstream.close(resolve));
+  });
+
+  // 真实经过路由发 4 类请求：直连成功、降级救回成功、全线失败、鉴权失败
+  const sendChat = (model) => fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+    method: 'POST', headers: {Authorization: 'Bearer sk-user-token-test', 'Content-Type': 'application/json'},
+    body: JSON.stringify({model, messages: [{role: 'user', content: 'hi'}]}),
+  });
+  assert.equal((await sendChat('ok-model')).status, 200);
+  assert.equal((await sendChat('flaky-model')).status, 200);
+  assert.equal((await sendChat('dead-model')).status, 502);
+  assert.equal((await sendChat('bad-auth')).status, 401);
+
+  // 登录中控台
+  const login = await fetch(`http://127.0.0.1:${port}/console/api/session`, {
+    method: 'POST', headers: {'Content-Type': 'application/json', 'x-pinkie-console': '1'},
+    body: JSON.stringify({username: 'admin', password: 'pw'}),
+  });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const getApi = async (p) => (await fetch(`http://127.0.0.1:${port}/console/api/${p}`, {headers: {Cookie: cookie}})).json();
+
+  // 检查 /api/services 返回的远程流量与请求成功/失败统计
+  const svc = await getApi('services');
+  assert.deepEqual(svc.remoteTraffic.live, {hosts: 2, phones: 1});
+  assert.equal(svc.remoteTraffic.days.length, 7);
+  assert.equal(svc.remoteTraffic.today.totalBytes, 6_750_000);
+  assert.equal(svc.remoteTraffic.today.downBytes, 6_500_000);
+  assert.equal(svc.remoteTraffic.today.upBytes, 250_000);
+  assert.equal(svc.remoteTraffic.today.sessions, 2);
+  assert.equal(svc.remoteTraffic.today.activeUsers, 2);
+  assert.equal(svc.remoteTraffic.total7d.totalBytes, 8_850_000);
+  assert.equal(svc.remoteTraffic.topUsers[0].member, '小爱');
+  assert.equal(svc.remoteTraffic.topUsers[0].totalBytes, 7_350_000);
+
+  assert.equal(svc.requestHealth.today.ok, 2);
+  assert.equal(svc.requestHealth.today.directOk, 1);
+  assert.equal(svc.requestHealth.today.failoverOk, 1);
+  assert.equal(svc.requestHealth.today.fail, 2);
+  assert.equal(svc.requestHealth.today.total, 4);
+  assert.equal(svc.requestHealth.today.successRate, 50);
+  assert.equal(svc.requestHealth.recentFailures.length, 2);
+  assert.ok(!JSON.stringify(svc.requestHealth).includes('sk-secret123456'));
+  assert.ok(!JSON.stringify(svc.requestHealth).includes('10.0.0.9'));
+
+  // 检查 /api/logs?kind=failed 只返回失败记录
+  const failLogs = await getApi('logs?kind=failed');
+  assert.equal(failLogs.items.length, 2);
+  assert.ok(failLogs.items.every(row => row.ok === false));
+  assert.deepEqual(failLogs.items.map(row => row.model).sort(), ['bad-auth', 'dead-model']);
+});
