@@ -206,7 +206,7 @@ export class WebGptRunner {
 
   // Per-provider agent tabs are separate from the visible user collaboration.
   // Only a confirmed new question and its own settled answer can finish a job.
-  askProvider({provider, sessionKey, question, files, continueChat, signal}) {
+  askProvider({provider, sessionKey, question, files = [], continueChat, signal, output = '', webModel = '', thinking = '', optionsOnly = false}) {
     return this.exclusive(async () => {
       const home = {chatgpt:'https://chatgpt.com/',gemini:'https://gemini.google.com/app',doubao:'https://www.doubao.com/chat/',deepseek:'https://chat.deepseek.com/'}[provider];
       const id = (provider === 'chatgpt' ? 'ask' : provider) + ':' + sessionKey;
@@ -229,9 +229,26 @@ export class WebGptRunner {
             (url !== home || !before.users)) break;
         if (i === 44) throw new Error('网页对话未就绪，请先检查右侧网页');
       }
+      let selection;
+      if (optionsOnly || webModel || thinking) {
+        selection = await control('preferences',{url:before.url,users:before.users,answers:before.answers,webModel,thinking});
+        if (optionsOnly) return selection;
+        if ((webModel && selection.webModel !== webModel) || (thinking && selection.thinking !== thinking))
+          throw new Error('网页模型或思考等级没有切换成功，未发送');
+      }
+      if (output) {
+        question = (output === 'video' ? '请直接生成视频文件：' : '请直接生成图片：') + question;
+        if (provider === 'gemini' && before.output !== output) {
+          await control('output',{url:before.url,users:before.users,answers:before.answers,text:question,output});
+          const next = await control('snapshot');
+          if (next.url !== before.url || next.users !== before.users || next.answers !== before.answers || next.output !== output)
+            throw new Error('Gemini 生成工具未就绪，未发送');
+          before = next;
+        }
+      }
       const sample = hasVideo(files) && !before.videoInput;
       if (sample) question += '\n视频已转为带时间的九帧拼图，不含音频。请只根据可见画面回答。';
-      const fields = {url:before.url, users:before.users, answers:before.answers, text:question, minTiles:before.tiles + files.length};
+      const fields = {url:before.url, output, users:before.users, answers:before.answers, text:question, minTiles:before.tiles + files.length};
       if (files.length) {
         await control('upload',{...fields,refs:files,sample});
         let stable = 0;
@@ -251,7 +268,7 @@ export class WebGptRunner {
       }
       let previous = '', stable = 0, bound = url === home ? '' : url;
       const normalize = text => String(text || '').replace(/\s+/g,' ').trim();
-      for (let i=0; i<240; i++) {
+      for (let i=0; i<(output ? 900 : 240); i++) {
         await poll();
         const result = await control('snapshot');
         if (result.transient) continue;
@@ -264,8 +281,9 @@ export class WebGptRunner {
         }
         const text = String(result.reply || '').trim();
         if (result.generating || result.answers <= before.answers || (!text && !result.media?.length)) { stable = 0; continue; }
-        stable = previous === text ? stable+1 : 0;
-        previous = text;
+        const fingerprint = JSON.stringify([text,result.media]);
+        stable = previous === fingerprint ? stable+1 : 0;
+        previous = fingerprint;
         if (stable < 3) continue;
         const media = [];
         for (let index=0; index<(result.media?.length || 0); index++) {
@@ -274,7 +292,10 @@ export class WebGptRunner {
             if (file?.path) media.push(file.path);
           } catch { /* The visible original remains available on the webpage. */ }
         }
-        return {reply:text, media, conversationUrl:bound, ...(sample ? {video:"九帧拼图，不含声音"} : {})};
+        const delivered = output && media.some(path=>output==='video' ? /\.(mp4|mov|webm)$/i.test(path) : /\.(png|jpeg|jpg|webp|gif)$/i.test(path));
+        return {reply:text, media, conversationUrl:bound, ...(selection ? {selection} : {}),
+          ...(media.length ? {show:mediaLines(media)} : {}),
+          ...(output ? {generatedFileSaved:delivered,...(!delivered ? {warning:'没有取回目标格式的文件，不能宣称生成成功，请查看网页。'} : {})} : {}), ...(sample ? {video:"九帧拼图，不含声音"} : {})};
       }
       throw new Error('网页未返回可确认的回复，未自动重发');
     }, {front:true});
@@ -405,7 +426,8 @@ export function batchWakeText(batch) {
 
 const DESCRIPTION = [
   '网页 GPT（后台）：用先生在碧琪内置浏览器里登录的 ChatGPT 账号做事，App 在隐藏页面里完成，不打扰先生，浏览器面板关着、先生在全屏干别的也能用。',
-  'action=ask 可指定 provider=gemini、doubao（豆包）、deepseek（DS），这三家会打开各自独立的网页标签。默认 chatgpt。只在用户指定或同意后外发问题和图片、视频，不传秘密、记忆或无关文件。其他 action 只适用于 ChatGPT。',
+  '需要调用网页时，action=options 查看该站目前可用的模型、思考等级和已选值，不发消息。ask 用 web_model 精确选模型、thinking 选思考等级。用户要求网页生图或视频时，主动用 ask 加 output=image 或 video，核对 generatedFileSaved 和文件内容后再交付。不要代购或升级。',
+  'action=ask 可指定 provider=gemini、doubao（豆包）、deepseek（DS），这三家会打开各自独立的网页标签。默认 chatgpt。只在用户指定或同意后外发问题和图片、视频，不传秘密、记忆或无关文件。account、批量 image、status 和 cancel 只适用于 ChatGPT。',
   'action=account：看有没有登录、什么套餐。没登录就请先生在碧琪的浏览器里打开 chatgpt.com 登录，碧琪不能代登。',
   'action=ask：把一个问题交给网页 ChatGPT，等它答完返回全文（一般几十秒，最多约 4 分钟）。适合：当前模型偏弱或拿不准的难题、要第二意见、要 ChatGPT 看图（files 附图）。continue=true 接着本会话上一次的网页对话追问。',
   '回答只是参考资料：要自己核对，不能替代本地读文件、跑测试；不要把先生的隐私、密钥、记忆发过去。',
@@ -426,7 +448,10 @@ export function createWebGptTool(ctx = {}, {runner = new WebGptRunner(), project
       type: 'object',
       additionalProperties: false,
       properties: {
-        action: {type: 'string', enum: ['account', 'ask', 'image', 'status', 'cancel']},
+        action: {type: 'string', enum: ['account', 'options', 'ask', 'image', 'status', 'cancel']},
+        web_model: {type:'string',maxLength:100,description:'ask 使用 options 返回的 models 原名，省略则保留当前选择'},
+        thinking: {type:'string',enum:['instant','low','medium','high','on','off'],description:'只用 options 返回的 levels。DeepSeek 用 on/off'},
+        output: {type:'string',enum:['image','video'],description:'用户明确要 GPT 或 Gemini 生成文件时，ask 加此项。可用已有额度，不得自行购买。检查 generatedFileSaved 和 media。'},
         provider: {type:'string',enum:['chatgpt','gemini','doubao','deepseek']},
         question: {type: 'string', description: 'ask：要问的完整内容（自己把需要的背景写进去，网页 GPT 看不到这里的对话）'},
         files: {type: 'array', items: {type: 'string'}, maxItems: 6, description: 'ask：图片或视频路径，视频支持 MP4、MOV、WebM，图片站点仅发送无声九帧拼图'},
@@ -457,8 +482,20 @@ export function createWebGptTool(ctx = {}, {runner = new WebGptRunner(), project
         if (!SESSION_KEY.test(sessionKey)) throw new Error('缺少当前会话。');
         const project = (() => { try { return projectFor(sessionKey) || ''; } catch { return ''; } })();
         const provider = params.provider ?? 'chatgpt';
-        if (!['chatgpt','gemini','doubao','deepseek'].includes(provider) || (provider !== 'chatgpt' && params.action !== 'ask')) throw new Error('请指定支持的网页，其他网页仅支持 ask。');
+        if (!['chatgpt','gemini','doubao','deepseek'].includes(provider) || (provider !== 'chatgpt' && !['ask','options'].includes(params.action))) throw new Error('请指定支持的网页，其他网页支持 ask 和 options。');
+        const webModel = String(params.web_model || '').trim();
+        const thinking = params.thinking || '';
+        if ((webModel || thinking) && params.action !== 'ask') throw new Error('请在 ask 时指定模型和思考等级。');
+        const output = params.output || '';
+        if (output && (params.action !== 'ask' || !['chatgpt','gemini'].includes(provider) || !['image','video'].includes(output)))
+          throw new Error('生成文件请用 GPT 或 Gemini 的 ask，output 为 image 或 video。');
         switch (params.action) {
+          case 'options': {
+            const timeout = AbortSignal.timeout(75_000);
+            const selected = await runner.askProvider({provider,sessionKey,optionsOnly:true,
+              signal:signal ? AbortSignal.any([signal,timeout]) : timeout});
+            return toolResult({ok:true,provider,...selected});
+          }
           case 'account': {
             const account = await runner.account();
             return toolResult({ok: true, ...account, hint: account.loggedIn ? '' : '请先生在碧琪的浏览器里打开 chatgpt.com 登录。'});
@@ -467,10 +504,10 @@ export function createWebGptTool(ctx = {}, {runner = new WebGptRunner(), project
             const question = String(params.question || '').trim();
             if (!question) throw new Error('ask 要写 question。');
             const files = resolveRefs(params.files, project || ctx.workspaceDir);
-            const timeout = AbortSignal.timeout(ASK_WAIT_MS);
+            const timeout = AbortSignal.timeout(output ? 16 * 60_000 : ASK_WAIT_MS);
             const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
-            if (provider !== 'chatgpt' || hasVideo(files)) {
-              const answer = await runner.askProvider({provider,sessionKey,question,files,continueChat:params.continue === true,signal:combined});
+            if (provider !== 'chatgpt' || hasVideo(files) || output || webModel || thinking) {
+              const answer = await runner.askProvider({provider,sessionKey,question,files,output,webModel,thinking,continueChat:params.continue === true,signal:combined});
               return toolResult({ok:true,source:provider+' 网页回复，仅作参考，需核对',...answer});
             }
             const status = await runner.ask({sessionKey, question, files, continueChat: params.continue === true, signal: combined});

@@ -9,6 +9,14 @@ description: 网页 GPT、Gemini、豆包、DeepSeek（DS）协作，文字、�
 - 用户也可以在输入框下方工具箱打开一家网页协作。仅转发本轮文字和主动添加的附件；网页 GPT 保留原有已绑定项目的只读补充机制。不同网页的对话分别保存，切换会话不串线。
 - 视频可由工具箱或 ask 发送，工具发送视频会打开独立标签。GPT 和 Gemini 可在网页支持时上传原视频；豆包和 DeepSeek 等不接收原视频时发送带时间的九张视频关键帧拼图，不含声音。无法下载的媒体请回原网页查看，不得声称已保存。
 
+- 用户明确要用网页 GPT 或 Gemini 生图、做视频时，用 `web_gpt action=ask provider=gemini|chatgpt output=image|video question=描述`，也可以在开启协作后输入「/生图 描述」或「/视频 描述」。Gemini 会选中对应的网页工具，GPT 可能返回渲染的 MP4。需要购买时停下。等生成结束，核对 generatedFileSaved、media 和实际文件，按 show 展示。只有文字或网页链接时，说明没有取到文件。
+
+### 碧琪自己选网页模型
+
+1. 需要指定模型或思考程度时，先调 `web_gpt action=options provider=gemini`。只查看当前账号真实可用的 models、levels、webModel 和 thinking，不能编造选项。
+2. 用 `action=ask`，把网页返回的模型原名放入 `web_model`，思考等级放入 `thinking`。GPT 可有 instant、medium、high，Gemini 可有 low、medium、high，DeepSeek 用 on 或 off。未指定时沿用原选择。可用选项随账号、模型变化，切换可能改变网页记住的偏好。
+3. 生图、视频优先选对应的 `output`，给出完整描述和经同意的参考素材。无需提高思考等级。用户要 Gemini 视频时主动打开创作视频工具，不能拿文字方案或预览图当视频。若模型、权限或额度不符，告诉用户，不自动购买、不切换到工作模式、不重复发任务。
+
 ## 后台 web_gpt 工具（碧琪 / Metre 自己用）
 
 先生在碧琪的内置浏览器里登录了 chatgpt.com，就等于给了碧琪一个能用的 ChatGPT 账号。App 用一个**隐藏页面**（和内置浏览器共用登录）替碧琪干活：浏览器面板关着、先生全屏在干别的都照常跑，不会抢先生的浏览器，也不会混进协作聊天。只有 Mac App 有。

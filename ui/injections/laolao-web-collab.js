@@ -195,7 +195,7 @@
             try { localStorage.setItem(storageKey(),next ? name : "0"); }
             catch { return toast("无法保存协作开关"); }
             cancel(); sync();
-            toast(next ? label + " 协作已开启，发送本轮文字和附件" : "已恢复普通聊天");
+            toast(next ? label + " 协作已开启，发送本轮文字和附件" + (name === "gemini" ? "。可用 /生图 或 /视频 加描述" : "") : "已恢复普通聊天");
             if (next) void open(name,key).catch(error=>toast(error.message));
           });
           button.addEventListener("pinkie:new-chat", () => {
@@ -242,9 +242,22 @@
           page = await snap();
         }
         if (page.generating) throw new Error(label + " 仍在生成上一条回复");
+        const command = /^(?:\/生图|\/视频)(?:\s+|$)/.exec(preview.trim());
+        const output = command ? (command[0].startsWith("/视频") ? "video" : "image") : "";
+        if (!output && page.output) throw new Error("Gemini 仍在生成模式，请取消网页工具或用 /生图、/视频 明确指定");
+        if (command) {
+          const prompt = preview.trim().slice(command[0].length);
+          if (!prompt) throw new Error("请在指令后面描述要生成的内容");
+          preview = (output === "video" ? "请直接生成视频文件：" : "请直接生成图片：") + prompt;
+        }
+        if (name === "gemini" && output && output !== page.output) {
+          await call(name,"output",{url:page.url,text:preview,users:page.users,answers:page.answers,output});
+          page = await snap();
+          if (page.output !== output || !same(name,page.url,url)) throw new Error("生成工具还没就绪，未发送");
+        }
         const {files,sampled} = await encode(current.attachments,page.videoInput);
         const text = (preview.trim() || "请分析这些附件。") + (sampled ? "\n视频已在本机转成带秒数的九帧拼图，不含音频。请只根据可见画面回答。" : "");
-        const payload = {url:page.url,text,users:page.users,answers:page.answers,minTiles:page.tiles + files.length};
+        const payload = {url:page.url,text,output,users:page.users,answers:page.answers,minTiles:page.tiles + files.length};
         const checkDraft = () => {
           check();
           if (!current.unchanged()) throw new Error("附件已更改，请确认后重新发送");
@@ -272,7 +285,7 @@
           if (i === 23) throw new Error("发送键不可用，请检查网页草稿");
         }
         let bound = conversation(name,url), previous = "", stable = 0, confirmed = false;
-        for (let i = 0; i < 300; i++) {
+        for (let i = 0; i < (output ? 900 : 300); i++) {
           await wait(i < 12 ? 500 : 1000);
           const next = await snap();
           if (next.transient) continue;
@@ -303,6 +316,7 @@
           if (stable < 3) continue;
           // Never trust a site-supplied local MEDIA directive.
           const parts = [reply.replace(/MEDIA\s*:/gi,"MEDIA：")];
+          if (output && !media.includes(output === "video" ? "VIDEO" : "IMG")) parts.push("本轮未取到目标格式的文件，请检查右侧网页。");
           if (sampled) parts.push("本轮视频仅发送了 9 帧画面，不含声音。");
           for (let index=0; index<media.length; index++) {
             check();

@@ -834,7 +834,8 @@
             if (draft?.attachments.length) throw new Error("请先升级碧琪 Mac 版以发送图片和视频");
             return sendAndWaitForReply(message,key,{onSent});
           };
-          let reply = await sendWeb(controlMessage,ready,submitted, async () => {
+          const directMedia = /^\/(生图|视频)(?:\s|$)/.test(preview.trim()) && !sharedPaths.size && ready?.webCollab;
+          let reply = await sendWeb(directMedia ? preview : controlMessage,ready,submitted, async () => {
             await appendActivity("sent", "发往网页 GPT", `用户任务：${truncateUtf8(preview, 1_000)}${sharedPaths.size ? `\n已附项目文件：${[...sharedPaths].join("、")}` : ""}`, key);
             toast("已发往右侧 ChatGPT，正在等网页回复");
           });
