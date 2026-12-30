@@ -101,7 +101,7 @@
         ".laolao-rich"
       ],
       "files": [
-        "laolao-process-card.css",
+        "laolao-process-card.css", "laolao-chat-live.css",
         "laolao-process-card.js",
         "laolao-tool-rows.css",
         "vendor/openui/lang-core.js",

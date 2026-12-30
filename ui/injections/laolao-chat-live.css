@@ -1,0 +1,44 @@
+/* Give the existing Three.js renderer a larger backing buffer via its ResizeObserver.
+   Only the active canvas grows. Completed summaries retain the compact SVG. */
+.pinkie-process__summary > .cle-glyph--live {
+  width: clamp(60px, 12vw, 84px);
+  height: clamp(30px, 6vw, 42px);
+  margin-block: -3px;
+  pointer-events: none;
+}
+.pinkie-process__summary > .cle-glyph--live canvas {
+  filter: saturate(1.3) drop-shadow(0 0 0.45px #4541b8);
+}
+html[data-pinkie-night] .pinkie-process__summary > .cle-glyph--live canvas {
+  filter: brightness(1.25) drop-shadow(0 0 0.55px #b4caff);
+}
+
+/* Streaming text can appear without a process card. Reuse its native label. */
+.pinkie-public-progress .chat-bubble.streaming::after {
+  --pulse-bar: linear-gradient(currentColor, currentColor);
+  color: #a02764;
+  background: var(--pulse-bar) 9px center / 2px 5px no-repeat,
+              var(--pulse-bar) 13px center / 2px 11px no-repeat,
+              var(--pulse-bar) 17px center / 2px 7px no-repeat, #fff1f8;
+  border-color: #e9aac9;
+  padding: 3px 9px 3px 25px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+html[data-pinkie-night] .pinkie-public-progress .chat-bubble.streaming::after {
+  color: #ffd3e9;
+  background-color: #582443;
+  border-color: #a85d85;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-pinkie-reduce-motion], [data-pinkie-lite], [data-pinkie-lite-mode])
+    .pinkie-public-progress .chat-bubble.streaming::after {
+    animation: pinkie-output-bars 1.05s ease-in-out infinite;
+  }
+}
+@keyframes pinkie-output-bars {
+  0%, 100% { background-size: 2px 5px, 2px 11px, 2px 7px; }
+  33% { background-size: 2px 8px, 2px 5px, 2px 12px; }
+  66% { background-size: 2px 12px, 2px 8px, 2px 4px; }
+}
