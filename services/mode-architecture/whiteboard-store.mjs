@@ -9,10 +9,12 @@ import {agentOf, readSessionJson, registerSessionMethod, writeSessionJson} from 
 // 删除留墓碑，轮询的一方也能看到。谁改的（by）由服务器按调用方写，不信客户端。
 export const KINDS = ['note', 'ink', 'box', 'link'];
 export const COLORS = ['sun', 'mint', 'sky', 'rose', 'paper'];
+export const INK_COLORS = new Set(['ink', 'pinkie', ...COLORS]);
+const HEX_COLOR = /^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/;
 export const ACTORS = ['user', 'pinkie'];
 export const LIMITS = Object.freeze({items: 2000, text: 2000, label: 200, points: 2000, ops: 200, coord: 1e6, size: 2e4, group: 40});
-// 只有想法模式的会话能开白板；灵感圆桌的白板存在圆桌自己的服务里，规则同这里。
-export const BOARD_AGENTS = new Set(['thinking']);
+// 想法 / 学习 / 项目 / Metre 模式的会话都能开白板；灵感圆桌的白板存在圆桌自己的服务里，规则同这里。
+export const BOARD_AGENTS = new Set(['thinking', 'learning', 'project', 'metre']);
 
 const ID = /^[A-Za-z0-9_-]{6,40}$/;
 const num = (v, lim = LIMITS.coord) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim;
@@ -46,7 +48,11 @@ export function cleanItem(raw) {
       if (!Array.isArray(p) || p.length !== 2 || !num(p[0]) || !num(p[1])) throw new Error('笔迹坐标不对');
       return [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10];
     });
+    if (raw.straight === true) item.straight = true;
     item.width = num(raw.width, 12) && raw.width >= 1 ? raw.width : 2;
+    if (typeof raw.color === 'string' && (INK_COLORS.has(raw.color) || HEX_COLOR.test(raw.color))) {
+      item.color = raw.color;
+    }
     return item;
   }
   for (const k of ['x', 'y']) if (!num(raw[k])) throw new Error('白板位置不对');

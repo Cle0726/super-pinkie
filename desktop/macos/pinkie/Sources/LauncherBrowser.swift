@@ -69,7 +69,7 @@ extension AppDelegate {
             var pending = pages.count
             var active = false
             for page in pages {
-                page.evaluateJavaScript("Boolean(document.querySelector('.laolao-web-gpt-collab.is-active'))") { value, _ in
+                page.evaluateJavaScript("Boolean(document.querySelector('.laolao-web-gpt-collab.is-active,.pinkie-web-provider.is-active'))") { value, _ in
                     active = active || value as? Bool == true
                     pending -= 1
                     if pending == 0 { done(active) }
@@ -98,6 +98,14 @@ extension AppDelegate {
                         let worker = self.gptWebWorker ?? ChatGPTBackgroundWorker()
                         self.gptWebWorker = worker
                         worker.handle(request, completion: done)
+                    }
+                    return
+                }
+                if request["action"] as? String == "web_collab" {
+                    Task { @MainActor in
+                        self.browserDesk.webCollab(request, agent:true) { value in
+                            done(["id":request["id"] ?? "", "ok":value["error"] == nil, "reason":value["error"] ?? "", "result":value])
+                        }
                     }
                     return
                 }
@@ -718,12 +726,15 @@ extension AppDelegate {
             || !!node.querySelector?.('input:checked,[aria-checked="true"]');
           const checkedMode = node => selected(node) || node.getAttribute('aria-selected') === 'true'
             || node.getAttribute('data-selected') === 'true' || /(?:^|\s)(?:active|selected|checked)(?:\s|$)/i.test(node.className || '');
+          const singleChat = !!composer?.matches('.ProseMirror[aria-label*="ChatGPT"],#mobile-composer-prompt,#prompt-textarea') &&
+            !modes.some(node => visible(node) && /^(工作|Work)$/i.test((node.innerText || '').trim())) &&
+            !/[?&]surface=work/i.test(location.search);
           const chatMode = modes.some(node => /(?:^|\s)(?:聊天|Chat)(?:\s|$)/i.test(modeName(node)) && checkedMode(node))
             ? 'chat' : modes.some(node => /(?:^|\s)(?:工作|Work)(?:\s|$)/i.test(modeName(node)) && checkedMode(node))
-              ? 'work' : 'unknown';
+              ? 'work' : singleChat ? 'chat' : 'unknown';
           const path = location.pathname || '';
           return {
-            ready: !!composer,
+            ready: !!composer, webCollab: true,
             chatMode,
             generating: !!stop,
             assistantCount: assistants.length,
@@ -1097,6 +1108,14 @@ extension AppDelegate {
                     baselineUserId: baselineUserId
                 )
             }
+        }
+    }
+
+    func handleWebCollab(_ body: DeskData, sourceWebView: WKWebView?) {
+        guard let id = body["requestId"] as? String else { return }
+        browserDesk.webCollab(body) { [weak self, weak sourceWebView] value in
+            let error = value["error"] as? String ?? ""
+            self?.sendBrowserControlResult(requestId:id, ok:error.isEmpty, result:value, error:error, to:sourceWebView)
         }
     }
 

@@ -367,6 +367,10 @@ extension AppDelegate {
                 resetChatGPTBrowserSession()
                 return
             }
+            if body["action"] as? String == "web-collab-control" {
+                handleWebCollab(body, sourceWebView: sourceWebView)
+                return
+            }
             if body["action"] as? String == "chatgpt-control" {
                 handleChatGPTControl(body, sourceWebView: sourceWebView)
                 return
