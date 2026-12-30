@@ -293,9 +293,9 @@ jobs:
             if ($LASTEXITCODE) { throw 'Setup index signing failed' }
           } finally { Remove-Item -LiteralPath $keyFile -Force -ErrorAction SilentlyContinue }
           python installer/windows/build_setup.py --portable (Join-Path $assets $name) --manifest $latest `
-            --out (Join-Path $env:RUNNER_TEMP 'setup') --zip (Join-Path $assets "SuperPinkie-Setup-$version-win64.zip")
+            --out $assets
           if ($LASTEXITCODE) { throw 'Windows setup build failed' }
-          Remove-Item -LiteralPath $latest, (Join-Path $env:RUNNER_TEMP 'setup') -Recurse -Force
+          Remove-Item -LiteralPath $latest -Force
       - name: Keep every exact Windows release package for promotion and migration checks
         uses: actions/upload-artifact@v4
         with:

@@ -43,7 +43,7 @@ def package_names(version, platforms="all"):
     names = {
         "windows_portable": f"super-pinkie-windows-{version}-portable.zip",
         "windows_onefile": f"super-pinkie-windows-{version}.exe",
-        "windows_setup": f"SuperPinkie-Setup-{version}-win64.zip",
+        "windows_setup": f"SuperPinkie-Setup-{version}.exe",
     }
     if platforms == "all":
         names["macos"] = f"super-pinkie-macos-{version}.zip"
