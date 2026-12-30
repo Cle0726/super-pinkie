@@ -70,7 +70,8 @@ export function openUiHint(prompt, key) {
 }
 
 function sessionKey(value) {
-  const key = String(value || '');
+  const raw = String(value || '').trim();
+  const key = raw === 'main' ? 'agent:main:main' : raw;
   if (!SESSION.test(key)) throw new Error('没有找到当前聊天，请打开一段对话后重试。');
   return key;
 }
