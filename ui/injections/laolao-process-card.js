@@ -3,7 +3,6 @@
 (() => {
   "use strict";
   if (window.__laolaoProcessCard) return;
-
   const STORE = "laolao:process-thinking:v1";
   const MAX_CARDS = 80;
   const MAX_TEXT = 32000;
@@ -25,6 +24,12 @@
     if (text !== undefined) node.textContent = text;
     return node;
   };
+  // A plain timer/typing update need not remove and insert a new DOM child.
+  function writeLabel(node, value) {
+    const text = node.firstChild;
+    if (value && text?.nodeType === 3 && !text.nextSibling) text.data = value;
+    else node.textContent = value;
+  }
   const normKey = (k) => (k === "main" ? "agent:main:main" : String(k || ""));
   const sessionKey = () => { const url = new URL(location.href), mode = document.documentElement?.getAttribute?.("data-laolao-mode") || "chat";
     const raw = url.searchParams.get("session") || document.querySelector(".sidebar-recent-session--active[data-session-key]")?.dataset?.sessionKey || document.querySelector("openclaw-chat-pane")?.state?.sessionKey || document.querySelector("openclaw-app-shell")?.context?.gateway?.snapshot?.sessionKey || "";
@@ -44,7 +49,6 @@
     const rest = seconds % 60;
     return rest ? `${Math.floor(seconds / 60)} 分 ${rest} 秒` : `${Math.floor(seconds / 60)} 分钟`;
   };
-
   // ---------- recorded thinking, per card ----------
   let store = {};
   try { store = JSON.parse(localStorage.getItem(STORE) || "{}") || {}; } catch { store = {}; }
@@ -73,7 +77,6 @@
   };
   // Re-run the native projection so a kept card for a plain answer appears.
   const rerender = () => { try { document.querySelector("openclaw-chat-pane")?.requestUpdate?.(); } catch {} };
-
   // ---------- the live run ----------
   // boundaryAt: turn start or last tool result, so single-chunk thoughts keep real wait time.
   const run = {session: "", key: "", state: "", startedAt: 0, thinkingSince: 0, boundaryAt: 0, boundaryToolId: "", buffer: "", doneKey: "", doneAt: 0, doneMs: 0, oops: new Map(), confetti: "", migrate: null};
@@ -109,7 +112,7 @@
     const lab = card.querySelector('.cle-status[data-kind="done"]');
     const em = lab?.querySelector("em");
     if (!em || em.textContent === meta) return;
-    em.textContent = meta; if (em.parentElement) em.parentElement.hidden = false;
+    writeLabel(em, meta); if (em.parentElement) em.parentElement.hidden = false;
     const right = lab.querySelector("i"); if (right && right.textContent) right.textContent = "";
   }
   const liveCardKey = () => {
@@ -225,7 +228,6 @@
     if (state !== "thinking") stopThinking();
     schedule();
   }
-
   window.addEventListener("pinkie:gateway-event", (event) => {
     const {event: name, payload} = event.detail || {};
     if (!payload) return;
@@ -283,7 +285,6 @@
       Promise.resolve().then(sync); setTimeout(sync, 0); setTimeout(sync, 80);
     }
   });
-
   function finish(state) {
     if (!run.startedAt && state === "done") return;
     resolveKey();
@@ -300,7 +301,6 @@
     schedule();
     if (stamped || (run.key && store[run.key])) rerender();
   }
-
   // Lit owns the slots; this script only owns the boxes inside them.
   function hydrate(slot) {
     const key = slot.dataset.pinkieThinking || "";
@@ -339,7 +339,6 @@
     }
     return record;
   }
-
   function placeFor(card, slot, ep) {
     if (ep.pendingTool) return [...card.querySelectorAll('[data-pinkie-thinking]')]
       .find(node => node.dataset.pinkieThinkingTail === "1") || slot;
@@ -359,7 +358,6 @@
       .sort((a, b) => Number(a.dataset.pinkieThinkingSeg) - Number(b.dataset.pinkieThinkingSeg))[0];
     return later || tail;
   }
-
   function renderThinking(slot) {
     if (slot.dataset.pinkieThinkingTail === "1" || Number(slot.dataset.pinkieThinkingSeg || 0) !== 0) return;
     const card = slot.closest?.(".chat-group--process[data-pinkie-process]");
@@ -404,7 +402,6 @@
       if (box) updateBox(slot, box, key, index, ep, record, index === lastIndex);
     }
   }
-
   function createBox(slot, id) {
     const box = el("div", "pinkie-thinking");
     box.dataset.pinkieEp = id;
@@ -429,7 +426,6 @@
     if (t && t.to > t.from) box.classList.add("is-entering");
     return box;
   }
-
   const pendingScrollShells = new Set(); let scrollFlushTimer = 0;
   function flushThinkingScrolls() { scrollFlushTimer = 0; for (const s of pendingScrollShells) if (s?.isConnected) s.scrollTop = s.scrollHeight; pendingScrollShells.clear(); }
   function queueThinkingScroll(shell, immediate) {
@@ -456,11 +452,11 @@
     if (head.getAttribute("aria-expanded") !== expanded) head.setAttribute("aria-expanded", expanded);
     const label = box.querySelector(".pinkie-thinking__label"), ms = (ep.legacy ? record.ms : ep.ms) + (thinking ? Date.now() - run.thinkingSince : 0);
     const text = live ? `正在思考 · ${Math.round(ms / 1000)}s` : `思考了 ${duration(ms || 1000)}${ep.legacy && record.count > 1 ? ` · ${record.count} 次` : ""}`;
-    if (label.textContent !== text) label.textContent = text;
+    if (label.textContent !== text) writeLabel(label, text);
     const body = box.querySelector(".pinkie-thinking__text");
     const visibleText = isTyping ? ep.text.slice(0, typed) : ep.text;
     const changed = body.textContent !== visibleText;
-    if (changed) body.textContent = visibleText;
+    if (changed) writeLabel(body, visibleText);
     const shell = box.querySelector(".pinkie-thinking__body");
     if (live && !opened && changed && box.dataset.pinkieFollow !== "0") queueThinkingScroll(shell, !isTyping);
   }
@@ -497,14 +493,14 @@
       requestAnimationFrame(() => img.classList.remove("is-in"));
       if (old) { old.classList.remove("is-current"); old.classList.add("is-out"); setTimeout(() => old.remove(), 380); }
       const phrase = pill.querySelector(".pinkie-status__phrase");
-      phrase.textContent = PHRASE[state];
+      writeLabel(phrase, PHRASE[state]);
       phrase.classList.toggle("is-shimmer", state !== "done" && state !== "oops");
       if (state === "done" && run.confetti !== key) { run.confetti = key; setTimeout(() => burst(face), 140); }
     }
     const time = pill.querySelector(".pinkie-status__time");
     const seconds = run.startedAt ? Math.round((Date.now() - run.startedAt) / 1000) : 0;
     const nextTime = state === "done" || state === "oops" || !run.startedAt ? "" : `${seconds}s`;
-    if (time.textContent !== nextTime) time.textContent = nextTime;
+    if (time.textContent !== nextTime) writeLabel(time, nextTime);
   }
 
   // The v8 thought cache follows the same completed card when native history
@@ -550,6 +546,12 @@
   function preserveSlot(slot, change) {
     const pane = slot.closest?.('openclaw-chat-pane'), viewport = window.__pinkieChatViewport, isNative = Boolean(pane?.querySelector?.('.chat-thread-inner--virtual'));
     const thread = slot.closest?.('.chat-thread') || pane?.querySelector?.('.chat-thread') || document.querySelector('.chat-thread');
+    // At the live edge the native viewport already captures and restores the anchor.
+    // Reuse that pending capture instead of forcing a second layout before it.
+    if (!isNative && viewport?.preserve && pane?.state?.chatUserNearBottom === true &&
+        !pane.state.chatFollowLocked && document.documentElement?.dataset?.pinkiePlatform === 'windows') {
+      return viewport.preserve(pane, change);
+    }
     if (!thread || !thread.dataset || thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 2) {
       return viewport?.preserve && !isNative ? viewport.preserve(pane, change) : change();
     }
@@ -601,8 +603,7 @@
     const key = card.dataset.pinkieProcess;
     const previous = processCardKeys.get(card);
     if (previous && previous !== key && processCards.get(previous) === card) processCards.delete(previous);
-    processCardKeys.set(card, key);
-    processCards.set(key, card);
+    processCardKeys.set(card, key); processCards.set(key, card);
     markThinkingPresence(card);
     ensureFallbackSlot(card);
     adoptPrior(card, key);
@@ -623,13 +624,11 @@
     markCurrent();
     if (frame) return;
     frame = requestAnimationFrame(() => {
-      frame = 0;
-      typingFrame = false;
+      frame = 0; typingFrame = false;
       if (run.startedAt) resolveKey();
       if (!run.startedAt && run.doneAt && stampTurnDuration()) rerender();
       migrateThinking();
-      const changed = [...dirtyCards];
-      dirtyCards.clear();
+      const changed = [...dirtyCards]; dirtyCards.clear();
       for (const card of changed) {
         if (!card.isConnected) continue;
         card.querySelectorAll('[data-pinkie-thinking]').forEach(renderThinking);
@@ -651,6 +650,7 @@
     window.Pinkie?.chatLive?.update(records);
     let changed = false;
     for (const record of records) {
+      if (record.type === 'characterData') continue; // ink only; no changed cards
       if (record.type !== 'attributes' && record.target.closest?.('[data-pinkie-thinking], [data-pinkie-status]')) continue;
       const owner = record.target.closest?.('.chat-group--process[data-pinkie-process]');
       if (owner) { markCard(owner); changed = true; }
@@ -663,7 +663,7 @@
       }
     }
     if (changed) schedule();
-  })?.watch(document.documentElement, {childList: true, attributes: true,
+  })?.watch(document.documentElement, {childList: true, characterData: true, attributes: true,
     attributeFilter: ['data-live', 'data-state', 'data-pinkie-process', 'data-pinkie-row-count', 'data-pinkie-thinking-seg', 'data-pinkie-history-revision']});
   indexCards(document);
   schedule();

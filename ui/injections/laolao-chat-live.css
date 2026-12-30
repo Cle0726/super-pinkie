@@ -37,11 +37,12 @@ html[data-pinkie-night] .pinkie-process__summary > .cle-glyph--live canvas {
   to { --pinkie-reply-edge: 148%; filter: none; }
 }
 
-/* Custom highlights leave Lit, links and text selection intact. */
-::highlight(pinkie-ink-0) { color: color-mix(in srgb, var(--chat-text, CanvasText) 12%, transparent); }
-::highlight(pinkie-ink-1) { color: color-mix(in srgb, var(--chat-text, CanvasText) 25%, transparent); }
-::highlight(pinkie-ink-2) { color: color-mix(in srgb, var(--chat-text, CanvasText) 42%, transparent); }
-::highlight(pinkie-ink-3) { color: color-mix(in srgb, var(--chat-text, CanvasText) 60%, transparent); }
-::highlight(pinkie-ink-4) { color: color-mix(in srgb, var(--chat-text, CanvasText) 76%, transparent); }
-::highlight(pinkie-ink-5) { color: color-mix(in srgb, var(--chat-text, CanvasText) 89%, transparent); }
-::highlight(pinkie-ink-6) { color: color-mix(in srgb, var(--chat-text, CanvasText) 96%, transparent); }
+/* Only the active Markdown subtree receives the seven ink styles. An unqualified
+   ::highlight makes WebView2 resolve all seven on unrelated history elements. */
+.chat-bubble.streaming .chat-text::highlight(pinkie-ink-0) { color: color-mix(in srgb, var(--chat-text, CanvasText) 12%, transparent); }
+.chat-bubble.streaming .chat-text::highlight(pinkie-ink-1) { color: color-mix(in srgb, var(--chat-text, CanvasText) 25%, transparent); }
+.chat-bubble.streaming .chat-text::highlight(pinkie-ink-2) { color: color-mix(in srgb, var(--chat-text, CanvasText) 42%, transparent); }
+.chat-bubble.streaming .chat-text::highlight(pinkie-ink-3) { color: color-mix(in srgb, var(--chat-text, CanvasText) 60%, transparent); }
+.chat-bubble.streaming .chat-text::highlight(pinkie-ink-4) { color: color-mix(in srgb, var(--chat-text, CanvasText) 76%, transparent); }
+.chat-bubble.streaming .chat-text::highlight(pinkie-ink-5) { color: color-mix(in srgb, var(--chat-text, CanvasText) 89%, transparent); }
+.chat-bubble.streaming .chat-text::highlight(pinkie-ink-6) { color: color-mix(in srgb, var(--chat-text, CanvasText) 96%, transparent); }

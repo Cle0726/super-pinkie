@@ -16,7 +16,8 @@ const between = (from, to) => {
   return source.slice(start, end);
 };
 
-function harness() {
+function harness({platform, busy, rate} = {}) {
+  let nextFrame, paints = 0;
   const observers = [];
   let rectCalls = 0;
   let latestCanvas = null;
@@ -28,6 +29,7 @@ function harness() {
       const ctx = {canvas, globalAlpha: 1};
       for (const name of ['setTransform', 'clearRect', 'fillRect', 'beginPath', 'moveTo', 'lineTo', 'stroke', 'fill',
         'ellipse', 'quadraticCurveTo', 'translate', 'rotate', 'drawImage']) ctx[name] = () => {};
+      ctx.clearRect = () => { paints++; };
       ctx.createLinearGradient = ctx.createRadialGradient = () => ({addColorStop() {}});
       return ctx;
     };
@@ -41,12 +43,12 @@ function harness() {
     return card;
   };
   let card = makeCard();
-  const root = {getAttribute: name => (name === 'data-laolao-mode' ? 'chat' : null), hasAttribute: () => false};
+  const root = {dataset:{pinkiePlatform:platform}, getAttribute: name => (name === 'data-laolao-mode' ? 'chat' : null), hasAttribute: name => busy && name === 'data-cle-live'};
   const context = {
     Math, Number, String, Array, Map, Error,
     devicePixelRatio: 1,
     performance: {now: () => 1000},
-    requestAnimationFrame: () => 1,
+    requestAnimationFrame: fn => { nextFrame = fn; return 1; },
     cancelAnimationFrame: () => {},
     setTimeout: () => 0,
     // 和浏览器一样：disconnect() 之后不再回调。
@@ -67,7 +69,8 @@ function harness() {
     prefs: {ambient: true},
     reduced: () => false,
     mode: () => 'chat',
-    tuned: (key, fallback) => fallback,
+    tuned: (key, fallback) => rate ?? fallback,
+    t0: 0,
     density: n => n,
     canvasRatio: cap => Math.min(cap, 1),
     el: () => makeCanvas(),
@@ -77,6 +80,7 @@ function harness() {
   return {
     ambient,
     live,
+    paintAt(t) { nextFrame(t); return paints; },
     get card() { return card; },
     // 聊天卡片重渲染把画布摘掉了
     detachCanvas() { latestCanvas.parentElement = null; },
@@ -85,6 +89,17 @@ function harness() {
     fireResize() { rectCalls = 0; for (const o of live()) o.cb([]); return rectCalls; },
   };
 }
+
+test('只在 Windows 输出时降低全屏氛围刷新率，保留更低的自选帧率', () => {
+  for (const [platform,busy,rate,expected] of [
+    ['windows',true,30,[0,1]], ['windows',true,6,[0,0]],
+    ['windows',false,30,[1,2]], ['mac',true,30,[1,2]],
+  ]) {
+    const h = harness({platform,busy,rate});
+    h.ambient.sync();
+    assert.deepEqual([h.paintAt(1040),h.paintAt(1090)],expected);
+  }
+});
 
 test('画布反复被摘下重建，只留一个连着的尺寸观察器，尺寸变一次只 resize 一次', () => {
   const h = harness();
