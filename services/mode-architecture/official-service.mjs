@@ -170,6 +170,12 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   const memberOf = body => (body && typeof body.plan === 'string' && Array.isArray(body.plans) ? {
     plan: body.plan, name: String(body.name || ''), usedPercent: Math.min(100, Math.max(0, Number(body.used_percent) || 0)),
     resetsAt: Number(body.resets_at) || null, expiresAt: Number(body.expires_at) || null, plans: body.plans,
+    payment: Array.isArray(body.payment)
+      ? body.payment
+        .filter(m => typeof m?.name === 'string' && m.name.trim() && typeof m.qr === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(m.qr))
+        .slice(0, 4)
+        .map(m => ({name: m.name.trim().slice(0, 20), qr: m.qr}))
+      : [],
     gifts: Array.isArray(body.gifts) ? body.gifts.filter(g => typeof g?.id === 'string' && typeof g.message === 'string') : [],
   } : null);
   async function membership() {

@@ -239,8 +239,8 @@
     submitBtn.type = "submit";
     const status = mk("p", "pinkie-plans__status", sheet, note);
     status.setAttribute("role", "status");
-    status.dataset.tone = tone;
-    status.hidden = !note;
+    status.dataset.tone = tone; status.hidden = !note;
+    Pinkie.plansSupport?.(sheet, member.payment, mk);
     let redeeming = false;
     form.addEventListener("submit", (event) => {
       event.preventDefault();

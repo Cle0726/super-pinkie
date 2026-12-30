@@ -478,8 +478,7 @@
     layer.querySelector(".pinkie-plans__close")?.focus({preventScroll: true});
   }
   function renderPlans(note = "", tone = "", upgrade = null) {
-    const layer = state.plans, member = membership();
-    const {redeemCode, afterRedeem, renderGifts} = reset;
+    const layer = state.plans, member = membership(), {redeemCode, afterRedeem, renderGifts} = reset;
     if (!layer) return;
     if (!member) { closePlans(); return; }
     if (typeof Pinkie.accountGate?.renderPlansSheet === "function") {
@@ -521,6 +520,7 @@
     input.placeholder = "PINKIE-····-····"; input.setAttribute("aria-label", "兑换码");
     el("button", "", form, "兑换").type = "submit";
     const status = el("p", "pinkie-plans__status", sheet, note); status.setAttribute("role", "status"); status.dataset.tone = tone; status.hidden = !note;
+    Pinkie.plansSupport?.(sheet, member.payment, el);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const code = input.value.trim();
