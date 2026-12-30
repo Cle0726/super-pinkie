@@ -478,12 +478,12 @@ function payPanel(state) {
       Object.assign(state, res.data);
       paint(true);
     } },
-      h('div', { class: 'setting' }, h('div', { class: 'setting-name' }, h('span', null, '给会员显示'), h('small', null, '默认关 · 碧琪会员页下个版本才显示'), state.pending && h('small', { class: 'bad' }, state.pending)), h('span'), flip),
+      h('div', { class: 'setting' }, h('div', { class: 'setting-name' }, h('span', null, '给会员显示'), h('small', null, '默认关 · 开启后在电脑端/手机端会员页与官网「支持碧琪」自动展示收款码'), state.pending && h('small', { class: 'bad' }, state.pending)), h('span'), flip),
       list,
       h('div', { class: 'actions spread' },
         h('button', { type: 'button', class: 'btn small', 'data-key': 'add-pay', onclick: () => { if (methods.length >= 4) return toast('最多 4 种', { bad: true }); methods.push({ name: '', account: '', note: '', qr: '' }); draw(); } }, icon('plus'), '加一种'),
         submit, saved && done()),
-      h('p', { class: 'faint' }, '付款后仍要你发兑换码给对方'),
+      h('p', { class: 'faint' }, '只需填写名字（如微信、支付宝）并上传收款码图片即可；前端仅展示完整收款码，不展示账号表。付款后如需开通会员或发重置卡，仍由你发兑换码。'),
     ));
   }
   paint();

@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {PLANS, clean} from '../services/cloud-link/membership.mjs';
+import {PLANS, clean, createMembership} from '../services/cloud-link/membership.mjs';
 import {createRelay, plain, USD} from '../services/control-center/relay.mjs';
 import {createPools, gptPool, maskName, workbuddyPool} from '../services/control-center/pools.mjs';
 import {withWorkbuddy} from '../services/control-center/workbuddy-transfer.mjs';
@@ -754,12 +754,16 @@ test('the preset prompt goes on member lines only, a line can have its own, and 
 
 test('payment methods are stored for members and bad pictures are refused', async t => {
   const r = await rig(t); await r.enter();
-  const method = {name: '支付宝', account: '测试账号', note: '', qr: 'data:image/png;base64,iVBORw0KGgo='};
+  const method = {name: '支付宝', account: '测试账号', note: '仅管理员可见', qr: 'data:image/png;base64,iVBORw0KGgo='};
   assert.equal((await r.call('PUT', 'payment', {enabled: true, methods: []})).status, 400);
   assert.equal((await r.call('PUT', 'payment', {enabled: true, methods: [{name: '支付宝'}]})).status, 400);
   assert.equal((await r.call('PUT', 'payment', {enabled: true, methods: [{...method, qr: 'https://x/y.png'}]})).status, 400);
   assert.deepEqual((await r.call('PUT', 'payment', {enabled: true, methods: [method]})).body, {enabled: true, methods: [method], pending: ''});
   assert.equal(r.links.prepare("SELECT count(*) AS n FROM shared WHERE name = 'payment'").get().n, 1);
+  const member = createMembership({db: r.links});
+  assert.deepEqual(member.publicSupport(), {enabled: true, methods: [{name: method.name, qr: method.qr}]});
+  assert.equal((await r.call('PUT', 'payment', {enabled: true, methods: [{name: '微信', account: '仅账号'}]})).status, 200);
+  assert.deepEqual(member.publicSupport(), {enabled: false, methods: []});
 });
 
 test('until the link service is updated, the shared settings say they do not work yet', async t => {

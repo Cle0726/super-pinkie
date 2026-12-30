@@ -157,6 +157,7 @@ export function createMembership({db, request, HttpError, allowed = async () => 
 
   async function shape({plan, row}) {
     const multiple = await times(), shown = readShared(db, 'tier.models', {}), pay = readShared(db, 'payment', null);
+    const payment = pay?.enabled === true && Array.isArray(pay.methods) ? pay.methods.filter(m => typeof m?.name === 'string') : [];
     const used = row.amount_total > 0 ? Math.min(100, Math.max(0, row.amount_used / row.amount_total * 100)) : 0;
     return {
       plan: plan.id, name: plan.name,
@@ -166,7 +167,7 @@ export function createMembership({db, request, HttpError, allowed = async () => 
       expires_at: plan.id === 'free' ? null : row.end_time * 1000,
       for_sale: false,
       plans: PLANS.filter(item => !item.optional || item.id === plan.id).map(item => ({id: item.id, name: item.name, times: multiple(item), models: shown[item.id] ?? item.models})),
-      ...(pay?.enabled && pay.methods?.length ? {payment: pay.methods.map(({name, account, note, qr}) => ({name, account, note, qr}))} : {}),
+      ...(payment.length ? {payment: payment.map(({name, account, note, qr}) => ({name, account, note, qr}))} : {}),
     };
   }
 
@@ -302,7 +303,18 @@ export function createMembership({db, request, HttpError, allowed = async () => 
     return shape(await current(userId));
   });
 
-  return {status, preview, redeem, ackGift, useGift};
+  // 官网无需登录，不能直接复用会员接口的收款配置（含账号和备注）。
+  function publicSupport() {
+    const pay = readShared(db, 'payment', null);
+    const methods = pay?.enabled === true && Array.isArray(pay.methods)
+      ? pay.methods.filter(m => typeof m?.name === 'string' && m.name.trim() && typeof m.qr === 'string'
+          && m.qr.length <= 500_000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(m.qr))
+        .slice(0, 4).map(({name, qr}) => ({name: name.trim().slice(0, 20), qr}))
+      : [];
+    return {enabled: methods.length > 0, methods};
+  }
+
+  return {status, preview, redeem, ackGift, useGift, publicSupport};
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

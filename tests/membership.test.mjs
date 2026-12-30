@@ -11,7 +11,7 @@ const {WebSocketServer} = createRequire(import.meta.url)('ws');
 const TOKEN = 'alice-access-token-0123456789', ADMIN = 'admin-access-token-0123456789';
 const START = Date.UTC(2027, 2, 1, 4);
 
-async function rig(t, {admin = {token: ADMIN, userId: 1}} = {}) {
+async function rig(t, {perMinute, admin = {token: ADMIN, userId: 1}} = {}) {
   const subs = [], clock = {now: START}, trouble = {bind: ''}, titles = [...PLANS.map(plan => plan.title), 'pinkie-max-long', 'someone-else'];
   const fetchImpl = async (url, init) => {
     const at = `${init.method} ${new URL(url).pathname}`, token = init.headers.Authorization.slice(7);
@@ -45,15 +45,53 @@ async function rig(t, {admin = {token: ADMIN, userId: 1}} = {}) {
     return reply(null, 404);
   };
   const store = openStore(':memory:');
-  const link = createLinkServer({store, WebSocketServer, admin, now: () => clock.now, relay: createRelay({base: 'http://relay', fetchImpl, now: () => clock.now}), log: () => {}});
+  const link = createLinkServer({store, WebSocketServer, perMinute, admin, now: () => clock.now, relay: createRelay({base: 'http://relay', fetchImpl, now: () => clock.now}), log: () => {}});
   const port = await new Promise(r => link.server.listen(0, '127.0.0.1', () => r(link.server.address().port)));
   t.after(async () => { await link.close(); store.close(); });
   const call = async (method, path, body, token = TOKEN) => {
     const res = await fetch(`http://127.0.0.1:${port}/pinkie/v1${path}`, {method, headers: {...(typeof token === 'string' ? {Authorization: `Bearer ${token}`} : token), ...(body ? {'Content-Type': 'application/json'} : {})}, body: body && JSON.stringify(body)});
     return {status: res.status, body: await res.json()};
   };
-  return {call, subs, store, clock, trouble, titles, redeem: code => call('POST', '/membership/redeem', {code})};
+  return {port, call, subs, store, clock, trouble, titles, redeem: code => call('POST', '/membership/redeem', {code})};
 }
+
+test('anonymous support is opt-in and exposes only named raster data URLs on both paths', async t => {
+  const r = await rig(t), off = await rig(t, {admin: null});
+  const empty = {status: 200, body: {enabled: false, methods: []}};
+  const support = (server = r) => server.call('GET', '/support', undefined, {});
+  assert.deepEqual(await support(off), empty);
+  assert.deepEqual(await support(), empty);
+  const qr = 'data:image/png;base64,iVBORw0KGgo=';
+  const method = {name: '微信', qr, account: 'private', note: 'secret'};
+  for (const enabled of [false, 'true', 1]) {
+    writeShared(r.store.db, 'payment', {enabled, methods: [method]});
+    assert.deepEqual(await support(), empty);
+  }
+  const bad = [null, {name: '   ', qr}, {name: 12, qr}, {name: '仅账号', account: 'private'},
+    ...['', 'https://example.org/a.png', 'javascript:alert(1)', 'data:image/svg+xml;base64,AAAA',
+      'data:image/png;base64,', 'data:image/webp;base64,xx?!'].map(qr => ({name: '无效', qr}))];
+  writeShared(r.store.db, 'payment', {enabled: true, methods: bad});
+  assert.deepEqual(await support(), empty);
+  const methods = [method, {...method, name: '支付宝', qr: 'data:image/jpeg;base64,YWJj'},
+    {...method, name: '其他', qr: 'data:image/webp;base64,QUJD'}];
+  writeShared(r.store.db, 'payment', {enabled: true, methods: [...bad, ...methods]});
+  const expected = {enabled: true, methods: methods.map(({name, qr}) => ({name, qr}))};
+  assert.deepEqual(await support(), {status: 200, body: expected});
+  const bare = await fetch('http://127.0.0.1:' + r.port + '/support');
+  assert.equal(bare.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await bare.json(), expected);
+  assert.equal(r.subs.length, 0);
+  assert.equal((await r.call('GET', '/membership')).status, 200, 'a broken row should not hide the plans');
+  writeShared(r.store.db, 'payment', {enabled: true, methods});
+  assert.deepEqual((await r.call('GET', '/membership')).body.payment, methods);
+});
+
+test('anonymous support uses the global IP throttle', async t => {
+  const r = await rig(t, {perMinute: 1});
+  for (const status of [200, 200, 200, 200, 429]) {
+    assert.equal((await r.call('GET', '/support', undefined, {})).status, status);
+  }
+});
 
 test('everyone starts on the free plan, once', async t => {
   const r = await rig(t);

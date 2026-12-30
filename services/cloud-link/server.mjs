@@ -6,6 +6,7 @@
 //   DELETE /self                    这台设备自己退出登录（用 link_token）
 //   POST   /events                  电脑发一条提醒（任务完成、等你确认）        ┐ 用 link_token
 //   GET    /events?after=0          手机按序号取提醒                              ┘
+//   GET    /support                官网公开收款码（仅名称和图片，无需登录）
 //   GET    /membership             会员档位和这周用量；POST /membership/redeem 用兑换码（见 membership.mjs；都也接受 link_token）
 //   /signup、/password              注册和找回密码，不用登录（见 signup.mjs）；GET /user/reset 是邮件里那条链接的页面
 //   WS     /link/host               电脑常驻连接                                  ┐ 请求头 X-Pinkie-Link: <link_token>
@@ -193,6 +194,7 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
       return {ok: true, hosts: hosts.size, phones, ...(membership ? {features: ['console-settings', 'member-memory', 'remote-traffic']} : {})};
     }
     throttle(`ip:${ipOf(req)}`, perMinute * 4);
+    if (at === 'GET /support') return membership ? membership.publicSupport() : {enabled: false, methods: []};
     if (/^(GET|POST) \/(signup|password)(\/|$)/.test(at)) {
       if (!signup) throw new HttpError(503, 'SIGNUP_CLOSED', '现在还不能注册。');
       const ip = ipOf(req);
