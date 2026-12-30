@@ -594,22 +594,30 @@ BRIDGE_SCRIPT = r"""
         return {interval,occupiedCount:occupied.length};
       };
       let timer=0;
-      const schedule = () => {if(!timer)timer=setTimeout(()=>{timer=0;update();},120);};
-      const observedHeaders=new Set();
-      const ro=typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
-      const syncHeaders = () => {
-        if(!ro)return;
+      const schedule = (event) => {
+        if(event?.type==='scroll' && event.target!==document && event.target!==window && !event.target?.closest?.(headers))return;
+        if(!timer)timer=setTimeout(()=>{timer=0;update();},80);
+      };
+      const observed=new WeakSet();
+      const observer=typeof MutationObserver === 'function' ? new MutationObserver(records=>{
+        if(records.some(r=>{
+          const e=r.target.nodeType===1?r.target:r.target.parentElement;
+          if(e?.closest?.(headers))return true;
+          return [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&(n.matches?.(headers)||n.querySelector?.(headers)));
+        })) { attach(); schedule(); }
+      }) : null;
+      const attach = () => {
+        if(!observer)return;
         for(const h of document.querySelectorAll(headers)){
-          if(!observedHeaders.has(h)){observedHeaders.add(h);ro.observe(h);}
+          if(!observed.has(h)){observed.add(h);observer.observe(h,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','aria-hidden','aria-expanded','class']});}
         }
       };
-      const onLayoutEvent = () => {syncHeaders();schedule();};
-      window.addEventListener('resize',onLayoutEvent,{passive:true});
-      window.addEventListener('laolao:modechange',onLayoutEvent,{passive:true});
-      window.addEventListener('pinkie:session-selected',onLayoutEvent,{passive:true});
-      window.addEventListener('pinkie:window-state',onLayoutEvent,{passive:true});
-      syncHeaders();
-      window.__pinkieNativeDragLayout={update,dispose(){clearTimeout(timer);ro?.disconnect();observedHeaders.clear();window.removeEventListener('resize',onLayoutEvent);window.removeEventListener('laolao:modechange',onLayoutEvent);window.removeEventListener('pinkie:session-selected',onLayoutEvent);window.removeEventListener('pinkie:window-state',onLayoutEvent);}};
+      attach();
+      const watchSub=window.Pinkie?.domWatch?.watch?.(headers,()=>{attach();schedule();},{attributes:false,characterData:false});
+      if(!watchSub) observer?.observe(document.body,{subtree:true,childList:true});
+      window.addEventListener('resize',schedule,{passive:true});
+      document.addEventListener('scroll',schedule,{passive:true,capture:true});
+      window.__pinkieNativeDragLayout={update,dispose(){clearTimeout(timer);observer?.disconnect();watchSub?.disconnect?.();window.removeEventListener('resize',schedule);document.removeEventListener('scroll',schedule,true);}};
       return update();
     })();
     window.__pinkieCheckForUpdates = () => inspectUpdate(false);
