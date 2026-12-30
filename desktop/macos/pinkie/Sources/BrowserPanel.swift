@@ -448,7 +448,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     @objc private func choose() {
         guard !manual else { return }
         let menu = NSMenu()
-        let modes = ["personal":"我的网页","connector":"网页协作","learning":"学习","main":"聊天","thinking":"思考","project":"项目","metre":"节拍"]
+        let modes = ["personal":"我的网页","connector":"网页协作","gemini":"Gemini 协作","doubao":"豆包协作","deepseek":"DeepSeek 协作","learning":"学习","main":"聊天","thinking":"思考","project":"项目","metre":"节拍"]
         for tab in desk.tabs {
             let option = item("\(modes[tab.mode] ?? "任务") · \(engine(tab))    \(title(tab))",#selector(selectTab(_:)),menu)
             option.state = tab === selected ? .on : .off

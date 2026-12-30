@@ -68,6 +68,7 @@ after(async () => {
 
 const SIZES = [[1440, 900], [1024, 768], [820, 900]];
 const CORNERS = ['tl', 'tr', 'bl', 'br'];
+const SCRIM_POINTS = ['left', 'aboveBoard', 'top', 'bottom', ...CORNERS, 'bar'];
 // 真页面框架会加载 app/windows_bridge_scripts.py（桌面壳的拖动条 / 改大小 / 窗口键），它们浮在一切之上、白板开着也要能用。
 const NATIVE_SEL = '[id^="pinkie-native-"], [id^="pinkie-update-"], [id^="laolao-native-"]';
 
@@ -76,7 +77,7 @@ const probe = (page) => page.evaluate((NATIVE) => {
   const r = document.querySelector('.pk-whiteboard').getBoundingClientRect();
   const W = innerWidth; const H = innerHeight;
   const gx = r.left / 2; const gy = r.top / 2; const gr = (W + r.right) / 2; const gb = (H + r.bottom) / 2;
-  const pts = {tl: [gx, gy], tr: [gr, gy], bl: [gx, gb], br: [gr, gb], top: [W / 2, gy], bar: [W / 2, 20], left: [gx, H / 2], bottom: [W / 2, gb]};
+  const pts = {aboveBoard: [W / 2, r.top - 4], tl: [gx, gy], tr: [gr, gy], bl: [gx, gb], br: [gr, gb], top: [W / 2, gy], bar: [W / 2, 20], left: [gx, H / 2], bottom: [W / 2, gb]};
   const out = {gap: [r.left, r.top, W - r.right, H - r.bottom].map(Math.round)};
   for (const [k, [x, y]] of Object.entries(pts)) {
     const e = document.elementFromPoint(x, y);
@@ -172,10 +173,10 @@ test('#113 real page: whiteboard overlay has a solid scrim, aria-modal and inert
         assert.ok(cut.now >= cut.bar, `${tag}: 白板顶边 ${cut.now} 切到了顶栏（下沿 ${cut.bar}）`);
         assert.ok(cut.old < cut.bar, `反例没生效（${tag}）：去掉让位后顶边 ${cut.old} 也没切到顶栏（下沿 ${cut.bar}）`);
         // 每个点只能是白板、遮罩或桌面壳自己的键，不能是页面原有的东西
-        for (const k of [...CORNERS, 'top', 'bar', 'left', 'bottom']) assert.ok(hit[k].own, `${tag}: ${k} 点 ${JSON.stringify(hit[k].at)} 命中了页面的 ${hit[k].tag}，不是白板、遮罩或桌面壳`);
+        for (const k of SCRIM_POINTS) assert.ok(hit[k].own, `${tag}: ${k} 点 ${JSON.stringify(hit[k].at)} 命中了页面的 ${hit[k].tag}，不是白板、遮罩或桌面壳`);
         for (const k of [...CORNERS, 'left', 'bottom']) assert.ok(hit[k].own === 'scrim' || hit[k].own === 'native', `${tag}: ${k} 角外应该是遮罩，命中了 ${hit[k].tag}`);
         // 窄屏留白只有 8px，四边的改大小把手会盖住边上的点；点击挑一个确实落在遮罩上的点
-        const clickKey = ['left', 'top', 'bottom', ...CORNERS, 'bar'].find((k) => hit[k].own === 'scrim');
+        const clickKey = SCRIM_POINTS.find((k) => hit[k].own === 'scrim');
         assert.ok(clickKey, `${tag}: 没有一个点落在遮罩上 ${JSON.stringify(hit)}`);
 
         // 点遮罩：不穿透、白板关掉、inert 全撤
@@ -201,16 +202,18 @@ test('#113 real page: whiteboard overlay has a solid scrim, aria-modal and inert
         // 反例：打开后藏掉遮罩、撤掉 inert（= 打回时的样子），四角外的点必须命中页面
         await openBoard(page);
         await boardShown(page, true);
+        // 重开后桌面拖动条可能已就位。反例须与本次打开时同一批遮罩点比较。
+        const reopened = await probe(page);
         await page.evaluate(() => {
           document.querySelector('.pk-whiteboard__scrim').hidden = true;
           for (const n of document.body.children) n.inert = false;
         });
         const old = await probe(page);
         // 只看原来是遮罩的点（桌面壳盖着的点本来就不是页面，不算）
-        const masked = [...CORNERS, 'left', 'bottom', 'top', 'bar'].filter((k) => hit[k].own === 'scrim');
+        const masked = SCRIM_POINTS.filter((k) => reopened[k].own === 'scrim');
         const leaked = masked.filter((k) => !old[k].own).map((k) => `${k}:${old[k].tag}`);
         t.diagnostic(`${tag} counter-example leaks ${leaked.join(' ')} (of ${masked.join(',')})`);
-        assert.ok(masked.length >= 1, `${tag}: 没有点落在遮罩上 ${JSON.stringify(hit)}`);
+        assert.ok(masked.length >= 1, `${tag}: 没有点落在遮罩上 ${JSON.stringify(reopened)}`);
         assert.equal(leaked.length, masked.length, `反例没生效（${tag}）：没遮罩时还有点命中白板 ${JSON.stringify(old)}`);
         await page.evaluate(() => window.Pinkie.whiteboard.close());
         await boardShown(page, false);

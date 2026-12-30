@@ -1,11 +1,4 @@
-/* 输入框下面的「工具箱」折叠附件、网页 GPT、深度研究、回答风格、联网、拆分视图等通用按钮；
- * 工作程度、想法取向等模式专属按钮照旧留在外面。
- * 做法和侧栏底部的「更多」一样：原来的按钮一个都不删、不重做，只是用样式收起来，菜单里的每一行
- * 把点击转给原来的按钮，所以各自的状态、快捷键和后端调用都还是原来那一份。
- * 收起来的只是「在默认状态」的按钮：深度研究点亮了、网页 GPT 开着、联网关了、风格不是默认时，
- * 那一颗会自己回到输入框下面，让人一眼看到这个会话现在不是默认的（样式在 laolao-composer-tray.css）。
- *
- * 这个脚本没加载或者出错时，根节点上没有 data-pinkie-tray，界面和以前完全一样。 */
+/* 通用按钮收进工具箱。非默认状态的按钮留在输入框旁，菜单把点击转给原按钮。 */
 (() => {
   'use strict';
   if (window.__pinkieComposerTray) return;
@@ -42,6 +35,13 @@
       find: input => input.querySelector('.laolao-web-gpt-collab'),
       state: node => ({kind: 'switch', on: node.classList.contains('is-active')}),
       more: {label: '管理', title: '管理网页 GPT 协作', run: node => node.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, cancelable: true}))}},
+    ...[['gemini','Gemini'],['doubao','豆包'],['deepseek','DeepSeek']].map(([id,label]) => ({
+      key: 'web'+id, group: 'session', icon: id === 'gemini' ? svg('<path d="M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2Z"/>') : ICON.webgpt,
+      name: '网页 ' + label + ' 协作', hint: id === 'gemini' ? '转发本轮文字、图片和视频' : '转发文字和图片，视频取 9 帧',
+      find: input => input.querySelector('[data-web-provider="'+id+'"]'),
+      state: node => ({kind: 'switch', on: node.classList.contains('is-active')}),
+      more: {label: '新对话', title: '新开 ' + label + ' 网页对话，保留旧记录', run: node => node.dispatchEvent(new Event('pinkie:new-chat'))},
+    })),
     {key: 'split', group: 'window', icon: ICON.split, name: '拆分视图', hint: '两个会话并排放',
       find: input => input.querySelector('.chat-open-split-view'),
       state: node => ({kind: 'switch', on: node.getAttribute('aria-pressed') === 'true'}), closes: true},

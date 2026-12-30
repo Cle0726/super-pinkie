@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import WebKit
 
 typealias DeskData = [String: Any]
@@ -465,4 +466,471 @@ final class BrowserDesk {
         else { run(request,recover) }
         return true
     }
+}
+
+// All providers use the same WebKit data store as the built-in browser. Only
+// operate on the connector tab, never a personal tab, a login page or a tab in takeover.
+extension BrowserDesk {
+    static let webHomes = ["chatgpt":"https://chatgpt.com/", "gemini":"https://gemini.google.com/app",
+                           "doubao":"https://www.doubao.com/chat/", "deepseek":"https://chat.deepseek.com/"]
+    private func connector(_ mode: String) -> WKWebView? {
+        tabs.first { $0.owner == "local-user" && $0.mode == mode && !$0.manual && !$0.paused && !$0.stopped }?.web
+    }
+
+    @MainActor func webCollab(_ body: DeskData, agent: Bool = false, done: @escaping DeskReply) {
+        func fail(_ message: String) { done(["error":message]) }
+        guard let service = body["provider"] as? String, let home = Self.webHomes[service],
+              let host = URL(string:home)?.host, let op = body["operation"] as? String else {
+            return fail("未知网页协作服务")
+        }
+        let mode = agent ? "ask-" + service : (service == "chatgpt" ? "connector" : service)
+        if op == "open" {
+            guard let url = URL(string:body["url"] as? String ?? home),
+                  url.scheme == "https", url.host == host, url.port == nil, url.user == nil, url.password == nil,
+                  url.query == nil, url.fragment == nil,
+                  url.path.range(of:#"^/(?:c/[\w-]+|(?:u/\d+/)?app(?:/[\w-]+)?|chat(?:/[\w-]+)?|a/chat/s/[\w-]+)?/?$"#,options:.regularExpression) != nil
+            else { return fail("网页对话地址无效") }
+            let existing = tabs.last { $0.owner == "local-user" && $0.mode == mode }
+            guard let tab = existing ?? personalTab(mode) else { return fail("请关闭不用的网页后再试") }
+            panel.show(selecting:tab)
+            guard let web = connector(mode) else { return fail("请先退出接管或恢复协作标签页") }
+            tab.lastURL = url.absoluteString
+            web.load(URLRequest(url:url))
+            return done(["opened":true])
+        }
+        guard ["snapshot","upload","fill","send","media","output","preferences"].contains(op) else { return fail("未知网页协作操作") }
+        guard let browser = connector(mode), !browser.isLoading, browser.url?.scheme == "https", browser.url?.host == host else {
+            if op == "snapshot" { return done(["ready":false, "login":connector(mode)?.url?.host == "accounts.google.com"]) }
+            return fail("网页已切换或正在接管")
+        }
+        // Explicit allowlist: app-browser authentication and local session metadata must stay native.
+        var request = body.filter { ["provider","operation","url","text","users","answers","files","minTiles","index","question","output","webModel","thinking"].contains($0.key) }
+        Task { @MainActor in
+            if agent && op == "upload" {
+                guard let refs = body["refs"] as? [String], (1...6).contains(refs.count) else { return fail("每次可附 1 至 6 个附件") }
+                do {
+                    request["files"] = try await Self.webAttachments(refs, sample:body["sample"] as? Bool == true)
+                } catch { return fail(error.localizedDescription) }
+            }
+            guard self.connector(mode) === browser, !browser.isLoading, browser.url?.host == host else {
+                return fail("网页发生变化，请检查协作标签页")
+            }
+            browser.callAsyncJavaScript("return await (" + Self.webPageAdapter + ")(request)",
+                                        arguments:["request":request], in:nil, in:.page) { [weak self, weak browser] result in
+                guard let browser, self?.connector(mode) === browser, case let .success(value) = result else {
+                    return fail("网页发生变化，请检查协作标签页")
+                }
+                if op == "media" {
+                    guard let raw = value as? String, let path = Self.saveWebMedia(raw) else { return fail("请在网页中查看原件") }
+                    return done(["path":path])
+                }
+                guard let payload = value as? DeskData else { return fail("网页没有返回状态") }
+                done(payload)
+            }
+        }
+    }
+
+    // Decode locally. The remote page only receives the JPEG for image-only sites.
+    @MainActor static func videoSheet(_ url: URL) async throws -> Data {
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration).seconds
+        guard duration.isFinite, duration > 0 else { throw BrowserControlPolicy.error("无法读取视频时长") }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width:540, height:328)
+        generator.requestedTimeToleranceBefore = CMTime(seconds:duration/36,preferredTimescale:600)
+        generator.requestedTimeToleranceAfter = generator.requestedTimeToleranceBefore
+        var samples = [(CGImage, Double)]()
+        for i in 0..<9 {
+            let time = CMTime(seconds:duration*(Double(i)+0.5)/9, preferredTimescale:600)
+            let frame = try await generator.image(at:time)
+            samples.append((frame.image,frame.actualTime.seconds))
+        }
+        let error = BrowserControlPolicy.error("无法生成视频预览")
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:1620,pixelsHigh:1080,
+            bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,
+            bytesPerRow:0,bitsPerPixel:0), let ctx = NSGraphicsContext(bitmapImageRep:bitmap) else { throw error }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSColor.black.setFill()
+        NSRect(x:0,y:0,width:1620,height:1080).fill()
+        for (i,sample) in samples.enumerated() {
+            let x = CGFloat(i%3)*540, y = CGFloat(2-i/3)*360
+            let w = CGFloat(sample.0.width), h = CGFloat(sample.0.height)
+            ctx.cgContext.draw(sample.0,in:CGRect(x:x+(540-w)/2,y:y+32+(328-h)/2,width:w,height:h))
+            let label = String(format:"%.2f s",sample.1) as NSString
+            label.draw(at:NSPoint(x:x+10,y:y+6),withAttributes:[.font:NSFont.systemFont(ofSize:18),.foregroundColor:NSColor.white])
+        }
+        guard let data = bitmap.representation(using:.jpeg,properties:[.compressionFactor:0.9]) else { throw error }
+        return data
+    }
+
+    @MainActor private static func webAttachments(_ refs:[String], sample:Bool) async throws -> [[String:String]] {
+        var total = 0, files = [[String:String]]()
+        for raw in refs {
+            let url = try ChatGPTBackgroundWorker.validatedReference(raw, allowVideo:true)
+            let ext = url.pathExtension.lowercased()
+            let video = ["mp4":"video/mp4","mov":"video/quicktime","webm":"video/webm"][ext]
+            let data:Data, name:String, type:String
+            if sample && video != nil {
+                data = try await videoSheet(url)
+                name = "frames-\(files.count).jpg"
+                type = "image/jpeg"
+            } else {
+                data = try Data(contentsOf:url,options:.mappedIfSafe)
+                name = url.lastPathComponent
+                type = video ?? ("image/" + (ext == "jpg" ? "jpeg" : ext))
+            }
+            total += data.count
+            guard total <= 33_554_432 else { throw BrowserControlPolicy.error("附件合计超过 32 MB") }
+            files.append(["name":name,"type":type,"base64":data.base64EncodedString()])
+        }
+        return files
+    }
+
+    private static func saveWebMedia(_ raw: String) -> String? {
+        let pieces = raw.split(separator:",",maxSplits:1)
+        guard pieces.count == 2, raw.utf8.count < 45_000_000,
+              let data = Data(base64Encoded:String(pieces[1])), data.count <= 33_554_432 else { return nil }
+        let ext: String
+        switch String(pieces[0]) {
+        case "data:image/png;base64" where data.starts(with:[137,80,78,71]): ext = "png"
+        case "data:image/jpeg;base64" where data.starts(with:[255,216,255]): ext = "jpg"
+        case "data:image/webp;base64" where data.dropFirst(8).starts(with:"WEBP".utf8): ext = "webp"
+        case "data:image/gif;base64" where data.starts(with:"GIF8".utf8): ext = "gif"
+        case "data:video/mp4;base64" where data.dropFirst(4).starts(with:"ftyp".utf8): ext = "mp4"
+        case "data:video/quicktime;base64" where data.dropFirst(4).starts(with:"ftyp".utf8): ext = "mov"
+        case "data:video/webm;base64" where data.starts(with:[26,69,223,163]): ext = "webm"
+        default: return nil
+        }
+        do {
+            let fm = FileManager.default
+            let dir = try fm.url(for:.downloadsDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
+            let file = dir.appendingPathComponent("Pinkie-" + UUID().uuidString + "." + ext)
+            try data.write(to:file, options:.withoutOverwriting)
+            return file.path
+        } catch { return nil }
+    }
+
+    private static let webPageAdapter = #"""
+    ((request) => {
+      const provider = request.provider;
+      const rules = {
+        chatgpt: ["chatgpt.com", /^\/(?:c\/[\w%:-]+)?\/?$/, '.ProseMirror[contenteditable=true][aria-label*="ChatGPT"],#prompt-textarea,#mobile-composer-prompt,#pending-home-input,textarea[placeholder*="ChatGPT"]',
+          '[data-message-author-role="user"]','[data-message-author-role="assistant"]','[aria-label="发送"],[aria-label="Send"],[data-testid="send-button"], #composer-submit-button,button[aria-label="Send prompt"],button[aria-label="发送提示"]'],
+        gemini: ["gemini.google.com", /^\/(?:u\/\d+\/)?app(?:\/[\w-]+)?\/?$/,'[data-test-id=prompt-input][contenteditable=true],.ql-editor[role="textbox"][contenteditable=true]',
+          'user-query,[data-test-id="user-query"]','model-response,[data-test-id="model-response"]','button[aria-label="Send message" i],button[aria-label="Send" i],button[aria-label="发送"],button[aria-label="发送消息"],button[data-test-id="send-button"],button.send-button,.send-button-container button'],
+        doubao: ["www.doubao.com", /^\/chat(?:\/[\w-]+)?\/?$/, '[data-testid="chat_input_input"] [contenteditable=true],textarea[data-testid="chat_input_input"],.tiptap.ProseMirror',
+          '[data-testid="send_message"] [data-testid="message_text_content"]','[data-testid="receive_message"]','[data-testid="send_button"],[data-testid="chat_input_send_button"],button[aria-label="发送"]'],
+        deepseek: ["chat.deepseek.com", /^\/(?:a\/chat\/s\/[\w-]+)?\/?$/, 'textarea.ds-scroll-area,textarea[placeholder*="DeepSeek"]',
+          '.ds-message:has(.ds-collapsible-text):not(:has(.ds-markdown))', '.ds-message:has(.ds-markdown)', 'button.ds-button--primary,[role=button].ds-button--primary'],
+      }[provider];
+      if (!rules || location.origin !== "https://" + rules[0] || !rules[1].test(location.pathname))
+        return {error:"网页已离开对话"};
+      const url = location.origin + location.pathname;
+      const transient = provider === "chatgpt" && /\/c\/local-chatgpt/i.test(location.pathname);
+      const all = (s,root=document) => Array.from(root.querySelectorAll(s));
+      const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden";
+      const find = (s,root) => all(s,root).find(visible);
+      const composer = find(rules[2]);
+      const login = !!find('[data-testid="login-button"],[data-testid="to_login_button"],a[href*="accounts.google.com/ServiceLogin"]') ||
+        all('button,a').some(e=>visible(e) && /^(登录|登入|Log in|Sign in)$/i.test(e.innerText?.trim()));
+      const modernGPT = provider === "chatgpt" && !!document.querySelector("[data-chatgpt-assistant-response],[data-user-message-bubble]");
+      const prompts = all(modernGPT ? "[data-user-message-bubble]" : rules[3]);
+      const replies = all(modernGPT ? "[data-chatgpt-assistant-response]" : rules[4]);
+      const users = prompts.length, answers = replies.length;
+      const last = replies.at(-1), query = prompts.at(-1);
+      const normalize = text => (text || "").replace(/\s+/g, " ").trim();
+      const question = normalize((query?.querySelector("[data-testid=user-prompt-content],[data-test-id=user-prompt-content], .query-text, .user-query-bubble-with-background") || query)?.innerText);
+      let reply = (last?.querySelector("[data-dil-response],[data-testid=message_text_content],message-content,.markdown,.ds-markdown,:scope[data-test-id=model-response]>div:first-child")?.innerText || last?.innerText || "").trim();
+      const generating = !!find('button.stop-button,button[aria-label*="Stop response" i],button[aria-label*="停止"],[data-testid="stop-button"],[data-testid="stop_button"],button[data-test-id="stop-button"],.response-container.streaming');
+      let form = composer?.closest('form,[data-testid="chat_input"],input-container');
+      if (!form && composer) {
+        form = composer.parentElement;
+        while(form.parentElement && !form.querySelector('input[type=file]') && form !== document.body) form = form.parentElement;
+      }
+      if (provider === 'deepseek' && form?.parentElement) form = form.parentElement;
+      const removeButtons = form ? all('[aria-label^="移除"],[aria-label^="Remove" i],[data-testid*="remove-file"]',form).filter(visible) : [];
+      const tiles = removeButtons.length ? removeButtons : form ? all('img,video,[data-testid*="file-tile"],[data-test-id*="preview"]',form)
+        .filter(e => visible(e) && (!e.matches("img") || e.naturalWidth > 0) && e.clientWidth >= 32) : [];
+      const work = !!find('[aria-checked=true][aria-label="Work"],[aria-checked=true][aria-label="工作"],[aria-selected=true][aria-label="工作"]') ||
+        all('[aria-checked=true],[aria-pressed=true],[aria-selected=true]').some(e=>visible(e) && /^(Work|工作)$/i.test(e.innerText.trim())) ||
+        /[?&]surface=work/i.test(location.search);
+      // A generated ChatGPT gallery is a sibling of the final text response.
+      // Only accept galleries after this user turn, including image-only answers.
+      const gallery = modernGPT && query ? all('[data-testid=generated-image-gallery] img,[data-response-body] video')
+        .filter(e => query.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) : [];
+      const media = [...new Set([...(last ? all("img,video",last) : []), ...gallery])]
+        .filter(e => visible(e) && (e.tagName === "VIDEO" || (e.naturalWidth >= 160 && e.clientWidth >= 96)) &&
+          !e.closest("button[aria-label*=avatar], [role=toolbar]") && /^(https:|blob:|data:image\/)/.test(e.currentSrc || e.src)).slice(0,6);
+      if (provider === "gemini" && media.length)
+        reply = reply.split("\n").filter(line=>!/^(修改|编辑图片|Edit image|more_horiz|download|play_arrow|pause|volume_up|volume_off|\d+:\d+\s*\/\s*\d+:\d+)$/i.test(line.trim())).join("\n").trim();
+      const fileButtons = modernGPT && last ? all('button[aria-label]',last).filter(b=>visible(b) &&
+        /^(下载|download)\s+.+\.(mp4|mov|webm|png|jpe?g|gif|webp)$/i.test(b.getAttribute('aria-label'))) : [];
+      media.push(...fileButtons.slice(0,6-media.length));
+      const mediaKind = el => el.tagName === "BUTTON" ?
+        (/\.(mp4|mov|webm)$/i.test(el.getAttribute("aria-label")) ? "VIDEO" : "IMG") : el.tagName;
+      // WebKit may revoke a download URL immediately after the click. Hold the
+      // matching local blob only while the site's own Download action is pending.
+      function download(button,el) {
+        if (!el.isConnected || location.origin+location.pathname !== url) return null;
+        return new Promise(resolve => {
+          const create = URL.createObjectURL, pending = new Map();
+          const track = function(blob) {
+            const key = create.call(URL,blob);
+            if (blob instanceof Blob && /^(image|video)\//.test(blob.type) && blob.size <= 33554432 && pending.size < 8)
+              pending.set(key,blob);
+            return key;
+          };
+          const finish = value => {
+            if (URL.createObjectURL === track) URL.createObjectURL = create;
+            pending.clear();
+            clearTimeout(timer);
+            document.removeEventListener("click",capture,true);
+            resolve(value);
+          };
+          const capture = event => {
+            const a = event.target.closest?.('a[download]');
+            if (!a?.href.startsWith("blob:"+location.origin+"/") || !last?.isConnected ||
+                location.origin+location.pathname !== url || event.isTrusted) return;
+            const blob = pending.get(a.href);
+            if (!blob || !blob.type.startsWith(mediaKind(el) === "VIDEO" ? "video/" : "image/")) return;
+            if (provider==="chatgpt" && !el.getAttribute("aria-label").endsWith(a.download)) return;
+            event.preventDefault();
+            finish(new Response(blob));
+          };
+          const timer = setTimeout(()=>finish(null),30000);
+          URL.createObjectURL = track;
+          document.addEventListener("click",capture,true);
+          try { button.click(); } catch { finish(null); }
+        });
+      }
+      async function geminiDownload(el) {
+        if (el.tagName === "VIDEO") {
+          const button = all('button[data-test-id="download-button"]',last)[media.filter(m=>m.tagName==="VIDEO").indexOf(el)];
+          return button ? download(button,el) : null;
+        }
+        const triggers = all('[data-test-id="image-overflow-menu-button"]',last);
+        const trigger = triggers[request.index];
+        if (!trigger || find('[role=menu]')) return null;
+        trigger.click();
+        for (let i=0; i<24; i++) {
+          await new Promise(resolve => setTimeout(resolve,100));
+          const button = all('[role=menuitem],[role=menu] button').find(b=>visible(b) &&
+            /^(download|下载|下载原图|download full size)(\s+(下载|下载原图|download|download full size))?$/i.test(normalize(b.innerText)));
+          if (button) return download(button,el);
+        }
+        if (find('[role=menu]')) trigger.click();
+        return null;
+      }
+      const videoInput = all("input[type=file]").some(e=>!e.disabled && /video|mp4/i.test(e.accept)) || provider === "gemini";
+      if (request.operation === "media") {
+        if (url !== request.url || users !== request.users || answers !== request.answers || question !== request.question)
+          throw new Error("网页已切换");
+        const el = media[request.index];
+        if (!el) return null;
+        return (async () => {
+          const source = el.currentSrc || el.src;
+          const original = provider === "gemini" ? await geminiDownload(el) :
+            el.tagName === "BUTTON" ? await download(el,el) : null;
+          if (!original && !source) return null;
+          const response = original || await fetch(source,{credentials:"same-origin",redirect:"error"});
+          if (!response.ok || Number(response.headers.get("content-length")) > 33554432) return null;
+          const blob = await response.blob();
+          if (blob.size > 33554432 || !/^(image\/(png|jpeg|webp|gif)|video\/(mp4|webm|quicktime))$/.test(blob.type)) return null;
+          return new Promise(resolve=>{
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(blob);
+          });
+        })();
+      }
+      const uploading = form && !!find('[role=progressbar],progress,[aria-busy=true]',form);
+      const send = form && find(rules[5],form);
+      const clickable = send && !send.disabled && send.getAttribute("aria-disabled") !== "true";
+      const selectedOutput = () => {
+        const chip = find('button[aria-label^="取消选择"],button[aria-label^="Deselect" i],button[aria-label^="Remove tool" i]');
+        const label = normalize(chip?.innerText);
+        return /^movie\b/.test(label) ? "video" : /^image_create\b/.test(label) ? "image" : "";
+      };
+      const output = provider === "gemini" ? selectedOutput() : "";
+      if (request.operation === "snapshot") return {url, transient, work, output, videoInput, media:media.map(mediaKind), ready:!!composer, login, users, answers, question, reply, generating, uploading:!!uploading, tiles:tiles.length, canSend:!!clickable};
+      if (work || login || !composer || generating || url !== request.url || users !== request.users || answers !== request.answers)
+        return {error:"网页对话状态有变化，已停止发送"};
+      const text = request.operation === "preferences" ? "preferences" : request.text;
+      if (typeof text !== "string" || !text.trim()) return {error:"请输入问题"};
+      const draft = normalize(composer.value || composer.innerText);
+      if (draft && draft !== normalize(text)) return {error:"网页里已有其他草稿，请先处理"};
+      // Only use public menu options in this tab. Re-open after changes to read
+      // back the actual selection, since some model switches reset reasoning.
+      async function preferences() {
+        const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
+        const fresh = () => location.origin+location.pathname === url && composer.isConnected &&
+          all(modernGPT ? "[data-user-message-bubble]" : rules[3]).length === users;
+        const model = String(request.webModel || "").trim(), thinking = request.thinking || "";
+        const fail = reason => ({error:reason+"，未发送"});
+        if (provider === "deepseek") {
+          const toggle = all('.ds-toggle-button').find(e=>visible(e) && /^(深度思考|DeepThink)(?:\s|$)/i.test(e.innerText.trim()));
+          if (!toggle || model || (thinking && !["on","off"].includes(thinking))) return fail("当前 DeepSeek 仅支持开关深度思考");
+          const state = () => toggle.classList.contains("ds-toggle-button--selected") ? "on" : "off";
+          if (thinking && thinking !== state()) { toggle.click(); await pause(350); }
+          if (!fresh() || !toggle.isConnected || (thinking && thinking !== state())) return fail("无法确认深度思考状态");
+          return {models:[],levels:["on","off"],thinking:state()};
+        }
+        const gem = provider === "gemini", gpt = provider === "chatgpt";
+        const picker = () => find(gpt ? 'button[aria-label="选择 ChatGPT 模型"],button[aria-label*="ChatGPT model" i],button[data-testid="model-switcher-dropdown-button"]' :
+          gem ? 'button[data-test-id="bard-mode-menu-button"]' : '[data-testid="chat_input_action_model"]');
+        const disabled = b => b.disabled || b.hasAttribute("data-disabled") || b.getAttribute("aria-disabled")==="true" ||
+          b.getAttribute("aria-haspopup")==="dialog" || /upsell|locked|upgrade|购买|升级|限额|已锁定|工作模式|订阅|^lock\b/i.test([b.innerText,b.getAttribute("data-test-id"),b.getAttribute("aria-label")].join(" "));
+        const menu = () => find('[role=menu]');
+        const rows = () => all('[role=menu] [role=menuitemradio],[role=menu] [role=menuitem]').filter(b=>visible(b)&&!disabled(b));
+        const models = () => rows().filter(b=>gem ? b.matches('[data-test-id^="bard-mode-option-"][role=menuitemradio]') :
+          gpt ? b.getAttribute('role')==="menuitemradio" : !b.getAttribute("aria-haspopup"));
+        const lines = b => (b?.innerText||"").split("\n").map(t=>t.trim()).filter(t=>t&&!/^(check_small|新|new)$/i.test(t));
+        const name = b => {
+          const list = lines(b);
+          return gem && !/^(自动|auto)$/i.test(list[0]) ? list.at(-1) : list[0];
+        };
+        const currentModel = () => (gem || gpt) ? name(models().find(b=>b.getAttribute("aria-checked")==="true")) : name(picker());
+        const key = (node,code) => {
+          node.focus();
+          for(const type of ["keydown","keyup"]) node.dispatchEvent(new KeyboardEvent(type,{key:code,code,bubbles:true,cancelable:true}));
+        };
+        const close = async () => {
+          for(let i=0; i<2 && menu();i++){
+            const active = document.activeElement;
+            key(active?.closest('[role=menu]') ? active : menu(),"Escape");
+            await pause(180);
+          }
+        };
+        const open = async () => {
+          if (!fresh() || !picker() || menu()) return false;
+          if (!gem && !gpt) picker().dispatchEvent(new PointerEvent("pointerdown",{button:0,pointerType:"mouse",bubbles:true,cancelable:true}));
+          else picker().click();
+          for(let i=0;i<15 && !models().length;i++) await pause(120);
+          return !!models().length && fresh();
+        };
+        if (menu()) return fail("网页菜单已打开，请先关闭");
+        try {
+          if (!await open()) return fail("找不到可用模型菜单，请检查网页");
+          if (model && currentModel() !== model) {
+            const option = models().find(b=>name(b)===model);
+            if (!option || !fresh()) return fail("模型不可用，请从可选列表中选择");
+            option.click();
+            await pause(550);
+            await close();
+            if (!await open() || currentModel() !== model) return fail("未能确认已选模型");
+          }
+          const info = {models:models().map(name).filter(Boolean),webModel:currentModel()||"",levels:[],thinking:""};
+          if (gem) {
+            const trigger = rows().find(b=>/^(思考等级|思考程度|thinking level)/i.test(normalize(b.innerText)));
+            if (trigger) { trigger.click(); await pause(400); }
+            const levels = () => rows().filter(b=>!b.hasAttribute("data-test-id") && b.getAttribute("role")==="menuitemradio");
+            const level = b => ({低:"low",中:"medium",高:"high",low:"low",medium:"medium",high:"high"})[lines(b)[0]?.toLowerCase()];
+            info.levels = levels().map(level).filter(Boolean);
+            info.thinking = level(levels().find(b=>b.getAttribute("aria-checked")==="true"))||"";
+            if (thinking && info.thinking !== thinking) {
+              const option = levels().find(b=>level(b)===thinking);
+              if (!option || !fresh()) return fail("当前模型不支持所选思考等级");
+              option.click();
+              await pause(600);
+              await close();
+              if (!await open() || info.webModel !== currentModel()) return fail("模型状态已变化");
+              const row = rows().find(b=>/^(思考等级|思考程度|thinking level)/i.test(normalize(b.innerText)));
+              if (row) { row.click(); await pause(400); }
+              info.thinking = level(levels().find(b=>b.getAttribute("aria-checked")==="true"))||"";
+            }
+          } else if (gpt) {
+            const slider = () => find('[data-reasoning-slider]');
+            const read = () => {
+              const id = slider()?.getAttribute("aria-describedby")?.split(" ")[0];
+              const label = document.getElementById(id)?.textContent?.split(/[,，]/)[0].trim().toLowerCase();
+              return ({即时:"instant",instant:"instant",低:"low",low:"low",中:"medium",medium:"medium",高:"high",high:"high"})[label]||"";
+            };
+            const pos = () => Number(slider()?.querySelector('[role=slider]')?.getAttribute("aria-valuenow") ?? -1);
+            // Higher positions can switch to a different model family or a paid mode.
+            if (slider() && pos() >= 0 && pos() <= 2 && read() === ["instant","medium","high"][pos()]) {
+              info.levels = ["instant","medium","high"].slice(0,1+Number(slider().querySelector('[role=slider]').getAttribute("aria-valuemax")));
+              if (thinking && info.levels.includes(thinking)) {
+                const goal = info.levels.indexOf(thinking);
+                for(let i=0;i<2 && pos()!==goal;i++) {
+                  if (!fresh() || pos()<0 || info.levels[pos()]!==read()) return fail("思考强度滑杆已变化");
+                  key(slider(),pos()>goal?"ArrowLeft":"ArrowRight");
+                  await pause(450);
+                }
+              }
+            }
+            info.thinking = read();
+          }
+          if (!fresh() || (thinking && info.thinking!==thinking)) return fail("未能确认思考等级");
+          return info;
+        } finally { await close(); }
+      }
+      if (request.operation === "preferences") {
+        if (draft || uploading || removeButtons.length) return {error:"请先处理网页草稿"};
+        return preferences();
+      }
+      if (provider === "gemini" && request.operation === "output") {
+        if (!["video","image"].includes(request.output) || draft || removeButtons.length || uploading)
+          return {error:"请先处理 Gemini 网页中的草稿和附件"};
+        if (output === request.output) return {output};
+        if (output) return {error:"请先在 Gemini 取消已选的生成工具，或新开对话"};
+        const trigger = find('button[aria-label^="打开输入菜单"],button[aria-label*="input menu" i],button[aria-label*="upload" i][aria-haspopup=menu]');
+        if (!trigger || find('[role=menu]')) return {error:"请在 Gemini 网页手动选择生成工具"};
+        return (async () => {
+          trigger.click();
+          let expanded = false, selected = false;
+          for (let i=0; i<40; i++) {
+            await new Promise(resolve=>setTimeout(resolve,100));
+            if (location.origin+location.pathname !== url) break;
+            if (selectedOutput() === request.output) return {output:request.output};
+            if (selected) continue;
+            const options = all('[role=menu] [role^=menuitem]').filter(e=>visible(e) && !e.disabled && e.getAttribute("aria-disabled")!=="true");
+            const expected = request.output === "video" ? /^(movie )?(创作视频|生成视频|create videos?|generate videos?)$/i :
+              /^(image_create )?(创作图片|生成图片|create images?|generate images?)$/i;
+            const choice = options.find(b=>expected.test(normalize(b.innerText)));
+            if (choice) { choice.click(); selected = true; continue; }
+            const more = options.find(b=>/^(more_horiz )?(更多工具|more tools)( keyboard_arrow_right)?$/i.test(normalize(b.innerText)));
+            if (!expanded && more) { more.click(); expanded = true; }
+          }
+          return {error:"无法确认 Gemini 的生成工具，未发送。请在右侧网页检查账号权限"};
+        })();
+      }
+      if (provider === "gemini" && output !== (request.output || "")) return {error:"Gemini 生成工具已变化，未发送"};
+      if ((request.operation === "upload" || !request.minTiles) && (removeButtons.length || uploading))
+        return {error:"网页里已有附件，请先处理"};
+      if (request.operation === "upload") {
+        const dt = new DataTransfer();
+        for (const file of request.files) {
+          const bytes = Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0));
+          dt.items.add(new File([bytes],file.name,{type:file.type}));
+        }
+        const inputs = all("input[type=file]").filter(e=>!e.disabled && (e.multiple || request.files.length===1));
+        const input = inputs.find(e=>request.files.every(f=>e.accept.split(',').some(t=>[f.type,f.type.split('/')[0]+'/*','.'+f.name.split('.').pop()].includes(t.trim())))) || inputs.find(e=>!e.accept);
+        if (!input) return {error:"网页没有合适的附件入口"};
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change",{bubbles:true}));
+        return {attached:true};
+      }
+      if (request.operation === "fill") {
+        if (!draft) {
+          composer.focus();
+          if (composer.tagName === "TEXTAREA") {
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(composer,text);
+            composer.dispatchEvent(new Event("input",{bubbles:true}));
+          } else {
+            window.getSelection().selectAllChildren(composer);
+            if (!document.execCommand("insertText", false, text)) return {error:"网页输入框暂时不可用"};
+          }
+        }
+        return {filled:true};
+      }
+      if (request.operation !== "send" || !draft) return {error:"网页草稿已变化，已停止发送"};
+      if (!clickable || uploading || tiles.length < (request.minTiles || 0)) return {sent:false};
+      send.click();
+      return {sent:true};
+    })
+    """#
 }
