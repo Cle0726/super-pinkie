@@ -34,7 +34,7 @@ function slotMinutes(clock) {
 }
 
 export function createBriefing({file, send, notify = async () => {}, snapshot = () => ({}), isBusy = () => false, now = Date.now}) {
-  let timer = null, running = false;
+  let started = false, timer = null, running = false;
   const read = () => {
     const raw = readJson(file, {});
     const sent = raw?.sent && typeof raw.sent === 'object' ? {morning: String(raw.sent.morning || ''), evening: String(raw.sent.evening || '')} : {morning: '', evening: ''};
@@ -60,6 +60,7 @@ export function createBriefing({file, send, notify = async () => {}, snapshot = 
     };
     if (next.enabled && !next.morning && !next.evening) throw plain('早报和晚报至少留一个时间。');
     write(next);
+    syncTimer(next.enabled);
     return next;
   }
 
@@ -126,8 +127,17 @@ export function createBriefing({file, send, notify = async () => {}, snapshot = 
     } finally { running = false; }
   }
 
-  function start() { if (timer) return; timer = setInterval(() => { tick().catch(() => {}); }, TICK_MS); timer.unref?.(); }
-  function stop() { clearInterval(timer); timer = null; }
+  function syncTimer(enabled) {
+    if (!started || !enabled) {
+      clearInterval(timer);
+      timer = null;
+    } else if (!timer) {
+      timer = setInterval(() => { tick().catch(() => {}); }, TICK_MS);
+      timer.unref?.();
+    }
+  }
+  function start() { started = true; syncTimer(read().enabled); }
+  function stop() { started = false; clearInterval(timer); timer = null; }
   return {status, set, run: params => deliver(String(params?.slot || ''), {manual: true}), tick, start, stop};
 }
 

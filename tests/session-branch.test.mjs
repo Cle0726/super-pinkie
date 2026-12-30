@@ -137,3 +137,33 @@ test('feedback is appended and the latest rating per message wins', t => {
   assert.deepEqual(feedbackState(dir, 'agent:main:a').ratings, {a1: 'down'});
   assert.throws(() => recordFeedback(dir, {key: 'agent:main:a', entryId: 'a1', rating: 'meh'}), /评价不对/);
 });
+
+test('concurrent metadata reads reuse small projections until a write, replacement or branch switch', async t => {
+  const {branches, dir} = fixture(t, tree);
+  const key = 'agent:main:a';
+  const open = t.mock.method(FakeSessionManager, 'open');
+  const [a, b] = await Promise.all([branches.variants(key), branches.variants(key)]);
+  assert.equal(open.mock.callCount(), 1);
+  a.items[0].siblings.length = 0;
+  assert.equal(b.items[0].siblings.length, 2);
+  await branches.switchTo(key, 'u2');
+  assert.equal((await branches.variants(key)).items[0].entryId, 'u2');
+  const file = path.join(dir, 's.jsonl');
+  fs.writeFileSync(file + '.new', fs.readFileSync(file));
+  fs.renameSync(file + '.new', file);
+  const before = open.mock.callCount();
+  await branches.variants(key);
+  assert.equal(open.mock.callCount(), before + 1);
+  fs.appendFileSync(file, JSON.stringify(custom('c3', 'u2')) + '\n');
+  await branches.variants(key);
+  assert.equal(open.mock.callCount(), before + 2);
+
+  recordFeedback(dir, {key, entryId: 'a1', rating: 'up'});
+  const first = branches.feedback(key);
+  first.ratings.a1 = 'down';
+  assert.equal(branches.feedback(key).ratings.a1, 'up');
+  assert.deepEqual(branches.feedback('agent:main:b').ratings, {});
+  assert.equal(branches.feedback(key).ratings.a1, 'up');
+  recordFeedback(dir, {key, entryId: 'a1', rating: null});
+  assert.deepEqual(branches.feedback(key).ratings, {});
+});
