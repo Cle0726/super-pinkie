@@ -103,7 +103,7 @@ export function defaultModelFor(config, agentId) {
   const agent = agents.find(item => item?.id === agentId) || {};
   for (const value of [agent.model, config?.agents?.defaults?.model]) {
     const primary = typeof value === 'string' ? value : value?.primary;
-    if (typeof primary === 'string' && primary.includes('/')) return primary;
+    if (typeof primary === 'string' && primary.includes('/') && modelKind(primary) === 'chat') return primary;
   }
   return configuredModels(config, agentId)[0] || '';
 }
@@ -171,7 +171,6 @@ export function chooseChildModel({config = {}, health = null, selfModel = '', re
     return {model: found.id, explicit: true};
   }
   const fallback = defaultModelFor(config, targetAgent);
-  if (fallback && modelKind(fallback) !== 'chat') throw new Error('这个模式需要先选一个对话模型');
   if (fallback && blockedAsSelf(fallback, selfModel)) {
     throw new Error(`这个模式的默认模型（${fallback}）和你自己相同，必须写 model：先用 pinkie_models 选一个更轻的`);
   }

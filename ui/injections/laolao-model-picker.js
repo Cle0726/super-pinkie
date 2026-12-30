@@ -1555,7 +1555,7 @@
         row.getAttribute("data-chat-model-option"), row.dataset.pinkieSources, row.querySelector(".chat-controls__model-option-name")?.textContent || row.textContent].join(" ").toLocaleLowerCase();
       const included = (query && state.kind) || state.brand === "all" || (state.brand === "common"
         ? Boolean(query) || common.has(row.getAttribute("data-chat-model-option")) : state.brand === "official" ? official(row) : inBrand(row, state.brand));
-      const unnamed = !row.dataset.pinkieGeneration && row !== selected && unnamedModel(value);
+      const unnamed = row !== selected && unnamedModel(value) && !row.dataset.pinkieGeneration;
       const hidden = unnamed || !included || !allowed.has(row) || Boolean(query && !haystack.includes(query));
       if (row.hidden !== hidden) row.hidden = hidden;
       if (row.hasAttribute("data-pinkie-filter-hidden") !== hidden) row.toggleAttribute("data-pinkie-filter-hidden", hidden);

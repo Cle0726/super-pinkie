@@ -11,7 +11,7 @@ const denied = new Set([401, 402, 403]);
 const fail = status => { throw new Error(denied.has(status) ? DENIED : UNAVAILABLE); };
 
 async function read(response, maxBytes = limit) {
-  if (!response.ok || !response.body) fail(response.status);
+  if (!response.ok || !response.body) { await response.body?.cancel(); fail(response.status); }
   let size = 0;
   const chunks = [];
   for await (const chunk of response.body) {
@@ -63,7 +63,7 @@ function result(body, kind) {
   const data = Array.isArray(body.data) ? body.data[0] : body.data;
   const message = body.choices?.[0]?.message;
   const parts = Array.isArray(message?.content) ? message.content : [message?.content];
-  for (const part of [data, body, message, message?.images?.[0], message?.videos?.[0], ...parts, body.output?.[0], body.result]) {
+  for (const part of [data, body, message, message?.images?.[0], message?.videos?.[0], ...parts, typeof body.output === 'string' ? body.output : body.output?.[0], body.result, data?.result]) {
     if (!part) continue;
     if (part.b64_json) return {base64: part.b64_json};
     const value = typeof part === 'string' ? part : part[kind + '_url'] || part[kind] || part.url || part.text;
@@ -91,11 +91,11 @@ export function registerOfficialGeneration(api, {fetchImpl = fetch, pollMs = 300
   registerGenerationChoices(api);
   const resolveEndpoint = pricing(fetchImpl);
   async function generate(kind, req) {
-    const timeout = Math.max(1, Math.min(req.timeoutMs || TIMEOUT[kind], 1_800_000));
+    const timeout = Math.floor(Math.max(1, Math.min(req.timeoutMs || TIMEOUT[kind], 1_800_000)));
     const signal = AbortSignal.timeout(timeout);
     const end = Date.now() + timeout;
     try {
-      const cfg = api.runtime.config.current?.() || req.cfg;
+      const cfg = req.cfg || api.runtime.config.current?.();
       const account = cfg?.models?.providers?.official;
       const model = req.model;
       if (!account?.apiKey || !generationIds(cfg, 'official').includes(model) || modelKind('official/' + model) !== kind) fail(403);
@@ -149,7 +149,7 @@ export function registerOfficialGeneration(api, {fetchImpl = fetch, pollMs = 300
         }
         if (kind !== 'video') fail();
         const id = job.task_id || job.taskId || job.id || body.id;
-        jobUrl ||= job.status_url || job.poll_url || body.status_url ||
+        jobUrl ||= job.status_url || job.poll_url || job.urls?.get || body.status_url ||
           (typeof id === 'string' && /^[\w-]{1,200}$/.test(id) && !id.startsWith('chatcmpl-') ? 'videos/' + id : '');
         if (!jobUrl) fail();
         if (/^(completed|succeeded|success|done)$/.test(status)) {

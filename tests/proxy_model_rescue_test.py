@@ -91,7 +91,7 @@ class ModelRescueTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.port = free_port()
         config = {
-            "agents": {"defaults": {"model": {"primary": "mm/dead-404", "fallbacks": ["mm/text-ok"]}}},
+            "agents": {"defaults": {"model": {"primary": "mm/dead-404", "fallbacks": ["mm/flux", "mm/veo3", "mm/doubao-seedance-2", "mm/text-ok"]}}},
             "models": {"providers": {"mm": {"baseUrl": "http://127.0.0.1:%d/v1" % self.port, "models": [
                 {"id": "dead-404", "input": ["text", "image"]},
                 {"id": "text-ok", "input": ["text"]},

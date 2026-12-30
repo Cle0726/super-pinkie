@@ -168,7 +168,7 @@ export function upstreamContextWindows(payload, ids = new Set(chatModelIds(paylo
 export function newModelEntries(current, ids, {verifiedGpt6 = false, verifiedWorkBuddy = false, contextWindows = new Map(), explicitId, providerId, labels} = {}) {
   const known = new Set(current.map((entry) => entry.id));
   const official = providerId === OFFICIAL_ID;
-  return ids.filter((id) => !known.has(id) && (official || recognizedModelId(id) || id === explicitId)).map((id) => {
+  return ids.filter((id) => chatModel({id}, providerId) && !known.has(id) && (official || recognizedModelId(id) || id === explicitId)).map((id) => {
     const name = official ? labels?.get(id) || id : modelName(id);
     const base = id.replace(EFFORT_SUFFIX, '');
     const sibling = current.find((entry) => entry.id === base)
@@ -251,7 +251,9 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         redirect: 'error',
         signal: AbortSignal.timeout(10_000),
       });
-      const payload = await readLimitedJson(response);
+      const revoked = name === OFFICIAL_ID && [401, 403].includes(response.status);
+      const payload = revoked ? {data: []} : await readLimitedJson(response);
+      if (revoked) await response.body?.cancel();
       const catalog = chatModelIds(payload, name);
       if (explicitId && !catalog.includes(explicitId)) throw Error('该上游未返回指定的聊天模型。');
       const ids = explicitId ? [explicitId] : catalog;

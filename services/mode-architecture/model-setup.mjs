@@ -271,6 +271,9 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
   };
   const current = () => config.current() || {};
 
+  // The setup wizard chooses chat models only. Remember which endpoints offered
+  // generation, then confirm the actual account again on save (never cache a key).
+  const mediaSources = new Set();
   async function test(params = {}) {
     const preset = PRESET_BY_ID.get(params.preset) || PRESET_BY_ID.get('custom');
     let key = cleanKey(params.apiKey);
@@ -290,6 +293,9 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       const list = await call(fetchImpl, `${base}/models`, {key});
       if (list.ok && Array.isArray(list.json?.data)) {
         listed = true;
+        const media = mediaIds(preset.id, list.json.data.filter(row => officialModelId(row?.id)));
+        if (media.length) mediaSources.add(base);
+        else mediaSources.delete(base);
         models = list.json.data.filter(row => row && typeof row.id === 'string' && MODEL_ID.test(row.id) && chatModel(row))
           .map(row => ({id: row.id, name: typeof row.name === 'string' ? row.name : row.id, meta: {context_window: row.context_window || row.context_length, max_output_tokens: row.max_output_tokens, input_modalities: row.input_modalities || row.architecture?.input_modalities}}))
           .slice(0, 400);
@@ -322,7 +328,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
     const rows = Object.entries(providers).map(([id, provider]) => ({
       id, preset: registry.providers[id]?.preset || '', label: registry.providers[id]?.label || PRESET_BY_ID.get(registry.providers[id]?.preset)?.label || id,
       baseUrl: provider?.baseUrl || '', keyTail: keyTail(provider?.apiKey), hasKey: Boolean(provider?.apiKey),
-      models: (provider?.models || []).map(m => ({
+      models: (provider?.models || []).filter(m => chatModel(m, id)).map(m => ({
         id: m.id,
         name: repairModelName(m.name) || m.id,
         vision: hasVisionInput(m),
@@ -330,7 +336,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
         contextWindow: Number(m.contextWindow || m.contextTokens) || 0,
         maxTokens: Number(m.maxTokens) || 0,
         input: Array.isArray(m.input) ? [...m.input] : ['text'],
-      })).slice(0, 400), modelCount: (provider?.models || []).length,
+      })).slice(0, 400), modelCount: (provider?.models || []).filter(m => chatModel(m, id)).length,
       enabled: true, managed: Boolean(registry.providers[id]),
       isDefault: primary.startsWith(`${id}/`),
     }));
@@ -376,7 +382,12 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       .filter(row => row && row.available !== false && (id === OFFICIAL_ID ? officialModelId(row.id) : MODEL_ID.test(String(row.id || ''))))
       .slice(0, id === OFFICIAL_ID ? MODEL_CATALOG_LIMIT : 200);
     const chosen = requested.filter(row => chatModel(row, id));
-    const media = mediaIds(id, requested);
+    let media = mediaIds(id, requested);
+    if (id !== OFFICIAL_ID && (media.length || mediaSources.has(baseUrl))) {
+      const list = await call(fetchImpl, baseUrl + '/models', {key}).catch(() => null);
+      media = list?.ok && Array.isArray(list.json?.data)
+        ? mediaIds(id, list.json.data.filter(row => officialModelId(row?.id))) : [];
+    }
     if (!chosen.length && !media.length) throw new Error('至少选一个模型');
     const existingById = new Map((editing ? providers[editing]?.models || [] : []).map(m => [m.id, m]));
     const entries = chosen.map(row => {
@@ -401,7 +412,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       draft.models ||= {}; draft.models.providers ||= {};
       const before = draft.models.providers[id] || {};
       draft.models.providers[id] = {...before, baseUrl, apiKey: key, api: before.api || preset.api, models: entries};
-      if (id === OFFICIAL_ID || media.length || !editing || before.apiKey !== key || before.baseUrl !== baseUrl) replaceGeneration(draft, id, media);
+      if (id === OFFICIAL_ID || mediaSources.has(baseUrl) || media.length || !editing || before.apiKey !== key || before.baseUrl !== baseUrl) replaceGeneration(draft, id, media);
       cleanChatDefaults(draft, id, entries);
       if (defaultModel) applyDefault(draft, defaultModel, params.everywhere !== false);
     });

@@ -221,6 +221,19 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
+    "ui/injections/laolao-generation-picker.js": {
+      "important": 0,
+      "importantIndirect": 0,
+      "lines": 168,
+      "mutationObserverRefs": 0,
+      "mutationObservers": 0,
+      "observeUnclear": 0,
+      "setIntervalRefs": 0,
+      "setIntervals": 0,
+      "subtreeObserverCalls": 0,
+      "windowGlobals": 0,
+      "windowGlobalsIndirect": 0
+    },
     "ui/injections/laolao-handoff-bootstrap.js": {
       "important": 0,
       "importantIndirect": 0,
@@ -328,7 +341,7 @@
     "ui/injections/laolao-model-kinds.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 191,
+      "lines": 31,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,

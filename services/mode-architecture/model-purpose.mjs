@@ -1,3 +1,8 @@
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {runtimeDist} from './session-titles.mjs';
+import {resolveGatewayCliEntry} from './mode-constants.mjs';
+
 // 同 laolao-model-kinds.js，输入能看图不代表输出能生图。
 // 词的两头要是分隔符或数字，免得把 "video" 认进别的单词里（veo3、wan2.2-t2v 这类也能认出）。
 const word = (list) => new RegExp(`(?:^|[-_.:@/\\s])(?:${list})(?=$|[-_.:@/\\s\\d])`, "i");
@@ -17,11 +22,6 @@ export function modelKind(ref, name = "") {
   for (const [kind, pattern, named] of RULES) if (pattern.test(id) || pattern.test(name) || named?.test(String(name))) return kind;
   return "chat";
 }
-
-import path from 'node:path';
-import {pathToFileURL} from 'node:url';
-import {runtimeDist} from './session-titles.mjs';
-import {resolveGatewayCliEntry} from './mode-constants.mjs';
 
 export const chatModel = (model, provider = '') => model?.available !== false &&
   modelKind(provider + '/' + model?.id, model?.name) === 'chat';

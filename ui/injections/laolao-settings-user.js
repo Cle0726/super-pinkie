@@ -71,7 +71,7 @@
       || (Array.isArray(value.deny) && value.deny.length > 0)
       || (Array.isArray(value.alsoAllow) && value.alsoAllow.some(tool => {
         if (!root) return true;
-        if (baseProfile === "minimal" || baseProfile === "coding") return !CHILD_SESSION_TOOLS.includes(tool);
+        if (baseProfile === "minimal" || baseProfile === "coding") return !CHILD_SESSION_TOOLS.includes(tool) && !["image_generate", "video_generate"].includes(tool);
         return true;
       }))
       || (typeof value.profile === "string" && value.profile.trim() && value.profile.trim() !== baseProfile)
