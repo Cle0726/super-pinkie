@@ -1,7 +1,5 @@
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {runtimeDist} from './session-titles.mjs';
-import {resolveGatewayCliEntry} from './mode-constants.mjs';
 
 // 同 laolao-model-kinds.js，输入能看图不代表输出能生图。
 // 词的两头要是分隔符或数字，免得把 "video" 认进别的单词里（veo3、wan2.2-t2v 这类也能认出）。
@@ -88,6 +86,9 @@ export function cleanChatDefaults(cfg, provider, models) {
 }
 
 async function coreProvider(kind, id, cfg) {
+  // Chat-only callers (including the standalone workbench) need no gateway runtime.
+  const {runtimeDist} = await import('./session-titles.mjs');
+  const {resolveGatewayCliEntry} = await import('./mode-constants.mjs');
   const dist = runtimeDist(resolveGatewayCliEntry());
   if (!dist) return;
   const [file, method] = {

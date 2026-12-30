@@ -457,10 +457,8 @@
     window.Pinkie?.official?.mount(scroll); window.Pinkie?.about?.mount(scroll); window.__pinkieModelSetup?.mount(scroll);
     const modelCard = card(scroll, "model", "模型与思考", "选择碧琪默认使用的模型和回答节奏。" );
     const modelRow = row(modelCard, "默认模型", "显示名称来自可用模型目录。" );
-    state.modelButton = button("正在读取…", "pinkie-user-settings__model-button", modelRow.control, () => {
-      if (!state.models.length) return;
-      setModelMenuOpen(state.modelMenu.hidden);
-    });
+    state.modelButton = button("正在读取…", "pinkie-user-settings__model-button", modelRow.control,
+      () => { if (state.models.length) setModelMenuOpen(state.modelMenu.hidden); });
     state.modelButton.setAttribute("aria-haspopup", "listbox");
     state.modelMenu = element("div", "pinkie-user-settings__model-menu", modelCard);
     setModelMenuOpen(false);
@@ -471,8 +469,7 @@
       setModelMenuOpen(false);
       state.modelButton.focus({preventScroll: true});
     };
-    state.modelButton.addEventListener("keydown", dismissModelMenu);
-    state.modelMenu.addEventListener("keydown", dismissModelMenu);
+    for (const node of [state.modelButton, state.modelMenu]) node.addEventListener("keydown", dismissModelMenu);
     element("div", "pinkie-user-settings__brand-row", state.modelMenu);
     state.modelList = element("div", "pinkie-user-settings__model-list", state.modelMenu);
     state.modelList.setAttribute("role", "listbox");
@@ -1113,7 +1110,6 @@
     void load();
     window.addEventListener("pywebviewready", load, {once: true});
   }
-
   function renderGuard(data) {
     if (!state.guardStatus) return;
     const {label, tone, detail} = guardPresentation(data);
@@ -1198,10 +1194,8 @@
       const catalogApi = window.__laolaoModelPickerCatalog;
       if (!catalogApi?.load || !catalogApi?.present) throw new Error("模型目录暂不可用");
       const models = await catalogApi.load("main", {includeGeneration: true});
-      const modelValue = configuredModelValue(state.config);
-      state.models = catalogApi.present(models, modelValue);
+      state.models = catalogApi.present(models, configuredModelValue(state.config));
       buildModelChoices(catalogApi);
-      syncConfigValues();
     } catch (error) {
       ownText(state.modelButton, "暂时无法读取模型");
       setStatus("thinking", `模型目录读取失败：${friendlyError(error)}`, "error");
@@ -1210,12 +1204,10 @@
     syncRemoteWarning();
     syncUsage();
   }
-
   function configuredModelValue(config) {
     const model = config?.agents?.defaults?.model;
     if (typeof model === "string") return model;
-    if (isObject(model)) return model.primary || model.model || model.id || "";
-    return "";
+    return isObject(model) ? model.primary || model.model || model.id || "" : "";
   }
   function displayModelName(value) {
     const normalized = String(value || "").trim();
@@ -1250,9 +1242,20 @@
       choice.setAttribute("role", "option");
       state.modelChoices.push([model, group, choice]);
     }
-    const current = configuredModelValue(state.config);
-    const matchesCurrent = (model, value) => Boolean(value) && (model.sources?.includes(value) || `${model.provider}/${model.id}` === value || model.id === value);
-    activateModelGroup(state.modelChoices.find(([m]) => matchesCurrent(m, current))?.[1] || groups[0] || "");
+    activateModelGroup(syncModelChoices() || groups[0] || "");
+  }
+  function syncModelChoices(model = configuredModelValue(state.config)) {
+    if (state.modelButton) ownText(state.modelButton, displayModelName(model));
+    let active = "";
+    for (const [item, group, node] of state.modelChoices) {
+      const ref = item.provider + "/" + item.id, kind = item.generationKind;
+      const on = kind ? window.Pinkie.modelKinds.checked(kind, ref) : Boolean(model) && (item.sources?.includes(model) || ref === model || item.id === model);
+      node.classList.toggle("is-selected", on);
+      node.setAttribute("aria-selected", String(on));
+      if (kind) ownText(node, (on ? "✓ " : "") + item.name);
+      else if (on) active = group;
+    }
+    return active;
   }
   function activateModelGroup(group) {
     state.activeModelGroup = group;
@@ -1270,12 +1273,9 @@
   function syncConfigValues() {
     const config = state.config;
     if (!config) return;
-    const model = configuredModelValue(config);
-    ownText(state.modelButton, displayModelName(model));
-    for (const [item, , node] of state.modelChoices) { const on = item.generationKind ? window.Pinkie.modelKinds.checked(item.generationKind, item.provider + "/" + item.id) : Boolean(model) && (item.sources?.includes(model) || `${item.provider}/${item.id}` === model || item.id === model); node.classList.toggle("is-selected", on); node.setAttribute("aria-selected", String(on)); if (item.generationKind) ownText(node, (on ? "✓ " : "") + item.name); }
-    const thinking = thinkingValue(config);
+    syncModelChoices();
+    const thinking = thinkingValue(config), fast = fastModeValue(config);
     for (const [value, node] of state.reasoningButtons) setPressed(node, value === thinking);
-    const fast = fastModeValue(config);
     for (const [value, node] of state.speedButtons) setPressed(node, String(value) === fast);
     const activePreset = matchingPreset(config);
     state.customPreset.hidden = Boolean(activePreset);
