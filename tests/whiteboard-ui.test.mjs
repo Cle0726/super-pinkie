@@ -89,10 +89,10 @@ test('原生白板：按下防失焦，双击只编辑一张便签，分组名�
   });
 });
 
-test('只在学习、项目、想法模式开；不露官方产品名，作者标记与工具来自原生界面', async () => {
+test('只在学习、项目、想法、Metre 模式开；不露官方产品名，作者标记与工具来自原生界面', async () => {
   await withNativeWhiteboard(async page => {
-    const keys=['agent:thinking:main','agent:thinking:dashboard:abc','agent:learning:main','agent:project:main','agent:main:main','agent:metre:main','agent:unrestricted:main','','thinking','xagent:thinking:main'];
-    assert.deepEqual(await page.evaluate(keys=>keys.map(k=>window.Pinkie.whiteboard.allowed(k)),keys),keys.map((_,i)=>i<4));
+    const keys=['agent:thinking:main','agent:thinking:dashboard:abc','agent:learning:main','agent:project:main','agent:metre:main','agent:main:main','agent:unrestricted:main','','thinking','xagent:thinking:main'];
+    assert.deepEqual(await page.evaluate(keys=>keys.map(k=>window.Pinkie.whiteboard.allowed(k)),keys),keys.map((_,i)=>i<5));
     const content=await page.locator('.pk-whiteboard').evaluate(el=>[el.textContent,...[...el.querySelectorAll('[title],[aria-label]')].flatMap(x=>[x.title,x.getAttribute('aria-label')])].join(' '));
     assert.doesNotMatch(content,/Claude|OpenClaw|Artifacts?|Ship|Meetings/i);
     assert.match(content,/白板/); assert.match(content,/碧琪做的/);

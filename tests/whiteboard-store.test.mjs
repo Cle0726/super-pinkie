@@ -10,17 +10,18 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'whiteboard-'));
 const note = (id, extra = {}) => ({id, kind: 'note', x: 10, y: 20, w: 160, h: 120, text: '想法', ...extra});
 const put = (item, baseRev = 0) => ({op: 'put', baseRev, item});
 
-test('前提：学习、项目、想法模式的会话能开白板', () => {
-  for (const key of [KEY, 'agent:learning:main', 'agent:project:main']) {
+test('前提：学习、项目、想法、Metre 模式的会话能开白板', () => {
+  for (const key of [KEY, 'agent:learning:main', 'agent:project:main', 'agent:metre:main']) {
     assert.equal(boardAllowed(key), true, key);
   }
-  for (const key of ['agent:main:main', 'agent:metre:main', 'agent:unrestricted:main', '', 'thinking']) {
+  for (const key of ['agent:main:main', 'agent:unrestricted:main', '', 'thinking']) {
     assert.equal(boardAllowed(key), false, key);
   }
   const store = new WhiteboardStore(tmp());
   assert.equal(store.get('agent:learning:main').ok, true);
   assert.equal(store.get('agent:project:main').ok, true);
-  assert.throws(() => store.get('agent:metre:main'), /不能开白板/);
+  assert.equal(store.get('agent:metre:main').ok, true);
+  assert.throws(() => store.get('agent:unrestricted:main'), /不能开白板/);
   assert.throws(() => store.apply('agent:main:main', [put(note('n00001'))], 'user'), /不能开白板/);
 });
 
@@ -113,7 +114,9 @@ test('网关方法：界面改动一律记成 user，客户端送 by / actor 不
   assert.equal(r.value.applied[0].rev, 1);
   const g = await call('pinkie.whiteboard.get', {key: KEY});
   assert.equal(g.value.items[0].by, 'user');
-  const no = await call('pinkie.whiteboard.get', {key: 'agent:metre:main'});
+  const m = await call('pinkie.whiteboard.get', {key: 'agent:metre:main'});
+  assert.equal(m.ok, true);
+  const no = await call('pinkie.whiteboard.get', {key: 'agent:main:main'});
   assert.equal(no.ok, false);
   assert.match(no.error.message, /不能开白板/);
 });
