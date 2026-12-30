@@ -60,7 +60,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Published release unavailable' }
           $version = $env:RELEASE.TrimStart('v')
           python installer/windows/build_setup.py --portable (Get-Item packages/*-portable.zip).FullName `
-            --manifest packages/latest.json --out built --zip "packages/SuperPinkie-Setup-$version-win64.zip"
+            --manifest packages/latest.json --out packages
           if ($LASTEXITCODE) { throw 'Windows setup build failed' }
       - name: Download the older release
         shell: pwsh
@@ -74,7 +74,7 @@ jobs:
         run: |
           python tools/windows-smoke/desktop_shot.py --prepare
           $extra = @(if ('${{ inputs.candidate_artifact }}') { '--expect-block' })
-          python -u tools/windows-smoke/setup_probe.py --setup-zip (Get-Item packages/SuperPinkie-Setup-*-win64.zip).FullName `
+          python -u tools/windows-smoke/setup_probe.py --setup (Get-Item packages/SuperPinkie-Setup-*.exe).FullName `
             --portable (Get-Item packages/*-portable.zip).FullName --old (Get-Item old/*-portable.zip).FullName --out setup-out @extra
           if ($LASTEXITCODE) { throw 'Windows setup walk-through failed' }
       - uses: actions/upload-artifact@v4

@@ -84,7 +84,6 @@ def main():
     ap.add_argument("--manifest", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--test-build", action="store_true", help="Build the isolated test harness, not a distributable")
-    ap.add_argument("--zip", type=Path, help="Also write the download ZIP that holds only the setup EXE")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out) as tmp:
@@ -113,10 +112,6 @@ internal static class Build {{
                     {"Portable": args.portable.resolve(), "Remove": remove, "Wizard": HERE / "Wizard.xaml",
                      "Logo": ROOT / "ui/assets/PinkieAppIcon.png"}, ui=True, test=args.test_build)
         (tmp / name).replace(target)
-        if args.zip:
-            with zipfile.ZipFile(args.zip, "x", zipfile.ZIP_STORED) as z:  # the payload is already compressed
-                z.write(target, name)
-            print(args.zip, digest(args.zip))
         print(target, digest(target))
 
 
