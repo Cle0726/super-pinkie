@@ -75,7 +75,7 @@ namespace PinkieChild {
         }
 
         // 0 未连接，1 已连接，2 连接中。
-        public int State { get { return ocx==null?0:Convert.ToInt32(Get(ocx,"Connected")); } }
+        public int Link { get { return ocx==null?0:Convert.ToInt32(Get(ocx,"Connected")); } }
         public string Why {
             get {
                 if(ocx==null)return "";
@@ -84,7 +84,7 @@ namespace PinkieChild {
             }
         }
         public void Stop() {
-            try { if(State!=0)ocx.GetType().InvokeMember("Disconnect",BindingFlags.InvokeMethod,null,ocx,null); }
+            try { if(Link!=0)ocx.GetType().InvokeMember("Disconnect",BindingFlags.InvokeMethod,null,ocx,null); }
             catch(Exception) {}
         }
     }

@@ -77,14 +77,14 @@ try {
     $states = New-Object Collections.Generic.List[string]
     $until = (Get-Date).AddSeconds(150)
     while ((Get-Date) -lt $until -and -not (Test-Path "$dir\ready.txt")) {
-        $now = "$($rdp.State)/$([PinkieChild.Sessions]::ChildId())"
+        $now = "$($rdp.Link)/$([PinkieChild.Sessions]::ChildId())"
         if ($states.Count -eq 0 -or $states[$states.Count - 1] -ne $now) { $states.Add($now) }
         Pump 1000
     }
     $report.states = $states -join ' '
     $report.childSession = [PinkieChild.Sessions]::ChildId()
     if (-not (Test-Path "$dir\ready.txt")) {
-        $report.connect = "没连上或子会话里的程序没启动：state=$($rdp.State) $($rdp.Why)"
+        $report.connect = "没连上或子会话里的程序没启动：state=$($rdp.Link) $($rdp.Why)"
         try {
             $shot = New-Object Drawing.Bitmap 1024, 768
             $form.DrawToBitmap($shot, (New-Object Drawing.Rectangle 0, 0, 1024, 768))
