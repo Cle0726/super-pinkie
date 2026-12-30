@@ -809,7 +809,7 @@
     "ui/injections/laolao-settings-user.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 1634,
+      "lines": 1630,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -958,7 +958,7 @@
     "ui/injections/laolao-metre-skin.css": 2508,
     "ui/injections/laolao-model-picker.js": 2041,
     "ui/injections/laolao-resume.js": 2611,
-    "ui/injections/laolao-settings-user.js": 1634,
+    "ui/injections/laolao-settings-user.js": 1630,
     "ui/injections/laolao-sidebar.js": 2120,
     "ui/injections/laolao-theme.css": 5387
   },
