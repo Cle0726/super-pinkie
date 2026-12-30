@@ -21,6 +21,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {windowsDriver, cuaEndpoint} from './computer-tool.mjs';
 import {declinesControl, withDesktopLease, checkParallelFlow, runPinnedFlow, WINDOWS_FLOW_OPS, WINDOWS_WRITE_OPS, PARALLEL_NOTICE, controlPlan} from './parallel-control.mjs';
 import {agentHalo} from './windows-halo.mjs';
+import {agentEntries, readConfigFile} from './openclaw-paths.mjs';
 import {DESK_PS1, comboToVk} from './desk-win.mjs';
 
 const OPS = Object.freeze({
@@ -512,8 +513,16 @@ export function createDeskTool(ctx, {store = new FlowStore(), platform = process
 
 // 消息像是要操控软件时，把这台电脑上存好的流程名放到眼前（有现成的就不用重新摸索）。
 const DESK_INTENT = /打开.{0,12}(?:软件|应用|程序|app|微信|qq|钉钉|飞书|wps|word|excel|ppt|记事本|浏览器|网易云|剪映|ps|photoshop)|操作(?:一下)?(?:电脑|软件|这个应用)|帮我(?:点|按|在.{1,12}里)|自动(?:点|填|发|操作)|发(?:个|条)?(?:微信|消息)给|在(?:微信|qq|钉钉|飞书|wps|word|excel|记事本|访达|资源管理器).{0,10}(?:里|上|中)|控制(?:我的)?电脑|\.exe\b/i;
-export function deskHintBlock(prompt = '', {mode = '', store = new FlowStore(), platform = process.platform, profile} = {}) {
-  if (declinesControl(prompt)) return '';
+// 「只聊天」「能帮忙干活」两档权限里没有操控电脑和内置浏览器的工具，这时不再提示她去用。别处单独放行了的照常提示。
+const DESK_TOOL = /^(?:\*|computer|computer_flow|app_browser|mode-architecture|group:plugins)$/i;
+export function desktopAllowed(config) {
+  const profile = config?.tools?.profile;
+  if (!['minimal', 'coding', 'messaging'].includes(profile)) return true;
+  return [config.tools, config.agents?.defaults?.tools, ...agentEntries(config).map(agent => agent.tools)].some(tools => tools &&
+    (tools.profile && tools.profile !== profile || [tools.allow, tools.alsoAllow].flat().some(name => DESK_TOOL.test(String(name)))));
+}
+export function deskHintBlock(prompt = '', {mode = '', store = new FlowStore(), platform = process.platform, profile, config} = {}) {
+  if (declinesControl(prompt) || !desktopAllowed(config ?? readConfigFile())) return '';
   const files=fileTaskHint(prompt,platform);
   if(files)return files;
   if(mode==='none')return '';

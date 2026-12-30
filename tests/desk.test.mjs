@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {normalizeSteps, fillVars, macCombo, FlowStore, formatRun, createDeskTool, deskHintBlock, DESK_OPS} from '../services/mode-architecture/desk.mjs';
+import {normalizeSteps, fillVars, macCombo, FlowStore, formatRun, createDeskTool, deskHintBlock, desktopAllowed, DESK_OPS} from '../services/mode-architecture/desk.mjs';
 import {listPhonePlaybooks,phonePlaybookBlock} from '../services/mode-architecture/phone-playbooks.mjs';
 import {comboToVk, DESK_PS1} from '../services/mode-architecture/desk-win.mjs';
 
@@ -117,4 +117,24 @@ test('an upgraded app quarantines stale saved steps after the first mismatch on 
   assert.equal(listPhonePlaybooks(opts).savedCount,1);
   for(let i=0;i<3;i++)store.mark(name,false);
   assert.equal(listPhonePlaybooks(opts).savedCount,0);
+});
+
+test('提示跟着权限档位走：没有电脑工具的两档不再叫她去用', () => {
+  const chat = {tools: {profile: 'minimal', alsoAllow: ['pinkie_mode_ask']}};
+  const work = {tools: {profile: 'coding', alsoAllow: ['pinkie_model_capability']}, agents: {list: [{id: 'main', tools: {deny: ['skill_workshop']}}]}};
+  for (const config of [chat, work]) {
+    assert.equal(desktopAllowed(config), false);
+    assert.equal(deskHintBlock('打开微信', {mode: 'chat', platform: 'win32', store: new FlowStore(path.join(tmp(), 'flows.json')), config}), '');
+  }
+  assert.equal(desktopAllowed({}), true);
+  assert.equal(desktopAllowed({tools: {profile: 'full'}}), true);
+  assert.equal(desktopAllowed({tools: {profile: 'coding', alsoAllow: ['computer']}}), true);
+  assert.equal(desktopAllowed({tools: {profile: 'coding'}, agents: {entries: {project: {tools: {profile: 'full'}}}}}), true);
+  assert.equal(desktopAllowed({tools: {profile: 'minimal'}, agents: {list: [{id: 'phone', tools: {allow: ['computer_flow']}}]}}), true);
+});
+
+test('通用操作的临时提示和手册一致：用 computer_flow；只有独有模板才用 computer', () => {
+  const general = deskHintBlock('打开记事本写一段话', {mode: 'chat', platform: 'win32', store: new FlowStore(path.join(tmp(), 'flows.json')), config: {}});
+  assert.match(general, /按手册用 computer_flow/);
+  assert.doesNotMatch(general, /优先 computer，/);
 });
