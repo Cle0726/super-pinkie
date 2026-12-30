@@ -48,7 +48,8 @@ public static class PinkieInput {
             $result.typed = $box.Text
             # 组合键：后台消息发不了的那一类，这里走本会话的真实输入。
             [Windows.Forms.Clipboard]::SetText('CHILD-before')
-            [Windows.Forms.SendKeys]::SendWait('^a'); Pump 150
+            [Windows.Forms.SendKeys]::SendWait('{END}+{HOME}'); Pump 200
+            $result.selected = $box.SelectionLength
             [Windows.Forms.SendKeys]::SendWait('^c'); Pump 300
             $result.childClipboard = [Windows.Forms.Clipboard]::GetText()
             $result.clicks = $script:clicks
