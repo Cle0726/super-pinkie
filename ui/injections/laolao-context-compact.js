@@ -3,11 +3,9 @@
 (() => {
   "use strict";
 
-  const BUTTON_CLASS = "laolao-context-compact-btn";
-  const POPOVER_ID = "laolao-context-compact-popover";
-  const COMPACTION_STATE_PREFIX = "laolao.context-compaction.v1:";
-  const COMPACTION_COMPLETE_MS = 10_000;
-  const COMPACTION_MAX_AGE_MS = 15 * 60_000;
+  const BUTTON_CLASS = "laolao-context-compact-btn", POPOVER_ID = "laolao-context-compact-popover";
+  const COMPACTION_STATE_PREFIX = "laolao.context-compaction.v1:", COMPACTION_COMPLETE_MS = 10_000, COMPACTION_MAX_AGE_MS = 15 * 60_000, LIVE_USAGE_GRACE_MS = 10_000;
+  const SESSION_KEY_RE = /^agent:(main|project|thinking|learning|unrestricted|metre):/;
   let busy = false, popover = null, fetchSeq = 0, liveSeq = 0, skipNextChanged = false, liveTickTimer = 0;
   let usage = null, usageKey = "", usageFetchedAt = 0, usageRequest = null, sessionInfo = null;
   const noticeMotionObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
@@ -26,9 +24,10 @@
 
   const currentSessionKey = () => {
     const routed = new URLSearchParams(location.search).get("session") || "";
-    if (/^agent:(main|project|thinking|learning|unrestricted|metre):/.test(routed)) return routed;
-    const active = document.querySelector(".sidebar-recent-session--active[data-session-key]");
-    return active?.dataset?.sessionKey || "";
+    if (SESSION_KEY_RE.test(routed)) return routed;
+    const active = document.querySelector(".sidebar-recent-session--active[data-session-key]")?.dataset?.sessionKey;
+    const nativeKey = active || document.querySelector("openclaw-chat-pane")?.state?.sessionKey || document.querySelector("openclaw-app-shell")?.context?.gateway?.snapshot?.sessionKey || "";
+    return active || (SESSION_KEY_RE.test(nativeKey) ? nativeKey : "");
   };
 
   const toast = (message) => { const shared = window.__laolaoToast; if (typeof shared === "function") shared(message); else window.dispatchEvent(new CustomEvent("laolao:toast", {detail: {message}})); };
@@ -71,11 +70,18 @@
     }
     return Object.keys(patch).length ? patch : null;
   };
-  // 运行中读到的会话总数还是上一轮的：有这次运行里的实时数就用实时数；运行结束后以会话记录为准。
+  // 运行中沿用实时数；结束瞬间若旧快照抢在写盘前到达，短窗内不回退并补拉直到新数落盘。
+  const baseCompactionCountOf = (key, fallback = null) => { const raw = sessionInfo?.key === key ? sessionInfo.session?.compactionCount : null; return hasNum(raw) ? Number(raw) : fallback; };
+  const isCompactedAfterLive = (key, session, live) => (live?.baseCompactionCount != null && hasNum(session?.compactionCount) && Number(session.compactionCount) > live.baseCompactionCount) || readCompactionState(key)?.phase === "complete";
   const withLiveUsage = (key, session, defaults) => {
-    if (liveUsage?.key === key && session?.hasActiveRun !== true) liveUsage = null;
     const capacity = contextCapacity(session, defaults);
     if (liveUsage?.key !== key) return capacity;
+    const incoming = hasNum(session?.totalTokens) ? Number(session.totalTokens) : null, fresh = session?.totalTokensFresh !== false, compacted = isCompactedAfterLive(key, session, liveUsage);
+    if (session?.hasActiveRun === true) {
+      if (incoming != null && fresh && (incoming > liveUsage.used || compacted)) liveUsage = {key, used: incoming, at: Date.now(), baseCompactionCount: hasNum(session?.compactionCount) ? Number(session.compactionCount) : liveUsage.baseCompactionCount};
+    } else if (compacted || (incoming != null && fresh && (incoming >= liveUsage.used || incoming === 0)) || Date.now() - liveUsage.at >= LIVE_USAGE_GRACE_MS) {
+      liveUsage = null; return capacity;
+    }
     const limit = Number(capacity?.limit || session?.contextTokens || defaults?.contextTokens);
     return contextCapacity({...(session || {}), totalTokens: liveUsage.used, contextTokens: limit, totalTokensFresh: true}, defaults) || capacity;
   };
@@ -91,39 +97,33 @@
   const applyLiveSnapshot = (key, patch, fromChanged = true, bumpLive = true) => {
     if (!key || key !== currentSessionKey() || !patch) return false;
     if (usageKey !== key) { usageKey = key; sessionInfo = null; usageFetchedAt = 0; fetchSeq += 1; }
-    const prevSession = sessionInfo?.key === key ? sessionInfo.session : null;
-    const hasTokens = hasNum(patch.totalTokens) && Number(patch.totalTokens) >= 0;
-    const prevCount = Number(prevSession?.compactionCount);
+    const prevCount = Number(sessionInfo?.key === key ? sessionInfo.session?.compactionCount : NaN);
     const compacted = hasNum(patch.compactionCount) && Number.isFinite(prevCount) && Number(patch.compactionCount) > prevCount;
-    if (hasTokens && liveUsage?.key === key && patch.hasActiveRun === true) {
-      const incoming = Number(patch.totalTokens);
-      if (patch.totalTokensFresh !== false && (incoming > liveUsage.used || compacted)) liveUsage = {key, used: incoming, at: Date.now()};
+    if (hasNum(patch.totalTokens) && Number(patch.totalTokens) >= 0 && liveUsage?.key === key && patch.hasActiveRun === true && patch.totalTokensFresh !== false && (Number(patch.totalTokens) > liveUsage.used || compacted)) {
+      liveUsage = {key, used: Number(patch.totalTokens), at: Date.now(), baseCompactionCount: hasNum(patch.compactionCount) ? Number(patch.compactionCount) : liveUsage.baseCompactionCount};
     }
     if (bumpLive) liveSeq += 1;
     const next = syncLiveSession(key, patch, false);
     if (next) usage = next;
     reconcileCompactionState(key, sessionInfo?.session, usage);
-    if (fromChanged && !next) fetchContextCapacity(true);
+    if (fromChanged && patch.hasActiveRun === false && liveUsage?.key === key) scheduleReconcile(key);
+    else if (fromChanged && !next) fetchContextCapacity(true);
     return Boolean(next);
   };
   const applyLiveMessage = (payload, bumpLive = true) => {
-    const key = typeof payload?.sessionKey === "string" ? payload.sessionKey : "";
-    const message = payload?.message;
+    const key = typeof payload?.sessionKey === "string" ? payload.sessionKey : "", message = payload?.message;
     if (!key || key !== currentSessionKey()) return false;
-    const used = message?.role === "assistant" ? promptTokensOf(message.usage) : 0;
-    const patch = extractSessionPatch(payload);
+    const used = message?.role === "assistant" ? promptTokensOf(message.usage) : 0, patch = extractSessionPatch(payload);
     if (used) {
       if (usageKey !== key) { usageKey = key; sessionInfo = null; usageFetchedAt = 0; fetchSeq += 1; }
       if (bumpLive) liveSeq += 1;
-      liveUsage = {key, used, at: Date.now()};
+      liveUsage = {key, used, at: Date.now(), baseCompactionCount: baseCompactionCountOf(key, liveUsage?.key === key ? liveUsage.baseCompactionCount : null)};
       const next = syncLiveSession(key, patch, true);
       usage = next || usage;
       if (!next && bumpLive) fetchContextCapacity(true);
       return true;
     }
-    if (patch && (hasNum(patch.totalTokens) || hasNum(patch.contextTokens) || patch.hasActiveRun !== undefined)) {
-      return applyLiveSnapshot(key, patch, false, bumpLive);
-    }
+    if (patch && (hasNum(patch.totalTokens) || hasNum(patch.contextTokens) || patch.hasActiveRun !== undefined)) return applyLiveSnapshot(key, patch, false, bumpLive);
     if (bumpLive && message?.role === "assistant") fetchContextCapacity(true);
     return false;
   };
@@ -200,7 +200,7 @@
 
   const fetchContextCapacity = (force = false) => {
     const key = currentSessionKey();
-    if (key !== usageKey) { usageKey = key; usage = sessionInfo = usageRequest = null; usageFetchedAt = 0; fetchSeq += 1; if (liveUsage?.key !== key) liveUsage = null; }
+    if (key !== usageKey) { clearRefreshTimers(); usageKey = key; usage = sessionInfo = usageRequest = null; usageFetchedAt = 0; fetchSeq += 1; if (liveUsage?.key !== key) liveUsage = null; }
     const rpc = window.__laolaoSidebar?.gwRequest;
     const active = Boolean(document.querySelector(".chat-send-btn--stop")) || sessionInfo?.session?.hasActiveRun === true || liveUsage?.key === key;
     if (!key || typeof rpc !== "function" || (!force && (usageRequest || Date.now() - usageFetchedAt < (active ? 3000 : 15000)))) return;
@@ -550,20 +550,20 @@
     if (phaseChanged) host.closest("openclaw-chat-pane")?.requestUpdate?.();
   };
 
-  // Usage persists on completion: refresh now and once more after the write.
-  let usageRefreshTimer = 0;
-  const markChangedHandled = () => { skipNextChanged = true; Promise.resolve().then(() => { skipNextChanged = false; }); };
-  const refreshUsageSoon = (key) => {
-    if (key !== currentSessionKey()) return;
-    fetchContextCapacity(true);
-    clearTimeout(usageRefreshTimer);
-    usageRefreshTimer = setTimeout(() => fetchContextCapacity(true), 600);
+  // Usage persists on completion: refresh now and reconcile until persisted totalTokens catches up.
+  let usageRefreshTimers = [];
+  const clearRefreshTimers = () => { while (usageRefreshTimers.length) clearTimeout(usageRefreshTimers.pop()); };
+  const scheduleReconcile = (key) => {
+    clearRefreshTimers();
+    for (const ms of [600, 2000, 4500]) usageRefreshTimers.push(setTimeout(() => { if (key === currentSessionKey() && (ms <= 600 || liveUsage?.key === key)) fetchContextCapacity(true); }, ms));
   };
+  const markChangedHandled = () => { skipNextChanged = true; Promise.resolve().then(() => { skipNextChanged = false; }); };
+  const refreshUsageSoon = (key) => { if (key !== currentSessionKey()) return; fetchContextCapacity(true); scheduleReconcile(key); };
 
   const handleCompactionEvent = (event) => {
     const name = event.detail?.event, payload = event.detail?.payload || {};
     const key = typeof payload.sessionKey === "string" ? payload.sessionKey : "";
-    if (!key || !/^agent:(main|project|thinking|learning|unrestricted|metre):/.test(key)) return;
+    if (!key || !SESSION_KEY_RE.test(key)) return;
     if (name === "session.message") { if (applyLiveMessage(payload)) renderContextViewer(); return; }
     if (name === "sessions.changed") {
       markChangedHandled();
@@ -574,15 +574,13 @@
       }
       return;
     }
-    const terminal = name === "agent" && payload.stream === "lifecycle"
-      && ["end", "error"].includes(payload.data?.phase)
+    const terminal = name === "agent" && payload.stream === "lifecycle" && ["end", "error"].includes(payload.data?.phase)
       || name === "chat" && ["final", "aborted", "error"].includes(payload.state);
     if (terminal) {
       refreshUsageSoon(key);
       if (name === "chat") markChangedHandled();
       if (key === currentSessionKey() && applyLiveMessage(payload, false)) renderContextViewer();
       const state = readCompactionState(key);
-      // Clear a retry only on its own matching terminal event, including errors.
       if (state?.phase === "retrying" && state.runId && state.runId === payload.runId) finishCompaction(key, {completed: true});
       return;
     }
@@ -779,6 +777,8 @@ html:is([data-pinkie-night],[data-theme-mode="dark"]) .laolao-compaction-notice[
   window.Pinkie?.domWatch?.poll(render, 900);
   window.addEventListener("pinkie:gateway-event", handleCompactionEvent);
   window.addEventListener("laolao:sessions-changed", () => { if (!skipNextChanged) fetchContextCapacity(true); });
+  window.addEventListener("pinkie:session-selected", () => { fetchContextCapacity(true); renderContextViewer(); });
+  window.addEventListener("pinkie:sidebar-gateway-ready", () => { fetchContextCapacity(true); });
   window.__laolaoContextCompact = {compact, currentSessionKey, contextCapacity, readCompactionState, handleCompactionEvent,
     currentUsage: () => usage,
     seedUsage: (key, session, defaults) => { usageKey = key; sessionInfo = {key, session, result: {defaults}}; usage = withLiveUsage(key, session, defaults); }};
