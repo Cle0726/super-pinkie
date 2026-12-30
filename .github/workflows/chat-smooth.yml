@@ -1,0 +1,47 @@
+name: 长回复隔离回放
+on:
+  push:
+    branches: [perf/long-reply-smooth]
+    paths: [.github/workflows/chat-smooth.yml]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { id: empty, modes: base, sizes: '2000,10000,50000', history: 0 }
+          - { id: history, modes: base, sizes: '2000,10000,50000', history: 40 }
+          - { id: css, modes: 'base,guard,classic,has,glass', sizes: '10000', history: 40 }
+          - { id: js, modes: 'base,watch,card,buddy,ambient', sizes: '10000', history: 40 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 按产品清单校验内核，只抽取界面
+        env:
+          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
+        run: |
+          tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
+          mkdir "$RUNNER_TEMP/site"
+          tar -xzf "$tgz" -C "$RUNNER_TEMP/site" --strip-components=3 package/dist/control-ui
+          test -f "$RUNNER_TEMP/site/index.html"
+      - name: 无界面浏览器回放
+        run: |
+          npm install --prefix "$RUNNER_TEMP/deps" --ignore-scripts --no-save playwright@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/deps/node_modules"
+          python3 -B scripts/chat-ui-harness/smooth-setup.py "$RUNNER_TEMP/site"
+          node scripts/chat-ui-harness/smooth.mjs "$RUNNER_TEMP" "${{ matrix.id }}" "${{ matrix.modes }}" "${{ matrix.sizes }}" "${{ matrix.history }}" 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smooth-${{ matrix.id }}
+          path: ${{ runner.temp }}/${{ matrix.id }}.jsonl
+          retention-days: 3
