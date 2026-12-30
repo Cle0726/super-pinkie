@@ -40,6 +40,8 @@ except ImportError:  # imported as app.inapp_browser (tests, no app/ on sys.path
 ENDPOINT_ENV = "PINKIE_APP_BROWSER_ENDPOINT"
 IP_CHECK_URL = "https://api.ip.sb/geoip"
 HOST_START_TIMEOUT = 25
+IDLE_HOST_TIMEOUT = 300.0    # quit hidden idle host after 5 min to free WebView2 RAM
+IDLE_CHECK_INTERVAL = 30.0
 FAILOVER_COOLDOWN = 20.0     # seconds between automatic node checks
 FAILOVER_TEST_MS = 3000      # per-node timeout of the quick test behind a failover
 HEALTH_INTERVAL = 300.0      # background check of the current node while proxied
@@ -627,7 +629,10 @@ class VpnService:
 
 
 class BrowserManager:
-    def __init__(self, state_root: Path, resource_root: Optional[Path] = None, log: Callable[[str], None] = lambda _m: None):
+    def __init__(self, state_root: Path, resource_root: Optional[Path] = None,
+                 log: Callable[[str], None] = lambda _m: None,
+                 idle_timeout: float = IDLE_HOST_TIMEOUT,
+                 idle_check_interval: float = IDLE_CHECK_INTERVAL):
         self.folder = browser_state_dir(state_root)
         self.folder.mkdir(parents=True, exist_ok=True)
         self.resource_root = Path(resource_root) if resource_root else None
@@ -647,6 +652,11 @@ class BrowserManager:
         self.vpn = VpnService(self.folder, self.resource_root, log)
         self.vpn.on_change = self.push_vpn
         self.vpn.restart_browser = self.restart_host
+        self.idle_timeout = float(idle_timeout)
+        self.idle_check_interval = float(idle_check_interval)
+        self.last_activity = time.monotonic()
+        self.idle_stop = threading.Event()
+        self.idle_thread: Optional[threading.Thread] = None
         self.closing = False
 
     # ── endpoint ──
@@ -666,6 +676,10 @@ class BrowserManager:
         os.environ["PINKIE_BROWSER_DESK"] = "1"
         os.environ[ENDPOINT_ENV] = endpoint_environment_value(self.endpoint_file)
         threading.Thread(target=self._accept_loop, name="inapp-browser-endpoint", daemon=True).start()
+        if self.idle_timeout > 0 and self.idle_check_interval > 0:
+            self.idle_stop.clear()
+            self.idle_thread = threading.Thread(target=self._idle_loop, name="inapp-browser-idle", daemon=True)
+            self.idle_thread.start()
         self.log(f"in-app browser endpoint 127.0.0.1:{self.port}")
 
     def _accept_loop(self) -> None:
@@ -810,7 +824,46 @@ class BrowserManager:
         finally:
             log_file.close()
         assign_to_kill_job(self.host_process.pid)
+        self.last_activity = time.monotonic()
         self.log(f"in-app browser host pid={self.host_process.pid} proxied={bool(proxy_port)}")
+
+    def _idle_loop(self) -> None:
+        while not self.idle_stop.wait(self.idle_check_interval):
+            try:
+                self.reap_idle_host()
+            except Exception as error:  # noqa: BLE001
+                self.log(f"in-app browser idle check failed: {error!r}")
+
+    def reap_idle_host(self) -> bool:
+        """Quit the host process after idle_timeout only when both the main
+        window and floating desk are hidden and no request is in flight."""
+        if self.closing or self.idle_timeout <= 0 or not self.host_running() or self.pending:
+            return False
+        if time.monotonic() - self.last_activity < self.idle_timeout:
+            return False
+        status = self.request({"id": uuid.uuid4().hex, "action": "status"}, launch=False, timeout=5.0, touch=False)
+        if not status.get("ok"):
+            return False
+        result = status.get("result") or {}
+        if result.get("open") or result.get("deskOpen"):
+            return False
+        with self.host_lock:
+            if self.closing or not self.host_running() or self.pending:
+                return False
+            if time.monotonic() - self.last_activity < self.idle_timeout:
+                return False
+            process = self.host_process
+            self._send_host({"action": "quit"})
+            if process and process.poll() is None:
+                try:
+                    process.wait(9)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+            self.host_process = None
+            self.host_conn = None
+            self.host_ready.clear()
+        self.log("in-app browser host exited after idle timeout")
+        return True
 
     def restart_host(self, proxy_port: int) -> None:
         """Relaunch the browser window with/without the node proxy, keeping
@@ -838,7 +891,10 @@ class BrowserManager:
         if was_running and self.host_ready.wait(HOST_START_TIMEOUT) and desk_open:
             self.request({"action": "deskShow"}, launch=False)
 
-    def request(self, message: Dict[str, Any], launch: bool = True, timeout: Optional[float] = None) -> Dict[str, Any]:
+    def request(self, message: Dict[str, Any], launch: bool = True, timeout: Optional[float] = None,
+                touch: bool = True) -> Dict[str, Any]:
+        if touch:
+            self.last_activity = time.monotonic()
         request_id = str(message.get("id") or uuid.uuid4().hex)
         action = str(message.get("action", ""))
         desk = bool(message.get("deskOwner"))
@@ -905,6 +961,7 @@ class BrowserManager:
 
     # ── VPN panel plumbing ──
     def _upcall(self, message: Dict[str, Any]) -> None:
+        self.last_activity = time.monotonic()
         op = str(message.get("op", ""))
         payload = {k: v for k, v in message.items() if k not in ("up", "op")}
         if op.startswith("vpn."):
@@ -921,6 +978,7 @@ class BrowserManager:
 
     def shutdown(self) -> None:
         self.closing = True
+        self.idle_stop.set()
         try:
             self._send_host({"action": "quit"})
         except Exception:  # noqa: BLE001

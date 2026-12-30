@@ -503,9 +503,15 @@ export class EngineBridge {
     return value;
   }
 
+  hasActiveWork() {
+    for (const entry of this.watches.values()) if (entry?.open) return true;
+    return false;
+  }
+
   rpc() {
     const {running, url, port} = this.service.status();
     if (!running) throw new Error('外部引擎没有在运行，先在引擎菜单里打开它');
+    this.service.touch?.();
     if (!this.rpcClient || this.rpcPort !== port) {
       try { this.rpcClient?.close(); } catch {}
       this.rpcClient = new this.RpcImpl({url, token: () => this.issueToken(), logger: this.logger});
@@ -997,7 +1003,10 @@ export function registerEngineBridge(api, {service, register, stateRoot = '', en
     }
     return {sessionKey, pref, summary, error, service: service.status()};
   };
-  register(api, 'pinkie.engines.catalog', async ({refresh} = {}) => ({...status(), ...await bridge.catalog({refresh: refresh === true})}));
+  register(api, 'pinkie.engines.catalog', async ({refresh} = {}) => {
+    if (refresh === true && isEnabled() === true && !service.status().running) await ensureRunning();
+    return {...status(), ...await bridge.catalog({refresh: refresh === true})};
+  });
   register(api, 'pinkie.engines.session', async ({sessionKey}) => view(needKey(sessionKey)));
   register(api, 'pinkie.engines.choose', async ({sessionKey, engine, model, level, plan, newThread}) => {
     const key = needKey(sessionKey);

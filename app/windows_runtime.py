@@ -118,6 +118,10 @@ class DesktopControlNode:
     """
 
     DISPLAY_NAME = "Super Pinkie 桌面控制"
+    # Pass --stack-size=8192 directly so cle-core's entry.respawn.ts skips
+    # spawning a second wrapper node.exe on Windows (~60 MB saved), and cap
+    # V8 old-space for the lightweight node host.
+    NODE_ARGS = ("--stack-size=8192", "--max-old-space-size=256")
 
     def __init__(self, runtime):
         self.runtime = runtime
@@ -157,6 +161,7 @@ class DesktopControlNode:
             return None
         parsed = urllib.parse.urlparse(GATEWAY_URL)
         arguments = [
+            *self.NODE_ARGS,
             str(entry), "node", "run",
             "--host", parsed.hostname or "127.0.0.1",
             "--port", str(parsed.port or 18789),

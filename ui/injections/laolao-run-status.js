@@ -629,7 +629,7 @@
         live: {active: Boolean(live.active), state: live.state || '', tool: live.tool || '', toolName: live.toolName || '', toolError: live.toolError || 0},
         ended: endings.get(key) || null}}));
     } catch {}
-    if (!view.visible) {
+    if (!isMetre() || !view.visible) {
       if (bar && !bar.hidden) {
         bar.classList.remove('is-shown'); bar.hidden = true; open = false;
         window.__pinkieComposerDock?.track('run', bar);
