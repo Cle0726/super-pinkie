@@ -405,7 +405,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         let tab = selected
         let paused = tab?.paused == true
         picker.isEnabled = !manual && tab != nil
-        picker.title = reviewText ?? tab.map { (manual ? "接管中 · " : paused ? "已暂停 · " : "") + title($0) } ?? "碧琪的网页"
+        picker.title = reviewText ?? tab.map { (manual ? ($0.sharedInput ? "共同操作 · " : "接管中 · ") : paused ? "已暂停 · " : "") + title($0) } ?? "碧琪的网页"
         picker.toolTip = tab.map { engine($0) + " · " + ($0.web?.url?.host ?? URL(string:$0.lastURL)?.host ?? "") + " · " + $0.state }
         dot.layer?.backgroundColor = (manual ? NSColor.systemGreen : paused ? .systemOrange : tab?.busy == nil ? .systemGray : rose).cgColor
         take.isEnabled = tab?.busy == nil && (tab?.failedTarget == nil || !paused)
@@ -535,7 +535,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         preview.image = nil
         tab.manual = true
         tab.safeRestore = nil
-        desk.pause(tab,true)
+        if !tab.sharedInput { desk.pause(tab,true) }
         window?.beginTakeover()
         applySize()
         if let web = tab.web {
@@ -554,13 +554,14 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
             window?.makeFirstResponder(preview)
         }
         schedule()
-        tab.record("本人接管")
+        tab.record(tab.sharedInput ? "共同操作" : "本人接管")
     }
     private func releaseTab(_ tab:BrowserTask,paused:Bool,closing:Bool = false) {
         tab.manual = false
         fetching = nil
         preview.input = nil
         preview.image = nil
+        let paused = tab.panelPause(paused)
         if tab.web != nil { tab.park() }
         window?.endTakeover(closing:closing)
         desk.pause(tab,paused)
@@ -572,9 +573,11 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     @objc private func togglePause() {
         if let tab = selected { desk.pause(tab,!tab.paused) }
     }
+    func detachIfEditing(_ tab:BrowserTask) {
+        if selected === tab && tab.manual { releaseTab(tab,paused:true) }
+    }
     @objc private func stopTab() {
         if let tab = selected {
-            if tab.manual { releaseTab(tab,paused:true) }
             desk.remove(tab)
         }
     }

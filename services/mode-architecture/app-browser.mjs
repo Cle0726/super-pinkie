@@ -94,11 +94,12 @@ const DESK_GUIDE = [
   '控件难找就 screenshot 查看后按 viewport 的 CSS 坐标点击。hover、drag、scroll、set_slider 都在网页内进行。服务预览用 serve，文件用 show_file。',
   ...(pcDuetEnabled() ? ['长按拖动用 drag，例 {"action":"drag","ref":"起点引用","toRef":"终点引用","holdMs":800,"durationMs":450}。先在起点按住，再移动并松开。读页面核实落点，不重复不确定的拖动。'] : []),
   '已记住的步骤在 known 或 recipes 中。核对页面和意图吻合再 replay，用 vars 提供本次输入。完成并验证后可 remember 保存。失败先观察变化，避免盲目重复。',
-  '需要登录、验证码、支付、提交或删除时请本人在侧边栏地球按钮靠近顶部点接管。paused 或 manual 时停下，交还后重新 snapshot。结果未核实就不报成功。'
+  '需要登录、验证码、支付、提交或删除时请本人在侧边栏地球按钮靠近顶部点接管。manual 表示本人正在操作，等「交还」。仅 paused 表示暂停，等「继续」。需要确认不代表已经接管。恢复后重新 snapshot。结果未核实就不报成功。'
 ].join('\n');
 
 function deskAdvice(result) {
-  if (result.manual || result.paused) return '已暂停或由本人接管。等交还后用原 tabId 做 snapshot，不要另开页面。';
+  if (result.manual === true) return '本人正在操作此页。等「交还」后用原 tabId 做 snapshot，不要另开页面。';
+  if (result.paused === true) return '此页已暂停。请在网页小窗点「继续」，再用原 tabId 做 snapshot，不要另开页面。';
   if (result.loadFailed) return '页面加载失败。检查网络或本地服务恢复后，用原 tabId 做 reload，别重复点或新建标签。';
   if (result.open === false && result.tabs) return '当前没有打开的页面，先 open 目标网址。';
   const url = result.page?.url || result.url;
@@ -112,10 +113,19 @@ function deskAdvice(result) {
 }
 function deskFailure(reply) {
   const reason = String(reply.reason || '');
+  const {manual,paused,tabId} = reply.result ?? reply;
+  if (manual === true || paused === true) {
+    return {manual:manual === true,paused:paused === true,...(tabId ? {tabId} : {}),
+      nextAction:manual ? 'wait-for-handoff' : 'wait-for-resume',hint:deskAdvice({manual,paused})};
+  }
   if (reply.result?.loadFailed || /加载失败|拒绝连接|无法解析网站/.test(reason)) {
     return {nextAction:'reload-after-recovery',hint:deskAdvice({loadFailed:true})};
   }
-  if (/接管|暂停|请等交还/.test(reason)) return {nextAction:'wait-for-handoff',hint:deskAdvice({paused:true})};
+  // Old hosts used one error for both states. A request for confirmation also
+  // contains 接管, but neither message establishes that a human took control.
+  if (/暂停.*接管|接管.*暂停/.test(reason)) return {nextAction:'status',hint:'先用原 tabId 查 status，只有 manual 为 true 才能说本人正在操作。'};
+  if (/暂停/.test(reason)) return {nextAction:'wait-for-handoff',hint:deskAdvice({paused:true})};
+  if (/接管|请等交还/.test(reason)) return {nextAction:'wait-for-handoff',hint:'此步骤需要本人确认。先查 status 核对页面状态，不要重复操作。'};
   if (/标签页|标签已断开/.test(reason)) return {nextAction:'status',hint:'先 status 找回本会话的标签，不要猜 tabId。'};
   return {};
 }
@@ -1197,7 +1207,7 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
             const reply = await request(step.action, {...step, observe: false}, {signal: batchSignal});
             if (!reply.ok) {
               if (recipe) memory.result(recipe, false);
-              return {ok: false, reason: String(reply.reason || '步骤未完成'), completed, failedIndex: index, failedStep: stepLabel(step), replay: false, mayHaveExecuted: WRITE_ACTIONS.has(step.action), nextAction: 'snapshot-before-retry'};
+              return {ok: false, reason: String(reply.reason || '步骤未完成'), completed, failedIndex: index, failedStep: stepLabel(step), replay: false, mayHaveExecuted: WRITE_ACTIONS.has(step.action), nextAction: 'snapshot-before-retry', ...(route ? deskFailure(reply) : {})};
             }
             memory.record(owner, step);
             memory.observe(owner, reply.result);

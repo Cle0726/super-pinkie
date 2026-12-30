@@ -117,6 +117,17 @@ final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var window: NSWindow?
     var busy: String?
     var paused = false, manual = false, stopped = false, interrupted = false
+    // The panel accepts local input in either build. Only an exclusive takeover blocks the task.
+    var sharedInput = false
+    var exclusive: Bool { manual && !sharedInput }
+    // Closing an exclusive panel leaves it paused. Shared input must neither
+    // create a pause nor cancel an explicit pause on entry, return or close.
+    func panelPause(_ requested:Bool) -> Bool { sharedInput ? paused : requested }
+    var blockedReason: String? {
+        if exclusive { return "本人正在操作此页，请等「交还」后重新观察。" }
+        if paused { return "此页已暂停，请在网页小窗点「继续」后重新观察。" }
+        return nil
+    }
     var lastURL = "", title = "", safeRestore: String?, failedTarget: String?
     var history = [String]()
     var state = "等待操作"
@@ -124,7 +135,7 @@ final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
     var info: DeskData {
         ["tabId":id,"engine":engine,"title":failedTarget == nil ? web?.title ?? title : "页面没有加载成功",
          "url":failedTarget ?? lastURL,"loadFailed":failedTarget != nil,"paused":paused,
-         "manual":manual,"background":true,"busy":busy != nil]
+         "manual":exclusive,"sharedInput":manual && sharedInput,"background":true,"busy":busy != nil]
     }
     init(owner: String, mode: String, engine: String, host: AppDelegate) {
         self.owner = owner
@@ -216,7 +227,11 @@ final class BrowserDesk {
     private var active = [String:String]()
     private lazy var panel = BrowserPanel(desk:self)
     let chromium = BrowserChromium()
-    init(host:AppDelegate) { self.host = host }
+    private let sharedInput: Bool
+    init(host:AppDelegate, sharedInput:Bool = !SettingsGuardNative.isReleaseBuild() && SettingsGuardNative.bundleIdentity()?.channel == "dev") {
+        self.host = host
+        self.sharedInput = sharedInput
+    }
     func show() { panel.show() }
     func followFullScreen(_ owner: NSWindow?) { panel.followFullScreen(owner) }
     func hideWorkTab() { panel.hideWorkTab() }
@@ -280,6 +295,7 @@ final class BrowserDesk {
         refresh()
     }
     func remove(_ tab:BrowserTask) {
+        panel.detachIfEditing(tab)
         tabs.removeAll { $0 === tab }
         if active[tab.owner] == tab.id { active[tab.owner] = tabs.last { $0.owner == tab.owner }?.id }
         tab.dispose()
@@ -328,9 +344,13 @@ final class BrowserDesk {
         var choice = mine.first { $0.id == (explicit ?? active[owner]) }
         if explicit != nil && choice == nil { fail("当前会话没有这个标签页，请先 tab list。"); return true }
         if op == "switch", let tab = choice { active[owner] = tab.id; success(tab.info); return true }
-        if op != "new" && (choice?.manual == true || choice?.paused == true) {
-            if action == "status", let tab = choice { success(tab.info.merging(["open":true]) { _,v in v }) }
-            else { fail("这个网页已暂停或由本人接管，等交还后再观察。") }
+        func blocked(_ tab:BrowserTask, _ reason:String) {
+            completion(["ok":false,"id":id,"reason":reason,
+                        "result":["tabId":tab.id,"manual":tab.exclusive,"paused":tab.paused]])
+        }
+        if op != "new", let tab = choice, let reason = tab.blockedReason {
+            if action == "status" { success(tab.info.merging(["open":true]) { _,v in v }) }
+            else { blocked(tab,reason) }
             return true
         }
         if op == "close" || action == "close" {
@@ -359,6 +379,7 @@ final class BrowserDesk {
                 guard explicit == nil || op == "new" else { fail("不能更改指定标签的引擎，请新建标签。"); return true }
                 guard tabs.count < 12 else { fail("已有 12 个后台网页，请先关闭不用的标签页。"); return true }
                 let tab = BrowserTask(owner:owner,mode:body["deskMode"] as? String ?? "task",engine:engine,host:host)
+                tab.sharedInput = sharedInput
                 tab.changed = { [weak self] in self?.refresh() }
                 tabs.append(tab)
                 active[owner] = tab.id
@@ -401,8 +422,9 @@ final class BrowserDesk {
             if action == "open" || action == "show_file" {
                 tab.failedTarget = response["ok"] as? Bool == true ? nil : request["url"] as? String
             }
-            if tab.stopped || tab.paused {
-                fail("任务已停止或暂停，请重新观察。")
+            if tab.stopped { fail("任务已停止，请重新观察。"); return }
+            if let reason = tab.blockedReason {
+                blocked(tab,reason)
                 self?.refresh()
                 return
             }

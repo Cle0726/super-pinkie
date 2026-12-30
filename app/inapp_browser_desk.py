@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -17,7 +18,26 @@ LABELS = dict(download="下载", upload="上传", open="打开网页", back="后
               move="移动", hover="悬停", drag="拖动", set_slider="滑杆", blank="新标签")
 WRITES = {"download", "upload", "click", "type", "press", "select", "drag", "set_slider", "scroll", "move", "hover"}
 READS = {"snapshot", "read", "locate", "screenshot"}
-PAUSED = "网页已暂停或由本人接管，请等交还后重新观察。"
+PAUSED = "此页已暂停，请在网页小窗点「继续」后重新观察。"
+MANUAL = "本人正在操作此页，请等「交还」后重新观察。"
+
+
+def shared_input_build(root):
+    if not root:
+        return False
+    try:
+        from release_guard import guarded_bundle
+    except ImportError:
+        from app.release_guard import guarded_bundle
+    root = Path(root)
+    if guarded_bundle(root):
+        return False
+    try:
+        info = json.loads((root / "build-info.json").read_text(encoding="utf-8-sig"))
+        # build-win.ps1 labels local C.le. builds "cle".
+        return info.get("guard") is False and info.get("channel") in ("dev", "cle")
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 class Chromium:
@@ -95,7 +115,8 @@ class Chromium:
 
 
 class Task:
-    def __init__(self, owner, engine):
+    def __init__(self, owner, engine, shared_input=False):
+        self.shared_input = shared_input
         self.owner, self.engine = owner, engine
         self.busy = self.failed = self.restore = ""
         self.paused = self.manual = self.stopped = self.interrupted = self.dialog = False
@@ -103,9 +124,17 @@ class Task:
         self.history = deque(maxlen=60)
         self.state = "等待打开"
 
+    @property
+    def exclusive(self):
+        return self.manual and not self.shared_input
+
+    @property
+    def blocked_reason(self):
+        return MANUAL if self.exclusive else PAUSED if self.paused else ""
+
     def check(self):
-        if self.paused or self.stopped or self.manual or self.cancelled.is_set():
-            raise RuntimeError(PAUSED if self.paused or self.manual else "操作已取消，请重新观察。")
+        if self.stopped or self.cancelled.is_set() or self.blocked_reason:
+            raise RuntimeError(self.blocked_reason or "操作已取消，请重新观察。")
 
     def record(self, label, url):
         self.state = label
@@ -115,13 +144,15 @@ class Task:
 def info(tab):
     task = tab.desk
     return dict(tabId=tab.id, engine=task.engine, title=tab.title, url=task.failed or tab.url,
-                background=True, paused=task.paused, manual=task.manual, busy=bool(task.busy),
+                background=True, paused=task.paused, manual=task.exclusive, busy=bool(task.busy),
+                sharedInput=task.manual and task.shared_input,
                 state=task.state, loadFailed=bool(task.failed), loading=tab.loading)
 
 
 class BrowserDesk:
     def __init__(self, host, tab_class):
         self.host, self.Tab = host, tab_class
+        self.shared_input = shared_input_build(getattr(sys, "_MEIPASS", None))
         self.tabs, self.active = {}, {}
         self.chromium = Chromium(host)
         self.panel = None
@@ -188,13 +219,19 @@ class BrowserDesk:
                 return True
         return False
 
-    def pause(self, tab, pause, manual=False):
+    def set_manual(self, tab, enabled, closing=False):
         task = tab.desk
-        task.paused, task.manual = pause, manual
+        task.manual = enabled
+        self.pause(tab, task.paused if task.shared_input else enabled or closing)
+
+    def pause(self, tab, pause):
+        task = tab.desk
+        task.paused = pause
         task.restore = ""
         if pause:
             self.cancel(task.busy)
-        task.record("本人接管" if manual else "已暂停" if pause else "已交还", tab.url)
+        label = "本人接管" if task.exclusive else "共同操作" if task.manual else "已暂停" if pause else "已交还"
+        task.record(label, tab.url)
         self.refresh()
 
     def remove(self, tab):
@@ -244,8 +281,8 @@ class BrowserDesk:
         if command == "new":
             tab = None
             op = body["action"] = "open" if body.get("url") else "blank"
-        if tab and (tab.desk.paused or tab.desk.manual):
-            raise ValueError(PAUSED)
+        if tab and tab.desk.blocked_reason:
+            return self.blocked(tab)
         if tab and tab.desk.busy:
             raise ValueError("这个网页还有操作正在进行。")
         if command == "close" or op == "close":
@@ -271,7 +308,7 @@ class BrowserDesk:
                     raise ValueError("不能切换指定标签的内核，或已打开 12 个后台网页。")
                 self.ensure_panel()
                 tab = self.Tab(uuid.uuid4().hex, None)
-                tab.desk = Task(owner, engine)
+                tab.desk = Task(owner, engine, self.shared_input)
                 if engine == "webview2":
                     self.new_view(tab)
                 self.tabs[tab.id] = tab
@@ -292,6 +329,12 @@ class BrowserDesk:
         self.refresh()
         return tab
 
+    @staticmethod
+    def blocked(tab):
+        task = tab.desk
+        return dict(ok=False, reason=task.blocked_reason,
+                    result=dict(tabId=tab.id, manual=task.exclusive, paused=task.paused))
+
     def handle(self, message, deadline):
         fields = {k: v for k, v in message.items() if k not in ("token", "deskMode", "operation", "event", "js")}
         fields.update(focus=False, deskGuard=True)
@@ -299,6 +342,8 @@ class BrowserDesk:
         try:
             tab = self.host._on_ui(lambda: self.begin(fields))
             if isinstance(tab, dict):
+                if tab.get("ok") is False:
+                    return {**reply, **tab}
                 return {**reply, "ok": True, "result": tab}
         except Exception as error:
             return {**reply, "reason": str(error)}
@@ -335,9 +380,11 @@ class BrowserDesk:
 
         def finish():
             task.busy = ""
-            if task.cancelled.is_set() or task.paused or task.stopped:
+            if task.blocked_reason:
+                reply.update(self.blocked(tab))
+            elif task.cancelled.is_set() or task.stopped:
                 reply.pop("result", None)
-                reply.update(ok=False, reason=PAUSED if task.paused else "操作已停止，请重新观察。")
+                reply.update(ok=False, reason="操作已停止，请重新观察。")
             if action == "open":
                 task.failed = "" if reply["ok"] else fields["url"]
                 if reply["ok"]:
