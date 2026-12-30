@@ -106,13 +106,24 @@ export function hasSessionHeader(file) {
   } catch { return false; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
 }
 
+// Only keep the latest small projection. Never retain a SessionManager, transcript
+// or user text. Recheck the file on each call, including replacements by sync.
+function revision(file) {
+  const stat = fs.statSync(file, {bigint: true, throwIfNoEntry: false});
+  return stat && [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+}
+
 export class SessionBranches {
+  #variants;
+  #feedback;
+
   constructor(api, {access, root, lineage, isBusy = () => false, now = Date.now}) {
     this.api = api;
     this.access = access;
     this.lineage = lineage;
     this.isBusy = isBusy;
     this.now = now;
+    this.root = root;
     this.restoreFile = path.join(root, RESTORE_FILE);
     this.locks = new Map();
   }
@@ -152,7 +163,10 @@ export class SessionBranches {
   serial(key, work) {
     const task = (this.locks.get(key) || Promise.resolve()).catch(() => {}).then(work);
     this.locks.set(key, task);
-    return task.finally(() => { if (this.locks.get(key) === task) this.locks.delete(key); });
+    return task.finally(() => {
+      if (this.#variants?.key === key) this.#variants = undefined;
+      if (this.locks.get(key) === task) this.locks.delete(key);
+    });
   }
 
   async withSession(entry, work) {
@@ -182,10 +196,35 @@ export class SessionBranches {
   // run is appending counts as a takeover and the run's reply is not saved.
   async variants(key) {
     const entry = await this.entryFor(key);
-    if (!hasSessionHeader(entry.transcript)) return {ok: true, items: []};
+    const file = entry.transcript;
     const {SessionManager} = await this.tools();
-    const session = SessionManager.open(entry.transcript);
-    return {ok: true, items: variantsOf(session.getEntries(), session.getBranch())};
+    // No await between the revision check and publishing: overlapping readers
+    // that were waiting for the SDK can use the first one's result.
+    const stamp = revision(file);
+    const cached = this.#variants;
+    if (stamp && cached?.key === key && cached.file === file && cached.stamp === stamp && !this.locks.has(key)) {
+      return {ok: true, items: structuredClone(cached.items)};
+    }
+    if (!hasSessionHeader(file)) return {ok: true, items: []};
+    const session = SessionManager.open(file);
+    const items = variantsOf(session.getEntries(), session.getBranch());
+    if (stamp && !this.locks.has(key) && items.reduce((n, item) => n + item.siblings.length, 0) <= 2048 && revision(file) === stamp) {
+      this.#variants = {key, file, stamp, items: structuredClone(items)};
+    }
+    return {ok: true, items};
+  }
+
+  feedback(key) {
+    const file = path.join(this.root, FEEDBACK_FILE);
+    const stamp = revision(file);
+    if (stamp && this.#feedback?.key === key && this.#feedback.stamp === stamp) {
+      return {ok: true, ratings: {...this.#feedback.ratings}};
+    }
+    const result = feedbackState(this.root, key);
+    if (stamp && Object.keys(result.ratings).length <= 2048 && revision(file) === stamp) {
+      this.#feedback = {key, stamp, ratings: {...result.ratings}};
+    }
+    return result;
   }
 
   async switchTo(key, entryId) {
@@ -332,6 +371,6 @@ export function registerSessionBranches(api, {titles, root, lineage, isBusy}) {
   method('pinkie.chat.variants', ({key}) => branches.variants(key));
   method('pinkie.chat.switch', ({key, entryId}) => branches.switchTo(key, entryId));
   method('pinkie.feedback.record', params => recordFeedback(root, params));
-  method('pinkie.feedback.get', ({key}) => feedbackState(root, key));
+  method('pinkie.feedback.get', ({key}) => branches.feedback(key));
   return branches;
 }
