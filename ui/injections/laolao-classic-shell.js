@@ -307,7 +307,7 @@
 
   const moveLaunchers = (from, to) => {
     if (!from || !to || from === to) return;
-    from.querySelectorAll(":scope > #pinkie-party-entry, :scope > #pinkie-roundtable-entry, :scope > #pinkie-power-entry")
+    from.querySelectorAll(":scope > #pinkie-party-entry, :scope > #pinkie-roundtable-entry, :scope > #pinkie-whiteboard-entry, :scope > #pinkie-power-entry")
       .forEach((entry) => to.append(entry));
   };
 
