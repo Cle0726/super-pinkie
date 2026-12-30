@@ -1,0 +1,48 @@
+name: PC child desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/child-desktop-1230]
+    paths:
+      - '.github/workflows/pc-child-desktop.yml'
+      - 'tools/pc-child/**'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 看这台测试机的会话情况
+        shell: pwsh
+        run: |
+          query session
+          "session $([Diagnostics.Process]::GetCurrentProcess().SessionId) user $env:USERNAME"
+          Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' fDenyTSConnections 0
+          Set-Service TermService -StartupType Manual
+          Start-Service TermService
+          Get-Service TermService | Format-List Status, StartType
+      - name: 默认设置下试一次
+        shell: powershell
+        continue-on-error: true
+        run: powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/pc-child/probe.ps1
+      - name: 最小化时保持画面再试一次
+        shell: powershell
+        continue-on-error: true
+        run: powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/pc-child/probe.ps1 -KeepRendering
+      - name: 连不上时放行本机凭据再试一次
+        shell: powershell
+        continue-on-error: true
+        run: |
+          if (-not (Select-String -Quiet -Pattern '"connect":\s*"ok"' proof/summary-keep.json)) {
+            powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/pc-child/probe.ps1 -KeepRendering -Delegate
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: child-desktop-results
+          path: proof/
+          retention-days: 14
