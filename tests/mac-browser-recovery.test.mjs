@@ -56,11 +56,33 @@ import WebKit
         precondition(desk.isVisible && delegate.browserPanel == nil)
         delegate.openBrowserWorkspace(url:URL(string:"http://127.0.0.1:1/test")!)
         let count = delegate.browserDesk.tabs.count
+        let tab = delegate.browserDesk.tabs.first!
+        let parked = tab.web!.window!
+        // Recreate the frame move that a display/Space change can impose.
+        // The WebKit host must stay absent even at a valid desktop position.
+        precondition(!parked.isVisible && parked.alphaValue == 0, "parked browser was ordered in")
+        parked.setFrameOrigin(NSPoint(x: 30, y: 30))
+        precondition(!parked.isVisible && !parked.canBecomeKey && !parked.canBecomeMain)
+        precondition(desk.level == .normal && desk.hidesOnDeactivate)
+        func hasCloseControl(_ view: NSView) -> Bool {
+            if view.isHidden || view.alphaValue == 0 { return false }
+            if let button = view as? NSButton, button.toolTip == "隐藏窗口，保留网页" { return true }
+            return view.subviews.contains { hasCloseControl($0) }
+        }
+        precondition(hasCloseControl(desk.contentView!), "preview must identify itself and offer close")
         delegate.openBrowserWorkspace(url:nil)
         precondition(count == 1 && delegate.browserDesk.tabs.count == count && desk.isVisible)
         precondition(app.windows.filter { $0 is DeskCardWindow && $0.isVisible }.count == 1)
         precondition(delegate.browserPanel == nil)
         desk.close()
+        precondition(!desk.isVisible && !parked.isVisible)
+        // A handoff borrows the same view. Parking it again must not make
+        // either the preview or the backing panel appear.
+        tab.web!.removeFromSuperview()
+        desk.contentView!.addSubview(tab.web!)
+        tab.park()
+        precondition(tab.web!.window === parked && !parked.isVisible)
+        precondition(!desk.isVisible && !parked.isVisible)
         delegate.browserDesk.stop()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
@@ -156,6 +178,10 @@ async function runClient() {
     assert.equal(recovered.result.observation.title,'Recovered');
     assert.equal(recovered.result.url,url);
     assert.equal(recovered.result.loadFailed,false);
+    const shot = await requestAppBrowser('screenshot', detached);
+    assert.equal(shot.ok, true, shot.reason);
+    assert.ok(shot.result.width >= 1100 && shot.result.height >= 740);
+    fs.rmSync(shot.result.path, {force:true});
     const retry = await requestAppBrowser('reload', {waitUntil: 'load'});
     assert.equal(retry.ok, true, retry.reason);
     assert.equal(retry.result.url, url);
