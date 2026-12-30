@@ -6,6 +6,42 @@ const TIMEOUT = {image: 180_000, video: 600_000};
 const DENIED = '这个账号暂时用不了该模型，请换一个再试。';
 const TIMEOUT_TEXT = '这次生成等得太久了，请稍后再试。';
 const UNAVAILABLE = '这次没能生成作品，请稍后再试。';
+// 官方生图/生视频默认优先级：用户未在设置里手动固定时，优先选画质和稳定性最好的可用官方模型，
+// 避免按字母顺序把 dall-e-3 等旧模型排在 gemini-nano-banana-3 / gpt-image-2 前面。
+export const PREFERRED_OFFICIAL_GENERATION = Object.freeze({
+  image: Object.freeze([
+    'gemini-nano-banana-3',
+    'gemini-3.1-flash-image',
+    'gpt-image-2.6',
+    'gpt-image-2.6-flare',
+    'gpt-image-2',
+    'gpt-image-1.5',
+    'muse-image',
+    'doubao-image',
+    'flux',
+    'dall-e-3',
+  ]),
+  video: Object.freeze([
+    'flow-veo-3.1-fast',
+    'flow-veo-3.1-lite',
+    'grok-imagine-video-1.5',
+    'grok-imagine-video',
+    'doubao-video',
+    'muse-video',
+    'veo-3.1',
+  ]),
+});
+
+export function orderOfficialGenerationIds(ids, kind) {
+  const list = [...new Set(Array.isArray(ids) ? ids : [])];
+  const preferred = PREFERRED_OFFICIAL_GENERATION[kind] || [];
+  const rank = new Map(preferred.map((id, i) => [id.toLowerCase(), i]));
+  return list.sort((a, b) => {
+    const ra = rank.has(a.toLowerCase()) ? rank.get(a.toLowerCase()) : Number.MAX_SAFE_INTEGER;
+    const rb = rank.has(b.toLowerCase()) ? rank.get(b.toLowerCase()) : Number.MAX_SAFE_INTEGER;
+    return ra !== rb ? ra - rb : a.localeCompare(b);
+  });
+}
 const limit = 32 * 1024 * 1024;
 const denied = new Set([401, 402, 403]);
 const fail = status => { throw new Error(denied.has(status) ? DENIED : UNAVAILABLE); };
@@ -167,18 +203,26 @@ export function registerOfficialGeneration(api, {fetchImpl = fetch, pollMs = 300
     }
   }
 
-  function provider(kind) {
-    const ids = cfg => generationIds(cfg || {}, 'official', kind);
-    const models = ids(api.runtime.config.current?.() || api.config);
-    return {id: 'official', label: '官方模型', models, defaultModel: models[0], defaultTimeoutMs: TIMEOUT[kind],
-      isConfigured: ({cfg}) => Boolean(cfg?.models?.providers?.official?.apiKey && ids(cfg).length)};
+  function provider(kind, extra) {
+    const ids = cfg => orderOfficialGenerationIds(generationIds(cfg || {}, 'official', kind), kind);
+    const liveIds = () => ids(api.runtime.config.current?.() || api.config);
+    // 用动态 getter 直接挂在注册对象上（不可再经 {...obj} 展开），确保登录后或升档后无需重启即可拿到最新默认模型。
+    return {
+      id: 'official',
+      label: '官方模型',
+      get models() { return liveIds(); },
+      get defaultModel() { return liveIds()[0]; },
+      defaultTimeoutMs: TIMEOUT[kind],
+      isConfigured: ({cfg}) => Boolean(cfg?.models?.providers?.official?.apiKey && ids(cfg).length),
+      ...extra,
+    };
   }
-  api.registerImageGenerationProvider?.({...provider('image'),
+  api.registerImageGenerationProvider?.(provider('image', {
     capabilities: {generate: {maxCount: 1}, edit: {enabled: false}},
     generateImage: async req => ({model: req.model, images: [await generate('image', req)]}),
-  });
-  api.registerVideoGenerationProvider?.({...provider('video'),
+  }));
+  api.registerVideoGenerationProvider?.(provider('video', {
     capabilities: {generate: {maxVideos: 1}, imageToVideo: {enabled: false}, videoToVideo: {enabled: false}},
     generateVideo: async req => ({model: req.model, videos: [await generate('video', req)]}),
-  });
+  }));
 }
