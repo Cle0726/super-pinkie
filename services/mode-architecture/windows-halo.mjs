@@ -51,7 +51,7 @@ export function receiptCode(tool,result) {
   if(tool==='scroll'||tool==='drag')return tool;
 }
 
-export function createHalo({platform=process.platform, launch=spawn, onReady=()=>{}}={}) {
+export function createHalo({platform=process.platform, launch=spawn, onReady=()=>{}, idleMs=90000}={}) {
   let proc, idle, retryAt=0, ready=false, held=false, keepStandby=false;
   const holders=new Set(), listeners=new Set(), awaiting=new Set();
   let paused=false, visible=false, human=false, sequence=0, taken=false, barrier='';
@@ -161,7 +161,7 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
   function armIdle() {
     clearTimeout(idle);
     if (held || paused || keepStandby) return;
-    idle=setTimeout(close,90000);
+    idle=setTimeout(close,idleMs);
     idle.unref?.();
   }
   function writeLine(line) {

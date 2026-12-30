@@ -242,6 +242,92 @@ test('an interrupted run says so, names the step it stopped at, and offers no st
   assert.match(read(JS), /hasActiveRun !== false\) return/, '读不到原生记录时不下结论');
 });
 
+test('non-Metre modes keep the floating .pk-run bar hidden while Metre keeps it visible', () => {
+  const classes = new Set();
+  const makeEl = (tag) => {
+    const attrs = new Map();
+    const cls = new Set();
+    return {
+      tag, children: [], dataset: {}, style: {}, hidden: false, textContent: '', title: '',
+      className: '',
+      classList: {
+        add(...names) { names.forEach((n) => cls.add(n)); },
+        remove(...names) { names.forEach((n) => cls.delete(n)); },
+        toggle(n, on) { if (on === undefined ? !cls.has(n) : on) cls.add(n); else cls.delete(n); },
+        contains(n) { return cls.has(n); },
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      append(...nodes) { this.children.push(...nodes); },
+      replaceChildren(...nodes) { this.children = nodes; },
+      addEventListener() {},
+      closest() { return null; },
+      getBoundingClientRect() { return {left: 100, top: 600, width: 640, height: 60}; },
+    };
+  };
+  const body = makeEl('body');
+  const anchor = makeEl('div');
+  const rootEl = {
+    dataset: {laolaoMode: 'project'},
+    getAttribute(name) { return name === 'data-laolao-mode' ? this.dataset.laolaoMode : null; },
+    style: {setProperty() {}},
+    classList: {
+      add(n) { classes.add(n); },
+      remove(n) { classes.delete(n); },
+      toggle(n, on) { if (on === undefined ? !classes.has(n) : on) classes.add(n); else classes.delete(n); },
+      contains(n) { return classes.has(n); },
+    },
+  };
+  const listeners = {};
+  const dispatched = [];
+  const window = {
+    addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+    removeEventListener() {},
+    dispatchEvent(ev) {
+      dispatched.push(ev);
+      for (const fn of listeners[ev.type] || []) fn(ev);
+      return true;
+    },
+    setInterval() { return 0; }, clearInterval() {}, setTimeout() { return 0; }, clearTimeout() {},
+    requestAnimationFrame(fn) { fn(); return 0; },
+    matchMedia() { return {matches: false, addEventListener() {}}; },
+    innerWidth: 1280, innerHeight: 820,
+    location: {href: 'http://127.0.0.1/chat?session=agent%3Aproject%3Adashboard%3Ax'},
+    localStorage: {getItem: () => null, setItem() {}, removeItem() {}},
+  };
+  const document = {
+    readyState: 'complete', hidden: false, body, documentElement: rootEl,
+    addEventListener() {},
+    querySelector(sel) { return sel === '.agent-chat__input' ? anchor : null; },
+    querySelectorAll() { return []; },
+    createElement: makeEl,
+  };
+  class CustomEvent { constructor(type, o) { this.type = type; this.detail = o?.detail; } }
+  vm.runInNewContext(read(JS), {
+    window, document, location: window.location, localStorage: window.localStorage, sessionStorage: window.localStorage,
+    HTMLElement: class {}, requestAnimationFrame: window.requestAnimationFrame, setTimeout: window.setTimeout, clearTimeout: window.clearTimeout,
+    console, URL, Map, Set, WeakMap, Date, Math, JSON, Promise, CustomEvent,
+  }, {filename: 'laolao-run-status.js'});
+  // Trigger a visible run-status state (ask_user) in project mode.
+  window.dispatchEvent(new CustomEvent('pinkie:gateway-event', {detail: {
+    event: 'agent',
+    payload: {sessionKey: 'agent:project:dashboard:x', runId: 'r1', stream: 'tool', data: {phase: 'start', name: 'ask_user', args: {question: '确认继续吗？'}}},
+  }}));
+  window.__pinkieRunStatus.render();
+  assert.equal(body.children.length, 0, 'non-Metre mode must not mount .pk-run');
+  assert.equal(classes.has('pk-run-on'), false);
+  assert.ok(dispatched.some((ev) => ev.type === 'pinkie:run-view'), 'pinkie:run-view still fires');
+  // Switching to Metre renders the bar; leaving Metre hides it again.
+  rootEl.dataset.laolaoMode = 'metre';
+  window.__pinkieRunStatus.render();
+  assert.equal(body.children.length, 1);
+  assert.equal(body.children[0].hidden, false);
+  rootEl.dataset.laolaoMode = 'project';
+  window.__pinkieRunStatus.render();
+  assert.equal(body.children[0].hidden, true);
+  assert.equal(classes.has('pk-run-on'), false);
+});
+
 test('run-status and native cle-stage normalize default /chat and ?session=main to agent:main:main', async t => {
   const src=read(JS);
   assert.match(src,/const normKey = \(k\) => \(k === 'main' \? 'agent:main:main' : String\(k \|\| ''\)\)/);
