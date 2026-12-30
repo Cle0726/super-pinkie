@@ -1,11 +1,4 @@
-/* Give the existing Three.js renderer a larger backing buffer via its ResizeObserver.
-   Only the active canvas grows. Completed summaries retain the compact SVG. */
-.pinkie-process__summary > .cle-glyph--live {
-  width: clamp(60px, 12vw, 84px);
-  height: clamp(30px, 6vw, 42px);
-  margin-block: -3px;
-  pointer-events: none;
-}
+/* Keep the native 46 × 22 footprint. Only the live particles need contrast. */
 .pinkie-process__summary > .cle-glyph--live canvas {
   filter: saturate(1.3) drop-shadow(0 0 0.45px #4541b8);
 }

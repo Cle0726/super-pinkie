@@ -6,11 +6,10 @@
  *       ● 执行命令 · Exec  date
  *         ⎿ Mon Oct 12 07:46:08 PDT 2026                ← 再点某一步看它的输出
  *   碧琪读取 USER.md 的前 2 行内容。
- *   碧琪先来创建 lib 目录。
  *   ● 已读取 1 个文件  USER.md:1–2  ›
  *   [C.le.] 正在回复 · 35 秒                            ← 状态行在最底下（laolao-cle-stage.css）
  *
- * 运行中新来的步骤依次淡入（laolao-cle-stage.js 打 data-cle-enter 并错开延迟）。 */
+ * 新步骤在原地渐显，不移动已有文字。 */
 html:not(#p1):not(#p2):not(#p3) .pinkie-process {
   --tr-read: #2f7fe0; --tr-write: #c9821a; --tr-edit: #16956f; --tr-exec: #d83f83;
   --tr-fg: #3c2833; --tr-mute: rgba(60, 40, 51, .56); --tr-hover: rgba(233, 79, 145, .06);
@@ -72,17 +71,18 @@ html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run::after {
   content: "›"; flex: none; font-size: 15px; line-height: 1; color: var(--tr-mute); transition: transform .2s ease;
 }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[aria-expanded="true"]::after { transform: rotate(90deg); }
-/* 正在进行的那一组：圆点呼吸；步数增加时轻轻一跳 */
+/* 命令组在步骤结束后仍可能带 data-active。只在底部确实显示执行命令时点亮。 */
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-active] i { animation: tr-breathe 1.4s ease-in-out infinite; }
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-bump] b { animation: tr-bump .5s cubic-bezier(.34, 1.56, .64, 1); }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="exec"] i { animation: none; }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process[data-cle-run]:not([data-cle-ended]):has(> .pinkie-process__summary .cle-status[data-kind="exec"]) .cle-run[data-kind="exec"][data-active] i { animation: tr-exec 1.6s ease-in-out infinite; }
 @keyframes tr-breathe { 50% { opacity: .35; transform: scale(.7); } }
-@keyframes tr-bump { 40% { transform: translateY(-2px); opacity: 1; } }
-
-/* 新出场的步骤依次淡入 */
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .pinkie-process__rows > .chat-group[data-cle-enter] {
-  animation: tr-step-in .5s cubic-bezier(.22, 1, .36, 1) backwards !important;
-}
-@keyframes tr-step-in { from { opacity: 0; transform: translateY(5px); } }
+.pinkie-process[data-cle-run]:not([data-cle-ended]) .cle-status[data-kind="exec"] { --cle-sweep: var(--tr-exec); }
+@keyframes tr-exec { 0%, 100% { opacity: .6; } 50% { opacity: 1; box-shadow: 0 0 5px var(--tr-exec); } }
+/* 原地羽化。连续命令只为变动的计数和命令文本重播，不弹跳。 */
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-bump] :is(b, span) { animation: tr-update .26s ease-out; }
+@keyframes tr-update { from { opacity: .4; filter: blur(1.5px); } }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .pinkie-process__rows > .chat-group[data-cle-enter] { animation: tr-step-in .32s ease-out 0s backwards !important; }
+@keyframes tr-step-in { from { opacity: 0; filter: blur(2px); } to { opacity: 1; filter: none; } }
 
 /* ── 点开工具组：每一步一行，左侧细竖线 ───────────── */
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-group.tool:not([data-cle-folded]) > .chat-group-messages {
@@ -151,5 +151,5 @@ html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-card__block-content {
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-card__block-content code { font: inherit !important; color: inherit !important; background: none !important; padding: 0 !important; }
 
 @media (prefers-reduced-motion: reduce) {
-  html:not(#p1):not(#p2):not(#p3) .pinkie-process :is(.cle-run i, .cle-run b, .pinkie-process__rows > .chat-group) { animation: none !important; }
+  html:not(#p1):not(#p2):not(#p3) .pinkie-process :is(.cle-run i, .cle-run b, .cle-run span, .pinkie-process__rows > .chat-group[data-cle-enter]) { animation: none !important; }
 }
