@@ -45,7 +45,7 @@
   let previewState = "", previewUntil = 0;
   const preloadedModes = new Set();
   let settingsDialog = null, settingsRequest = 0;
-  const MODE_NAMES = {chat:"唠嗑",project:"项目",thinking:"想法",learning:"学习",unrestricted:"无限制"};
+  const MODE_NAMES = {chat:"聊天",project:"项目",thinking:"想法",learning:"学习",unrestricted:"自由"};
   const helperRpc = async (method, params, timeout=10000) => {
     const rpc = window.__laolaoSidebar?.gwRequest;
     if (typeof rpc !== "function") throw new Error("设置服务暂时未连接，请稍后再试");
@@ -347,7 +347,7 @@
     item("focus", focus ? "结束专注" : `专注 ${FOCUS_MINUTES} 分钟`, focus ? () => stopFocus() : startFocus);
     menu.append(el("div", "pinkie-buddy__sep"));
     item("ambient", prefs.ambient ? "关掉氛围" : "打开氛围", () => { prefs.ambient = !prefs.ambient; savePrefs(); ambient.sync(); });
-    item("quote", prefs.quotes ? "别再偶尔冒话" : "偶尔冒句话", () => { prefs.quotes = !prefs.quotes; savePrefs(); quotes.reschedule(); if (prefs.quotes) quotes.showSoon(); else if (bubble.classList.contains("is-quote")) hideBubble(); });
+    item("quote", prefs.quotes ? "不说随机一句" : "随机说一句", () => { prefs.quotes = !prefs.quotes; savePrefs(); quotes.reschedule(); if (prefs.quotes) quotes.showSoon(); else if (bubble.classList.contains("is-quote")) hideBubble(); });
     item("narrate", prefs.narrate ? "不播报进度" : "播报干活进度", () => { prefs.narrate = !prefs.narrate; savePrefs(); if (!prefs.narrate) caption.classList.remove("is-shown"); });
     item("settings", "模型与参数", openSettings, "也可右键");
     if (window.__pinkiePower) item("power", "进阶调节", () => window.__pinkiePower.open(), "特效 · 记录 · 渲染");
