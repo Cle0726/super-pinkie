@@ -220,7 +220,7 @@ function planDraw(items, params) {
   for (const shape of rawShapes) {
     const {strokes, bbox} = shapeToStrokesAndBounds(shape);
     for (const st of strokes) {
-      plannedInks.push({points: st.points, width: st.width, ...(st.color ? {color: st.color} : {})});
+      plannedInks.push({straight: true, points: st.points, width: st.width, ...(st.color ? {color: st.color} : {})});
     }
     const label = typeof shape.label === 'string' ? shape.label.trim() : '';
     if (label && bbox) {
@@ -253,6 +253,7 @@ function planDraw(items, params) {
       kind: 'ink',
       points: ink.points.map(([x, y]) => [r1(x + offsetX), r1(y + offsetY)]),
       width: ink.width,
+      ...(ink.straight ? {straight: true} : {}),
       ...(ink.color ? {color: ink.color} : {}),
     };
     ops.push({op: 'put', baseRev: 0, item});
