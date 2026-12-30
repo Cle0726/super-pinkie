@@ -42,7 +42,7 @@ function Wait-File($path, $seconds) {
 
 $form = $null; $rdp = $null
 try {
-    if (-not (Test-Path $client)) { New-Item -Force $client | Out-Null }
+    foreach ($key in $client, $run) { if (-not (Test-Path $key)) { New-Item -Force $key | Out-Null } }
     if ($KeepRendering) { Set-ItemProperty $client RemoteDesktop_SuppressWhenMinimized 2 -Type DWord }
     else { Remove-ItemProperty $client RemoteDesktop_SuppressWhenMinimized -ErrorAction SilentlyContinue }
     if ($Delegate) {
