@@ -5,7 +5,10 @@ import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {createHalo} from '../services/mode-architecture/windows-halo.mjs';
 import {createLiveScreen,startWorker} from '../services/mode-architecture/live-screen.mjs';
-import {createDeskTool,runSteps,deskHintBlock} from '../services/mode-architecture/desk.mjs';
+import {createDeskTool,runSteps,deskHintBlock,driverPress,macDriver} from '../services/mode-architecture/desk.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {createCuaComputerTool} from '../services/mode-architecture/computer-tool.mjs';
 import {parallelArgs,withDesktopLease,inputCommand} from '../services/mode-architecture/parallel-control.mjs';
 import {BrowserSiteMemory,AppBrowserServers,createAppBrowserTool,registerAppBrowserLifecycle} from '../services/mode-architecture/app-browser.mjs';
@@ -323,16 +326,12 @@ test('background-only: structural validation rejects the whole batch before any 
     {action:'launch_app',arguments:{name:'https://example.com'}},{action:'launch_app',arguments:{urls:['https://example.com']}},
     ...['run_script','bring_to_front','clipboard_write','set_config','set_window_frame','browser_cdp','other'].map(action=>({action,arguments:target})),
     ...[{...target,delivery_mode:'foreground'},{...target,foreground_fallback:true},{...target,target:{kind:'desktop'}},{pid:42},{...target,session:'other'}].map(args=>({action:'click',arguments:args})),
-    {action:'press_key',arguments:{...target,key:'v',modifiers:['ctrl']}},
-    {action:'hotkey',arguments:{...target,keys:['ctrl','c']}},
-    {action:'hotkey',arguments:{...target,keys:['alt','tab']}},
-    {action:'invoke_menu',arguments:{...target,path:['编辑','粘贴']}},
-    {action:'press_key',arguments:{...target,key:'a',modifiers:['ctrl']}},
+    {action:'invoke_menu',arguments:{...target,path:['文件','保存']}},
+    {action:'hotkey',arguments:{...target,keys:[]}},{action:'press_key',arguments:{...target,key:' '}},
     {action:'run_steps',arguments:{...target,steps:[first],foreground_fallback:true}},
     ...[{tool:'run_script',args:{}},{tool:'click',delivery_mode:'foreground'},{click:{target:{kind:'desktop'}}},
       {tool:'click',args:other},{tool:'click',args:{},delivery_mode:'foreground'},
-      {tool:'set_value',args:{foreground_fallback:true}},{tool:'click',wait_for:{window:'another'}},
-      {hotkey:{keys:['ctrl','v']}}].map(step=>({action:'run_steps',arguments:{...target,steps:[first,step]}}))
+      {tool:'set_value',args:{foreground_fallback:true}},{tool:'click',wait_for:{window:'another'}}].map(step=>({action:'run_steps',arguments:{...target,steps:[first,step]}}))
   ];
   for (const p of rejected) assert.ok((await computer.execute('a',p)).isError,JSON.stringify(p));
   assert.equal(calls.length,0);
@@ -341,14 +340,20 @@ test('background-only: structural validation rejects the whole batch before any 
   assert.ok(args.steps.every(s=>s.args.delivery_mode==='background'));
 });
 test('old and variable-injected desktop flows fail before a safe prefix; no driver means no write',async()=>{
-  for(const op of ['click','keys','type','focus','clipboard_set','clipboard_get','open_app','window_set']){
+  for(const op of ['clipboard_set','clipboard_get','window_set','close_app','open']){
     let sent=false;
-    const store={get:()=>({steps:[{op:'windows'},{op:'{{op}}',name:'Test',window:'X',keys:'enter',text:'x',x:2,y:1}]})};
+    const store={get:()=>({steps:[{op:'windows'},{op:'{{op}}',name:'Test',window:'X',keys:'enter',text:'x',x:2,y:1,target:'x'}]})};
     const tool=createDeskTool({},{store,platform:'win32',runner:()=>{sent=true;}});
     const r=await tool.execute('1',{do:'run_flow',name:'old',vars:{op}});
     assert.match(r.content[0].text,/只在后台操作/);assert.equal(sent,false);
   }
   await assert.rejects(runSteps([{op:'ui_set',name:'Subject',window:'B',value:'x'}],{platform:'win32',driver:null}),/后台执行器不可用/);
+});
+test('her own background keys and mouse are not filtered by key name or button',()=>{
+  for (const [action,args] of [['hotkey',{keys:['ctrl','c']}],['hotkey',{keys:['ctrl','v']}],['hotkey',{keys:['alt','f4']}],
+    ['press_key',{key:'a',modifiers:['ctrl']}],['press_key',{key:'delete'}],
+    ['drag',{from_x:1,from_y:1,to_x:40,to_y:40,button:'right'}],['drag',{from_x:1,from_y:1,to_x:40,to_y:40,modifier:['shift']}]])
+    assert.equal(parallelArgs(action,{...target,...args}).delivery_mode,'background',action+JSON.stringify(args));
 });
 test('one worker lease protects two competing batches; a new pause epoch invalidates the tail',async()=>{
   const sent=[];let entered,finish;
@@ -751,4 +756,83 @@ test('a provider placeholder during window_wait keeps the same elapsed stage thr
   assert.equal(sent.length,2);
   assert.ok(sent.every(m=>m.tool==='get_window_state' && m.args.include_screenshot===false));
   assert.deepEqual(lines,['hold','stage waiting']);
+});
+
+// 碧琪自己的鼠标键盘走 computer_flow：打开软件、点、打字、按键，都发给指定窗口。
+const desktopOf=(windows,replies={})=>{
+  const jobs=[];
+  let list=windows;
+  return {jobs,async run(job){
+    jobs.push(job);
+    if(job.tool==='list_windows')return {data:{windows:list}};
+    if(replies[job.tool])return replies[job.tool];
+    if(job.tool==='launch_app'){
+      list=[...list,{pid:7,window_id:70,title:'无标题 - 记事本'}];
+      return {data:{pid:7,windows:[{window_id:70,title:'无标题 - 记事本'}]}};
+    }
+    return {data:{}};
+  }};
+};
+const userDoc={pid:1,window_id:10,title:'用户的文档 - 记事本'};
+const inputs=driver=>driver.jobs.filter(job=>!['list_windows','launch_app'].includes(job.tool));
+
+test('computer_flow types and presses keys in the app it just opened, never in the user window',async()=>{
+  const driver=desktopOf([userDoc]);
+  const {results}=await runSteps([{op:'open_app',name:'记事本'},{op:'wait_window',window:'记事本'},
+    {op:'type',text:'到家了'},{op:'keys',keys:'ctrl+s enter'},{op:'click',x:12,y:34}],{platform:'win32',driver});
+  assert.deepEqual(results.map(r=>r.ok),[true,true,true,true,true],JSON.stringify(results));
+  assert.deepEqual(inputs(driver).map(({tool,args})=>[tool,args.text??args.keys??args.key??[args.x,args.y]]),
+    [['type_text','到家了'],['hotkey',['ctrl','s']],['press_key','enter'],['click',[12,34]]]);
+  assert.ok(inputs(driver).every(({args})=>args.pid===7&&args.window_id===70&&args.delivery_mode==='background'));
+});
+
+test('computer_flow keyboard and mouse without a named window are refused before anything is sent',async()=>{
+  for(const step of [{op:'type',text:'x'},{op:'keys',keys:'enter'},{op:'click',x:1,y:2}]){
+    const driver=desktopOf([userDoc]);
+    await assert.rejects(runSteps([{op:'windows'},step],{platform:'win32',driver}),/没指明窗口/);
+    assert.equal(driver.jobs.length,0);
+  }
+});
+
+test('computer_flow keeps the login and payment stop for her keyboard',async()=>{
+  const driver=desktopOf([{pid:2,window_id:20,title:'付款确认'}]);
+  const {results}=await runSteps([{op:'type',window:'付款确认',text:'1'}],{platform:'win32',driver});
+  assert.equal(results[0].ok,false);assert.match(results[0].error,/敏感/);
+  assert.equal(inputs(driver).length,0);
+});
+
+test('a key the background driver cannot deliver is reported as such and the tail never runs',async()=>{
+  const driver=desktopOf([userDoc],{hotkey:{isError:true,text:'background_unavailable: posted modifiers are ignored'}});
+  const {results}=await runSteps([{op:'keys',window:userDoc.title,keys:'ctrl+z'},{op:'type',text:'后面的'}],{platform:'win32',driver});
+  assert.equal(results.length,1);assert.match(results[0].error,/系统限制/);
+  assert.deepEqual(inputs(driver).map(job=>job.tool),['hotkey']);
+});
+
+test('a window screenshot comes back as a picture she can aim at, and reaches the model',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'own-input-')),old=process.env.PINKIE_STATE_ROOT;
+  process.env.PINKIE_STATE_ROOT=dir;
+  t.after(()=>{if(old===undefined)delete process.env.PINKIE_STATE_ROOT;else process.env.PINKIE_STATE_ROOT=old;fs.rmSync(dir,{recursive:true,force:true});});
+  const picture={data:Buffer.from('png').toString('base64'),mimeType:'image/png'};
+  const driver=desktopOf([userDoc],{get_window_state:{data:{pid:1,window_id:10},images:[picture]}});
+  const outcome=await runSteps([{op:'screenshot',window:userDoc.title}],{platform:'win32',driver});
+  assert.equal(fs.readFileSync(outcome.results[0].path,'utf8'),'png');
+  assert.deepEqual(outcome.results[0].observed,{pid:1,window_id:10});
+  const tool=createDeskTool({}, {platform:'win32',runner:async()=>outcome});
+  const reply=await tool.execute('x',{steps:[{op:'screenshot',window:userDoc.title}]});
+  assert.deepEqual(reply.content[1],{type:'image',...picture});
+});
+
+test('Mac: keys go to the chosen app through CuaDriver, not to whatever the user is using',t=>{
+  assert.deepEqual(driverPress('cmd+s',5),{tool:'hotkey',args:{pid:5,keys:['cmd','s']}});
+  assert.deepEqual(driverPress('enter',5),{tool:'press_key',args:{pid:5,key:'return'}});
+  assert.deepEqual(driverPress('backspace',5),{tool:'press_key',args:{pid:5,key:'delete'}});
+  const old=process.env.OPENCLAW_CUA_DRIVER_ENDPOINT;
+  t.after(()=>{if(old===undefined)delete process.env.OPENCLAW_CUA_DRIVER_ENDPOINT;else process.env.OPENCLAW_CUA_DRIVER_ENDPOINT=old;});
+  const binaryPath=path.resolve('cua-driver'),socketPath=path.resolve('cua.sock'),calls=[];
+  process.env.OPENCLAW_CUA_DRIVER_ENDPOINT=JSON.stringify({binaryPath,socketPath});
+  macDriver('type_text',{pid:5,text:'好'},(...args)=>{calls.push(args);return '{}';});
+  assert.deepEqual(calls,[[binaryPath,['call','type_text','{"pid":5,"text":"好"}','--socket',socketPath,'--json']]]);
+  assert.throws(()=>macDriver('press_key',{pid:5,key:'a'},()=>'{"code":"no_window","detail":"gone","tool":"press_key"}'),/没有确认成功/);
+  delete process.env.OPENCLAW_CUA_DRIVER_ENDPOINT;
+  assert.throws(()=>macDriver('type_text',{pid:5,text:'x'},()=>assert.fail()),/没连上/);
 });

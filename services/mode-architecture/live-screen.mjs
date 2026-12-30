@@ -28,7 +28,7 @@ const clamp = (value, low, high, fallback) => (Number.isFinite(value) ? Math.min
 function activityFor(tool, params) {
   if (tool==='computer_flow') {
     const op=params.steps?.[0]?.op;
-    return op==='wait' ? 'waiting' : op==='ui_set' ? 'typing' : 'locating';
+    return op==='wait' ? 'waiting' : ['ui_set','type','keys'].includes(op) ? 'typing' : op==='click' ? 'executing' : 'locating';
   }
   const action=params.action;
   if (action==='drag') return 'dragging';
@@ -65,6 +65,9 @@ function stepSummary(tool, params = {}) {
     if (steps.length > 1) return first.op === 'open_app' && first.name ? `打开 ${clean(first.name)} 等 ${steps.length} 步` : `连做 ${steps.length} 步`;
     if (first.op === 'open_app' && first.name) return `打开 ${clean(first.name)}`;
     if (first.op === 'ui_click' && first.name) return `点击 ${clean(first.name)}`;
+    if (first.op === 'click') return '点击';
+    if (first.op === 'type') return '输入文字';
+    if (first.op === 'keys') return '按快捷键';
     if (first.op === 'ui' && first.window) return `查看 ${clean(first.window)}`;
     return '操作软件';
   }
@@ -411,8 +414,8 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     }
     if ((params.do??'run')!=='run' || !Array.isArray(params.steps)) return false;
     // A saved batch can contain different targets, so don't blindly resume it.
-    return params.steps.every(s=>s && (['ui','windows','wait','wait_window'].includes(s.op) ||
-      ['ui_click','ui_set'].includes(s.op) && [...seen.values()].some(o=>o.title===s.window)));
+    return params.steps.every(s=>s && (['ui','windows','wait','wait_window','focus','screenshot'].includes(s.op) ||
+      ['ui_click','ui_set','click','type','keys'].includes(s.op) && [...seen.values()].some(o=>o.title===s.window)));
   };
   const pausedReason='电脑上已暂停碧琪操控。不要继续操作，等待用户点击「继续」后重新读取窗口。';
   const readAgain='刚刚暂停过，先重新查看目标窗口和控件，使用新控件编号，不沿用旧坐标，核对结果后再继续。';
@@ -695,7 +698,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
           const key=pair(details?.observed);
           if (key && (!read.key || read.key===key) && (!pair(params.arguments) || pair(params.arguments)===key)) seen.set(key,details.observed);
         } else for (const step of details?.results || []) {
-          if (step.op==='ui' && step.ok && pair(step.observed)) seen.set(pair(step.observed),{title:step.window});
+          if ((step.op==='ui'||step.op==='screenshot') && step.ok && pair(step.observed)) seen.set(pair(step.observed),{title:step.window});
         }
         observations.set(session,seen);
       }

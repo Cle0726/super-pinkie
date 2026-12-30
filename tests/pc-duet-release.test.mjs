@@ -75,7 +75,7 @@ test('default refuses saved writes, clipboard and arbitrary screenshot destinati
   assert.ok((await tool.execute('x',{do:'save_flow',name:'saved',steps:flow.steps})).isError);
   assert.equal(mutations,0,'turning experiments off must not flag or overwrite an existing flow');
   for (const step of [{op:'clipboard_get'},{op:'screenshot',path:'private.png'},{op:'ui_set',name:'a',window:'b',value:'c'}])
-    await assert.rejects(runSteps([step],{platform:'win32',runner:()=>{throw Error('dispatched');}}),/专用目录|未开启|干扰/);
+    await assert.rejects(runSteps([step],{platform:'win32',runner:()=>{throw Error('dispatched');}}),/专用目录|未开启|剪贴板/);
 });
 
 test('switched off, browser hold, batch prefixes and fast draft are refused before requests',async t=>{
@@ -108,21 +108,28 @@ test('failed discovery returns to normal planning, failed SDK enumeration to rea
   assert.equal(reads,1);
 });
 
-test('opt-in never replays an uncertain write or accepts a sensitive window or confirmation button',async t=>{
+test('opt-in never replays an uncertain write or accepts a sensitive window or payment button',async t=>{
   setMode(t,'1');
   let attempts=0;
   const tool=createCuaComputerTool({},undefined,{}, {async run(){attempts++;throw Error('lost receipt');}});
   assert.ok((await tool.execute('x',{action:'click',arguments:target})).isError);
   assert.equal(attempts,1);
   for(const window_title of ['Windows Security','付款确认','验证码'])assert.throws(()=>parallelArgs('click',{...target,window_title}),/敏感/);
-  const jobs=[];
-  const driver={async run(job){
-    jobs.push(job.tool);
-    return {data:{...target,title:'Form',windows:[{...target,title:'Form'}],snapshot_id:'s',tree_markdown:'- [1] Button "发送" [actions=[invoke]]'}};
-  }};
-  const r=await runSteps([{op:'ui_click',window:'Form',name:'发送'}],{platform:'win32',driver});
-  assert.equal(r.results[0].ok,false);
-  assert.deepEqual(jobs,['list_windows','get_window_state']);
+  const press=async name=>{
+    const jobs=[];
+    const driver={async run(job){
+      jobs.push(job.tool);
+      return {data:{...target,title:'Form',windows:[{...target,title:'Form'}],snapshot_id:'s',tree_markdown:`- [1] Button "${name}" [actions=[invoke]]`}};
+    }};
+    return {result:(await runSteps([{op:'ui_click',window:'Form',name}],{platform:'win32',driver})).results[0],jobs};
+  };
+  const pay=await press('确认付款');
+  assert.equal(pay.result.ok,false);
+  assert.deepEqual(pay.jobs,['list_windows','get_window_state']);
+  // 发送和她用 computer 点同一个按钮一样放行，要不要先问按【授权】来。
+  const send=await press('发送');
+  assert.equal(send.result.ok,true);
+  assert.deepEqual(send.jobs,['list_windows','get_window_state','click']);
 });
 
 test('phone direct and dedicated routes combine short answers with target checks',t=>{
