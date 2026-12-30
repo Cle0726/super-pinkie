@@ -12,7 +12,7 @@ const vm = require('node:vm');
 
 const read = (name) => fs.readFileSync(path.join(__dirname, '../ui/injections', name), 'utf8');
 const SOURCES = {domWatch: read('laolao-dom-watch.js')};
-const ORDER = ['pinkie-night-rail-entry', 'pinkie-laser-rail-entry', 'laolao-browser-workspace-entry', 'pinkie-party-entry', 'pinkie-roundtable-entry', 'pinkie-power-entry'];
+const ORDER = ['pinkie-night-rail-entry', 'pinkie-laser-rail-entry', 'laolao-browser-workspace-entry', 'pinkie-whiteboard-entry', 'pinkie-party-entry', 'pinkie-roundtable-entry', 'pinkie-power-entry'];
 
 class Element {
   constructor(tag, id = '') { this.tag = tag; this.id = id; this.children = []; this.parentElement = null; this.attributes = {}; }
@@ -60,7 +60,7 @@ function* permutations(items) {
   }
 }
 
-test('every mount order of the six rail entries gives the same column', () => {
+test('every mount order of the seven rail entries gives the same column', () => {
   let count = 0;
   for (const ids of permutations(ORDER)) {
     const p = page();
@@ -68,7 +68,7 @@ test('every mount order of the six rail entries gives the same column', () => {
     assert.deepEqual(p.order(), ['toggle', ...ORDER], `mount order ${ids.join(' > ')}`);
     count += 1;
   }
-  assert.equal(count, 720);
+  assert.equal(count, 5040);
 });
 
 // The legacy roundtable is now retired. Both existing-entry load orders,
