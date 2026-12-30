@@ -354,3 +354,55 @@ test('gateway methods: off by default, the switch is remembered, nothing starts 
   await assert.rejects(methods['pinkie.engines.open'](), /登录链接/);
   delete globalThis[Symbol.for('pinkie.engines.v1')];
 });
+
+test('registerEngines does not autostart t3 on boot when prefs.enabled is true and no tasks are watched', async () => {
+  const {registerEngines} = await import('../services/mode-architecture/engines.mjs');
+  delete globalThis[Symbol.for('pinkie.engines.v1')];
+  const base = tmp();
+  const dir = path.join(base, 'engines');
+  fs.mkdirSync(dir, {recursive: true});
+  fs.writeFileSync(path.join(dir, 'prefs.json'), JSON.stringify({enabled: true}));
+  const methods = {};
+  const register = (api, name, fn) => { methods[name] = fn; };
+  const service = registerEngines({logger: null}, {base, register});
+  const state = await methods['pinkie.engines.status']();
+  assert.equal(state.enabled, true);
+  assert.equal(state.running, false, 't3 must stay stopped at boot until Metre actually uses an engine');
+  assert.equal(service.starting, null);
+  delete globalThis[Symbol.for('pinkie.engines.v1')];
+});
+
+test('EngineService stops an idle t3 process after idleStopMs and keeps it running while busy', async () => {
+  const root = tmp();
+  let busy = true;
+  let killed = 0;
+  let clock = 1_000_000;
+  const {service} = fakeInstall(root);
+  service.idleStopMs = 30;
+  service.isBusy = () => busy;
+  service.now = () => clock;
+  const origExec = service.exec;
+  service.exec = async (file, args, opts) => {
+    if (file === 'taskkill') { killed += 1; return {code: 0, stdout: '', stderr: ''}; }
+    return origExec(file, args, opts);
+  };
+  fs.mkdirSync(service.dir, {recursive: true});
+  fs.writeFileSync(service.exe, 'exe');
+  const spawned = [];
+  service.spawnImpl = () => { const child = fakeChild(spawned); spawned.push(child); return child; };
+  await service.start();
+  assert.equal(service.status().running, true);
+  // Still busy after idleStopMs: must stay running and re-arm.
+  clock += 50;
+  service.checkIdle();
+  assert.equal(service.status().running, true);
+  assert.equal(killed, 0);
+  // Once no longer busy and idleStopMs elapses: stops cleanly without restarting.
+  busy = false;
+  clock += 50;
+  service.checkIdle();
+  assert.equal(service.status().running, false);
+  assert.equal(service.wanted, false);
+  assert.equal(killed, 1);
+  service.stop();
+});
