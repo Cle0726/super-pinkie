@@ -40,7 +40,11 @@ test('live Three.js canvas and static steps keep their original dimensions and s
   assert.equal(await page.locator('.chat-group').evaluate(el=>getComputedStyle(el).transform),'none');
   const text=page.locator('.chat-text');
   const highlighted = () => page.evaluate(()=>[...CSS.highlights].filter(([key])=>key.startsWith('pinkie-ink-'))
-    .flatMap(([,h])=>[...h].map(r=>r.startContainer.data.slice(r.startOffset,r.endOffset))).join(''));
+    // Highlight buckets are ordered by fade phase, not by text position.
+    .flatMap(([,h])=>[...h]).sort((a,b)=>a.startContainer===b.startContainer
+      ? a.startOffset-b.startOffset
+      : a.startContainer.compareDocumentPosition(b.startContainer)&Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
+    .map(r=>r.startContainer.data.slice(r.startOffset,r.endOffset)).join(''));
   async function settle() {
     await page.waitForFunction(()=>![...CSS.highlights.keys()].some(k=>k.startsWith('pinkie-ink-')));
   }
@@ -74,6 +78,7 @@ test('command rows fade in place and the last command stops glowing as soon as e
   t.after(() => browser.close());
   const page = await openNativeCleStage(browser);
   await page.addStyleTag({content:readFileSync(new URL('../ui/injections/laolao-tool-rows.css',import.meta.url),'utf8')});
+  await page.addScriptTag({content:readFileSync(new URL('../ui/injections/laolao-chat-live.js',import.meta.url),'utf8')});
   const firstFrame=await page.evaluate(()=>{
     window.__pinkieMotion.set(false);
     document.documentElement.removeAttribute('data-pinkie-lite');
@@ -102,6 +107,7 @@ test('command rows fade in place and the last command stops glowing as soon as e
   const animations=()=>run.evaluate(btn=>[btn.parentElement,btn.querySelector('b'),btn.querySelector('span'),btn.querySelector('i')].map(el=>getComputedStyle(el).animationName));
   assert.deepEqual(firstFrame,['tr-step-in','tr-update','tr-update','tr-exec']);
   await page.waitForFunction(()=>!document.querySelector('.cle-run')?.hasAttribute('data-bump'),null,{timeout:3500});
+  assert.deepEqual((await animations()).slice(1),['none','none','tr-exec']);
   assert.equal(await run.evaluate(btn=>btn.parentNode.getAnimations({subtree:true}).some(a=>a.effect.getKeyframes().some(k=>k.transform))),false);
   await page.evaluate(()=>{
     const stage=window.Pinkie.cleStage.controller;
