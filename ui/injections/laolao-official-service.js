@@ -314,11 +314,8 @@
   };
   const iconRow = (className, action, label, onClick) => {
     const node = btn("", className, null, onClick);
-    node.setAttribute("role", "menuitem");
-    node.dataset.action = action;
-    node.innerHTML = ICONS[action] || "";
-    el("span", "", node, label);
-    return node;
+    node.setAttribute("role", "menuitem"); node.dataset.action = action; node.innerHTML = ICONS[action] || "";
+    el("span", "", node, label); return node;
   };
 
   // ── 账号菜单：点账号条往上弹，只放额度和必要的几项；其余功能都在旁边的「⋯」里。 ──
@@ -348,18 +345,10 @@
         if (member.resetsAt) el("span", "", card, `${dateOf(member.resetsAt)}重置`);
       }
       items.push(card);
-      if (["dev", "max"].includes(member?.plan)) {
-        items.push(row("cloud", "云端对话", leave(() => {
-          // Use the shell's external-link handler. No model keys or login tokens in URLs.
-          const link = document.createElement("a");
-          link.href = "https://api.cle0726.cv/cloud/";
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-        })));
-      }
+      if (["dev", "max"].includes(member?.plan)) items.push(row("cloud", "云端对话", leave(() => {
+        const link = Object.assign(document.createElement("a"), {href: "https://api.cle0726.cv/cloud/", target: "_blank", rel: "noopener noreferrer"});
+        document.body.appendChild(link); link.click(); link.remove();
+      })));
       if (member) items.push(row("plans", member.plan === "max" ? "查看档位" : "升级套餐", leave(openPlans)));
     } else if (info) items.push(row("login", "登录", leave(openLogin)));
     items.push(row("settings", "设置", leave(openSettings)));
@@ -382,10 +371,8 @@
   function openAccountMenu(anchor, keyboard) {
     if (popup) { const same = popup.anchor === anchor; closeAccountMenu(); if (same) return; }
     const node = el("div", "pinkie-account-menu", null);
-    node.setAttribute("role", "menu");
-    node.setAttribute("aria-label", "账号");
-    fillAccountMenu(node);
-    document.body.append(node);
+    node.setAttribute("role", "menu"); node.setAttribute("aria-label", "账号");
+    fillAccountMenu(node); document.body.append(node);
     const rect = anchor.getBoundingClientRect();
     node.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - node.offsetWidth - 8))}px`;
     node.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 6)}px`;
