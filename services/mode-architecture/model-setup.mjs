@@ -14,6 +14,7 @@
 // 密钥：只存在 openclaw.json 的 models.providers.<id>.apiKey（现有的凭据位置）；返回给界面的只有末四位；
 // 不写日志、不进模型上下文；出错信息里出现密钥会被抹掉。
 import fs from 'node:fs';
+import {chatModel, cleanChatDefaults, mediaEntries, replaceGeneration} from './model-purpose.mjs';
 import path from 'node:path';
 
 // 以前在非 UTF-8 locale 的 Windows 上，配置读写的某一步把 UTF-8 的「·」（字节 C2 B7）按
@@ -72,8 +73,6 @@ function needsReasoningEffortCompat(providerId, presetId, baseUrl) {
   }
   try { return Boolean(baseUrl) && !NATIVE_REASONING_HOSTS.test(new URL(baseUrl).hostname); } catch { return false; }
 }
-// 列模型时滤掉明显不是聊天用的（生图、语音、向量……）
-const NON_CHAT = /(?:^|[-_/.])(?:embed(?:ding)?s?|rerank|tts|speech|whisper|transcribe|audio|image|imagine|dall-e|video|veo|moderation|ocr)(?:[-_/.]|$)/i;
 const PROVIDER_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const MODEL_ID = /^[\w.:@~/+-]{1,160}$/;
 // Login and periodic discovery accept the same qualified IDs, including @ and +.
@@ -272,6 +271,9 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
   };
   const current = () => config.current() || {};
 
+  // The setup wizard chooses chat models only. Remember which endpoints offered
+  // generation, then confirm the actual account again on save (never cache a key).
+  const mediaSources = new Set();
   async function test(params = {}) {
     const preset = PRESET_BY_ID.get(params.preset) || PRESET_BY_ID.get('custom');
     let key = cleanKey(params.apiKey);
@@ -291,7 +293,10 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       const list = await call(fetchImpl, `${base}/models`, {key});
       if (list.ok && Array.isArray(list.json?.data)) {
         listed = true;
-        models = list.json.data.filter(row => row && typeof row.id === 'string' && MODEL_ID.test(row.id) && !NON_CHAT.test(row.id))
+        const media = mediaEntries(preset.id, list.json.data.filter(row => officialModelId(row?.id)));
+        if (media.length) mediaSources.add(base);
+        else mediaSources.delete(base);
+        models = list.json.data.filter(row => row && typeof row.id === 'string' && MODEL_ID.test(row.id) && chatModel(row))
           .map(row => ({id: row.id, name: typeof row.name === 'string' ? row.name : row.id, meta: {context_window: row.context_window || row.context_length, max_output_tokens: row.max_output_tokens, input_modalities: row.input_modalities || row.architecture?.input_modalities}}))
           .slice(0, 400);
       } else if (list.status !== 404 && list.status !== 405) {
@@ -299,6 +304,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       }
       // 列不了模型（有些服务商没有这个接口），或者用户点名要验一个模型：发一句极短对话。
       const probe = model || (!listed ? preset.models[0] : '');
+      if (probe && !chatModel({id: probe})) return {ok: false, kind: 'model', message: '请选择对话模型来测试连接。'};
       if (probe) {
         const chat = await call(fetchImpl, `${base}/chat/completions`, {key, method: 'POST', timeoutMs: 30000,
           body: {model: probe, messages: [{role: 'user', content: '回一个字：好'}], max_tokens: 8, stream: false}});
@@ -322,7 +328,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
     const rows = Object.entries(providers).map(([id, provider]) => ({
       id, preset: registry.providers[id]?.preset || '', label: registry.providers[id]?.label || PRESET_BY_ID.get(registry.providers[id]?.preset)?.label || id,
       baseUrl: provider?.baseUrl || '', keyTail: keyTail(provider?.apiKey), hasKey: Boolean(provider?.apiKey),
-      models: (provider?.models || []).map(m => ({
+      models: (provider?.models || []).filter(m => chatModel(m, id)).map(m => ({
         id: m.id,
         name: repairModelName(m.name) || m.id,
         vision: hasVisionInput(m),
@@ -330,7 +336,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
         contextWindow: Number(m.contextWindow || m.contextTokens) || 0,
         maxTokens: Number(m.maxTokens) || 0,
         input: Array.isArray(m.input) ? [...m.input] : ['text'],
-      })).slice(0, 400), modelCount: (provider?.models || []).length,
+      })).slice(0, 400), modelCount: (provider?.models || []).filter(m => chatModel(m, id)).length,
       enabled: true, managed: Boolean(registry.providers[id]),
       isDefault: primary.startsWith(`${id}/`),
     }));
@@ -372,10 +378,17 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
     const key = cleanKey(params.apiKey) || (editing ? String(providers[editing]?.apiKey || '') : '');
     if (!key) throw new Error('先粘贴密钥');
     const baseUrl = normalizeBase(params.baseUrl || providers[editing]?.baseUrl || preset.baseUrl);
-    const chosen = (Array.isArray(params.models) ? params.models : []).map(row => (typeof row === 'string' ? {id: row} : row))
-      .filter(row => row && (id === OFFICIAL_ID ? officialModelId(row.id) : MODEL_ID.test(String(row.id || ''))))
+    const requested = (Array.isArray(params.models) ? params.models : []).map(row => (typeof row === 'string' ? {id: row} : row))
+      .filter(row => row && row.available !== false && (id === OFFICIAL_ID ? officialModelId(row.id) : MODEL_ID.test(String(row.id || ''))))
       .slice(0, id === OFFICIAL_ID ? MODEL_CATALOG_LIMIT : 200);
-    if (!chosen.length) throw new Error('至少选一个模型');
+    const chosen = requested.filter(row => chatModel(row, id));
+    let media = mediaEntries(id, requested);
+    if (id !== OFFICIAL_ID && (media.length || mediaSources.has(baseUrl))) {
+      const list = await call(fetchImpl, baseUrl + '/models', {key}).catch(() => null);
+      media = list?.ok && Array.isArray(list.json?.data)
+        ? mediaEntries(id, list.json.data.filter(row => officialModelId(row?.id))) : [];
+    }
+    if (!chosen.length && !media.length) throw new Error('至少选一个模型');
     const existingById = new Map((editing ? providers[editing]?.models || [] : []).map(m => [m.id, m]));
     const entries = chosen.map(row => {
       const prev = existingById.get(String(row.id));
@@ -399,6 +412,8 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       draft.models ||= {}; draft.models.providers ||= {};
       const before = draft.models.providers[id] || {};
       draft.models.providers[id] = {...before, baseUrl, apiKey: key, api: before.api || preset.api, models: entries};
+      if (id === OFFICIAL_ID || mediaSources.has(baseUrl) || media.length || !editing || before.apiKey !== key || before.baseUrl !== baseUrl) replaceGeneration(draft, id, media);
+      cleanChatDefaults(draft, id, entries);
       if (defaultModel) applyDefault(draft, defaultModel, params.everywhere !== false);
     });
     registry.providers[id] = {preset: preset.id, label: String(params.label || '').trim().slice(0, 40) || preset.label, updatedAt: now().toISOString()};
@@ -563,7 +578,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
     const model = String(params.model || '');
     const [providerId, ...rest] = model.split('/');
     const provider = current().models?.providers?.[providerId];
-    if (!provider || !rest.length || !(provider.models || []).some(m => m.id === rest.join('/'))) throw new Error('这个模型不在已配置的服务商里');
+    if (!provider || !rest.length || !(provider.models || []).some(m => m.id === rest.join('/') && chatModel(m, providerId))) throw new Error('这个模型不在已配置的服务商里');
     const committed = await mutate(draft => applyDefault(draft, model, params.everywhere !== false));
     return {ok: true, ...listFrom(committed?.nextConfig)};
   }
@@ -577,6 +592,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       saved = draft.models?.providers?.[id];
       if (!saved) throw new Error('服务商不存在');
       if (String(draft.agents?.defaults?.model?.primary || draft.agents?.defaults?.model || '').startsWith(`${id}/`)) throw new Error('它正在当默认模型：先把默认换成别的，再停用');
+      replaceGeneration(draft, id, []);
       delete draft.models.providers[id];
     });
     registry.disabled[id] = saved;
@@ -603,6 +619,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
     if (registry.disabled[id]) delete registry.disabled[id];
     else committed = await mutate(draft => {
       if (String(draft.agents?.defaults?.model?.primary || draft.agents?.defaults?.model || '').startsWith(`${id}/`)) throw new Error('它正在当默认模型：先把默认换成别的，再删除');
+      replaceGeneration(draft, id, []);
       if (draft.models?.providers) delete draft.models.providers[id];
     });
     delete registry.providers[id];
@@ -619,6 +636,8 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
     await mutate(draft => {
       if (uses(draft.agents?.defaults?.model)) delete draft.agents.defaults.model;
       for (const agent of Array.isArray(draft.agents?.list) ? draft.agents.list : []) if (uses(agent?.model)) delete agent.model;
+      replaceGeneration(draft, OFFICIAL_ID, []);
+      cleanChatDefaults(draft, OFFICIAL_ID, []);
       if (draft.models?.providers) delete draft.models.providers[OFFICIAL_ID];
     });
     const registry = readRegistry();

@@ -72,6 +72,22 @@ test('login exchanges the password for a key, wires the models and ends the web 
   assert.ok(!saved.includes(KEY) && !JSON.stringify(result).includes(KEY));
 });
 
+test('login separates generation permissions before picking the first chat model, and logout clears them', async () => {
+  const rows = [{id: 'veo3'}, {id: 'gpt-image-2'}, {id: 'hy4-flash', available: false},
+    {id: 'alias', display_name: '即梦生图'}, {id: 'studio', supported_endpoint_types: ['image-generation']},
+    {id: 'denied-image', available: false}, {id: 'glm-5.3'}, {id: 'whisper-1'}];
+  const h = harness(relay({'GET /v1/models': () => ({body: {data: rows}})}));
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  const ids = () => h.cfg.plugins.entries['pinkie-mode-architecture'].config.generationModels.official?.map(row => row.id);
+  assert.equal(h.cfg.agents.defaults.model.primary, 'official/glm-5.3');
+  assert.deepEqual(h.cfg.models.providers.official.models.map(m => m.id), ['glm-5.3']);
+  assert.deepEqual(ids(), ['alias', 'gpt-image-2', 'studio', 'veo3']);
+  h.cfg.agents.defaults.videoGenerationModel = {primary: 'official/veo3'};
+  await h.service.logout();
+  assert.equal(ids(), undefined);
+  assert.equal(h.cfg.agents.defaults.videoGenerationModel, undefined);
+});
+
 test('a new sign-in starts on hy4-flash when the account has it', async () => {
   const h = harness(relay({'GET /v1/models': () => ({body: {data: [{id: 'deepseek-v4.1-flash'}, {id: 'glm-5.3'}, {id: 'hy4-flash'}]}})}));
   await h.service.login({username: 'studio01', password: PASSWORD});

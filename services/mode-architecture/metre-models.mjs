@@ -10,8 +10,7 @@ import {repairModelName} from './model-setup.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const TIERS = Object.freeze(['top', 'mid', 'light']);
 export const MAX_LISTED = 40;
-// 和 model-sync.mjs 的 MEDIA_ID 同一个意思：生图、视频、语音、向量模型不是能干活的聊天模型。
-const MEDIA_ID = /(?:^|[-_/])(?:image|imagine|video|veo|audio|tts|speech|embedding|embed|rerank|transcribe)(?:[-_.]|$)/i;
+import {chatModel, modelKind} from './model-purpose.mjs';
 const EFFORT = /-(?:extra-low|non-reasoning|reasoning|thinking|tiered|adaptive|disabled|minimal|none|xhigh|high|medium|low|max)$/i;
 
 let tierCache = null;
@@ -63,7 +62,7 @@ export function catalog(config = {}) {
   const out = [];
   for (const [provider, entry] of Object.entries(config?.models?.providers || {})) {
     for (const model of Array.isArray(entry?.models) ? entry.models : []) {
-      if (typeof model?.id !== 'string' || !model.id || MEDIA_ID.test(model.id)) continue;
+      if (typeof model?.id !== 'string' || !model.id || !chatModel(model, provider)) continue;
       out.push({id: `${provider}/${model.id}`, provider, name: repairModelName(model.name) || model.id,
         vision: Array.isArray(model.input) && model.input.includes('image')});
     }
@@ -104,7 +103,7 @@ export function defaultModelFor(config, agentId) {
   const agent = agents.find(item => item?.id === agentId) || {};
   for (const value of [agent.model, config?.agents?.defaults?.model]) {
     const primary = typeof value === 'string' ? value : value?.primary;
-    if (typeof primary === 'string' && primary.includes('/')) return primary;
+    if (typeof primary === 'string' && primary.includes('/') && modelKind(primary) === 'chat') return primary;
   }
   return configuredModels(config, agentId)[0] || '';
 }

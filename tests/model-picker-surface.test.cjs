@@ -20,6 +20,7 @@ class Node {
     this.style = {getPropertyValue: (key) => props.get(key) || '', setProperty: (key, value) => props.set(key, value)};
   }
   get isConnected() { return true; }
+  remove() { this.parentElement.children = this.parentElement.children.filter(n => n !== this); }
   setAttribute(name, value) {
     this.attributes.set(name, String(value));
     if (name.startsWith('data-')) this.dataset[name.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase())] = String(value);
@@ -48,7 +49,8 @@ function harness(source) {
   const window = {addEventListener() {}, removeEventListener() {}, localStorage: {
     getItem: (key) => stored.get(key) || null, setItem: (key, value) => stored.set(key, value),
   }};
-  vm.runInNewContext(read('ui/injections/laolao-model-kinds.js'), {window});
+  vm.runInNewContext(read('ui/injections/laolao-model-kinds.js'), {window, document});
+  vm.runInNewContext(read('ui/injections/laolao-generation-picker.js'), {window, document});
   vm.runInNewContext(read(source).replace(/\}\)\(\);\s*$/, 'window.__test = {syncCatalogSurface, surfaceStates, formatModelContext, recentModels, rememberModel};})();'),
     {window, document, requestAnimationFrame() {}});
   const menu = new Node(), browser = new Node(); browser.className = 'chat-controls__model-options'; menu.append(browser);
@@ -180,7 +182,8 @@ for (const source of sources) {
     let list;
     const document = {addEventListener() {}, createElement: (tag) => new Node(tag), createDocumentFragment: () => new Node('fragment')};
     const window = {addEventListener() {}, removeEventListener() {}};
-    vm.runInNewContext(read('ui/injections/laolao-model-kinds.js'), {window});
+    vm.runInNewContext(read('ui/injections/laolao-model-kinds.js'), {window, document});
+  vm.runInNewContext(read('ui/injections/laolao-generation-picker.js'), {window, document});
   vm.runInNewContext(read(source).replace(/\}\)\(\);\s*$/, 'window.__test = {renderFallbackCatalog};})();'), {window, document, requestAnimationFrame() {}});
     const models = [
       {provider: 'a', id: 'gpt-5.4', name: 'Same Name'}, {provider: 'b', id: 'gpt-5.4', name: 'Same Name'},
@@ -248,4 +251,51 @@ test('neither default settings nor native search can select a generation model, 
   h.sync();
   assert.deepEqual(rows.map(r => r.hidden), [true, true, true, false]);
   assert.ok(rows[3].hasAttribute('data-chat-model-highlighted'));
+});
+
+test('regenerate and side-by-side share a chat-only catalog even after settings loaded generation models', async () => {
+  const h = harness(sources[0]);
+  h.win.__laolaoSidebar = {gwRequest: async name => name === 'chat.metadata'
+    ? {models: [{provider: 'official', id: 'glm-5.3'}]}
+    : {officialChat: ['glm-5.3'], models: [{provider: 'official', id: 'gpt-image-2', kind: 'image'}]}};
+  const catalog = h.win.__laolaoModelPickerCatalog;
+  const settings = await catalog.load('main', {includeGeneration: true});
+  assert.equal(catalog.present(settings).length, 2);
+  assert.deepEqual(Array.from(catalog.present(await catalog.load('main')), row => row.id), ['glm-5.3']);
+  assert.equal(settings.length, 2);
+});
+
+test('only gateway-approved generation routes get tabs, cross-kind search, and separate checked defaults', async () => {
+  const h = harness(sources[0]);
+  const kinds = h.win.Pinkie.modelKinds;
+  const data = await kinds.load(async () => ({officialChat: ['glm-5.3'], models: [
+    {provider: 'official', id: 'gpt-image-2', kind: 'image', selected: true},
+    {provider: 'openai', id: 'gpt-image-2', kind: 'image'},
+    {provider: 'official', id: 'veo3', kind: 'video'},
+  ]}), Promise.resolve({models: [
+    {provider: 'official', id: 'glm-5.3'}, {provider: 'official', id: 'revoked'},
+    {provider: 'custom', id: 'veo3'}, {provider: 'custom', id: 'tts-1'},
+  ]}));
+  const models = h.win.__laolaoModelPickerCatalog.present(data.models);
+  assert.equal(models.length, 4);
+  for (const m of models) {
+    const row = h.add(m.provider + '/' + m.id, m.name, '', m.id === 'glm-5.3');
+    if (m.generationKind) row.dataset.pinkieGeneration = m.generationKind;
+  }
+  h.sync();
+  const state = h.api.surfaceStates.get(h.details);
+  assert.equal(state.kind, 'chat');
+  assert.deepEqual(state.kindBar.children.map(t => t.textContent), ['对话', '图片生成', '视频生成']);
+  state.kind = 'image'; state.brand = 'all'; h.sync();
+  const shown = () => h.browser.children.filter(r => !r.hidden);
+  assert.equal(shown().length, 2);
+  assert.equal(shown().find(r => r.getAttribute('aria-pressed') === 'true').dataset.chatModelOption, 'official/gpt-image-2');
+  state.brand = 'official';
+  h.menu.querySelector('.chat-controls__model-search').value = 'veo';
+  h.sync();
+  assert.deepEqual(shown().map(r => r.dataset.chatModelOption), ['official/veo3']);
+  assert.deepEqual(Array.from(h.api.recentModels()), ['official/glm-5.3']);
+  h.browser.children = [];
+  h.sync();
+  assert.equal(state.kindBar, null, 'revoking the last route removes its tabs');
 });

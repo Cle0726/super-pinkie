@@ -118,6 +118,8 @@ test('switch goes to the newest leaf under the chosen sibling and back', async t
 
 test('regenerate resends the original text and a one-off model is put back afterwards', async t => {
   const f = fixture(t, tree.slice(0, 6), {entry: {modelOverride: 'gpt-x', providerOverride: 'relay'}});
+  await assert.rejects(f.branches.regenerate('agent:main:a', 'u2', 'official/gpt-image-2'), /对话模型/);
+  assert.equal(f.calls.length, 0);
   await f.branches.regenerate('agent:main:a', 'u2', 'other/model-b');
   assert.equal(f.calls.find(([method]) => method === 'chat.send')[1].message, '第二问');
   await new Promise(resolve => setTimeout(resolve, 20));

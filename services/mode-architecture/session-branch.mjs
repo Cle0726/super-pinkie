@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {modelKind} from './model-purpose.mjs';
 import {agentOf, channelTitle, isInternalMessage, isInternalSessionKey, isPersona, messageText,
   readSessionJson, registerSessionMethod, writeSessionJson} from './session-titles.mjs';
 
@@ -250,6 +251,7 @@ export class SessionBranches {
   }
 
   regenerate(key, entryId, model) {
+    if (model && modelKind(model) !== 'chat') return Promise.reject(new Error('重新回答需要选择对话模型。'));
     if (model !== undefined && model !== null && (typeof model !== 'string' || !/^[\w.:@/-]{1,200}$/u.test(model))) {
       return Promise.reject(new Error('模型名称不对'));
     }

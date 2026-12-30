@@ -123,6 +123,7 @@ test('two models must be different and well-formed', () => {
   assert.throws(() => validateModels(['relay/a', 'relay/a']), new RegExp(SAME_MODEL));
   assert.throws(() => validateModels(['relay/a']), /两个模型/);
   assert.throws(() => validateModels(['relay/a', 'bad model']), /模型名称不对/);
+  assert.throws(() => validateModels(['relay/a', 'official/veo3']), /对话模型/);
   assert.deepEqual(validateModels([' relay/a ', 'other/b']), ['relay/a', 'other/b']);
 });
 

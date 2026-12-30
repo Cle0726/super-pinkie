@@ -14,7 +14,8 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {registerPhoneMeter} from './phone-meter.mjs';
 import {createProfile} from './phone-profile.mjs';
-import {OFFICIAL_ID} from './model-setup.mjs';
+import {OFFICIAL_ID, officialModelId} from './model-setup.mjs';
+import {chatModel, generationEntries} from './model-purpose.mjs';
 import {appBrowserAvailable, requestAppBrowser, browserViewFields, browserLane, interruptBrowserTasks} from './app-browser.mjs';
 import {createBuildReport} from './build-report.mjs';
 import {createPhoneService} from './phone-service.mjs';
@@ -125,17 +126,25 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
 
   async function listModels(key) {
     const listed = await request('/v1/models', {token: key});
-    return (Array.isArray(listed.json?.data) ? listed.json.data : []).map(row => row?.id).filter(id => typeof id === 'string' && id);
+    if (!listed.ok || !Array.isArray(listed.json?.data)) throw fail('暂时读不到这个账号的模型，请稍后再试。');
+    return [...new Map(listed.json.data.filter(row => row?.available !== false && officialModelId(row?.id))
+      .map(row => [row.id, row])).values()];
   }
 
-  async function saveModels(key, ids) {
+  async function saveModels(key, rows) {
     // 用户已经有能用的默认模型就不动它。
     const before = setup.list();
-    const takeDefault = before.needsSetup || !before.defaultModel || before.defaultModel.startsWith(`${OFFICIAL_ID}/`) && !ids.includes(before.defaultModel.slice(OFFICIAL_ID.length + 1));
+    const chats = rows.filter(row => chatModel(row, OFFICIAL_ID)).map(row => row.id);
+    const takeDefault = before.needsSetup || !before.defaultModel || before.defaultModel.startsWith(`${OFFICIAL_ID}/`) && !chats.includes(before.defaultModel.slice(OFFICIAL_ID.length + 1));
     await setup.save({
       preset: OFFICIAL_ID, ...(provider() ? {providerId: OFFICIAL_ID} : {}), apiKey: key, baseUrl: `${base}/v1`,
-      models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision !== false, meta}; }),
-      ...(takeDefault ? {defaultModel: DEFAULT_MODELS.find(id => ids.includes(id)) || ids[0]} : {}),
+      models: rows.map(row => {
+        const {id, supported_endpoint_types} = row;
+        const {name, vision, ...meta} = MODEL_META[id] || {};
+        const displayName = row.display_name || row.displayName || row.name;
+        return {id, name: name || id, displayName, supported_endpoint_types, vision: vision !== false, meta};
+      }),
+      ...(takeDefault && chats.length ? {defaultModel: DEFAULT_MODELS.find(id => chats.includes(id)) || chats[0]} : {}),
     });
   }
 
@@ -160,7 +169,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     const res = await request('/pinkie/v1/membership/redeem', {method: 'POST', body: {code: code.slice(0, 80)}, headers: {'X-Pinkie-Link': linkToken}, timeoutMs: 40000});
     if (!res.ok || !memberOf(res.json)) throw fail(res.json?.error?.message || '会员服务暂时不可用，请稍后再试。');
     // 已经开通了；模型没更新成也不能说兑换失败。
-    try { const ids = await listModels(entry.apiKey); if (ids.length) await saveModels(entry.apiKey, ids); } catch {}
+    try { const rows = await listModels(entry.apiKey); if (rows.length) await saveModels(entry.apiKey, rows); } catch {}
     return status();
   }
 
@@ -176,16 +185,16 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     if (data.require_2fa) throw fail('这个账号开了两步验证，暂时不能在碧琪里登录。');
     if (!data.access_token || !data.user?.id) throw fail('官方服务返回的内容不完整，请稍后再试。');
     const auth = {token: data.access_token, headers: {'New-Api-User': String(data.user.id)}};
-    let key, ids, device;
+    let key, rows, device;
     try {
       device = await registerDevice(auth);
       key = device?.key || await obtainKey(auth);
-      ids = await listModels(key);
+      rows = await listModels(key);
     } finally {
       await request('/api/user/auth/logout', {...auth, method: 'POST', body: {}, timeoutMs: 5000}).catch(() => {});
     }
-    if (!ids.length) throw fail('这个账号还没有可用的模型，请联系管理员。');
-    await saveModels(key, ids);
+    if (!rows.length) throw fail('这个账号还没有可用的模型，请联系管理员。');
+    await saveModels(key, rows);
     writeState({username: String(data.user.username || username), displayName: String(data.user.display_name || '').trim().slice(0, 40), ...(device ? {deviceId: device.deviceId, linkToken: device.linkToken} : {}), ...(readState().phoneLink === false ? {phoneLink: false} : {}), ...(readState().phoneScreen === false ? {phoneScreen: false} : {})});
     phone.sync();
     void buildReport.send();
@@ -219,7 +228,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   async function status() {
     const entry = provider();
     if (!entry?.apiKey) return {loggedIn: false};
-    const out = {loggedIn: true, username: String(readState().username || ''), displayName: String(readState().displayName || readState().username || ''), modelCount: (entry.models || []).length,
+    const out = {loggedIn: true, username: String(readState().username || ''), displayName: String(readState().displayName || readState().username || ''), modelCount: (entry.models || []).length + generationEntries(current(), OFFICIAL_ID).length,
       isDefault: primaryModel().startsWith(`${OFFICIAL_ID}/`), points: null, membership: null, expired: false, message: ''};
     if (out.username && stateDir) {
       const personal = profile.get();
@@ -244,8 +253,8 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   async function logout() {
     if (provider()) {
       if (primaryModel().startsWith(`${OFFICIAL_ID}/`)) {
-        const next = Object.entries(current().models?.providers || {}).find(([id, row]) => id !== OFFICIAL_ID && row?.apiKey && row.models?.[0]?.id);
-        if (next) await setup.setDefault({model: `${next[0]}/${next[1].models[0].id}`});
+        const next = Object.entries(current().models?.providers || {}).find(([id, row]) => id !== OFFICIAL_ID && row?.apiKey && row.models?.some(model => chatModel(model, id)));
+        if (next) await setup.setDefault({model: `${next[0]}/${next[1].models.find(model => chatModel(model, next[0])).id}`});
       }
       await setup.removeOfficial();
     }
