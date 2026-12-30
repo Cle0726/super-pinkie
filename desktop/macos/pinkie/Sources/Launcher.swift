@@ -811,6 +811,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             injectionTime: .atDocumentEnd,
             forMainFrameOnly: true
         ))
+        controller.addUserScript(WKUserScript(
+            source: nativeViewportCaptureBridge,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
         if !docked {
             controller.addUserScript(WKUserScript(source: nativeWindowDragBridge,
                 injectionTime: .atDocumentEnd, forMainFrameOnly: true))
