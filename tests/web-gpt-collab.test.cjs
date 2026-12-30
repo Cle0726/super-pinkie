@@ -293,7 +293,7 @@ test('collaboration panel exposes honest activity and maintainable account contr
   assert.match(ui, /fatalTunnel/);
   assert.match(ui, /bridge\?\.publicReady === true/);
   assert.match(ui, /聊天模式可只读发送项目文本/);
-  assert.match(ui, /图片和视频尚未接入这条聊天路径/);
+  assert.match(ui, /网页无法接收原视频时会改发 9 帧静图/);
   assert.doesNotMatch(ui, /\bconfirm\(/);
   assert.match(connection, /pinkie\.webGpt\.connection\.start/);
   assert.match(connection, /pinkie\.webGpt\.connection\.useTailscale/);
@@ -330,7 +330,7 @@ test('bundled bridge stays read-only and isolated from Codex state', () => {
   assert.match(skill, /聊天模式的项目文件/);
   assert.match(skill, /web_gpt_activity/);
   assert.match(skill, /analyze_media/);
-  assert.match(skill, /图片、视频分析尚未接入/);
+  assert.match(skill, /视频关键帧/);
   assert.match(skill, /宿主已完成网页收发/);
   assert.match(skill, /不要再次打开网页/);
   assert.match(skill, /workspace、memory、persona/);
