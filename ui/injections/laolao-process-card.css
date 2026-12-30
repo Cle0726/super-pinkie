@@ -13,7 +13,6 @@
 .pinkie-process__live-text:empty { display: none; }
 .pinkie-process__live-text > .chat-group { margin: 0 0 8px !important; padding: 0 !important; }
 .pinkie-process__live-text > .chat-group > .chat-group-messages { max-width: none !important; }
-
 .pinkie-process {
   box-sizing: border-box;
   width: 100%;
@@ -29,7 +28,6 @@
 /* A closed card still has its summary; its body is intentionally unmounted. */
 /* Body mounting is owned by Lit; avoid an animated height changing the reading anchor. */
 .pinkie-process::details-content { transition: none; }
-
 .pinkie-process__summary {
   list-style: none;
   display: flex; align-items: center; gap: 8px;
@@ -82,6 +80,8 @@
   background: linear-gradient(90deg, #805269 35%, #b8306e 50%, #805269 65%); background-size: 250% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; animation: pinkie-shimmer 1.8s linear infinite; font-weight: 600;
 }
+html[data-pinkie-platform="windows"] .pinkie-thinking.is-live .pinkie-thinking__label,
+html[data-pinkie-platform="windows"] .pinkie-status__phrase.is-shimmer { animation: none; background: none; color: inherit; }
 @keyframes pinkie-shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
 .pinkie-thinking__body {
   margin: 2px 0 6px 4px; padding-left: 12px; border-left: 2px solid rgba(233, 79, 145, 0.22);

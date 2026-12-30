@@ -4,6 +4,15 @@
   'use strict';
   const ns = window.Pinkie ||= {};
   if (ns.chatLive || !window.CSS?.highlights || !window.Highlight || !window.StaticRange || !Intl.Segmenter) return;
+  // 2027.1.13 leaves the command's one-shot marker set. Newer stages
+  // already clear it on the title before the event bubbles here.
+  function clearCommandBump(event) {
+    if (event.animationName === 'tr-update' && event.target.matches('.cle-run[data-bump] > b')) {
+      event.target.parentElement.removeAttribute('data-bump');
+    }
+  }
+  document.addEventListener('animationend', clearCommandBump);
+  document.addEventListener('animationcancel', clearCommandBump);
   const selector = '.chat-bubble.streaming:not(.chat-bubble--tool-shell) .chat-text';
   const segmenter = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
   const previous = new WeakMap();
@@ -96,6 +105,14 @@
   function update(records) {
     const changed = new Set();
     for (const {type, target, addedNodes} of records) {
+      if (type === 'characterData') {
+        const parent = target.parentElement;
+        if (parent?.classList.contains('markdown-plain-text-fallback')) {
+          const root = parent.closest(selector);
+          if (root) changed.add(root);
+        }
+        continue;
+      }
       if (type !== 'childList' || !addedNodes?.length) continue;
       const root = target.closest?.('.chat-text');
       if (root) {
