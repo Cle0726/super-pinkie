@@ -231,6 +231,15 @@ async function trial(mode, n, h, rep) {
   await wait(1700);
   const prefix = mode === "small" ? n - 600 : 0;
   const stream = unit.repeat(Math.ceil(n / unit.length)).slice(0, n);
+  const checkParts = mode === "prepared" || mode === "warm";
+  if (checkParts) {
+    if (Number(step) || n % 20) throw Error("预计算对照只支持等长的 20 包");
+    await page.evaluate(
+      (frames) => window.Pinkie.smoothMarkdown.prepare(frames),
+      // 聊天正文提取后不保留末尾空白，实际发包仍保留原文。
+      Array.from({ length: 20 }, (_, i) => stream.slice(0, ((i + 1) * n) / 20).trimEnd()),
+    );
+  }
   if (prefix > 0) {
     await page.evaluate(
       async (text) => {
@@ -392,6 +401,16 @@ async function trial(mode, n, h, rep) {
   await cdp.send("Tracing.end");
   await done;
   const after = await sample();
+  if (checkParts) {
+    const checked = await page.evaluate(() => window.Pinkie.smoothMarkdown.verify());
+    // 计数器也包含用户提问等非流式消息，改用正文特有的代码和公式核对。
+    if (
+      checked !== 20 ||
+      (mode === "prepared" ? data.m.highlight || data.m.math : !data.m.highlight || !data.m.math)
+    )
+      throw Error("预计算对照校验失败 " + JSON.stringify({ checked, counts: data.m }));
+    data.checked = checked;
+  }
   const row = {
     substitutions,
     styled,

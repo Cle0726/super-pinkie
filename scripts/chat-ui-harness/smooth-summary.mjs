@@ -64,7 +64,9 @@ function curve(rows) {
   );
 }
 function controls(rows) {
-  const base = rows.filter((x) => x.mode === "base");
+  const base = rows.filter((x) => x.mode === "base" || x.mode === "warm");
+  if (base.length !== 3 || rows.some((x) => x.n !== base[0].n || x.h !== base[0].h))
+    throw Error("对照需要同一长度、同一历史和唯一一组基线");
   return table(
     [
       "开关",
