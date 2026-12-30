@@ -489,14 +489,14 @@
   let frame = 0;
   function schedule() { if (!frame) frame = requestAnimationFrame(paint); }
   const observer = window.Pinkie?.domWatch?.createObserver(mutations => {
-    if (mutations.every(mutation => [...mutation.addedNodes, ...mutation.removedNodes]
+    // 只更新文字或命令时，历史消息按钮不变。混合批次里新增气泡、底栏仍要刷新。
+    if (frame || mutations.every(m =>
+      m.target.closest?.('.chat-bubble.streaming .chat-text, .pinkie-process :is(.cle-status, .cle-run, .cle-glyph)') ||
+      [...m.addedNodes, ...m.removedNodes]
       .every(node => node.nodeType === 1 && node.closest?.('.pinkie-msg-row, .pinkie-msg-menu, .pinkie-msg-toast, .pinkie-msg-edit, .pinkie-fail, .pinkie-sbs')))) return;
     schedule();
   });
-  const start = () => {
-    observer?.watch(document.body, {childList: true});
-    schedule();
-  };
+  const start = () => { observer?.watch(document.body, {childList: true}); schedule(); };
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start, {once: true});
   document.addEventListener?.('visibilitychange', schedule);
   window.Pinkie?.domWatch?.poll(schedule, 1500);

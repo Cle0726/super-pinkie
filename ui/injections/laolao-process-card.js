@@ -648,9 +648,9 @@
     frame = 0;
     schedule();
   });
-  // Index new/replaced cards once; text updates dirty only their owning card.
   // Attribute changes are limited to the native run metadata, not our text.
   window.Pinkie?.domWatch?.createObserver(records => {
+    window.Pinkie?.chatLive?.update(records);
     let changed = false;
     for (const record of records) {
       if (record.type !== 'attributes' && record.target.closest?.('[data-pinkie-thinking], [data-pinkie-status]')) continue;
