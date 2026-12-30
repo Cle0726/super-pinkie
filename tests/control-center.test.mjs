@@ -14,6 +14,14 @@ import {createCore, createPlatforms} from '../services/control-center/platforms.
 import {normalizePluginQuotaPayload} from '../services/control-center/quota.mjs';
 import {MailError, sendTest, renderPinkieMail, classifyNewApiMail, createPinkieMailBridge} from '../services/control-center/mail.mjs';
 import {createConsole} from '../services/control-center/server.mjs';
+import {testGiftBatches, testGiftMailRender, testGiftMailOff, testGiftMailBatch, testGiftNoMail, testGiftMailBridge} from './helpers/reset-gift-batches.mjs';
+
+test('gift batches: targeting, receipt counts, audit and safe recall', t => testGiftBatches(t, rig, ADMIN));
+test('renderResetGiftMail: safe stationery, line breaks and matching plain text', testGiftMailRender);
+test('POST reset-gifts: email requires explicit boolean opt-in', t => testGiftMailOff(t, rig));
+test('POST reset-gifts: commit first, isolate mail failures, persist totals and audit', t => testGiftMailBatch(t, rig));
+test('POST reset-gifts: missing mail setup returns 409 NO_MAIL before writing cards', t => testGiftNoMail(t, rig));
+test('POST reset-gifts: use configured mail bridge and render to a mock transport', t => testGiftMailBridge(t, rig));
 
 const ADMIN = 'admin-token-never-shown', NOW = Date.UTC(2027, 2, 3, 4), S = NOW / 1000;
 const titles = PLANS.flatMap(plan => (plan.id === 'free' ? [plan.title] : [plan.title, `${plan.title}-long`]));
@@ -110,13 +118,13 @@ function fakeRelay(clock) {
   return {fetchImpl, users, subs, seen, channels, trouble, options, planRows};
 }
 
-async function rig(t, {pools = [], core = null, extra = [], sendMail, linkReady} = {}) {
+async function rig(t, {pools = [], core = null, extra = [], sendMail, sendGiftMail, mailBridge, linkReady} = {}) {
   const clock = {now: NOW}, fake = fakeRelay(clock), logged = [], now = () => clock.now, root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-'));
   fs.writeFileSync(path.join(root, 'index.html'), '<title>x</title>'); fs.writeFileSync(path.join(root, '.env'), 'no'); fs.writeFileSync(path.join(root, 'key.pem'), 'no');
   const relay = createRelay({base: 'http://relay', token: ADMIN, fetchImpl: fake.fetchImpl, now});
   const db = new DatabaseSync(':memory:'), links = new DatabaseSync(':memory:');
   const coreCall = core && createCore({base: 'http://core', password: 'core-pass', fetchImpl: core});
-  const app = createConsole({db, links, relay, pools: createPools(pools), linkReady, core: coreCall, platforms: coreCall && createPlatforms({core: coreCall, db, extra, now}), sendMail, root, now, log: (...line) => logged.push(line)});
+  const app = createConsole({db, links, relay, pools: createPools(pools), linkReady, core: coreCall, platforms: coreCall && createPlatforms({core: coreCall, db, extra, now}), sendMail, sendGiftMail, mailBridge, root, now, log: (...line) => logged.push(line)});
   const port = await new Promise(done => app.server.listen(0, '127.0.0.1', () => done(app.server.address().port)));
   t.after(async () => { await app.close(); db.close(); links.close(); fs.rmSync(root, {recursive: true, force: true}); });
   let jar = '';

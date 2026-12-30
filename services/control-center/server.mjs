@@ -9,7 +9,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {PLANS, mint, prepare} from '../cloud-link/membership.mjs';
 import {mintInvite, prepareInvites} from '../cloud-link/signup.mjs';
-import {MailError, sendTest, createPinkieMailBridge} from './mail.mjs';
+import {MailError, sendTest, sendResetGiftMail, createPinkieMailBridge} from './mail.mjs';
 import {HttpError, bad, createRelay} from './relay.mjs';
 import {awsPool, createPools, gptPool, workbuddyPool} from './pools.mjs';
 import {withWorkbuddy} from './workbuddy-transfer.mjs';
@@ -39,9 +39,10 @@ const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 const planName = id => PLANS.find(plan => plan.id === id)?.name ?? id;
 const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '');
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+const MAILBOX = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
 
-export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', muse = null, museProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', media = null, mediaProxyKey = '', modelRouter = null, mailBridge = null, loginBrowser = null, sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
+export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', muse = null, museProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', media = null, mediaProxyKey = '', modelRouter = null, mailBridge = null, loginBrowser = null, sendMail = sendTest, sendGiftMail = sendResetGiftMail, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
   const browser = loginBrowser ?? (platforms ? createLoginBrowser({platforms, now}) : null);
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, username TEXT NOT NULL DEFAULT '', until INTEGER NOT NULL);
@@ -116,6 +117,93 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     catch { return []; }
   }
   const codeId = hash => hash.slice(0, 16);
+  function giftHistory() {
+    return links.prepare(`SELECT batch_id AS batchId, title, message, sender, created_at AS createdAt, note AS target,
+      count(*) AS sentCount, count(seen_at) AS seenCount, count(used_at) AS usedCount, count(revoked_at) AS revokedCount,
+      count(reset_pending) AS pendingCount, sum(used_at IS NULL AND revoked_at IS NULL) AS remainingCount
+      FROM reset_gifts GROUP BY batch_id ORDER BY created_at DESC, max(rowid) DESC`).all()
+      .map(row => {
+        let parsed;
+        try { parsed = JSON.parse(row.target); } catch { /* 兼容早期纯文字备注。 */ }
+        return {...row, scope: parsed?.scope ?? null, plans: parsed?.plans ?? null, target: parsed?.target ?? row.target,
+          mail: parsed?.mail ?? null, revoked: row.revokedCount > 0 && row.remainingCount === 0};
+      });
+  }
+
+  async function giftMailConfig() {
+    if (!mailBridge && sendGiftMail !== sendResetGiftMail) {
+      return {host: 'mock', port: 465, account: 'mock@pinkie.test', from: 'mock@pinkie.test', password: 'mock'};
+    }
+    let config;
+    try { config = await mailBridge?.loadUpstream?.(); }
+    catch { log('reset-gift mail config unavailable'); }
+    if (!config?.host || !config.account || !config.password || !Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
+      throw new HttpError(409, 'NO_MAIL', '先在注册页填好发信设置，才能同时发送邮箱贺卡。');
+    }
+    return config;
+  }
+
+  async function sendGifts({body, name}) {
+    const {scope, userIds} = body;
+    if (!['all', 'plans', 'users'].includes(scope)) throw bad('请选择推送对象。');
+    const field = (input, max, label) => {
+      const value = typeof input === 'string' ? input.replace(/\r\n?/g, '\n').trim() : '';
+      if (!value || [...value].length > max || /[\x00-\x09\x0b-\x1f\x7f]/.test(value) || (label !== '附言' && value.includes('\n'))) {
+        throw bad(`${label}请填写 1 到 ${max} 字。`);
+      }
+      return value;
+    };
+    const title = field(body.title, 80, '标题'), message = field(body.message, 600, '附言');
+    const sender = field(body.sender || 'Super Pinkie · 碧琪', 60, '署名');
+    const plans = scope === 'plans' ? planList(body.plans) : null;
+    if (plans && !plans.length) throw bad('请至少选择一个档位。');
+    if (scope === 'users' && (!Array.isArray(userIds) || !userIds.length || userIds.some(id => !Number.isSafeInteger(id) || id < 1))) {
+      throw bad('请填写有效的会员编号。');
+    }
+    const sendEmail = body.sendEmail === true;
+    const config = sendEmail ? await giftMailConfig() : null;
+    const ids = scope === 'users' ? new Set(userIds) : null;
+    // relay.members 已排除管理员和已删除账号。按档位推送只匹配当前生效的套餐。
+    const candidates = (await relay.members()).filter(m => (!ids || ids.has(m.id)) && (!plans || plans.includes(m.plan)));
+    const recipients = new Map(candidates.filter(m => m.enabled === true && !m.admin && !(m.role >= 10)).map(m => [m.id, m]));
+    const target = plans ? plans.map(planName).join('、') : ids ? `指定会员（${ids.size} 人）` : '全部启用会员';
+    const meta = {scope, target, plans}, note = JSON.stringify(meta);
+    const batchId = crypto.randomUUID(), at = now(), sentCount = recipients.size, skippedCount = (ids?.size ?? candidates.length) - sentCount;
+    const add = links.prepare('INSERT INTO reset_gifts (id, batch_id, user_id, title, message, sender, created_at, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    links.exec('BEGIN IMMEDIATE');
+    try {
+      for (const id of recipients.keys()) add.run(crypto.randomUUID(), batchId, id, title, message, sender, at, note);
+      links.exec('COMMIT');
+    } catch (error) { links.exec('ROLLBACK'); throw error; }
+    // 先提交整批卡片，再逐封发送；不让 SMTP 等待占用卡包的写锁。
+    const mail = {enabled: sendEmail, sent: 0, skipped: 0, failed: 0};
+    if (sendEmail && sentCount) {
+      for (const member of recipients.values()) {
+        if (!MAILBOX.test(member.email)) { mail.skipped++; continue; }
+        try {
+          await sendGiftMail({config, to: member.email, title, message, sender, recipientName: member.displayName});
+          mail.sent++;
+        } catch {
+          mail.failed++;
+          log('reset-gift mail failed:', batchId);
+        }
+      }
+      links.prepare('UPDATE reset_gifts SET note = ? WHERE batch_id = ?').run(JSON.stringify({...meta, mail}), batchId);
+    }
+    const delivery = sendEmail ? ` · 邮件已发 ${mail.sent}，跳过 ${mail.skipped}，失败 ${mail.failed}` : '';
+    act(name, `推送重置卡「${title}」· ${target} · 送出 ${sentCount}，跳过 ${skippedCount}${delivery} · ${batchId}`);
+    return {batchId, sentCount, skippedCount, mail};
+  }
+
+  function revokeGifts({id, name}) {
+    if (!links.prepare('SELECT 1 FROM reset_gifts WHERE batch_id = ?').get(id)) throw new HttpError(404, 'NOT_FOUND', '找不到这批贺卡。');
+    const {changes} = links.prepare(`UPDATE reset_gifts SET revoked_at = ? WHERE batch_id = ?
+      AND used_at IS NULL AND revoked_at IS NULL AND reset_pending IS NULL`).run(now(), id);
+    const pendingCount = links.prepare('SELECT count(*) AS n FROM reset_gifts WHERE batch_id = ? AND reset_pending IS NOT NULL').get(id).n;
+    act(name, `撤回重置卡 ${changes} 张 · ${id} · ${pendingCount} 张待核实`);
+    return {revokedCount: changes, pendingCount};
+  }
+
   async function codes({query}) {
     const kind = query.get('kind') ?? '';
     if (!['', 'membership', 'weekly_reset'].includes(kind)) throw bad('卡种不对。');
@@ -247,7 +335,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     const mail = real || {host: o.get('SMTPServer') || '', port: Number(o.get('SMTPPort')) || 465, account: o.get('SMTPAccount') || '', from: o.get('SMTPFrom') || ''};
     return {open: o.get('RegisterEnabled') === 'true' && o.get('EmailVerificationEnabled') === 'true', mailReady: Boolean(mail.host && mail.account), mail};
   }
-  const mailbox = value => { const address = text(value, 100); if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address)) throw bad('邮箱地址不对。'); return address; };
+  const mailbox = value => { const address = text(value, 100); if (!MAILBOX.test(address)) throw bad('邮箱地址不对。'); return address; };
   async function setMail(body, name) {
     const host = text(body.host, 200).toLowerCase(), port = Number(body.port), account = text(body.account, 200), password = String(body.password ?? '');
     if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || !/[a-z]/.test(host)) throw bad('发信服务器地址不对。');
@@ -427,6 +515,9 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       const {username} = await relay.person(n);
       return memberMemory.exportBundle(n, username);
     }],
+    ['GET', 'reset-gifts', giftHistory],
+    ['POST', 'reset-gifts', sendGifts],
+    ['DELETE', 'reset-gifts/:id', revokeGifts],
     ['GET', 'codes', codes],
     ['POST', 'codes', ({body, name}) => {
       const note = text(body.note, 60), kind = body.kind ?? 'membership';
@@ -815,7 +906,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
   server.headersTimeout = 80_000;
   return {server, close: async () => {
     if (browser) await browser.closeAll().catch(() => {});
-    if (mailBridge) await mailBridge.close().catch(() => {});
+    if (mailBridge?.close) await mailBridge.close().catch(() => {});
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
   }};
 }

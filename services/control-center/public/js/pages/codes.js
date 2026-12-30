@@ -31,6 +31,104 @@ async function previewCard(code) {
   modal({ title: '周额度重置卡', body: [canvas, h('p', { class: 'warn-line' }, '图片包含完整兑换码，请只发给领取人。'), h('div', { class: 'actions' }, save)] });
 }
 
+const greeting = {
+  title: '新年快乐，碧琪给你塞了一张重置卡',
+  message: `算起来，Super Pinkie 才刚刚走过半年。
+这半年里，谢谢你一路陪伴碧琪成长，把那么多想法、工作和奇思妙想交给我，陪着碧琪从最初的样子一点点变好。
+
+跨年之际，碧琪准备了一张「重置卡」送给你——想继续畅快聊下去的时候，随时可以用上它；暂时用不着也没关系，先收进卡包里，留给下一次灵感涌来的时刻。
+
+新的一年，也请继续和碧琪一起，把心里的想法变成真的。`,
+};
+const signature = 'Super Pinkie · 碧琪';
+const mailStats = mail => mail?.enabled
+  ? `邮件已发 ${mail.sent} · 跳过 ${mail.skipped}` + (mail.failed ? ` · 失败 ${mail.failed}` : '') : '';
+
+function composeGift(reload) {
+  let scope = 'users';
+  const title = h('input', { required: true, maxlength: '80', placeholder: '给这封信起个标题' });
+  const sender = h('input', { required: true, maxlength: '60', value: signature });
+  const message = h('textarea', { id: 'gift-message', required: true, rows: 6, maxlength: '600', placeholder: '写给会员的话，支持换行' });
+  const email = h('input', { type: 'checkbox', name: 'sendEmail', autocomplete: 'off' });
+  const delivery = h('label', { class: 'gift-email' }, email, h('span', null,
+    h('strong', null, '同时发送到用户邮箱'), '（已绑邮箱的会员将同步收到同风格雕版信笺邮件）',
+    h('small', null, '未绑定邮箱的会员自动跳过邮件，客户端弹窗照常弹出。')));
+  const ids = h('input', { 'aria-label': '指定会员编号', placeholder: '会员编号，用逗号或空格隔开' });
+  const choices = Object.keys(PLAN_NAMES).map(value => h('input', { type: 'checkbox', value }));
+  const plans = h('div', { class: 'gift-checks', hidden: true }, choices.map(box => h('label', null, box, planName(box.value))));
+  const scopes = segmented([['users', '指定会员'], ['plans', '按档位'], ['all', '全部启用会员']], scope, '推送对象', value => {
+    scope = value; plans.hidden = value !== 'plans'; ids.hidden = value !== 'users';
+  });
+  const from = h('small'), subject = h('strong'), letter = h('p'), count = h('label', { for: 'gift-message' });
+  const preview = h('div', { class: 'gift-sample' }, h('img', { src: ticket, alt: '' }),
+    h('div', null, h('section', { tabindex: 0 }, from, subject, letter), h('aside', null, '本周已用', h('i', null, '85%')), h('footer', null, h('span', null, '先收进卡包'), h('b', null, '立即使用 · 恢复本周额度'))));
+  const update = () => {
+    from.textContent = '来自 ' + (sender.value.trim() || signature);
+    subject.textContent = title.value.trim() || '周额度重置卡';
+    letter.textContent = message.value.trim() || '这里将显示你的祝福。';
+    const length = [...message.value].length;
+    count.textContent = `碧琪附言 · ${length} / 600`;
+    preview.classList.toggle('compact', length > 100);
+  };
+  const fill = h('button', { class: 'btn small', type: 'button', onclick: () => {
+    title.value = greeting.title; message.value = greeting.message; update();
+  } }, '填入新年模板');
+  const error = h('p', { class: 'form-error', role: 'alert' });
+  const send = h('button', { class: 'btn solid', type: 'submit' }, '确认推送');
+  const form = h('form', { class: 'gift-compose', oninput: update, onsubmit: async event => {
+    event.preventDefault();
+    if (send.disabled) return;
+    send.disabled = true; error.textContent = '';
+    try {
+      const body = { scope, title: title.value.trim(), message: message.value.trim(), sender: sender.value.trim(), sendEmail: email.checked };
+      let target = '全部启用会员';
+      if (scope === 'plans') {
+        body.plans = choices.filter(box => box.checked).map(box => box.value);
+        if (!body.plans.length) throw new Error('请至少选择一个档位。');
+        target = body.plans.map(planName).join('、');
+      } else if (scope === 'users') {
+        const values = ids.value.trim().split(/[\s,，、]+/);
+        if (!values.every(v => /^[1-9]\d*$/.test(v) && Number.isSafeInteger(Number(v)))) throw new Error('请填写有效的会员编号。');
+        body.userIds = [...new Set(values.map(Number))];
+        target = '会员编号 ' + body.userIds.join('、');
+      }
+      const notice = body.sendEmail ? '同时向已绑定邮箱的会员发送同风格邮件。' : '';
+      if (!await confirm({ title: '送出这批重置卡？', detail: `「${body.title}」将发给${target}，每人一张。${notice}已用的卡不能撤回。`, action: '送出贺卡' })) return;
+      const result = await api.post('reset-gifts', body);
+      m.close(); toast(`已送出 ${result.sentCount} 张，跳过 ${result.skippedCount} 人。` + mailStats(result.mail)); reload();
+    } catch (err) { error.textContent = err.message; }
+    finally { send.disabled = false; }
+  } },
+  h('div', null, h('div', { class: 'field gift-audience' }, h('span', null, '推送对象'), scopes, plans, ids),
+    h('label', { class: 'field' }, '署名', sender), h('label', { class: 'field' }, '标题', title),
+    h('div', { class: 'gift-letter-head' }, count, fill), message),
+  h('div', null, preview, h('div', { class: 'gift-delivery' }, delivery, send), error));
+  update();
+  const m = modal({ title: '推送重置卡（碧琪贺卡）', className: 'gift-editor', body: form });
+}
+
+function giftRecords(host, alive) {
+  const records = h('div', { class: 'gift-records' });
+  const revoke = async row => {
+    if (!await confirm({ title: '撤回未用重置卡？', detail: `「${row.title}」中已使用或正在核实的卡片不会被撤回。`, action: '撤回未用卡' })) return;
+    const result = await attempt(api.del('reset-gifts/' + encodeURIComponent(row.batchId)));
+    if (!result.ok) return;
+    toast(`已撤回 ${result.data.revokedCount} 张。` + (result.data.pendingCount ? '还有待核实的卡，请稍后再检查。' : ''));
+    reload();
+  };
+  const reload = load(records, () => api.get('reset-gifts'), rows => rows.length ? rows.map(row =>
+    h('article', null, h('details', null, h('summary', null, row.title), h('p', null, row.message), h('small', null, row.sender)),
+      h('small', null, stamp(row.createdAt), ' · ', row.target),
+      h('span', null, `已弹窗 ${row.seenCount} / 已用 ${row.usedCount} / 总数 ${row.sentCount} · 剩余 ${row.remainingCount}`,
+        row.pendingCount ? `（${row.pendingCount} 张核实中）` : '',
+        row.mail?.enabled && h('small', { class: 'gift-mail-stats' }, mailStats(row.mail))),
+      row.revoked ? h('span', null, '已撤回') : row.remainingCount ? h('button', { type: 'button', class: 'btn small', onclick: () => revoke(row) }, '撤回未用卡') : h('span', null, '已用完')))
+    : h('p', null, '还没有送过重置卡。'), alive);
+  host.append(h('div', { class: 'toolbar' }, h('h2', null, '推送记录'),
+    h('button', { type: 'button', class: 'btn small quiet', onclick: () => reload() }, '刷新')), records);
+  return reload;
+}
+
 const FILTERS = [['unused', '未使用', (c) => !c.usedAt], ['used', '已使用', (c) => !!c.usedAt], ['all', '全部', () => true]];
 
 export function codes(host, { alive }) {
@@ -115,8 +213,13 @@ export function codes(host, { alive }) {
       : empty(list.length ? '这一类没有' : '还没开过兑换码', h('button', { type: 'button', class: 'btn solid', onclick: create }, '开兑换码')));
   }
 
+  const history = h('section', { class: 'gift-history' });
+  const refreshGifts = giftRecords(history, alive);
   host.append(
-    h('div', { class: 'page-head' }, h('h1', null, '兑换码'), h('button', { type: 'button', class: 'btn solid', onclick: create }, icon('plus'), '开兑换码')),
+    h('div', { class: 'page-head' }, h('h1', null, '兑换码'), h('div', { class: 'chips' },
+      h('button', { type: 'button', class: 'btn solid', onclick: () => composeGift(refreshGifts) }, '推送重置卡（碧琪贺卡）'),
+      h('button', { type: 'button', class: 'btn', onclick: create }, icon('plus'), '开兑换码'))),
+    history,
     h('div', { class: 'toolbar' }, chips, segmented([['', '全部卡种'], ...KINDS], kindFilter, '筛选卡种', (id) => {
       kindFilter = id; reload();
     })),

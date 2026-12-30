@@ -259,3 +259,62 @@ test('linked phone or desktop can preview without spending and redeem through th
   assert.equal((await r.call('POST', '/membership/redeem', {code}, headers)).body.reset_applied, true);
   assert.equal((await r.call('POST', route, {code}, headers)).body.error.code, 'USED_CODE');
 });
+
+function pushGift(r, id = 'gift1', owner = 7) {
+  r.store.db.prepare("INSERT INTO reset_gifts(id,batch_id,user_id,title,message,created_at) VALUES (?,'batch',?,'新年','第一行' || char(10) || '第二行',?)").run(id, owner, START);
+  return '/membership/gifts/' + id;
+}
+
+test('gift privacy, linked-device acknowledgement, dismiss and concurrent free reset', async t => {
+  const r = await rig(t), path = pushGift(r), token = 'g'.repeat(43);
+  r.store.s.add.run('phone1', 7, 'mobile', 'ios', '', 1, '', createHash('sha256').update(token).digest('hex'), START);
+  const headers = {'X-Pinkie-Link': token}, other = pushGift(r, 'other', 8);
+  pushGift(r, 'void');
+  r.store.db.exec("UPDATE reset_gifts SET revoked_at=1 WHERE id='void'");
+  const member = async () => (await r.call('GET', '/membership')).body;
+  assert.deepEqual((await member()).gifts, [{id: 'gift1', title: '新年', message: '第一行\n第二行', sender: 'Super Pinkie · 碧琪',
+    created_at: START, seen_at: null, dismissed_at: null, pending: false}]);
+  assert.equal((await r.call('POST', path + '/use', {}, 'bad')).status, 401);
+  assert.equal((await r.call('POST', path + '/ack', {action: 'bad'})).status, 400);
+  for (const key of [other, '/membership/gifts/void']) {
+    assert.equal((await r.call('POST', key + '/ack', {action: 'seen'})).status, 404);
+    assert.equal((await r.call('POST', key + '/use', {})).status, 404);
+  }
+  const first = await r.call('POST', path + '/ack', {action: 'seen'}, headers);
+  assert.deepEqual([first.body.seen_at, first.body.first], [START, true]);
+  const repeated = await r.call('POST', path + '/ack', {action: 'seen'});
+  assert.equal(repeated.body.first, false, 'a second device must not auto-open');
+  r.clock.now += 100;
+  await r.call('POST', path + '/ack', {action: 'dismiss'});
+  r.clock.now += 100;
+  await r.call('POST', path + '/ack', {action: 'dismiss'});
+  const gift = (await member()).gifts[0];
+  assert.deepEqual([gift.seen_at, gift.dismissed_at], [START, START + 100]);
+  const use = () => r.call('POST', path + '/use', {}, headers);
+  assert.equal((await use()).body.error.code, 'ALREADY_FULL');
+  assert.equal(r.trouble.resets, undefined);
+  r.subs[0].amount_used = 850;
+  const pair = await Promise.all([use(), use()]);
+  assert.deepEqual(pair.map(x => x.status).sort(), [200, 404]);
+  const done = pair.find(x => x.status === 200).body;
+  assert.deepEqual([done.plan, done.gift_id, done.redeemed_kind, done.reset_applied, done.used_percent, done.gifts], ['free', 'gift1', 'weekly_reset', true, 0, []]);
+  assert.deepEqual(r.trouble.resets, [{plan_id: 1, advance_reset_time: false}]);
+  assert.deepEqual((await member()).gifts, []);
+});
+
+for (const applied of [false, true]) test('gift pending survives offline, blocks other cards and never posts twice: ' + applied, async t => {
+  const r = await rig(t), path = pushGift(r), use = () => r.call('POST', path + '/use', {});
+  await r.redeem(mint(r.store.db, 'plus')[0]);
+  r.subs.at(-1).amount_used = 50;
+  r.trouble.reset = 'offline';
+  assert.equal((await use()).body.error.code, 'RESET_PENDING');
+  r.trouble.offline = false;
+  assert.equal((await r.call('GET', '/membership')).body.gifts[0].pending, true);
+  assert.equal((await r.redeem(resetCode(r))).body.error.code, 'RESET_PENDING');
+  if (applied) r.subs.at(-1).amount_used = 0;
+  r.clock.now += 31000;
+  const checked = await use();
+  assert.equal(applied ? checked.body.gift_id : checked.body.error.code, applied ? 'gift1' : 'RESET_FAILED');
+  assert.equal(r.trouble.resets.length, 1);
+  assert.deepEqual((await r.call('GET', '/membership')).body.gifts.map(g => g.pending), applied ? [] : [false]);
+});

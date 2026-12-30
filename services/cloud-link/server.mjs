@@ -224,11 +224,17 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
       throttle(`device:${device.id}`, perMinute);
       return {...mine(device.user_id), self: device.id};
     }
-    if (at === 'GET /membership' || at === 'POST /membership/redeem' || at === 'POST /membership/code/preview') {
+    const gift = /^POST \/membership\/gifts\/([a-zA-Z0-9_-]{1,80})\/(ack|use)$/.exec(at);
+    if (gift || at === 'GET /membership' || at === 'POST /membership/redeem' || at === 'POST /membership/code/preview') {
       if (!membership) throw new HttpError(503, 'MEMBERSHIP_DOWN', '会员服务还没有开通。');
       const userId = req.headers['x-pinkie-link'] ? linkDevice(req).user_id : (await relay.identify(/^Bearer ([\w.~+/=-]{20,4096})$/.exec(req.headers.authorization || '')?.[1] ?? '')).id;
       throttle(`user:${userId}`, perMinute);
       if (at === 'GET /membership') return membership.status(userId);
+      if (gift) {
+        if (gift[2] === 'ack') return membership.ackGift(userId, gift[1], (await readBody(req)).action);
+        throttle(`use-gift:${userId}`, 5);
+        return membership.useGift(userId, gift[1]);
+      }
       if (at === 'POST /membership/code/preview') {
         throttle(`preview:${userId}`, 5);
         return membership.preview(userId, (await readBody(req)).code);

@@ -142,6 +142,7 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
     const ends = ms(best?.end_time);
     return {
       id: user.id, username: user.username, displayName: user.display_name || user.username, plan: plan?.id ?? null,
+      email: String(user.email || '').trim(),
       usedPercent: share >= 100 ? 100 : Math.min(99, Math.ceil(share)), used: cost(used), rawUsed: used, weekly: cost(total),
       resetsAt: ms(best?.next_reset_time), expiresAt: plan && plan.id !== 'free' && ends - now() < 3 * 365 * DAY ? ends : null,
       enabled: user.status === ON && user.group !== PAUSED, lastSeenAt: Math.max(ms(user.last_login_at) ?? 0, seen ?? 0) || null, requests: user.request_count ?? 0,

@@ -218,6 +218,24 @@ export function renderPinkieMail({kind = 'generic', code = '', resetUrl = '', va
   };
 }
 
+export function renderResetGiftMail({title, message, sender = 'Super Pinkie · 碧琪', recipientName = ''}) {
+  const companion = '这张重置卡已放入你的 Super Pinkie 账号卡包，打开电脑端或手机端即可查看与使用。';
+  const signoff = sender.startsWith('——') ? sender : '—— ' + sender;
+  const letter = (recipientName ? `${recipientName}，你好：\n\n` : '') + message.replace(/\r\n?/g, '\n');
+  const bodyHtml = letter.split('\n\n').map(paragraph =>
+    `<p style="margin:0 0 14px;font-family:${SONG_FONT};font-size:15px;line-height:1.9;color:#2c2321;overflow-wrap:anywhere;">${escHtml(paragraph).replace(/\n/g, '<br>')}</p>`
+  ).join('');
+  const html = pinkieStationeryHtml({kicker: 'RESET CARD · 碧琪赠礼', heading: title, bodyHtml, companion, signoff});
+  const text = [title, letter, companion, signoff].join('\n\n');
+  return {fromName: PINKIE_FROM_NAME, subject: title, text, html};
+}
+
+export async function sendResetGiftMail({config, to, title, message, sender, recipientName, sendImpl = sendSmtpMail}) {
+  const {host, port, account, password, from} = config;
+  const mail = renderResetGiftMail({title, message, sender, recipientName});
+  return sendImpl({host, port, account, password, from: from || account, to, ...mail});
+}
+
 function decodeMimeWords(value) {
   return String(value ?? '').replace(/=\?UTF-8\?([BQ])\?([^?]+)\?=/gi, (_, enc, data) => {
     try {
