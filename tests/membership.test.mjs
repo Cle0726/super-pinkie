@@ -54,6 +54,17 @@ async function rig(t, {admin = {token: ADMIN, userId: 1}} = {}) {
   return {call, subs, store, clock, trouble, redeem: code => call('POST', '/membership/redeem', {code})};
 }
 
+test('shared payment keeps the legacy membership shape and the public subset separate', async t => {
+  const r = await rig(t);
+  const support = () => r.call('GET', '/support', undefined, {});
+  assert.deepEqual(await support(), {status: 200, body: {enabled: false, methods: []}});
+  const method = {name: '微信', qr: 'data:image/png;base64,iVBORw0KGgo=', account: 'private', note: 'secret'};
+  const other = {name: '其他', qr: '', account: 'private', note: ''};
+  r.store.db.prepare('INSERT INTO shared (name, value) VALUES (?, ?)').run('payment', JSON.stringify({enabled: true, methods: [method, other]}));
+  assert.deepEqual((await support()).body, {enabled: true, methods: [{name: method.name, qr: method.qr}]});
+  assert.deepEqual((await r.call('GET', '/membership')).body.payment, [method, other]);
+});
+
 test('everyone starts on the free plan, once', async t => {
   const r = await rig(t);
   const [a, b] = await Promise.all([r.call('GET', '/membership'), r.call('GET', '/membership')]);

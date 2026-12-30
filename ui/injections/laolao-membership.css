@@ -7,25 +7,18 @@
 #laolao-user-settings .pinkie-membership__line span { color: var(--pinkie-settings-muted); font-size: 12.5px; }
 .pinkie-membership__bar { height: 6px; border-radius: 999px; overflow: hidden; background: rgba(29, 24, 27, 0.08); }
 .pinkie-membership__bar i { display: block; height: 100%; max-width: 100%; border-radius: inherit; background: var(--pinkie-settings-accent, #cf3a7b); }
-
-#pinkie-usage-notice {
-  --m-ink: #1d181b; --m-sheet: rgba(255, 255, 255, 0.86); --m-edge: rgba(255, 255, 255, 0.7);
-}
-html[data-theme-mode="dark"] #pinkie-usage-notice, html[data-pinkie-night] #pinkie-usage-notice {
-  --m-ink: #f6edf1; --m-sheet: rgba(43, 35, 41, 0.92); --m-edge: rgba(255, 255, 255, 0.12);
-}
+#pinkie-usage-notice { --m-ink: #1d181b; --m-sheet: rgba(255, 255, 255, 0.86); --m-edge: rgba(255, 255, 255, 0.7); }
+html[data-theme-mode="dark"] #pinkie-usage-notice, html[data-pinkie-night] #pinkie-usage-notice { --m-ink: #f6edf1; --m-sheet: rgba(43, 35, 41, 0.92); --m-edge: rgba(255, 255, 255, 0.12); }
 
 /* 四档页：照官网的纸面版画样子（米纸、深玫红、衬线字、细双线），日夜两套。 */
 #pinkie-plans {
   --paper: #fbf8f1; --ink: #2c2321; --soft: #655c55; --rule: #d9cfc1; --rule-2: #b4a08a; --rose: #822744; --rose-ink: #822744; --wash: rgba(130, 39, 68, 0.055); --on-rose: #fbf8f1;
   --latin: PinkieCormorant, "Cormorant Garamond", Georgia, serif; --song: "Songti SC", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", STSong, SimSun, serif;
   position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; padding: 24px;
-  background: rgba(70, 40, 48, 0.22); -webkit-backdrop-filter: blur(14px) saturate(110%); backdrop-filter: blur(14px) saturate(110%);
-  color: var(--ink);
+  background: rgba(70, 40, 48, 0.22); -webkit-backdrop-filter: blur(14px) saturate(110%); backdrop-filter: blur(14px) saturate(110%); color: var(--ink);
 }
 html[data-theme-mode="dark"] #pinkie-plans, html[data-pinkie-night] #pinkie-plans {
-  --paper: #221b1d; --ink: #f2e8e1; --soft: #bfaea6; --rule: #47393b; --rule-2: #6d5a57; --rose: #a8385c; --rose-ink: #eb9ab2; --wash: rgba(235, 154, 178, 0.08); --on-rose: #fff6f2;
-  background: rgba(0, 0, 0, 0.55);
+  --paper: #221b1d; --ink: #f2e8e1; --soft: #bfaea6; --rule: #47393b; --rule-2: #6d5a57; --rose: #a8385c; --rose-ink: #eb9ab2; --wash: rgba(235, 154, 178, 0.08); --on-rose: #fff6f2; background: rgba(0, 0, 0, 0.55);
 }
 #pinkie-plans .pinkie-plans__sheet {
   position: relative; box-sizing: border-box; width: min(1080px, 100%); max-height: 100%; overflow: auto; padding: 36px 40px 30px;
@@ -72,6 +65,18 @@ html[data-theme-mode="dark"] #pinkie-plans, html[data-pinkie-night] #pinkie-plan
 #pinkie-plans .pinkie-plans__redeem input:focus { outline: 0; }
 #pinkie-plans .pinkie-plans__redeem button { flex: none; height: 40px; padding: 0 26px; border: 0; border-radius: 36px; background: var(--rose); color: var(--on-rose); font-weight: 600; letter-spacing: 0.15em; }
 #pinkie-plans .pinkie-plans__status { margin: -8px 0 0; text-align: center; font-size: 13px; color: var(--rose-ink); }
+/* 纸杯蛋糕入口跟随日夜纸色；图片本身始终保留完整白底。 */
+#pinkie-plans .pinkie-plans__support { flex: none; scroll-margin-block: 16px; border-top: 1px solid var(--rule); border-bottom: 3px double var(--rule-2); }
+#pinkie-plans .pinkie-plans__support-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 11px; width: 100%; padding: 12px 2px; border: 0; text-align: left; background: transparent; color: var(--ink); }
+#pinkie-plans .pinkie-plans__support-toggle svg { width: 43px; height: 35px; color: var(--rose-ink); stroke: currentColor; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#pinkie-plans .pinkie-plans__support-toggle:focus-visible { outline: 2px solid var(--rose-ink); outline-offset: 2px; }
+#pinkie-plans .pinkie-plans__support-title { font: 600 17px/1.45 var(--song); letter-spacing: .045em; }
+#pinkie-plans .pinkie-plans__support-action { margin-left: auto; color: var(--rose-ink); font-size: 13px; }
+#pinkie-plans .pinkie-plans__codes { display: flex; justify-content: center; flex-wrap: wrap; gap: 16px clamp(16px, 6vw, 76px); }
+#pinkie-plans .pinkie-plans__codes figure { margin: 0; width: 140px; max-width: 100%; text-align: center; }
+#pinkie-plans .pinkie-plans__codes img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: white; }
+#pinkie-plans .pinkie-plans__codes figcaption { margin-top: 5px; font: 600 15px/1.5 var(--song); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pinkie-plans .pinkie-plans__support-detail p { margin: 8px 0 12px; color: var(--soft); font-size: 13px; line-height: 1.55; text-align: center; text-wrap: balance; }
 @media (max-width: 900px) {
   #pinkie-plans .pinkie-plans__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #pinkie-plans .pinkie-plans__grid > li:nth-child(odd) { border-left: 0; }
@@ -82,12 +87,7 @@ html[data-theme-mode="dark"] #pinkie-plans, html[data-pinkie-night] #pinkie-plan
   #pinkie-plans .pinkie-plans__grid { grid-template-columns: 1fr; } #pinkie-plans .pinkie-plans__grid > li { border-left: 0; border-top: 1px solid var(--rule); }
   #pinkie-plans .pinkie-plans__scale { display: none; } #pinkie-plans .pinkie-plans__ticket { display: none; } #pinkie-plans .pinkie-plans__redeem { padding-left: 8px; }
 }
-
-#pinkie-usage-notice {
-  align-self: center; justify-self: center; display: block; margin: 0 auto 8px; padding: 7px 16px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--m-edge); background: var(--m-sheet); color: var(--m-ink); font: inherit; font-size: 12.5px;
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 6px 18px rgba(92, 32, 60, 0.12);
-}
+#pinkie-usage-notice { align-self: center; justify-self: center; display: block; margin: 0 auto 8px; padding: 7px 16px; border-radius: 999px; cursor: pointer; border: 1px solid var(--m-edge); background: var(--m-sheet); color: var(--m-ink); font: inherit; font-size: 12.5px; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 6px 18px rgba(92, 32, 60, 0.12); }
 #pinkie-usage-notice[data-full="true"] { color: #b3261e; }
 html[data-theme-mode="dark"] #pinkie-usage-notice[data-full="true"], html[data-pinkie-night] #pinkie-usage-notice[data-full="true"] { color: #ffb4ab; }
 
