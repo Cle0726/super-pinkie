@@ -191,6 +191,53 @@ function loadGate({search = '', pathname = '/chat', rpc, splash = false, feedbac
   };
 }
 
+for (const fallback of [false, true]) {
+  test('support is optional, collapsed and renders only the original QR and name; fallback=' + fallback, async () => {
+    const membership = {plan: 'free', name: '免费', usedPercent: 12, plans: []};
+    const {win, document} = loadGate({rpc: async () => ({loggedIn: true, membership})});
+    delete win.Pinkie.official;
+    if (fallback) delete win.Pinkie.accountGate;
+    win.Pinkie.resetCard = () => ({isBusy: () => false, offer() {}, renderGifts() {}});
+    const support = fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-plans-support.js'), 'utf8');
+    assert.ok(HEAD_HTML.includes('/laolao-plans-support.js?v=@hash'));
+    vm.runInNewContext(support, {window: win});
+    vm.runInNewContext(OFFICIAL_JS, {window: win, document, CustomEvent, setTimeout() {}});
+    const nodes = n => [n, ...n.children.flatMap(nodes)];
+    const open = async payment => {
+      membership.payment = payment;
+      await win.Pinkie.official.refresh();
+      win.Pinkie.membership.openPlans();
+      const sheet = document.getElementById('pinkie-plans').firstElementChild;
+      return sheet.children.find(n => n.className === 'pinkie-plans__support');
+    };
+    assert.equal(await open(undefined), undefined);
+    assert.equal(await open([]), undefined);
+    assert.equal(await open([{name: '微信', qr: 'https://example.org/qr'}]), undefined);
+    const qr = 'data:image/png;base64,QUJDRA==';
+    const section = await open([{name: '微信', qr, account: 'private-account', note: 'private-note'}]);
+    const [toggle, detail] = section.children;
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(detail.hidden, true);
+    assert.match(toggle.innerHTML, /<svg/);
+    toggle.dispatchEvent({type: 'click'});
+    assert.equal(detail.hidden, false);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    const all = nodes(section);
+    const text = all.map(n => n.textContent + n.innerHTML).join('');
+    assert.match(text, /支持碧琪 · 请吃块小蛋糕/);
+    assert.match(text, /收起收款码/);
+    assert.doesNotMatch(text, /private-|复制/);
+    assert.deepEqual(all.filter(n => n.tagName === 'IMG').map(n => n.src), [qr]);
+    assert.deepEqual(all.filter(n => n.tagName === 'FIGCAPTION').map(n => n.textContent), ['微信']);
+    assert.equal(nodes(detail).some(n => ['BUTTON', 'TABLE'].includes(n.tagName)), false);
+    toggle.dispatchEvent({type: 'click'});
+    assert.equal(detail.hidden, true);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    all.find(n => n.tagName === 'IMG').dispatchEvent({type: 'error'});
+    assert.equal(section.parentNode, null, 'never leave an empty support section after a decode failure');
+  });
+}
+
 test('head fragment, regions.json, webp art, official service and smoke wiring are intact', () => {
   const cssIdx = HEAD_HTML.indexOf('/laolao-account-gate.css?v=@hash');
   const offIdx = HEAD_HTML.indexOf('/laolao-official-service.js?v=@hash');

@@ -19,7 +19,7 @@
 | `model-picker` | 模型选择菜单、用途分类（laolao-model-kinds.js / .css、laolao-generation-picker.js）与思考强度滑块 | `.chat-controls__model`, `.chat-controls__inline-select-menu` |
 | `composer` | 底部输入框、托盘与上下文压缩 | `.agent-chat__composer-combobox`, `.laolao-composer-tray` |
 | `chat-thread` | 消息列表、富文本、工作过程卡片与运行状态 | `.chat-tool-card`, `.laolao-process-card`, `.laolao-tool-rows`, `.laolao-rich` |
-| `settings` | 设置页、记忆、权限、模型配置与更新弹窗 | `.laolao-settings-user`, `.laolao-power-settings`, `.laolao-model-setup`, `.laolao-feedback`, `.laolao-update-dialog` |
+| `settings` | 设置页、会员收款码（laolao-plans-support.js）、记忆、权限、模型配置与更新弹窗 | `.laolao-settings-user`, `.laolao-power-settings`, `.laolao-model-setup`, `.laolao-feedback`, `.laolao-update-dialog` |
 | `metre` | Metre 皮肤、看板与小猫 | `[data-metre-board]`, `.metre-board`, `.metre-cat` |
 | `workbench` | 代码工作台与工作区聚焦 | `.laolao-workbench` |
 | `study-desk` | 学习台、题库、复习、笔记本与学习内联 | `.pk-desk`, `.laolao-study-desk` |

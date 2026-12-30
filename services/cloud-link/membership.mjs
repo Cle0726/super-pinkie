@@ -40,6 +40,12 @@ export function prepare(db) {
       catch (error) { if (!hasColumn()) throw error; }
     }
   }
+  db.exec('CREATE TABLE IF NOT EXISTS shared (name TEXT PRIMARY KEY, value TEXT NOT NULL)');
+}
+
+function readShared(db, name, fallback) {
+  const row = db.prepare('SELECT value FROM shared WHERE name = ?').get(name);
+  try { return row ? JSON.parse(row.value) : fallback; } catch { return fallback; }
 }
 
 // 去掉容易看错的 0 O 1 I L。
@@ -118,6 +124,8 @@ export function createMembership({db, request, HttpError, now = Date.now}) {
   }
 
   function shape({plan, row}) {
+    const pay = readShared(db, 'payment', null);
+    const payment = pay?.enabled === true && Array.isArray(pay.methods) ? pay.methods.filter(m => typeof m?.name === 'string') : [];
     const used = row.amount_total > 0 ? Math.min(100, Math.max(0, row.amount_used / row.amount_total * 100)) : 0;
     return {
       plan: plan.id, name: plan.name,
@@ -126,6 +134,7 @@ export function createMembership({db, request, HttpError, now = Date.now}) {
       resets_at: row.next_reset_time > 0 ? row.next_reset_time * 1000 : null,
       expires_at: plan.id === 'free' ? null : row.end_time * 1000,
       for_sale: false,
+      ...(payment.length ? {payment: payment.map(({name, account, note, qr}) => ({name, account, note, qr}))} : {}),
       plans: PLANS.map(({id, name, times, models}) => ({id, name, times, models})),
     };
   }
@@ -260,7 +269,18 @@ export function createMembership({db, request, HttpError, now = Date.now}) {
     return shape(await current(userId));
   });
 
-  return {status, preview, redeem, ackGift, useGift};
+  // 官网无需登录，不能直接复用会员接口的收款配置（含账号和备注）。
+  function publicSupport() {
+    const pay = readShared(db, 'payment', null);
+    const methods = pay?.enabled === true && Array.isArray(pay.methods)
+      ? pay.methods.filter(m => typeof m?.name === 'string' && m.name.trim() && typeof m.qr === 'string'
+          && m.qr.length <= 500_000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(m.qr))
+        .slice(0, 4).map(({name, qr}) => ({name: name.trim().slice(0, 20), qr}))
+      : [];
+    return {enabled: methods.length > 0, methods};
+  }
+
+  return {status, preview, redeem, ackGift, useGift, publicSupport};
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
