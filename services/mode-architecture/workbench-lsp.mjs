@@ -1,3 +1,4 @@
+import {modelKind} from './model-purpose.mjs';
 // 工作台的语言服务（补全、悬停、跳转、报错）和 AI 行内补全 / 行内修改。
 //
 // 语言服务器只是一根管子：浏览器里的 LSP 客户端发 JSON-RPC，这里加上 Content-Length 帧写进服务器的 stdin，
@@ -183,7 +184,7 @@ export class CodeAssistant {
     if (!this.transport) this.transport = await this.loadTransport();
     return this.transport;
   }
-  catalog() { try { return this.transport?.catalog?.().models.map(m => ({id: m.ref, name: m.name || m.ref, text: !NON_TEXT.test(m.ref + ' ' + (m.name || '')), tier: modelTier(m.ref)})) || []; } catch { return []; } }
+  catalog() { try { return this.transport?.catalog?.().models.map(m => ({id: m.ref, name: m.name || m.ref, text: modelKind(m.ref, m.name) === 'chat' && !NON_TEXT.test(m.ref + ' ' + (m.name || '')), tier: modelTier(m.ref)})) || []; } catch { return []; } }
   // 路由外的健康模型（扫描或用过、最近成功、不在冷却），按任务适合程度排序
   spares(task, exclude) {
     const now = this.now();
@@ -249,9 +250,9 @@ export class CodeAssistant {
     let list = Array.isArray(this.data.routes[task]) && this.data.routes[task].length ? this.data.routes[task] : [...(legacy ? [legacy] : []), ...DEFAULT_ROUTES[task]];
     const comp = this.companion();
     if (comp && !list.includes(comp)) list = [...list, comp];
-    const known = new Set(this.catalog().map(m => m.id));
+    const known = new Set(this.catalog().filter(m => m.text).map(m => m.id));
     const filtered = known.size ? list.filter(m => known.has(m)) : list;
-    return [...new Set(filtered)];
+    return [...new Set(filtered.filter(ref => modelKind(ref) === 'chat'))];
   }
   stat(model) { return (this.data.stats[model] ||= {ok: 0, fail: 0, avgMs: 0, lastError: '', lastAt: 0, cooldownUntil: 0}); }
   record(model, ok, ms, error) {

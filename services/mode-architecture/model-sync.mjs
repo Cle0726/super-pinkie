@@ -6,7 +6,7 @@ const POLL_MS = 5 * 60_000;
 const MIN_REQUEST_GAP_MS = 30_000;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*(?:\/[a-zA-Z0-9][a-zA-Z0-9_.:-]*)*$/;
-const MEDIA_ID = /(?:^|[-_/])(?:image|imagine|video|veo|audio|tts|speech|embedding|embed|rerank|transcribe)(?:[-_.]|$)/i;
+import {chatModel, cleanChatDefaults, generationIds, mediaIds, replaceGeneration} from './model-purpose.mjs';
 // Keep the default's scope consistent with the startup migration in setup.py.
 const NON_CHAT_VISION_ID = /imagine|image|video|veo-|embed|tts|whisper|speech|audio|transcri|rerank|moderation|search/i;
 // 从 ID 认出它是哪个模型（和 ui/injections/laolao-model-picker.js 的 idBrand 同一套规则，测试守着两边一致）。
@@ -123,12 +123,12 @@ function isVerifiedTextOnlyGpt6(entry) {
 
 function validChatId(id, providerId) {
   return (providerId === OFFICIAL_ID ? officialModelId(id) : typeof id === 'string' && id.length <= 128 && MODEL_ID.test(id))
-    && !MEDIA_ID.test(id);
+    && chatModel({id}, providerId);
 }
 
 export function chatModelIds(payload, providerId) {
   if (!Array.isArray(payload?.data) || payload.data.length > MODEL_CATALOG_LIMIT) throw new Error('上游模型列表格式不正确');
-  return [...new Set(payload.data.filter(entry => entry?.available !== false && validChatId(entry?.id, providerId))
+  return [...new Set(payload.data.filter(entry => validChatId(entry?.id, providerId) && chatModel(entry, providerId))
     .map(entry => entry.id))];
 }
 
@@ -228,7 +228,8 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
   let lastResult = {added: 0, available: 0, checkedAt: 0};
 
   async function run({providerId, explicitId, chat=false}={}) {
-    const providers = api.runtime.config.current()?.models?.providers || {};
+    const snapshot = api.runtime.config.current();
+    const providers = snapshot?.models?.providers || {};
     const configured = Object.entries(providers).filter(([name, provider]) => (!providerId || providerId === name) &&
       provider?.baseUrl && typeof provider.apiKey === 'string' && provider.apiKey.trim());
     if (!configured.length) {
@@ -314,13 +315,16 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         return {name,available:1, additions,legacy:[],imagePending:[],workBuddyPending:[],autoThinkingPending:[],
           reasoningPending:[],contextUpdates:[],contextUpdated:0,contextCapped:[],unnamed:0,baseUrl:provider.baseUrl};
       }
-      return {name, baseUrl:provider.baseUrl, available: ids.length, unnamed: name === OFFICIAL_ID ? 0 : ids.filter((id) => !known.has(id) && !recognizedModelId(id)).length,
+      const media = mediaIds(name, payload.data.filter(row => officialModelId(row?.id)));
+      const mediaChanged = JSON.stringify(media) !== JSON.stringify(generationIds(snapshot, name));
+      const removed = (provider.models || []).filter(m => name === OFFICIAL_ID ? !allowed.has(m.id) : !chatModel(m, name)).map(m => m.id);
+      return {name, media, mediaChanged, removed, baseUrl:provider.baseUrl, available: ids.length, unnamed: name === OFFICIAL_ID ? 0 : ids.filter((id) => !known.has(id) && !recognizedModelId(id)).length,
         additions, nameUpdates,
         legacy, imagePending, workBuddyPending, autoThinkingPending, reasoningPending, contextUpdates, contextUpdated: 0, contextCapped: []};
     }));
     const successes = results.filter((result) => result.status === 'fulfilled').map((result) => result.value);
     if (!successes.length) throw results[0].reason;
-    const changes = successes.filter((result) => result.additions.length || result.nameUpdates?.length || result.legacy.length || result.imagePending.length || result.workBuddyPending.length || result.autoThinkingPending.length || result.reasoningPending.length || result.contextUpdates.length);
+    const changes = successes.filter((result) => result.mediaChanged || result.removed?.length || result.additions.length || result.nameUpdates?.length || result.legacy.length || result.imagePending.length || result.workBuddyPending.length || result.autoThinkingPending.length || result.reasoningPending.length || result.contextUpdates.length);
     if (changes.length) {
       await api.runtime.config.mutateConfigFile({
         base: 'source', afterWrite: {mode: 'auto'},
@@ -328,14 +332,20 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
           for (const result of changes) {
             const {name, additions: entries, legacy, imagePending, workBuddyPending, contextUpdates} = result;
             const provider = draft.models?.providers?.[name];
-            if (chat && provider?.baseUrl !== result.baseUrl) throw Error('模型上游已变更，请重新同步。');
+            if (provider?.baseUrl !== result.baseUrl || provider?.apiKey !== providers[name].apiKey) throw Error('模型上游已变更，请重新同步。');
             const models = provider?.models;
             if (!Array.isArray(models)) throw new Error(`${name} 模型配置已改变，稍后重试`);
+            if (result.mediaChanged) replaceGeneration(draft, name, result.media);
+            if (result.removed?.length) {
+              const removed = new Set(result.removed);
+              for (let i = models.length - 1; i >= 0; i--) if (removed.has(models[i].id)) models.splice(i, 1);
+            }
             const live = new Set(models.map((model) => model.id));
             result.inserted = [];
             for (const entry of entries) if (!live.has(entry.id)) {
               models.push(entry); live.add(entry.id); result.inserted.push(entry.id);
             }
+            if (result.removed?.length) cleanChatDefaults(draft, name, models);
             for (const old of legacy) {
               const entry = models.find((model) => model.id === old.id);
               if (!isLegacyAutoDiscoveredGpt6(entry)) continue;

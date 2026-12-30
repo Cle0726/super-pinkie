@@ -79,6 +79,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # Only a manual run on the exact repository commit may use the private core.
+      # The credential is scoped to the download, never passed to the shot script.
+      - name: Prepare verified core for real pages
+        if: github.event_name == 'workflow_dispatch' && github.sha == inputs.sha && inputs.script != 'tools/pr-shots/minimal.mjs'
+        env:
+          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
+        run: |
+          tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
+          echo "PINKIE_CLE_CORE_TARBALL=$tgz" >> "$GITHUB_ENV"
       - name: Install browsers
         run: |
           deps="$RUNNER_TEMP/pinkie-shots-deps"

@@ -473,12 +473,11 @@
     };
     state.modelButton.addEventListener("keydown", dismissModelMenu);
     state.modelMenu.addEventListener("keydown", dismissModelMenu);
-    const brandRow = element("div", "pinkie-user-settings__brand-row", state.modelMenu);
+    element("div", "pinkie-user-settings__brand-row", state.modelMenu);
     state.modelList = element("div", "pinkie-user-settings__model-list", state.modelMenu);
     state.modelList.setAttribute("role", "listbox");
     state.modelList.setAttribute("aria-label", "选择默认模型");
-    state.brandButtons = [];
-    state.modelChoices = [];
+    state.brandButtons = []; state.modelChoices = [];
     const thinkingRow = row(modelCard, "思考深度");
     const thinkingGroup = element("div", "pinkie-user-settings__segments", thinkingRow.control);
     for (const [value, label] of REASONING_OPTIONS) {
@@ -1232,13 +1231,13 @@
       || "由碧琪自动选择";
   }
   function buildModelChoices(catalogApi) {
-    const split = state.models.some(m => m.provider === "official") && state.models.some(m => m.provider !== "official");
-    const groupOf = m => split && m.provider === "official" ? "官方模型" : catalogApi.group(m);
-    const groups = [...new Set(state.models.map(groupOf))].sort((a, b) => Number(b === "官方模型") - Number(a === "官方模型"));
+    const media = m => window.Pinkie?.modelKinds?.label(m.generationKind);
+    const groupOf = m => media(m) || (m.provider === "official" ? "官方模型" : catalogApi.group(m));
+    const groups = [...new Set([...state.models].sort((a, b) => Number(!!a.generationKind) - Number(!!b.generationKind)).map(groupOf))].sort((a, b) => Number(b === "官方模型") - Number(a === "官方模型"));
     state.brandButtons.length = 0; state.modelChoices.length = 0; for (const box of [state.modelMenu?.firstElementChild, state.modelList]) while (box?.lastChild) box.removeChild(box.lastChild);
     for (const group of groups) {
       const sample = state.models.find((model) => groupOf(model) === group);
-      const brand = group === "官方模型" ? "official" : catalogApi.brand(sample?.provider, sample?.id) || "crossmodel";
+      const brand = media(sample) ? "kind" : group === "官方模型" ? "official" : catalogApi.brand(sample?.provider, sample?.id) || "crossmodel";
       const tab = button(group, "pinkie-user-settings__brand", state.modelMenu.firstElementChild, () => activateModelGroup(group));
       tab.dataset.brand = brand;
       tab.setAttribute("aria-pressed", "false");
@@ -1253,7 +1252,6 @@
     }
     const current = configuredModelValue(state.config);
     const matchesCurrent = (model, value) => Boolean(value) && (model.sources?.includes(value) || `${model.provider}/${model.id}` === value || model.id === value);
-    for (const [model, , node] of state.modelChoices) { const on = matchesCurrent(model, current); node.classList.toggle("is-selected", on); node.setAttribute("aria-selected", String(on)); }
     activateModelGroup(state.modelChoices.find(([m]) => matchesCurrent(m, current))?.[1] || groups[0] || "");
   }
   function activateModelGroup(group) {
@@ -1274,7 +1272,7 @@
     if (!config) return;
     const model = configuredModelValue(config);
     ownText(state.modelButton, displayModelName(model));
-    for (const [item, , node] of state.modelChoices) { const on = Boolean(model) && (item.sources?.includes(model) || `${item.provider}/${item.id}` === model || item.id === model); node.classList.toggle("is-selected", on); node.setAttribute("aria-selected", String(on)); }
+    for (const [item, , node] of state.modelChoices) { const on = item.generationKind ? window.Pinkie.modelKinds.checked(item.generationKind, item.provider + "/" + item.id) : Boolean(model) && (item.sources?.includes(model) || `${item.provider}/${item.id}` === model || item.id === model); node.classList.toggle("is-selected", on); node.setAttribute("aria-selected", String(on)); if (item.generationKind) ownText(node, (on ? "✓ " : "") + item.name); }
     const thinking = thinkingValue(config);
     for (const [value, node] of state.reasoningButtons) setPressed(node, value === thinking);
     const fast = fastModeValue(config);
@@ -1336,11 +1334,10 @@
   }
   function saveModel(model) {
     const value = `${model.provider}/${model.id}`;
+    if (model.generationKind) return window.Pinkie.modelKinds.choose(value, model.generationKind);
     setModelMenuOpen(false);
     const current = state.config?.agents?.defaults?.model;
-    const path = isObject(current)
-      ? ["agents", "defaults", "model", "primary"]
-      : ["agents", "defaults", "model"];
+    const path = isObject(current) ? ["agents", "defaults", "model", "primary"] : ["agents", "defaults", "model"];
     void saveConfigPatch([[path, value]], "thinking");
   }
   function savePreset(id) {
@@ -1607,6 +1604,7 @@
       if (event.target?.closest?.(".config-view-toggle button[role='tab']")) window.requestAnimationFrame(() => window.requestAnimationFrame(syncPage));
     }, true);
     window.addEventListener("popstate", syncPage);
+    window.addEventListener("pinkie:generation-changed", syncConfigValues);
     // 内核换页不发 popstate。只靠每秒轮询的话，进设置会先露出底下的原版旧设置页、离开后本页还盖着；页面一变、视图对不上就当帧同步。
     window.Pinkie?.domWatch?.createObserver?.(() => { if (currentView() !== state.lastView) syncPage(); }).watch(document.documentElement, {childList: true});
     window.addEventListener("resize", updatePosition, {passive: true});

@@ -10,8 +10,7 @@ import {repairModelName} from './model-setup.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const TIERS = Object.freeze(['top', 'mid', 'light']);
 export const MAX_LISTED = 40;
-// 和 model-sync.mjs 的 MEDIA_ID 同一个意思：生图、视频、语音、向量模型不是能干活的聊天模型。
-const MEDIA_ID = /(?:^|[-_/])(?:image|imagine|video|veo|audio|tts|speech|embedding|embed|rerank|transcribe)(?:[-_.]|$)/i;
+import {chatModel, modelKind} from './model-purpose.mjs';
 const EFFORT = /-(?:extra-low|non-reasoning|reasoning|thinking|tiered|adaptive|disabled|minimal|none|xhigh|high|medium|low|max)$/i;
 
 let tierCache = null;
@@ -63,7 +62,7 @@ export function catalog(config = {}) {
   const out = [];
   for (const [provider, entry] of Object.entries(config?.models?.providers || {})) {
     for (const model of Array.isArray(entry?.models) ? entry.models : []) {
-      if (typeof model?.id !== 'string' || !model.id || MEDIA_ID.test(model.id)) continue;
+      if (typeof model?.id !== 'string' || !model.id || !chatModel(model, provider)) continue;
       out.push({id: `${provider}/${model.id}`, provider, name: repairModelName(model.name) || model.id,
         vision: Array.isArray(model.input) && model.input.includes('image')});
     }
@@ -172,6 +171,7 @@ export function chooseChildModel({config = {}, health = null, selfModel = '', re
     return {model: found.id, explicit: true};
   }
   const fallback = defaultModelFor(config, targetAgent);
+  if (fallback && modelKind(fallback) !== 'chat') throw new Error('这个模式需要先选一个对话模型');
   if (fallback && blockedAsSelf(fallback, selfModel)) {
     throw new Error(`这个模式的默认模型（${fallback}）和你自己相同，必须写 model：先用 pinkie_models 选一个更轻的`);
   }
