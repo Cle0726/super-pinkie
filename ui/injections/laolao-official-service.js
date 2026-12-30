@@ -258,6 +258,7 @@
 
   const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
   const ICONS = {
+    cloud: svg('<path d="M7 18a5 5 0 0 1-.9-9.9A6.5 6.5 0 0 1 18.6 10 4 4 0 0 1 18 18H7Z"></path><path d="M9 13h6"></path>'),
     look: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14.5A7 7 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z"></path></svg>',
     plans: svg('<path d="m12 4 2.3 4.9 5.2.6-3.9 3.6 1.1 5.2-4.7-2.7-4.7 2.7 1.1-5.2-3.9-3.6 5.2-.6Z"></path>'),
     login: svg('<circle cx="12" cy="8.5" r="3.5"></circle><path d="M5.5 19c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"></path>'),
@@ -313,11 +314,8 @@
   };
   const iconRow = (className, action, label, onClick) => {
     const node = btn("", className, null, onClick);
-    node.setAttribute("role", "menuitem");
-    node.dataset.action = action;
-    node.innerHTML = ICONS[action] || "";
-    el("span", "", node, label);
-    return node;
+    node.setAttribute("role", "menuitem"); node.dataset.action = action; node.innerHTML = ICONS[action] || "";
+    el("span", "", node, label); return node;
   };
 
   // ── 账号菜单：点账号条往上弹，只放额度和必要的几项；其余功能都在旁边的「⋯」里。 ──
@@ -347,6 +345,10 @@
         if (member.resetsAt) el("span", "", card, `${dateOf(member.resetsAt)}重置`);
       }
       items.push(card);
+      if (["dev", "max"].includes(member?.plan)) items.push(row("cloud", "云端对话", leave(() => {
+        const link = Object.assign(document.createElement("a"), {href: "https://api.cle0726.cv/cloud/", target: "_blank", rel: "noopener noreferrer"});
+        document.body.appendChild(link); link.click(); link.remove();
+      })));
       if (member) items.push(row("plans", member.plan === "max" ? "查看档位" : "升级套餐", leave(openPlans)));
     } else if (info) items.push(row("login", "登录", leave(openLogin)));
     items.push(row("settings", "设置", leave(openSettings)));
@@ -369,10 +371,8 @@
   function openAccountMenu(anchor, keyboard) {
     if (popup) { const same = popup.anchor === anchor; closeAccountMenu(); if (same) return; }
     const node = el("div", "pinkie-account-menu", null);
-    node.setAttribute("role", "menu");
-    node.setAttribute("aria-label", "账号");
-    fillAccountMenu(node);
-    document.body.append(node);
+    node.setAttribute("role", "menu"); node.setAttribute("aria-label", "账号");
+    fillAccountMenu(node); document.body.append(node);
     const rect = anchor.getBoundingClientRect();
     node.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - node.offsetWidth - 8))}px`;
     node.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 6)}px`;
