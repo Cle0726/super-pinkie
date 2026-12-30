@@ -25,6 +25,7 @@ jobs:
           Set-Service TermService -StartupType Manual
           Start-Service TermService
           Get-Service TermService | Format-List Status, StartType
+          exit 0
       - name: 默认设置下试一次
         shell: powershell
         continue-on-error: true
