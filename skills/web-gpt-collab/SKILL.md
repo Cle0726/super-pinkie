@@ -5,9 +5,9 @@ description: 网页 GPT、Gemini、豆包、DeepSeek（DS）协作，文字、�
 
 # 网页协作
 
-- Mac 版所有模式都能用。用户明确要求或同意后，调用 `web_gpt action=ask provider=gemini|doubao|deepseek|chatgpt`，传入 question 和用户同意分享的附图 files。用 continue=true 继续当前会话在同一家网页上的提问。批量出图只支持 ChatGPT。
+- Mac 版所有模式都能用。用户明确要求或同意后，调用 `web_gpt action=ask provider=gemini|doubao|deepseek|chatgpt`，传入 question 和用户同意分享的图片或视频路径 files。用 continue=true 继续当前会话在同一家网页上的提问。批量出图只支持 ChatGPT。
 - 用户也可以在输入框下方工具箱打开一家网页协作。仅转发本轮文字和主动添加的附件；网页 GPT 保留原有已绑定项目的只读补充机制。不同网页的对话分别保存，切换会话不串线。
-- 视频请用协作开关发送。GPT 和 Gemini 可在网页支持时上传原视频；豆包和 DeepSeek 等不接收原视频时发送带时间的九张视频关键帧拼图，不含声音。无法下载的媒体请回原网页查看，不得声称已保存。
+- 视频可由工具箱或 ask 发送，工具发送视频会打开独立标签。GPT 和 Gemini 可在网页支持时上传原视频；豆包和 DeepSeek 等不接收原视频时发送带时间的九张视频关键帧拼图，不含声音。无法下载的媒体请回原网页查看，不得声称已保存。
 
 ## 后台 web_gpt 工具（碧琪 / Metre 自己用）
 
