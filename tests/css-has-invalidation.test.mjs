@@ -37,3 +37,10 @@ test('laolao-redesign.css narrows wide-bubble :has() to direct children of .chat
   assert.doesNotMatch(css, /\.chat-text\s+:is\(ul,\s*ol,\s*table/);
   assert.match(css, /\.chat-text\s*>\s*:is\(ul,\s*ol,\s*table,\s*pre,\s*\.code-block-wrapper/);
 });
+
+test('a reply that is only a JSON block still widens its bubble', () => {
+  // The kernel renders fenced JSON as details.json-collapse > .code-block-wrapper,
+  // so a direct-child selector has to name the details element.
+  const css = fs.readFileSync(path.join(INJECTIONS_DIR, 'laolao-redesign.css'), 'utf8');
+  assert.match(css, /\.chat-text\s*>\s*:is\([^)]*\.json-collapse[^)]*\)\)\s*\{/);
+});
