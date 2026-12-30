@@ -141,11 +141,11 @@
       return state;
     } catch { return null; }
   };
-  const readSessionInfo = async (key, timeout = 15_000) => {
+  const readSessionInfo = async (key, displayOnly = false) => {
     const rpc = window.__laolaoSidebar?.gwRequest;
     if (!key || typeof rpc !== "function") return null;
-    const agentId = key.split(":")[1];
-    const result = await rpc("sessions.list", {agentId, limit: 1000}, timeout);
+    const agentId = key.split(":")[1], shared = displayOnly && window.Pinkie?.sessionDisplay?.(rpc, key, "context");
+    const result = await (shared || rpc("sessions.list", {agentId, limit: 1000}, 15_000));
     const session = result?.sessions?.find?.((item) => item.key === key) || null;
     return {key, session, capacity: contextCapacity(session, result?.defaults), result};
   };
@@ -206,7 +206,7 @@
     if (!key || typeof rpc !== "function" || (!force && (usageRequest || Date.now() - usageFetchedAt < (active ? 3000 : 15000)))) return;
     usageFetchedAt = Date.now();
     const seq = ++fetchSeq, liveAtStart = liveSeq;
-    const req = readSessionInfo(key).then((info) => {
+    const req = readSessionInfo(key, !force).then((info) => {
       if (usageKey !== key || seq !== fetchSeq) return;
       if (liveSeq !== liveAtStart) {
         if (info?.session && (!usage || !sessionInfo?.session?.pinkieContextBreakdown)) {
@@ -777,7 +777,7 @@ html:is([data-pinkie-night],[data-theme-mode="dark"]) .laolao-compaction-notice[
   window.Pinkie?.domWatch?.poll(render, 900);
   window.addEventListener("pinkie:gateway-event", handleCompactionEvent);
   window.addEventListener("laolao:sessions-changed", () => { if (!skipNextChanged) fetchContextCapacity(true); });
-  window.addEventListener("pinkie:session-selected", () => { fetchContextCapacity(true); renderContextViewer(); });
+  window.addEventListener("pinkie:session-selected", () => { fetchContextCapacity(currentSessionKey() === usageKey); renderContextViewer(); });
   window.addEventListener("pinkie:sidebar-gateway-ready", () => { fetchContextCapacity(true); });
   window.__laolaoContextCompact = {compact, currentSessionKey, contextCapacity, readCompactionState, handleCompactionEvent,
     currentUsage: () => usage,
