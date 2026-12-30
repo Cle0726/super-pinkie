@@ -41,7 +41,10 @@ function Wait-File($path, $seconds) {
 }
 
 $form = $null; $rdp = $null
+function Step($text) { Write-Host "$(Get-Date -Format HH:mm:ss) $text" }
+$watch = Start-Process powershell -NoNewWindow -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$PSScriptRoot\watch.ps1"
 try {
+    Step '开始'
     foreach ($key in $client, $run) { if (-not (Test-Path $key)) { New-Item -Force $key | Out-Null } }
     if ($KeepRendering) { Set-ItemProperty $client RemoteDesktop_SuppressWhenMinimized 2 -Type DWord }
     else { Remove-ItemProperty $client RemoteDesktop_SuppressWhenMinimized -ErrorAction SilentlyContinue }
@@ -55,6 +58,7 @@ try {
             Set-ItemProperty $policy $pair[1] 1 -Type DWord
         }
     }
+    Step '开启子会话'
     [PinkieChild.Sessions]::Enable()
     $report.enabled = [PinkieChild.Sessions]::Enabled()
     Set-ItemProperty $run PinkieChildProbe "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dir\inside.ps1`""
@@ -70,15 +74,18 @@ try {
     $rdp = New-Object PinkieChild.Host($clsid)
     $rdp.Dock = 'Fill'
     $form.Controls.Add($rdp)
+    Step '显示窗口'
     $form.Show(); Pump 500
+    Step '连接'
     $rdp.Start(1024, 768, $false)
+    Step "连接已发出，state=$($rdp.Link)"
     $report.skipped = $rdp.Skipped
 
     $states = New-Object Collections.Generic.List[string]
     $until = (Get-Date).AddSeconds(150)
     while ((Get-Date) -lt $until -and -not (Test-Path "$dir\ready.txt")) {
         $now = "$($rdp.Link)/$([PinkieChild.Sessions]::ChildId())"
-        if ($states.Count -eq 0 -or $states[$states.Count - 1] -ne $now) { $states.Add($now) }
+        if ($states.Count -eq 0 -or $states[$states.Count - 1] -ne $now) { $states.Add($now); Step "state/child=$now" }
         Pump 1000
     }
     $report.states = $states -join ' '
@@ -99,6 +106,7 @@ try {
             hidden    = { $form.WindowState = 'Normal'; $form.Location = '-4000,-4000' }
         }
         foreach ($name in $rounds.Keys) {
+            Step "一轮：$name"
             & $rounds[$name]; Pump 4000
             [void][Outer]::SetCursorPos(17, 23)
             $front = [Outer]::GetForegroundWindow()
@@ -118,6 +126,8 @@ try {
 } catch {
     $report.error = $_.Exception.ToString()
 } finally {
+    Step '收尾'
+    if ($watch -and -not $watch.HasExited) { Stop-Process -Id $watch.Id -Force -ErrorAction SilentlyContinue }
     New-Item -ItemType File -Force "$dir\stop.txt" -ErrorAction SilentlyContinue | Out-Null
     if (Test-Path "$dir\inside-error.txt") { $report.insideError = Get-Content -Raw "$dir\inside-error.txt" }
     $report.sessions = (query session 2>&1 | Out-String)

@@ -27,14 +27,17 @@ jobs:
           Get-Service TermService | Format-List Status, StartType
           exit 0
       - name: 默认设置下试一次
+        timeout-minutes: 6
         shell: powershell
         continue-on-error: true
         run: powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/pc-child/probe.ps1
       - name: 最小化时保持画面再试一次
+        timeout-minutes: 6
         shell: powershell
         continue-on-error: true
         run: powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/pc-child/probe.ps1 -KeepRendering
       - name: 连不上时放行本机凭据再试一次
+        timeout-minutes: 6
         shell: powershell
         continue-on-error: true
         run: |
