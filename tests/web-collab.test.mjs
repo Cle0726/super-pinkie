@@ -125,3 +125,26 @@ test('Mac composer routes a single turn with media, preserves new drafts and can
   }),'cancelled');
   assert.equal(await page.evaluate(()=>window.calls.length),3);
 });
+
+test('agent video uses the site picker capability and labels silent contact sheets', async t => {
+  const workspaceDir = mkdtempSync(path.join(os.tmpdir(),'pinkie-media-'));
+  t.after(()=>rmSync(workspaceDir,{recursive:true,force:true}));
+  const {writeFileSync} = await import('node:fs');
+  writeFileSync(path.join(workspaceDir,'clip.mp4'),'mock');
+  for (const [provider,videoInput] of [['chatgpt',true],['gemini',true],['doubao',false],['deepseek',false]]) {
+    let state, upload;
+    const runner = new WebGptRunner({pollMs:0,request:async (_,req)=>{
+      if (req.operation === 'open') state = {url:req.url,ready:true,users:0,answers:0,tiles:0,videoInput};
+      if (req.operation === 'upload') { upload = req; state.tiles = 1; }
+      if (req.operation === 'send') state = {...state,sent:true,question:req.text,users:1,answers:1,reply:'结果'};
+      return {ok:true,result:state};
+    }});
+    const tool = createWebGptTool({sessionKey:'agent:learning:test',workspaceDir},{runner});
+    const {details} = await tool.execute('id',{provider,action:'ask',files:['clip.mp4'],question:'前后颜色'});
+    assert.equal(details.reply,'结果');
+    assert.equal(upload.sample,!videoInput);
+    assert.equal(upload.text.includes('不含音频'),!videoInput);
+    assert.equal(details.video,videoInput ? undefined : '九帧拼图，不含声音');
+    assert.deepEqual(upload.refs,[path.join(workspaceDir,'clip.mp4')]);
+  }
+});

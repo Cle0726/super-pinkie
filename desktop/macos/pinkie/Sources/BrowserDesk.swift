@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import WebKit
 
 typealias DeskData = [String: Any]
@@ -470,32 +471,88 @@ extension BrowserDesk {
         }
         // Explicit allowlist: app-browser authentication and local session metadata must stay native.
         var request = body.filter { ["provider","operation","url","text","users","answers","files","minTiles","index","question"].contains($0.key) }
-        if agent && op == "upload" {
-            guard let refs = body["refs"] as? [String], (1...6).contains(refs.count) else { return fail("每次可附 1 至 6 张图") }
-            do {
-                var total = 0
-                request["files"] = try refs.map { raw -> [String:String] in
-                    let url = try ChatGPTBackgroundWorker.validatedReference(raw)
-                    let data = try Data(contentsOf:url,options:.mappedIfSafe)
-                    total += data.count
-                    guard total <= 33_554_432 else { throw BrowserControlPolicy.error("附图合计超过 32 MB") }
-                    let ext = url.pathExtension.lowercased()
-                    return ["name":url.lastPathComponent,"type":"image/" + (ext == "jpg" ? "jpeg" : ext),"base64":data.base64EncodedString()]
-                }
-            } catch { return fail(error.localizedDescription) }
-        }
-        browser.callAsyncJavaScript("return await (" + Self.webPageAdapter + ")(request)",
-                                    arguments:["request":request], in:nil, in:.page) { [weak self, weak browser] result in
-            guard let browser, self?.connector(mode) === browser, case let .success(value) = result else {
+        Task { @MainActor in
+            if agent && op == "upload" {
+                guard let refs = body["refs"] as? [String], (1...6).contains(refs.count) else { return fail("每次可附 1 至 6 个附件") }
+                do {
+                    request["files"] = try await Self.webAttachments(refs, sample:body["sample"] as? Bool == true)
+                } catch { return fail(error.localizedDescription) }
+            }
+            guard self.connector(mode) === browser, !browser.isLoading, browser.url?.host == host else {
                 return fail("网页发生变化，请检查协作标签页")
             }
-            if op == "media" {
-                guard let raw = value as? String, let path = Self.saveWebMedia(raw) else { return fail("请在网页中查看原件") }
-                return done(["path":path])
+            browser.callAsyncJavaScript("return await (" + Self.webPageAdapter + ")(request)",
+                                        arguments:["request":request], in:nil, in:.page) { [weak self, weak browser] result in
+                guard let browser, self?.connector(mode) === browser, case let .success(value) = result else {
+                    return fail("网页发生变化，请检查协作标签页")
+                }
+                if op == "media" {
+                    guard let raw = value as? String, let path = Self.saveWebMedia(raw) else { return fail("请在网页中查看原件") }
+                    return done(["path":path])
+                }
+                guard let payload = value as? DeskData else { return fail("网页没有返回状态") }
+                done(payload)
             }
-            guard let payload = value as? DeskData else { return fail("网页没有返回状态") }
-            done(payload)
         }
+    }
+
+    // Decode locally. The remote page only receives the JPEG for image-only sites.
+    @MainActor static func videoSheet(_ url: URL) async throws -> Data {
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration).seconds
+        guard duration.isFinite, duration > 0 else { throw BrowserControlPolicy.error("无法读取视频时长") }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width:540, height:328)
+        generator.requestedTimeToleranceBefore = CMTime(seconds:duration/36,preferredTimescale:600)
+        generator.requestedTimeToleranceAfter = generator.requestedTimeToleranceBefore
+        var samples = [(CGImage, Double)]()
+        for i in 0..<9 {
+            let time = CMTime(seconds:duration*(Double(i)+0.5)/9, preferredTimescale:600)
+            let frame = try await generator.image(at:time)
+            samples.append((frame.image,frame.actualTime.seconds))
+        }
+        let error = BrowserControlPolicy.error("无法生成视频预览")
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:1620,pixelsHigh:1080,
+            bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,
+            bytesPerRow:0,bitsPerPixel:0), let ctx = NSGraphicsContext(bitmapImageRep:bitmap) else { throw error }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSColor.black.setFill()
+        NSRect(x:0,y:0,width:1620,height:1080).fill()
+        for (i,sample) in samples.enumerated() {
+            let x = CGFloat(i%3)*540, y = CGFloat(2-i/3)*360
+            let w = CGFloat(sample.0.width), h = CGFloat(sample.0.height)
+            ctx.cgContext.draw(sample.0,in:CGRect(x:x+(540-w)/2,y:y+32+(328-h)/2,width:w,height:h))
+            let label = String(format:"%.2f s",sample.1) as NSString
+            label.draw(at:NSPoint(x:x+10,y:y+6),withAttributes:[.font:NSFont.systemFont(ofSize:18),.foregroundColor:NSColor.white])
+        }
+        guard let data = bitmap.representation(using:.jpeg,properties:[.compressionFactor:0.9]) else { throw error }
+        return data
+    }
+
+    @MainActor private static func webAttachments(_ refs:[String], sample:Bool) async throws -> [[String:String]] {
+        var total = 0, files = [[String:String]]()
+        for raw in refs {
+            let url = try ChatGPTBackgroundWorker.validatedReference(raw, allowVideo:true)
+            let ext = url.pathExtension.lowercased()
+            let video = ["mp4":"video/mp4","mov":"video/quicktime","webm":"video/webm"][ext]
+            let data:Data, name:String, type:String
+            if sample && video != nil {
+                data = try await videoSheet(url)
+                name = "frames-\(files.count).jpg"
+                type = "image/jpeg"
+            } else {
+                data = try Data(contentsOf:url,options:.mappedIfSafe)
+                name = url.lastPathComponent
+                type = video ?? ("image/" + (ext == "jpg" ? "jpeg" : ext))
+            }
+            total += data.count
+            guard total <= 33_554_432 else { throw BrowserControlPolicy.error("附件合计超过 32 MB") }
+            files.append(["name":name,"type":type,"base64":data.base64EncodedString()])
+        }
+        return files
     }
 
     private static func saveWebMedia(_ raw: String) -> String? {

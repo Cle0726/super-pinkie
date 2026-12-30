@@ -107,7 +107,7 @@ final class ChatGPTBackgroundWorker: NSObject, WKNavigationDelegate {
         let kind = body["kind"] as? String == "ask" ? "ask" : "image"
         let prompt = (body["prompt"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty, prompt.count <= 60_000 else { throw Self.error("内容为空或太长（最多 6 万字）。") }
-        let refs = try (body["refs"] as? [String] ?? []).map(Self.validatedReference)
+        let refs = try (body["refs"] as? [String] ?? []).map { try Self.validatedReference($0) }
         guard refs.count <= Self.maxRefs else { throw Self.error("附图最多 \(Self.maxRefs) 张。") }
         var conversation: URL?
         if let raw = body["conversationUrl"] as? String, !raw.isEmpty {
@@ -142,7 +142,7 @@ final class ChatGPTBackgroundWorker: NSObject, WKNavigationDelegate {
         activity = nil
     }
 
-    static func validatedReference(_ raw: String) throws -> URL {
+    static func validatedReference(_ raw: String, allowVideo: Bool = false) throws -> URL {
         guard raw.hasPrefix("/"), !raw.contains("\0") else { throw error("附图路径必须是绝对路径。") }
         let url = URL(fileURLWithPath: raw).resolvingSymlinksInPath()
         let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path
@@ -150,10 +150,13 @@ final class ChatGPTBackgroundWorker: NSObject, WKNavigationDelegate {
         guard url.path.hasPrefix(home + "/") || url.path.hasPrefix(temp) || url.path.hasPrefix("/Volumes/") else {
             throw error("附图必须在用户目录里：\(raw)")
         }
-        guard imageExtensions.contains(url.pathExtension.lowercased()) else { throw error("附图只支持 png / jpg / webp / gif / heic：\(raw)") }
+        let ext = url.pathExtension.lowercased()
+        let video = allowVideo && ["mp4","mov","webm"].contains(ext)
+        guard imageExtensions.contains(ext) || video else { throw error("附件格式不支持：\(raw)") }
         let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard values?.isRegularFile == true else { throw error("附图不存在：\(raw)") }
-        guard (values?.fileSize ?? 0) <= maxRefBytes else { throw error("附图超过 20 MB：\(raw)") }
+        let limit = video ? 32 : 20
+        guard (values?.fileSize ?? 0) <= (video ? 32 * 1024 * 1024 : maxRefBytes) else { throw error("附件超过 \(limit) MB：\(raw)") }
         return url
     }
 
