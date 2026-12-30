@@ -203,6 +203,79 @@ export class WebGptRunner {
     return status;
   }
 
+  // Per-provider agent tabs are separate from the visible user collaboration.
+  // Only a confirmed new question and its own settled answer can finish a job.
+  askProvider({provider, sessionKey, question, files, continueChat, signal}) {
+    return this.exclusive(async () => {
+      const home = {gemini:'https://gemini.google.com/app',doubao:'https://www.doubao.com/chat/',deepseek:'https://chat.deepseek.com/'}[provider];
+      const id = provider + ':' + sessionKey;
+      const url = (continueChat && this.state.conversations.get(id)) || home;
+      const control = async (operation, extra = {}) => {
+        signal.throwIfAborted();
+        const reply = await this.request('web_collab', {provider, operation, ...extra}, {signal, timeoutMs:SLOW_CALL_MS});
+        if (!reply?.ok) throw new Error(reply?.reason || '网页协作失败');
+        return reply.result;
+      };
+      await control('open', {url});
+      let before;
+      const poll = () => wait(Math.min(1000,this.pollMs));
+      for (let i=0; i<45; i++) {
+        await poll();
+        before = await control('snapshot');
+        if (before.login) throw new Error('请先在碧琪内置浏览器登录 ' + provider);
+        if (before.ready && !before.work && (before.url === url ||
+            (provider === 'gemini' && url === home && /^https:\/\/gemini\.google\.com\/u\/\d+\/app$/.test(before.url))) &&
+            (url !== home || !before.users)) break;
+        if (i === 44) throw new Error('网页对话未就绪，请先检查右侧网页');
+      }
+      const fields = {url:before.url, users:before.users, answers:before.answers, text:question, minTiles:before.tiles + files.length};
+      if (files.length) {
+        await control('upload',{...fields,refs:files});
+        let stable = 0;
+        for (let i=0; i<90; i++) {
+          await poll();
+          const state = await control('snapshot');
+          stable = !state.uploading && state.tiles >= fields.minTiles ? stable+1 : 0;
+          if (stable >= 2) break;
+          if (i === 89) throw new Error('网页未确认附图上传，未发送问题');
+        }
+      }
+      await control('fill',fields);
+      for (let i=0; i<12; i++) {
+        await poll();
+        if ((await control('send',fields)).sent) break;
+        if (i === 11) throw new Error('网页发送键不可用');
+      }
+      let previous = '', stable = 0, bound = url === home ? '' : url;
+      const normalize = text => String(text || '').replace(/\s+/g,' ').trim();
+      for (let i=0; i<240; i++) {
+        await poll();
+        const result = await control('snapshot');
+        if (!result.url || (bound && bound !== result.url)) throw new Error('网页对话已切换');
+        if (result.users === before.users) continue;
+        if (result.users !== before.users+1 || normalize(result.question) !== normalize(question)) throw new Error('网页出现其他提问，已停止接收');
+        if (!bound && result.url !== before.url) {
+          bound = result.url;
+          this.state.conversations.set(id,bound);
+        }
+        const text = String(result.reply || '').trim();
+        if (result.generating || result.answers <= before.answers || (!text && !result.media?.length)) { stable = 0; continue; }
+        stable = previous === text ? stable+1 : 0;
+        previous = text;
+        if (stable < 3) continue;
+        const media = [];
+        for (let index=0; index<(result.media?.length || 0); index++) {
+          try {
+            const file = await control('media',{index,url:result.url,users:result.users,answers:result.answers,question:result.question});
+            if (file?.path) media.push(file.path);
+          } catch { /* The visible original remains available on the webpage. */ }
+        }
+        return {reply:text, media, conversationUrl:bound};
+      }
+      throw new Error('网页未返回可确认的回复，未自动重发');
+    }, {front:true});
+  }
+
   // 一批图：立刻返回批次号，后台一张张出；全部结束后叫醒碧琪。
   startBatch({sessionKey, items, style = '', aspect = '', refs = [], outDir, continueChat = false}) {
     const id = `img-${randomUUID().slice(0, 8)}`;
@@ -328,6 +401,7 @@ export function batchWakeText(batch) {
 
 const DESCRIPTION = [
   '网页 GPT（后台）：用先生在碧琪内置浏览器里登录的 ChatGPT 账号做事，App 在隐藏页面里完成，不打扰先生，浏览器面板关着、先生在全屏干别的也能用。',
+  'action=ask 可指定 provider=gemini、doubao（豆包）、deepseek（DS），这三家会打开各自独立的网页标签。默认 chatgpt。只在用户指定或同意后外发问题和附图，不传秘密、记忆或无关文件。其他 action 只适用于 ChatGPT。',
   'action=account：看有没有登录、什么套餐。没登录就请先生在碧琪的浏览器里打开 chatgpt.com 登录，碧琪不能代登。',
   'action=ask：把一个问题交给网页 ChatGPT，等它答完返回全文（一般几十秒，最多约 4 分钟）。适合：当前模型偏弱或拿不准的难题、要第二意见、要 ChatGPT 看图（files 附图）。continue=true 接着本会话上一次的网页对话追问。',
   '回答只是参考资料：要自己核对，不能替代本地读文件、跑测试；不要把先生的隐私、密钥、记忆发过去。',
@@ -349,6 +423,7 @@ export function createWebGptTool(ctx = {}, {runner = new WebGptRunner(), project
       additionalProperties: false,
       properties: {
         action: {type: 'string', enum: ['account', 'ask', 'image', 'status', 'cancel']},
+        provider: {type:'string',enum:['chatgpt','gemini','doubao','deepseek']},
         question: {type: 'string', description: 'ask：要问的完整内容（自己把需要的背景写进去，网页 GPT 看不到这里的对话）'},
         files: {type: 'array', items: {type: 'string'}, maxItems: 6, description: 'ask：附带的图片路径'},
         items: {
@@ -377,6 +452,8 @@ export function createWebGptTool(ctx = {}, {runner = new WebGptRunner(), project
       try {
         if (!SESSION_KEY.test(sessionKey)) throw new Error('缺少当前会话。');
         const project = (() => { try { return projectFor(sessionKey) || ''; } catch { return ''; } })();
+        const provider = params.provider ?? 'chatgpt';
+        if (!['chatgpt','gemini','doubao','deepseek'].includes(provider) || (provider !== 'chatgpt' && params.action !== 'ask')) throw new Error('请指定支持的网页，其他网页仅支持 ask。');
         switch (params.action) {
           case 'account': {
             const account = await runner.account();
@@ -388,6 +465,10 @@ export function createWebGptTool(ctx = {}, {runner = new WebGptRunner(), project
             const files = resolveRefs(params.files, project || ctx.workspaceDir);
             const timeout = AbortSignal.timeout(ASK_WAIT_MS);
             const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+            if (provider !== 'chatgpt') {
+              const answer = await runner.askProvider({provider,sessionKey,question,files,continueChat:params.continue === true,signal:combined});
+              return toolResult({ok:true,source:provider+' 网页回复，仅作参考，需核对',...answer});
+            }
             const status = await runner.ask({sessionKey, question, files, continueChat: params.continue === true, signal: combined});
             const reply = String(status.reply || '');
             // 回答里带的图也存下来（App 的临时目录会被清掉，聊天里也显示不了那里的图）。

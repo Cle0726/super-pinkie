@@ -21,10 +21,10 @@
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const sessionKey = () => {
     const routed = new URLSearchParams(location.search).get("session") || "";
-    if (/^agent:(main|project|thinking|learning|unrestricted):/.test(routed)) return routed;
+    if (/^agent:(main|project|thinking|learning|unrestricted|metre):/.test(routed)) return routed;
     const active = $("[data-session-key].sidebar-recent-session--active");
     const key = active?.dataset?.sessionKey || "";
-    return /^agent:(main|project|thinking|learning|unrestricted):/.test(key) ? key : "";
+    return /^agent:(main|project|thinking|learning|unrestricted|metre):/.test(key) ? key : "";
   };
   const storageKey = () => PREFIX + (sessionKey() || "default");
   const projectAutoKey = () => {
@@ -41,6 +41,7 @@
       const preference = localStorage.getItem(storageKey());
       if (preference === "1") return true;
       if (preference === "0") return false;
+      if (preference) return false;
       return projectAutoEnabled();
     } catch { return false; }
   };
@@ -60,16 +61,16 @@
     if (payload.ok) pending.resolve(payload.result || {});
     else pending.reject(new Error(payload.error || "内置 ChatGPT 页面操作失败"));
   };
-  const browserControl = (operation, payload = {}, timeout = 20_000) => new Promise((resolve, reject) => {
+  const browserControl = (operation, payload = {}, timeout = 20_000, provider = "chatgpt") => new Promise((resolve, reject) => {
     const bridge = browserBridge();
     if (!bridge) { reject(new Error("当前版本没有内置浏览器控制桥")); return; }
     const requestId = `web-gpt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const timer = setTimeout(() => {
       pendingBrowserControls.delete(requestId);
-      reject(new Error("等待内置 ChatGPT 页面超时"));
+      reject(new Error(provider === "web-collab" ? "等待内置网页超时" : "等待内置 ChatGPT 页面超时"));
     }, timeout);
     pendingBrowserControls.set(requestId, {resolve, reject, timer});
-    bridge.postMessage({action: "chatgpt-control", operation, requestId, ...payload});
+    bridge.postMessage({action: provider + "-control", operation, requestId, ...payload});
   });
   const selectedWorkspace = () => {
     const key = sessionKey();
@@ -357,7 +358,7 @@
             <div><dt>高级连接器（聊天无需）</dt><dd data-field="connector">尚未配对</dd></div>
             <div><dt>ChatGPT 账号</dt><dd data-field="account">由右侧 ChatGPT 页面显示</dd></div>
           </dl>
-          <p>聊天模式会把当前绑定项目中相关文本文件的正文只读发送给 ChatGPT，并记录实际文件路径；无需连接器配对。图片和视频尚未接入这条聊天路径。</p>
+          <p>聊天模式会把当前绑定项目中相关文本文件的正文只读发送给 ChatGPT，并记录实际文件路径；无需连接器配对。可附图片和视频。网页无法接收原视频时会改发 9 帧静图，不含声音。</p>
           <p>另外，只要内置浏览器里登录了 ChatGPT，碧琪和 Metre 也能自己在后台向网页 GPT 提问、批量出图并下载到项目里：用的是一个看不见的页面，不占你的浏览器，关掉浏览器面板、全屏干别的也照常进行。换号只清除内置浏览器里的 ChatGPT / OpenAI 登录，不动其他网站、聊天记录、项目、权限和本机配置。</p>
           <div class="laolao-web-gpt-connection__pairing" hidden><div><span></span><code></code></div><button type="button" data-action="copy-pair">复制配对码</button></div>
           <div class="laolao-web-gpt-connection__actions">
@@ -480,10 +481,16 @@
     activityTimer = setInterval(loadActivity, 1_500);
   };
 
+  const web = window.Pinkie?.webCollab?.create({
+    sessionKey, storageKey, toast, wait, rpc, bridge:browserBridge, control:browserControl,
+    canSwitch: () => !arming, sync: () => { sync(); if (panel && !panel.hidden) renderActivity(); },
+  });
+  const webEnabled = () => enabled() || web?.selection();
   const sync = () => {
+    const actions = $(".agent-chat__composer-actions");
+    if (actions) web?.render(actions,enabled());
     const active = enabled();
-    const events = Array.isArray(activity?.events) ? activity.events : [];
-    const latest = events[events.length - 1];
+    const latest = activity?.events?.at(-1);
     for (const button of $$("." + BUTTON_CLASS)) {
       button.classList.toggle("is-active", active);
       const stage = latest?.stage || (active ? "idle" : "off");
@@ -501,6 +508,7 @@
     const next = sessionKey();
     const workspace = selectedWorkspace().trim();
     if (next === observedSessionKey && workspace === observedWorkspace) { sync(); return; }
+    web?.cancel();
     observedSessionKey = next;
     observedWorkspace = workspace;
     activityOffset = 0;
@@ -516,6 +524,7 @@
   };
 
   const toggle = () => {
+    web?.cancel();
     const next = !enabled();
     try {
       if (next) localStorage.setItem(storageKey(), "1");
@@ -537,22 +546,7 @@
     sync();
   };
 
-  // The web GPT needs the actual user request, not a tiny title-sized snippet,
-  // in order to choose which project files to read. This stays well below a
-  // browser message limit and never enters the local model context verbatim.
-  const truncateUtf8 = (value, maxBytes = 2_600, collapse = true) => {
-    const source = (collapse ? String(value || "").replace(/\s+/g, " ") : String(value || "")).trim();
-    const encoder = new TextEncoder();
-    if (encoder.encode(source).length <= maxBytes) return source;
-    let low = 0;
-    let high = source.length;
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      if (encoder.encode(source.slice(0, middle)).length <= maxBytes) low = middle;
-      else high = middle - 1;
-    }
-    return `${source.slice(0, low).trim()}…`;
-  };
+  const truncateUtf8 = window.Pinkie?.webCollab?.truncateUtf8 || (() => { throw new Error("网页协作组件未加载"); });
 
   const buildControlMessage = (preview, useProjectConnector = false, projectFiles = null) => {
     if (projectFiles) {
@@ -570,12 +564,7 @@
       ].filter(Boolean).join("\n\n"), 11_500, false);
     }
     const projectWorkspace = String(connection?.workspace || selectedWorkspace() || "").trim();
-    const connector = String(
-      connection?.conversation?.connectorName
-      || connection?.diagnostics?.chatgptRepair?.connectorName
-      || connection?.bridge?.connectorName
-      || "Codex with ChatGPT",
-    ).slice(0, 120);
+    const connector = (currentConnectorName() || "Codex with ChatGPT").slice(0,120);
     const instruction = useProjectConnector && projectWorkspace
       ? `Use the connected "${connector}" connector to inspect only the files needed inside the bound user project ${JSON.stringify(projectWorkspace)}. Call workspace_info first only to identify the project type. Then read the actual contents of directly relevant files with read_file before making conclusions. A directory listing is only allowed when the task gives no file name and you need to find candidate files; a listing alone is never inspection and must never be the basis for a conclusion. For code or report analysis, read the relevant entry/source/report files (and paginate large files); use search_workspace for a named error, identifier, or phrase. Never inspect Pinkie/C.le. memory, persona, configuration, or hidden agent workspaces. Do the substantive analysis in this web ChatGPT session, then return a compact evidence-backed handoff for Codex: files read with paths/lines, findings, risks, and the next executable steps. Do not reveal private chain-of-thought or output protocol labels.`
       : "This is a direct web conversation. Answer the user directly, in the language and style of their request; do not write a plan for another assistant. No local project files were supplied or read. Do not use a connector, claim to have inspected files, or infer Pinkie memory, persona, configuration, or hidden workspaces. If the answer requires project-file evidence, say clearly that those files were not available instead of guessing.";
@@ -615,7 +604,7 @@
       const currentUrl = new URL(current);
       const expectedUrl = new URL(expected);
       if (expectedUrl.pathname === "/") return currentUrl.hostname === "chatgpt.com" && currentUrl.pathname === "/";
-      return currentUrl.pathname === expectedUrl.pathname;
+      return currentUrl.origin === expectedUrl.origin && currentUrl.pathname === expectedUrl.pathname;
     } catch { return false; }
   };
 
@@ -811,14 +800,15 @@
 
   const prepare = async (preview = "", isCurrent = () => true) => {
     if (!isCurrent()) return "cancelled";
+    if (web?.selection()) return web.prepare(preview || $(".agent-chat__composer-combobox textarea")?.value || "", isCurrent);
     if (!enabled()) return true;
-    if (!String(preview || "").trim()) {
-      preview = $(".agent-chat__composer-combobox textarea")?.value || "";
-    }
+    if (!preview.trim()) preview = $(".agent-chat__composer-combobox textarea")?.value || "请分析附件";
     const key = sessionKey();
     const rpc = window.__laolaoSidebar?.gwRequest;
     if (!key || typeof rpc !== "function") throw new Error("网页 GPT 协作服务还没连接好");
-    if (!arming) {
+    if (arming) { toast("上一条网页消息还没完成"); return "blocked"; }
+    const submitted = web?.draft(key);
+    {
       const pending = (async () => {
         try {
           const useProjectConnector = await ensureCollaborationConnection();
@@ -837,10 +827,17 @@
             initialContext?.files?.length || initialContext?.manifest?.length ? initialContext : null);
           if (sessionKey() !== key) throw new Error("会话已切换，本轮已停止发送");
           if (!isCurrent()) return "cancelled";
-          let reply = await sendAndWaitForReply(controlMessage, key, {onSent: async () => {
+          const sendWeb = (message, page, draft, onSent) => {
+            if (web && page?.webCollab) return web.send("chatgpt",message,key,() => enabled() && isCurrent(),{
+              draft, url:page.url.split(/[?#]/)[0], onSent, bind:url => bindConversation(url,false,key),
+            });
+            if (draft?.attachments.length) throw new Error("请先升级碧琪 Mac 版以发送图片和视频");
+            return sendAndWaitForReply(message,key,{onSent});
+          };
+          let reply = await sendWeb(controlMessage,ready,submitted, async () => {
             await appendActivity("sent", "发往网页 GPT", `用户任务：${truncateUtf8(preview, 1_000)}${sharedPaths.size ? `\n已附项目文件：${[...sharedPaths].join("、")}` : ""}`, key);
             toast("已发往右侧 ChatGPT，正在等网页回复");
-          }});
+          });
           const requested = new Set();
           for (let round = 0; round < 3; round += 1) {
             if (!isCurrent()) return "cancelled";
@@ -859,9 +856,9 @@
               ? buildControlMessage(preview, false, more)
               : `碧琪未能读取这些路径：${(more?.errors || []).join("；") || newPaths.join("、")}。请不要声称读过它们，基于已给出的正文回答。`;
             if (sessionKey() !== key) throw new Error("会话已切换，本轮已停止发送");
-            await ensureChatGPTReady(false);
+            const followPage = await ensureChatGPTReady(false);
             if (!isCurrent()) return "cancelled";
-            reply = await sendAndWaitForReply(followup, key);
+            reply = await sendWeb(followup,followPage,{attachments:[],unchanged:()=>true});
           }
           if (parseFileRequest(reply)) throw new Error("网页仍要求更多文件，已达到三轮只读上限；请缩小问题范围");
           await appendActivity("received", "网页 GPT 返回", reply, key);
@@ -878,6 +875,8 @@
             sessionKey: key, message: transcript, label: "网页 ChatGPT",
           }, 12_000);
           if (!displayed?.ok) throw new Error("网页回复没有写入当前碧琪会话");
+          if (sessionKey() !== key) return "cancelled";
+          submitted?.clear();
           toast("网页 ChatGPT 已回复，本轮未调用本地模型");
           return "web-direct";
         } catch (error) {
@@ -938,18 +937,12 @@
     sync();
   };
 
-  const realSendButton = (target) => {
-    const button = target?.closest?.(".chat-send-btn");
-    if (!button || button.disabled || button.hasAttribute("disabled")) return null;
-    if (["chat-send-btn--stop", "chat-send-btn--voice", "chat-send-btn--laolao-dictation", "chat-send-btn--queue"]
-      .some((name) => button.classList.contains(name))) return null;
-    return /send|发送/i.test(button.getAttribute("aria-label") || "") ? button : null;
-  };
+  const realSendButton = target => window.Pinkie?.webCollab?.realSendButton(target);
   const through = async (send, preview, isCurrent = () => true, draftInput = null) => {
     try {
       const result = await prepare(preview, isCurrent);
       if (result === "cancelled" || !isCurrent()) return {status: 'cancelled'};
-      if (result === "blocked") return {status: 'blocked', reason: '网页 GPT 协作没有完成，原文已保留。', notified: true};
+      if (result === "blocked") return {status: 'blocked', reason: '网页协作没有完成，原文已保留。', notified: true};
       if (result === "web-direct") {
         const input = draftInput || $(".agent-chat__composer-combobox textarea");
         if (input && input.value === preview) {
@@ -973,23 +966,23 @@
 
   document.addEventListener("click", (event) => {
     if (bypassOnce) { bypassOnce = false; return; }
-    if (!enabled()) return;
+    if (!webEnabled() || web?.foreignPane(event)) return;
     // 极致思考会先挂两种指令，再放行同一次发送；避免两个拦截器互相重放。
     if ($(".laolao-deep-think-btn.is-selected")) return;
     const button = realSendButton(event.target);
     if (!button) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    const preview = $(".agent-chat__composer-combobox textarea")?.value || "";
+    const preview = button.closest(".agent-chat__input")?.querySelector("textarea")?.value || "";
     const prepareSend = (send, isCurrent, draft) => through(send, draft?.text ?? preview, isCurrent, draft?.input);
     if (!window.__laolaoStartupHome?.delegateNativeSend?.(button, prepareSend)) void through(() => button.click(), preview);
   }, true);
   document.addEventListener("keydown", (event) => {
     if (bypassOnce) { bypassOnce = false; return; }
-    if (!enabled() || $(".laolao-deep-think-btn.is-selected")) return;
+    if (!webEnabled() || web?.foreignPane(event) || $(".laolao-deep-think-btn.is-selected")) return;
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     const input = event.target?.closest?.(".agent-chat__composer-combobox textarea");
-    if (!input?.value?.trim()) return;
+    if (!input || (!input.value.trim() && !input.closest(".agent-chat__input")?.querySelector(".chat-attachment-thumb"))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     void through(() => input.dispatchEvent(new KeyboardEvent("keydown", {
@@ -1000,6 +993,8 @@
   const style = document.createElement("style");
   style.id = "laolao-web-gpt-collab-style";
   style.textContent = `
+.pinkie-web-provider:not([hidden]){display:inline-flex;align-items:center;margin:0 3px;padding:0 9px;height:28px;border:1px solid #6688d644;border-radius:10px;font:inherit;font-size:12px;color:var(--fog-fg,#4564b0);background:#6688d612;cursor:pointer}
+.pinkie-web-provider.is-active{background:#6688d626}
 .laolao-web-gpt-collab{position:relative;display:inline-grid;place-items:center;width:30px;height:30px;padding:0;margin:0 3px;border:1px solid transparent;border-radius:999px;background:transparent;color:#a3426c;cursor:pointer;box-shadow:none;transition:background .18s ease,border-color .18s ease,color .18s ease,transform .12s ease,box-shadow .18s ease}
 .laolao-web-gpt-collab:hover,.laolao-web-gpt-collab.is-active{background:rgba(255,248,252,.56);border-color:rgba(211,91,142,.32);box-shadow:inset 0 1px rgba(255,255,255,.5),0 3px 10px rgba(196,71,128,.12)}
 .laolao-web-gpt-collab:active{transform:scale(.95)}

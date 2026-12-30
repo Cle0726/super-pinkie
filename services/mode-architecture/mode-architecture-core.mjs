@@ -348,6 +348,8 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     // Keep changing facts out of the system prefix so later turns can reuse it.
     const turnContext = [];
     const blocks = [
+      '\n【白板】想法、学习、项目和 Metre 会话可拖动、缩放白板窗口。用户要在白板上画图或做导图时，用 pinkie_whiteboard 先 read，再用 draw 或 mindmap。当前没有工具时，告诉用户可在哪些模式使用。\n',
+      '\n【网页协作】Mac 版工具箱支持网页 GPT、Gemini、豆包、DeepSeek（DS），四选一，可附图和视频；不接收视频的网页只发九帧无声拼图。用户明确要求或同意后，可用 web_gpt(action=ask, provider=chatgpt|gemini|doubao|deepseek, question, files=附图路径) 自行提问。未登录请用户在内置浏览器登录。不得转发秘密、记忆或无关资料，网页回复仅供参考。\n',
       ...(!tierPrompt ? ['\n' + COMPLETION_TRUTH_RULES + '\n'] : []),
       ...(!metre ? ['\n' + TOOL_PROGRESS_RULES + '\n'] : []),
       ...(!metre ? ['\n' + TOOL_BATCH_RULES + '\n'] : [METRE_BATCH_LINE]),
