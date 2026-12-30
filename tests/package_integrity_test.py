@@ -195,6 +195,25 @@ class PackageIntegrityTest(unittest.TestCase):
         slow.start(stop)
         self.assertTrue(slow.wait_kernel())
 
+    def test_early_check_keeps_the_same_two_gates(self):
+        failures, stop = [], threading.Event()
+        self.addCleanup(stop.set)
+        startup = pi.StartupCheck(self.check(), failures.append, rest_delay=60).begin()
+        startup.before()
+        startup.start(stop)
+        self.assertTrue(startup.wait_kernel())
+        self.assertEqual(failures, [])
+        self.swap(KERNEL + "dist/entry.js")
+        startup = pi.StartupCheck(self.check(), failures.append).begin()
+        startup.before()
+        self.assertEqual(failures, [])  # 起好服务前不弹窗
+        startup.start(stop)
+        self.assertFalse(startup.wait_kernel())
+        self.assertEqual(len(failures), 1)
+        self.swap("_internal/runtime/bin/node.exe")
+        with self.assertRaises(pi.PackageChanged):
+            pi.StartupCheck(self.check(), failures.append).begin().before()
+
     def test_change_made_while_running_closes_the_app(self):
         closed, stop = threading.Event(), threading.Event()
         self.addCleanup(stop.set)
