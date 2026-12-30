@@ -16,7 +16,7 @@ const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PI
 fs.mkdirSync(out, {recursive: true});
 const read = name => fs.readFileSync(fileURLToPath(new URL(`../../ui/injections/${name}`, import.meta.url)), 'utf8');
 const MEMBERSHIP_CSS = read('laolao-membership.css');
-const JS = [read('laolao-official-service.js')];
+const JS = [read('laolao-reset-card.js'), read('laolao-official-service.js')];
 
 const account = {loggedIn: true, username: 'studio01', modelCount: 8, isDefault: true, points: 999, expired: false, message: ''};
 const plans = PLANS.map(({id, name, times, models}) => ({id, name, times, models}));
@@ -50,6 +50,7 @@ const stub = scene => `window.__laolaoSidebar = {gwRequest: async (method) => {
   if (method === 'pinkie.official.signupCode' || method === 'pinkie.official.passwordCode') return {ok: true, wait: 60};
   if (method === 'pinkie.official.signup') return {error: {code: 'EMAIL_TAKEN', message: '这个邮箱注册过了，直接登录。'}};
   if (method === 'pinkie.official.login') { if (scene.loginError) throw new Error(scene.loginError); return scene.login; }
+  if (method === 'pinkie.official.previewCode') return {kind: 'membership'};
   if (method === 'pinkie.official.redeem') { if (scene.redeemError) throw new Error(scene.redeemError); return scene.redeem; }
   if (method === 'pinkie.phone.status' || method === 'pinkie.phone.set') return scene.phone || {available: false};
   if (method === 'pinkie.trust.status') return {full: Boolean(scene.full)};

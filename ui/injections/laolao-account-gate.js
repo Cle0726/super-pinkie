@@ -153,9 +153,8 @@
     }
     return true;
   }
-
   // 四档页完整渲染（由 laolao-official-service.js 的 openPlans 调用），内置真实兑换与 Free 升档封蜡动效。
-  function renderPlansSheet({layer, member, stateData, note = "", tone = "", upgrade = null, closePlans, usageText, dateOf, usageBar, redeem, onAfterRedeem, plainError: fmtErr}) {
+  function renderPlansSheet({layer, member, stateData, note = "", tone = "", upgrade = null, closePlans, usageText, dateOf, usageBar, redeem, onAfterRedeem, renderGifts, plainError: fmtErr}) {
     const mk = (tag, cls, parent, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -182,7 +181,6 @@
     closeBtn.type = "button";
     closeBtn.setAttribute("aria-label", "关闭");
     closeBtn.addEventListener("click", closePlans);
-
     const thread = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     thread.setAttribute("class", "pinkie-plans__thread");
     thread.setAttribute("aria-hidden", "true");
@@ -191,13 +189,11 @@
     trace.setAttribute("stroke-dasharray", "1");
     thread.append(trace);
     sheet.append(thread);
-
     const grid = mk("ul", "pinkie-plans__grid", sheet);
     const most = Math.max(2, ...member.plans.map((p) => p.times));
     const cards = new Map();
     let activeStamp = null;
     let input = null;
-
     for (const plan of member.plans) {
       const item = mk("li", "", grid);
       item.dataset.plan = plan.id;
@@ -229,7 +225,7 @@
         buy.addEventListener("click", () => input?.focus());
       }
     }
-
+    renderGifts?.(sheet);
     const form = mk("form", "pinkie-plans__redeem", sheet);
     mk("span", "pinkie-plans__ticket", form, "兑换码");
     input = mk("input", "", form);
@@ -245,7 +241,6 @@
     status.setAttribute("role", "status");
     status.dataset.tone = tone;
     status.hidden = !note;
-
     let redeeming = false;
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -267,6 +262,11 @@
       redeeming = true;
       for (const node of form.elements) node.disabled = true;
       redeem(code).then((next) => {
+        if (next === null) {
+          for (const node of form.elements) node.disabled = false;
+          input.focus();
+          return;
+        }
         const upgraded = upgradeTarget(before, next);
         if (!next?.membership) {
           onAfterRedeem(next || stateData, null, false);

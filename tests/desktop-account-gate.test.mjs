@@ -456,3 +456,101 @@ test('an unanswered sign-up check is never shown as closed registration', async 
   const shut = closed.gate.openLogin(); await settle();
   assert.match(shut.querySelector('[data-slot="subtitle"]').textContent, /暂未开放/);
 });
+
+test('reset card flow: cancel and full do not spend; confirm refreshes without an upgrade; legacy skips the dialog', async () => {
+  const file = fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-reset-card.js'), 'utf8');
+  const body = makeNode('body'), buttons = new Map(), calls = [];
+  const window = {__pinkieAsset: name => name};
+  vm.runInNewContext(file, {window, document: {body}});
+  const state = {plans: {isConnected: true}, data: {username: 'alice'}};
+  const el = (tag, cls, parent, text) => {
+    const node = makeNode(tag);
+    node.textContent = text;
+    node.classList = {add() {}};
+    node.showModal = () => {};
+    node.close = value => { node.returnValue = value; node.dispatchEvent({type: 'close'}); };
+    parent.append(node);
+    return node;
+  };
+  const flow = window.Pinkie.resetCard({
+    el, btn: (text, cls, parent, fn) => buttons.set(text, fn), state,
+    call: async (method, {code}) => {
+      calls.push([method, code]);
+      if (method === 'redeem') return {resetApplied: true, username: 'alice', membership: {usedPercent: 0}};
+      return {kind: code === 'old' ? 'legacy' : 'weekly_reset', alreadyFull: code === 'full', planName: '免费', usedPercent: 77};
+    },
+    render: () => {}, renderPlans: () => {}, modelsChanged: () => assert.fail('reset is not an upgrade'),
+  });
+  await assert.rejects(flow.redeemCode('full'), /无需重置/);
+  const cancel = flow.redeemCode('card');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(body.children[0].children[0].src, '/laolao-reset-card-ticket.webp');
+  buttons.get('取消')();
+  assert.equal(await cancel, null);
+  assert.equal(calls.filter(([name]) => name === 'redeem').length, 0);
+  const confirm = flow.redeemCode('card');
+  await new Promise(resolve => setImmediate(resolve));
+  buttons.get('确认重置')();
+  flow.afterRedeem(await confirm, null, true);
+  assert.equal(state.data.membership.usedPercent, 0);
+  assert.equal(body.children[0].children[0].src, '/laolao-reset-card-vignette.webp');
+  buttons.get('知道了')();
+  await flow.redeemCode('old');
+  assert.deepEqual(calls.filter(([name]) => name === 'redeem'), [['redeem', 'card'], ['redeem', 'old']]);
+});
+
+test('unread gifts wait for login/feedback, dismiss once and stay usable in the pack', async () => {
+  const body = makeNode('body'), buttons = new Map(), calls = [];
+  let blocked = true, asked = false;
+  const window = {__pinkieAsset: name => name, Pinkie: {accountGate: {isOpen: () => blocked}}};
+  const document = {body, documentElement: makeNode('html'), querySelector: () => null};
+  const js = fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-reset-card.js'), 'utf8');
+  vm.runInNewContext(js, {window, document});
+  const gift = {id: 'card', sender: '碧琪', title: '<img onerror="bad">', message: '第一行\n第二行', seen_at: null, dismissed_at: null};
+  const state = {data: {loggedIn: true, username: 'alice', membership: {usedPercent: 0, gifts: [gift]}}};
+  const el = (tag, cls, parent, text) => {
+    const node = makeNode(tag);
+    node.className = cls; node.textContent = text; node.classList = {add() {}};
+    node.showModal = () => {};
+    node.close = () => node.dispatchEvent({type: 'close'});
+    parent.append(node);
+    return node;
+  };
+  const flow = window.Pinkie.resetCard({
+    el, state, feedback: async () => ({ok: true, isRelease: true, asked}),
+    btn: (label, cls, parent, click) => { buttons.set(label, click); return el('button', cls, parent, label); },
+    call: async (name, params) => {
+      calls.push([name, params.action]);
+      if (name === 'ackGift') return {first: true, seen_at: 1};
+      if (name === 'useGift') return {loggedIn: true, username: 'alice', resetApplied: true, membership: {usedPercent: 0, gifts: []}};
+      assert.fail(name);
+    },
+    render: () => {}, modelsChanged: () => assert.fail('a gift must never upgrade'),
+  });
+  await flow.offer();
+  blocked = false;
+  await flow.offer();
+  assert.equal(calls.length, 0);
+  asked = true;
+  const open = flow.offer();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(body.children.length, 1);
+  assert.equal(body.children[0].children[1].children[0].children[1].textContent, gift.title);
+  assert.equal(buttons.has('立即使用 · 恢复本周额度'), false);
+  buttons.get('开心收下')();
+  await open;
+  assert.deepEqual(calls, [['ackGift', 'seen'], ['ackGift', 'dismiss']]);
+  state.data.membership = {usedPercent: 85, gifts: [{...gift, seen_at: null, dismissed_at: null}]};
+  await flow.offer();
+  assert.equal(body.children.length, 0, 'even a stale poll cannot re-open the same gift');
+  state.data.membership.gifts = [gift];
+  flow.renderGifts(makeNode('section'));
+  buttons.get(gift.title)();
+  await new Promise(resolve => setImmediate(resolve));
+  const use = buttons.get('立即使用 · 恢复本周额度');
+  await Promise.all([use(), use()]);
+  assert.equal(calls.filter(([name]) => name === 'useGift').length, 1);
+  assert.equal(state.data.membership.gifts.length, 0);
+  assert.equal(body.children[0].getAttribute('aria-label'), '本周额度已满血回满');
+  buttons.get('知道了')();
+});
