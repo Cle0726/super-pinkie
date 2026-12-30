@@ -24,7 +24,10 @@ test('phrases chrome sanitizer replaces openclaw.json subtitle and openclaw-slac
 test('3-column markdown tables reserve 108px minimum cell width with break-word to avoid narrow word splitting', () => {
   const css = read('ui/injections/laolao-redesign.css');
   assert.match(css, /\.chat-group\.assistant \.chat-text :is\(th, td\) \{\s*overflow-wrap: break-word;/);
-  assert.match(css, /table:has\(tr > :nth-child\(3\)\) :is\(th, td\) \{ min-width: 108px; \}/);
+  assert.match(
+    css,
+    /table tr > :is\(th, td\):is\(:where\(:first-child\):nth-last-child\(n\+3\), :where\(:first-child:nth-last-child\(n\+3\)\) ~ :nth-child\(n\)\) \{ min-width: 108px; \}/,
+  );
 });
 
 test('dark-mode stylesheets support html[data-pinkie-night]', async () => {
