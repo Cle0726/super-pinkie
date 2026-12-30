@@ -64,6 +64,35 @@ import WebKit
         parked.setFrameOrigin(NSPoint(x: 30, y: 30))
         precondition(!parked.isVisible && !parked.canBecomeKey && !parked.canBecomeMain)
         precondition(desk.level == .normal && desk.hidesOnDeactivate)
+        // Exercise the real delegate callbacks without switching the CI desktop's Space.
+        let owner = LauncherWindow(contentRect:NSRect(x:50,y:50,width:800,height:520),
+                                   styleMask:[.borderless,.resizable],backing:.buffered,defer:false)
+        delegate.window = owner
+        owner.orderFront(nil)
+        let note = Notification(name:NSWindow.didEnterFullScreenNotification,object:owner)
+        delegate.windowWillEnterFullScreen(note)
+        precondition(desk.parent === owner && parked.parent == nil)
+        delegate.windowDidEnterFullScreen(note)
+        precondition(desk.isVisible && desk.parent === owner)
+        precondition(!desk.collectionBehavior.contains(.canJoinAllSpaces))
+        desk.close()
+        precondition(!desk.isVisible && desk.parent == nil)
+        delegate.viewBrowserTasks(nil)
+        precondition(desk.isVisible && desk.parent === owner)
+        delegate.windowWillExitFullScreen(note)
+        delegate.windowDidExitFullScreen(note)
+        precondition(desk.isVisible && desk.parent == nil && !parked.isVisible)
+        delegate.windowWillEnterFullScreen(note)
+        delegate.windowDidFailToEnterFullScreen(owner)
+        precondition(desk.parent == nil)
+        desk.close()
+        delegate.windowWillEnterFullScreen(note)
+        delegate.windowDidEnterFullScreen(note)
+        delegate.windowDidExitFullScreen(note)
+        precondition(!desk.isVisible && desk.parent == nil && !parked.isVisible)
+        delegate.window = nil
+        owner.orderOut(nil)
+        delegate.viewBrowserTasks(nil)
         func hasCloseControl(_ view: NSView) -> Bool {
             if view.isHidden || view.alphaValue == 0 { return false }
             if let button = view as? NSButton, button.toolTip == "隐藏窗口，保留网页" { return true }

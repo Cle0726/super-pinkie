@@ -218,6 +218,7 @@ final class BrowserDesk {
     let chromium = BrowserChromium()
     init(host:AppDelegate) { self.host = host }
     func show() { panel.show() }
+    func followFullScreen(_ owner: NSWindow?) { panel.followFullScreen(owner) }
     func hideWorkTab() { panel.hideWorkTab() }
     private func refresh() { panel.refresh() }
 
