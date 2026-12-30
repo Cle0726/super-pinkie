@@ -109,7 +109,7 @@ jobs:
           mkdir "$unpacked" dist
           winzip="super-pinkie-windows-$version-portable.zip"
           winexe="super-pinkie-windows-$version.exe"
-          winsetup="SuperPinkie-Setup-$version-win64.zip"
+          winsetup="SuperPinkie-Setup-$version.exe"
           maczip="super-pinkie-macos-$version.zip"
           read -r run_id platforms < <(python3 -c 'import sys; from tools.release.stage_candidate import resolve_annotated_tag_info; from tools.release.verified_candidate import parse_tag_annotation; r, p = resolve_annotated_tag_info(sys.argv[1], sys.argv[2], sys.argv[3]); print(r, p)' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_SHA")
           [[ "$platforms" == all || "$platforms" == windows ]]

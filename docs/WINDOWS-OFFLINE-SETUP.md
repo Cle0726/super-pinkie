@@ -31,4 +31,4 @@ python installer/windows/build_setup.py --portable $zip --manifest $manifest --o
 
 ## 发布
 
-候选包（release-candidate.yml）用同一份 portable.zip 打出 SuperPinkie-Setup-<版本>-win64.zip，windows-setup.yml 在云端 Windows 桌面上真点一遍：新装、盖掉正在跑的旧版、改人设 / 删签名 / 换校验器各拦一次、重装恢复、卸载。发布时原样提升，写进签名的 latest.json。官网用的就是发布页这个 ZIP，换版本时页面里写死的版本和 SHA-256 要一起改。外层 EXE 还没有 Windows 代码签名。不要把 test-installer.exe 发给用户。
+候选包（release-candidate.yml）用同一份 portable.zip 打出 SuperPinkie-Setup-<版本>.exe（直接给用户下载，外面不套压缩包），windows-setup.yml 在云端 Windows 桌面上真点一遍：新装、盖掉正在跑的旧版、改人设 / 删签名 / 换校验器各拦一次、重装恢复、卸载。发布时原样提升，写进签名的 latest.json。官网用的就是发布页这个 EXE，换版本时页面里写死的版本和 SHA-256 要一起改。外层 EXE 还没有 Windows 代码签名。不要把 test-installer.exe 发给用户。

@@ -232,7 +232,7 @@ class PhonePackagesTest(unittest.TestCase):
         dist.mkdir()
         latest = self.root / "latest.json"
         names = (f"super-pinkie-windows-{VERSION}.exe", f"super-pinkie-windows-{VERSION}-portable.zip",
-                 f"SuperPinkie-Setup-{VERSION}-win64.zip")
+                 f"SuperPinkie-Setup-{VERSION}.exe")
         assets = {}
         for name in names:
             (dist / name).write_bytes(name.encode())

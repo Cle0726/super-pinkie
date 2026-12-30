@@ -1,6 +1,6 @@
 """Click through the double-click Windows setup on a throwaway Windows desktop.
 
-    python tools/windows-smoke/setup_probe.py --setup-zip SuperPinkie-Setup-X-win64.zip \
+    python tools/windows-smoke/setup_probe.py --setup SuperPinkie-Setup-X.exe \
         --portable super-pinkie-windows-X-portable.zip --old OLDER-portable.zip --out DIR [--expect-block]
 
 Uses the real user profile, registry and Start Menu, so it only runs on CI.
@@ -233,7 +233,7 @@ def blocked(app, out, name):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--setup-zip", type=Path, required=True)
+    parser.add_argument("--setup", type=Path, required=True)
     parser.add_argument("--portable", type=Path, required=True)
     parser.add_argument("--old", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
@@ -246,7 +246,7 @@ def main():
     with zipfile.ZipFile(args.portable) as package:
         info = json.loads(package.read(PREFIX + "_internal/build-info.json").decode("utf-8-sig"))
     report = {"status": "failed", "version": info["version"], "commit": info["commit"], "checks": checks,
-              "candidate_sha256": sha256(args.setup_zip), "portable_sha256": sha256(args.portable)}
+              "candidate_sha256": sha256(args.setup), "portable_sha256": sha256(args.portable)}
     try:
         walk(args, out, report)
         report["status"] = "passed"
@@ -260,11 +260,8 @@ def main():
 
 
 def walk(args, out, report):
-    work = out / "work"
-    with zipfile.ZipFile(args.setup_zip) as package:
-        need(package.namelist() == [f"SuperPinkie-Setup-{report['version']}.exe"], "download ZIP must hold only the setup")
-        package.extractall(work)
-    setup = next(work.iterdir())
+    setup = args.setup.resolve()
+    need(setup.name == f"SuperPinkie-Setup-{report['version']}.exe", "the download must be the setup itself")
     need(installed() is None and not (LOCAL / "SuperPinkie").exists(), "this machine already has the App")
 
     primary = run_setup(setup, out, "fresh", "安装")
