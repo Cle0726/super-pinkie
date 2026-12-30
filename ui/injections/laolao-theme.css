@@ -4763,7 +4763,7 @@ html[data-pinkie-night] .chat-controls__model { --pinkie-brand-mono: #f5f5f5; }
 .chat-controls__model .pinkie-model-brand-tab[data-pinkie-brand]::before { flex: 0 0 14px; width: 14px; height: 14px; }
 
 /* Two small SVG marks float gently; no timers, canvases or extra library. */
-.chat-controls__model > .chat-controls__inline-select-trigger[data-pinkie-brand]::before,
+:where(html:not([data-pinkie-platform="windows"])) .chat-controls__model > .chat-controls__inline-select-trigger[data-pinkie-brand]::before,
 .chat-controls__model[open] .pinkie-model-current[data-pinkie-brand]::before {
   animation: pinkie-brand-float 3.8s ease-in-out infinite;
 }
