@@ -64,9 +64,17 @@ const inspect = new Set([
 ]);
 const sensitiveWindow=/密码|验证码|支付|付款|转账|授权登录|安全验证|password|passcode|checkout|payment|windows security/i;
 const input = new Set(['click','double_click','right_click','drag','type_text','press_key','hotkey','set_value','scroll']);
-const flowOps = ['windows','ui','ui_click','ui_set','wait_window','wait','screenshot'];
+const flowOps = ['windows','open_app','wait_window','focus','ui','ui_click','ui_set','click','type','keys','wait','screenshot'];
 export const WINDOWS_FLOW_OPS = Object.freeze(flowOps);
-export const PARALLEL_NOTICE = '只在后台操作，不碰用户的鼠标、键盘、焦点和剪贴板。不能在后台完成时，停下说明卡在哪一步，不改用前台或脚本。';
+export const WINDOWS_WRITE_OPS = Object.freeze(['open_app','ui_click','ui_set','click','type','keys']);
+const flowRefusals = {
+  open:'打开网页用 app_browser，打开软件用 open_app。',
+  close_app:'关软件用 ui_click 点它标题栏的关闭按钮。',
+  window_set:'挪动和缩放窗口在后台做不到。',
+  clipboard_get:'剪贴板是和用户共用的那一个，这里不读写。',
+  clipboard_set:'剪贴板是和用户共用的那一个，这里不读写。',
+};
+export const PARALLEL_NOTICE = '只在后台操作：用的是碧琪自己的鼠标和键盘，不动用户的鼠标、键盘和焦点。系统在后台做不到的步骤，停下说明卡在哪一步，不改用前台或脚本。';
 // Defense in depth at the agent's command boundaries, not a script sandbox.
 // Dynamic programs and separately installed plugins are outside this check.
 export function inputCommand(tool,params={},platform=process.platform) {
@@ -102,9 +110,6 @@ function checkDrag(args) {
       (!Number.isInteger(args.duration_ms)||args.duration_ms<0||args.duration_ms>10000)) ||
       (args.steps!==undefined && (!Number.isInteger(args.steps)||args.steps<1||args.steps>200)))
     refused('桌面拖动时间使用 duration_ms（0–10000），steps 为 1–200。');
-  if ((args.modifier!==undefined && (!Array.isArray(args.modifier)||args.modifier.length)) ||
-      args.modifiers!==undefined || (args.button!==undefined && args.button!=='left'))
-    refused('后台拖动不使用修饰键，只支持左键。');
 }
 function background(action, args, parent) {
   checkMode(args);
@@ -116,17 +121,12 @@ function background(action, args, parent) {
     if(!['from_x','from_y','to_x','to_y'].every(k=>Number.isFinite(args[k])&&args[k]>=0))
       refused('需要同一窗口截图内的非负起点和终点坐标。');
   }
-  if (action==='press_key' && args.modifiers!==undefined && (!Array.isArray(args.modifiers) || args.modifiers.length))
-    refused('按键修饰符可能要求前台，不能发送。');
-  if (action==='invoke_menu' && (!Array.isArray(args.path) || args.path.some(label=>
-      typeof label!=='string' || /剪贴板|复制|剪切|粘贴|clipboard|copy|cut|paste/i.test(label))))
-    refused('该菜单可能改写系统剪贴板。');
+  // 菜单栏这个动作在 Windows 上会先把目标窗口切到前台，会抢用户的焦点。
+  if (action==='invoke_menu') refused('点菜单栏要把窗口切到前台。改用 hotkey，或用控件编号点菜单项。');
+  // 按哪些键不在这里拦：发得出去就发，后台收不到的由驱动回 background_unavailable。
   if (action==='hotkey' || action==='press_key') {
-    const keys=action==='hotkey' ? args.keys : [...(Array.isArray(args.modifiers)?args.modifiers:[]),args.key];
-    if (!Array.isArray(keys) || !keys.length || keys.some(k=>typeof k!=='string'||!k.trim()||
-        /^(?:insert|ins|printscreen|prtsc|win|windows|cmd|meta|super|lwin|rwin|paste|copy|cut|alt|lalt|ralt)$/i.test(k.trim())||/[+\s]/.test(k.trim())) ||
-        keys.length>1 && keys.some(k=>/^(?:c|v|x|delete|del|escape|esc)$/i.test(k.trim())))
-      refused('该快捷键可能使用系统剪贴板或系统快捷键。');
+    const keys=action==='hotkey' ? args.keys : [args.key];
+    if (!Array.isArray(keys) || !keys.length || keys.some(k=>typeof k!=='string'||!k.trim())) refused('请写明要按的键。');
   }
   return {...args,delivery_mode:'background'};
 }
@@ -396,7 +396,7 @@ function exactControl(items,s) {
   const item=candidates[s.index??0];
   if (!item) throw Error('NO_ELEMENT: 没有唯一匹配的控件。');
   if (sensitiveWindow.test(s.window) ||
-      /^(?:发送|提交|确认付款|删除|授权|同意授权|send|submit|pay|delete|authorize)$/i.test(item.name.trim()))
+      /^(?:确认付款|授权|同意授权|pay|authorize)$/i.test(item.name.trim()))
     refused('敏感窗口或确认操作请用户本人接管。');
   if (!item.enabled || (s.op==='ui_set' ? !item.actions.includes('set_value') :
       !item.actions.some(a=>['invoke','toggle','select','expand','click'].includes(a))))
@@ -1201,58 +1201,159 @@ export async function windowForm(driver,args,end,signal,stage) {
   }catch{return fail();}
 }
 
+// 打开软件后认它开出来的窗口：标题常常不是软件名（「无标题 - 记事本」）。
+// 先认新出现的窗口；已经开着的软件（不再开新窗口的）过一小会儿才认原来那个。
+function launchedWindows(all,launch) {
+  const mine=all.filter(w=>w.title && (launch.windows.has(w.window_id) || launch.pids.has(w.pid) ||
+    !launch.before.has(w.window_id) && w.title.toLowerCase().includes(launch.name.toLowerCase())));
+  const fresh=mine.filter(w=>!launch.before.has(w.window_id));
+  return fresh.length || Date.now()<launch.at+1500 ? fresh : mine;
+}
+
 // Older PowerShell UIA providers can activate a WPF window even from
 // ValuePattern.SetValue. Route saved writes through the same SDK as computer.
+// 打开软件、按键、打字、点坐标也走这里：发给指定窗口的后台消息，就是碧琪自己的鼠标和键盘。
+// 步骤没写窗口时只用本次流程里打开或指定过的那个，绝不落到用户正在用的窗口上。
 export async function runPinnedFlow(driver,steps,signal) {
   requireDuet();
-  const results=[], bound=new Map(), end=Date.now()+120000;
+  const results=[], images=[], bound=new Map(), opened=[], end=Date.now()+120000;
   const run=sessionDriver(driver,end,signal);
   const windows=async()=> (await run('list_windows',{}))?.windows || [];
   const delay=ms=>sleep(Math.max(0,Math.min(Number(ms)||0,10000)),null,{signal});
-  for (const step of steps) {
-    const {op,window:title}=step;
+  let current;
+  const call=async(tool,args,stage)=>{
+    if (signal?.aborted || Date.now()>=end) throw Error('已停止或已超时，结果不确定，请重新读取。');
+    driver.activity?.(stage);
+    const reply=await driver.run({op:'tool',tool,args:parallelArgs(tool,args)},{timeoutMs:Math.max(1,end-Date.now())});
+    if (signal?.aborted) throw Error('操作已中断，请先核对结果。');
+    return reply;
+  };
+  const send=async(tool,args,what,stage='executing')=>{
+    const reply=await call(tool,args,stage);
+    if (!reply?.isError) return reply;
+    const text=String(reply.text||'').replace(/\s+/g,' ').slice(0,200);
+    if (/background_unavailable/i.test(text) || reply.data?.code==='background_unavailable')
+      throw Error('BACKGROUND_UNAVAILABLE: 这个窗口在后台收不到'+what+'（系统限制），没有发出去。换 ui_click 或 ui_set；还不行就照实说卡在这一步。');
+    throw Error(what+'没有确认成功，先只读核对，不要重发。'+(text?' 驱动回复：'+text:''));
+  };
+  const locate=async(name,{wait=false,timeout}={})=>{
+    if (bound.has(name)) return bound.get(name);
+    const launch=opened.findLast(o=>o.name===name);
+    const until=Math.min(end,Date.now()+Math.min(10000,timeout||10000));
+    for (;;) {
+      const all=await windows();
+      let hits=all.filter(w=>w.title===name), exact=true;
+      if (!hits.length && launch) { hits=launchedWindows(all,launch); exact=false; }
+      if (hits.length===1) {
+        const {pid,window_id,title}=hits[0];
+        pinned({pid,window_id});
+        const target={pid,window_id,title,exact,touched:false};
+        bound.set(name,target);
+        return target;
+      }
+      if (hits.length>1 && !exact)
+        throw Error('NO_WINDOW: 打开「'+name+'」后对得上的窗口不止一个，用完整标题指定：'+hits.slice(0,6).map(w=>w.title).join('、'));
+      if (hits.length || !(wait||launch) || Date.now()>=until)
+        throw Error('NO_WINDOW: 完整窗口标题未唯一匹配，请先 windows 核对。');
+      await delay(200);
+    }
+  };
+  const aim=async step=>{
+    if (step.window!==undefined) current={name:step.window,
+      target:await locate(step.window,{wait:step.op==='wait_window',timeout:step.timeout})};
+    else if (!current) refused('没指明窗口，不能打到用户正在用的窗口上。');
+    else if (!current.target) current.target=await locate(current.name,{wait:true,timeout:step.timeout});
+    return current.target;
+  };
+  // 每次动手前按窗口现在的标题再核一次：跳到登录、验证码、支付页就停。
+  const still=async target=>{
+    const w=(await windows()).find(x=>x.pid===target.pid && x.window_id===target.window_id);
+    if (!w) throw Error('窗口或控件列表已变化，请只读核对。');
+    if (sensitiveWindow.test(String(w.title||''))) refused('敏感窗口请本人接管。');
+    return {pid:target.pid,window_id:target.window_id};
+  };
+  for (const [index,step] of steps.entries()) {
+    const {op}=step;
     try {
       const item={op,ok:true};
       if (op==='windows') item.windows=(await windows()).map(w=>({title:w.title,app:w.app||w.app_name||''}));
       else if (op==='wait') { await delay(step.ms); item.waited=step.ms; }
-      else {
-        if (!bound.has(title)) {
-          const until=Math.min(end,Date.now()+Math.min(10000,step.timeout||10000));
-          for (;;) {
-            const hits=(await windows()).filter(w=>w.title===title);
-            if (hits.length===1) {
-              const {pid,window_id}=hits[0];
-              pinned({pid,window_id});
-              bound.set(title,{pid,window_id});
-              break;
-            }
-            if (hits.length || op!=='wait_window' || Date.now()>=until)
-              throw Error('NO_WINDOW: 完整窗口标题未唯一匹配，请先 windows 核对。');
-            await delay(200);
-          }
+      else if (op==='open_app') {
+        const name=String(step.name);
+        const before=new Set((await windows()).map(w=>w.window_id));
+        const {data={}}=await send('launch_app',{name},'打开软件');
+        opened.push({name,before,at:Date.now(),pids:new Set([data.pid,data.app_pid].filter(id)),
+          windows:new Set((data.windows||[]).map(w=>w.window_id))});
+        bound.delete(name);
+        current={name};
+        item.launched=name;
+      } else if (op==='screenshot') {
+        let reply;
+        if (step.window!==undefined) {
+          const target=await aim(step);
+          reply=await call('get_window_state',{...await still(target),include_screenshot:true},'verifying');
+          item.window=step.window;
+          item.observed={pid:target.pid,window_id:target.window_id};
+          item.note='在这张图上量的 x、y 可以直接给 click';
+        } else {
+          reply=await call('get_desktop_state',{},'verifying');
+          item.note='全屏图，坐标不能直接给 click；要点坐标先 screenshot {window}';
         }
-        item.window=title;
-        if (op!=='wait_window') {
-          const target=bound.get(title);
-          const read=async()=>checkWindow(await run('get_window_state',{...target,include_screenshot:false}),target,title);
+        const image=reply?.images?.[0];
+        if (reply?.isError || !image) throw Error('没有取到画面。');
+        images.push({index,data:image.data,mimeType:image.mimeType});
+      } else {
+        const target=await aim(step);
+        if (step.window!==undefined) item.window=step.window;
+        if (op==='wait_window' || op==='focus') item.title=target.title;
+        else if (op==='click') {
+          const x=Number(step.x), y=Number(step.y);
+          if (![x,y].every(n=>Number.isFinite(n)&&n>=0)) throw Error('click 的 x、y 要是窗口截图里的坐标。');
+          const tool=step.double ? 'double_click' : step.button==='right' ? 'right_click' : 'click';
+          await send(tool,{...await still(target),x,y,...(step.button==='middle'?{button:'middle'}:{})},'这次点击');
+          target.touched=true;
+          item.clicked=[x,y];
+        } else if (op==='type') {
+          await send('type_text',{...await still(target),text:String(step.text)},'打字','typing');
+          target.touched=true;
+          item.typed=String(step.text).length;
+        } else if (op==='keys') {
+          const pressed=[];
+          for (const combo of step.combos) {
+            const parts=String(combo).split('+').map(k=>k.trim()).filter(Boolean)
+              .map(k=>/^(?:cmd|mod)$/i.test(k)?'ctrl':k.toLowerCase());
+            const ids=await still(target);
+            await (parts.length>1 ? send('hotkey',{...ids,keys:parts},'快捷键 '+combo,'typing') :
+              send('press_key',{...ids,key:parts[0]},'按键 '+combo,'typing'));
+            target.touched=true;
+            pressed.push(combo);
+          }
+          item.pressed=pressed.join(' ');
+        } else {
+          const ids={pid:target.pid,window_id:target.window_id};
+          // 自己打过字以后标题会跟着变（加星号、换文件名），窗口仍按编号认。
+          const read=async()=>checkWindow(await run('get_window_state',{...ids,include_screenshot:false}),ids,
+            target.exact && !target.touched ? target.title : undefined);
           const list=await read();
           if (op==='ui') {
             const selected=list.filter(e=>(!step.filter || e.name.includes(step.filter)) && (!step.type || e.type===step.type));
             item.elements=selected.slice(0,Math.min(120,step.max||120)).map(({token,value,simpleEdit,...e})=>e);
             item.total=selected.length;
-            item.observed={...target};
+            item.observed={...ids};
           } else {
             const e=exactControl(list,step);
             if (op==='ui_set') {
               if (e.value!==String(step.value)) {
                 if (e.value===null || (e.value!=='' && e.value!==step.previous)) throw Error('输入框已有其他内容，请先只读检查，不自动覆盖。');
-                await run('set_value',{...target,element_token:e.token,value:String(step.value)});
+                target.touched=true;
+                await run('set_value',{...ids,element_token:e.token,value:String(step.value)});
                 if (exactControl(await read(),step).value!==String(step.value))
                   throw Error('BACKGROUND_UNAVAILABLE: 写入未确认，先只读核对。');
               }
               item.set=step.name; item.verified=true;
             } else if (op==='ui_click') {
-              await run('click',{...target,element_token:e.token});
+              target.touched=true;
+              await run('click',{...ids,element_token:e.token});
               item.clicked=step.name;
             } else refused('不支持的后台操作。');
           }
@@ -1265,17 +1366,24 @@ export async function runPinnedFlow(driver,steps,signal) {
       break;
     }
   }
-  return {results};
+  return {results,...(images.length?{images}:{})};
 }
 
 export function checkParallelFlow(steps) {
+  let aimed=false;
   for (const [index, s] of steps.entries()) {
     if (!record(s)) refused('流程步骤格式不正确。');
-    if (!flowOps.includes(s.op) || (s.op === 'screenshot' && s.window))
-      refused('第 '+(index+1)+' 步（'+s.op+'）可能干扰用户。请用 computer 绑定窗口或用 ui_set、ui_click。');
-    if (['ui','ui_set','ui_click','wait_window'].includes(s.op) &&
-        (typeof s.window !== 'string' || !s.window.trim()))
-      refused('第 '+(index+1)+' 步需要明确窗口名，不能默认操作前台窗口。');
+    const at='第 '+(index+1)+' 步（'+s.op+'）';
+    if (!flowOps.includes(s.op)) refused(at+(flowRefusals[s.op]||'后台做不到。'));
+    const named=typeof s.window === 'string' && !!s.window.trim();
+    if (['ui','ui_set','ui_click','wait_window','focus'].includes(s.op) && !named)
+      refused(at+'需要明确窗口名，不能默认操作前台窗口。');
+    if (['click','type','keys','screenshot'].includes(s.op)) {
+      if (s.window!==undefined && !named) refused(at+'的窗口名是空的。');
+      if (s.op!=='screenshot' && !named && !aimed)
+        refused(at+'没指明窗口。先用 open_app、wait_window，或给 window，不能打到用户正在用的窗口上。');
+    }
+    if (named || s.op==='open_app') aimed=true;
     if (['ui_set','ui_click'].includes(s.op) &&
         (typeof s.name !== 'string' || !s.name.trim() || s.index !== undefined && (!Number.isSafeInteger(s.index)||s.index<0)))
       refused('第 '+(index+1)+' 步需要明确控件名和有效序号。');

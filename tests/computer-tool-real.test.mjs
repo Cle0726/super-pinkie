@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {createCuaComputerTool} from '../services/mode-architecture/computer-tool.mjs';
+import {runSteps} from '../services/mode-architecture/desk.mjs';
 import {startWorker} from '../services/mode-architecture/live-screen.mjs';
 import {agentHalo} from '../services/mode-architecture/windows-halo.mjs';
 
@@ -16,9 +17,9 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $f = New-Object Windows.Forms.Form; $f.Text = $Title; $f.StartPosition = 'Manual'; $f.Location = "$X,100"; $f.Size = '420,300'
 $b = New-Object Windows.Forms.Button; $b.Text = '保存文件'; $b.Location = '20,20'; $b.Size = '200,60'
 $t = New-Object Windows.Forms.TextBox; $t.AccessibleName = '标题'; $t.Location = '20,120'; $t.Size = '340,40'
-$script:clicks = 0; $script:active = $false; $f.Controls.AddRange(@($b, $t))
-function Save { [IO.File]::WriteAllText("$Out.tmp", (@{ clicks = $script:clicks; text = $t.Text; active = $script:active } | ConvertTo-Json -Compress)); Move-Item -Force "$Out.tmp" $Out }
-$b.Add_Click({ $script:clicks++; Save }); $t.Add_TextChanged({ Save }); $f.Add_Activated({ $script:active = $true; Save }); $f.Add_Deactivate({ $script:active = $false; Save }); $f.Add_Shown({ Save })
+$script:clicks = 0; $script:active = $false; $script:lost = 0; $f.Controls.AddRange(@($b, $t))
+function Save { [IO.File]::WriteAllText("$Out.tmp", (@{ clicks = $script:clicks; text = $t.Text; active = $script:active; lost = $script:lost } | ConvertTo-Json -Compress)); Move-Item -Force "$Out.tmp" $Out }
+$b.Add_Click({ $script:clicks++; Save }); $t.Add_TextChanged({ Save }); $f.Add_Activated({ $script:active = $true; Save }); $f.Add_Deactivate({ $script:active = $false; $script:lost++; Save }); $f.Add_Shown({ Save })
 [void]$f.ShowDialog()`;
 
 const LOOK = `param($Out)
@@ -96,4 +97,55 @@ test('real Windows app: find, read, act in the background, batch, verify', {skip
   const refused = await computer.execute('1', {action: 'click', arguments: {...at, element_token: 's00000000:1'}});
   assert.equal(refused.isError, true);
   assert.match((await act('list_tools')).content[0].text, /run_steps/);
+});
+
+test('real Windows: computer_flow opens, clicks, types and presses keys with her own input; the user window keeps focus', {skip: !root || process.platform !== 'win32', timeout: 100_000}, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'own-input-')), script = path.join(dir, 'form.ps1'), forms = [], oldState = process.env.PINKIE_STATE_ROOT;
+  process.env.PINKIE_STATE_ROOT = dir;
+  fs.writeFileSync(script, '\ufeff' + FORM);
+  const open = async (title, x) => {
+    const out = path.join(dir, `${x}.json`);
+    forms.push(spawn('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', script, out, title, String(x)], {stdio: 'inherit'}));
+    const state = () => { try { return JSON.parse(fs.readFileSync(out, 'utf8')); } catch { return null; } };
+    await until(state, `${title} 没有打开`);
+    return state;
+  };
+  const driver = startWorker({root, pointer: true, idleMs: 60_000});
+  t.after(() => {
+    driver.stop(); for (const form of forms) form.kill();
+    spawnSync('taskkill', ['/F', '/IM', 'notepad.exe']);
+    if (oldState === undefined) delete process.env.PINKIE_STATE_ROOT; else process.env.PINKIE_STATE_ROOT = oldState;
+  });
+  const flow = async steps => {
+    const outcome = await runSteps(steps, {platform: 'win32', driver});
+    t.diagnostic(JSON.stringify(outcome.results).slice(0, 1200));
+    return outcome.results;
+  };
+  const allOk = results => assert.ok(results.every(item => item.ok), JSON.stringify(results));
+  const work = await open('pinkie-work', 60), user = await open('pinkie-user', 520);
+  await until(() => user().active && !work().active, '用户的窗口没有在最前');
+  const lost = user().lost;
+  const kept = () => { assert.equal(user().active, true, '用户的窗口应该还在最前'); assert.equal(user().lost, lost, '用户的窗口一下都不该丢焦点'); };
+
+  // 坐标是这个窗口截图里的坐标：按钮在客户区 (20,20)-(220,80)，输入框在 y=120 起。
+  allOk(await flow([{op: 'screenshot', window: 'pinkie-work'}, {op: 'click', x: 120, y: 80}]));
+  await until(() => work().clicks === 1, `点击没有生效：${JSON.stringify(work())}`);
+  kept();
+  allOk(await flow([{op: 'screenshot', window: 'pinkie-work'}, {op: 'click', x: 100, y: 162}, {op: 'type', text: 'hello2'}, {op: 'keys', keys: 'backspace'}]));
+  await until(() => work().text === 'hello', `打字或按键没有生效：${JSON.stringify(work())}`);
+  kept();
+
+  // 后台发不出去的组合键要照实报，不能假装按过。
+  const chord = await flow([{op: 'keys', window: 'pinkie-work', keys: 'ctrl+a'}]);
+  assert.equal(chord[0].ok, false);
+  assert.match(chord[0].error, /系统限制/);
+  assert.equal(work().text, 'hello');
+
+  allOk(await flow([{op: 'open_app', name: 'notepad'}, {op: 'wait_window', window: 'notepad'}, {op: 'type', text: 'pinkie own keyboard'}]));
+  const listed = await driver.run({op: 'tool', tool: 'list_windows', args: {}});
+  const pad = listed.data.windows.find(item => /notepad/i.test(item.title || ''));
+  assert.ok(pad, JSON.stringify(listed.data.windows.map(item => item.title)));
+  await until(async () => (await driver.run({op: 'tool', tool: 'get_window_state', args: {pid: pad.pid, window_id: pad.window_id, include_screenshot: false}}))
+    .data.tree_markdown.includes('pinkie own keyboard'), '记事本里没有打上字');
+  kept();
 });

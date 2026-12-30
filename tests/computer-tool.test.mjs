@@ -134,3 +134,13 @@ test('Windows: run_steps defaults observe.include_screenshot to false and strips
   });
   assert.equal(jobs[1].job.args.observe.include_screenshot, true);
 });
+
+test('Mac: a screenshot comes back as a picture, not as pages of base64 text', {skip: process.platform === 'win32'}, async () => {
+  const environment = {OPENCLAW_CUA_DRIVER_ENDPOINT: JSON.stringify({binaryPath: '/x/cua-driver', socketPath: '/x/cua.sock'})};
+  const png = 'iVBORw0KGgo' + 'A'.repeat(4000);
+  const computer = createCuaComputerTool({}, async () => ({stdout: JSON.stringify({screenshot_png_b64: png, screenshot_width: 10})}), environment, null);
+  const result = await computer.execute('1', {action: 'get_desktop_state'});
+  assert.equal(result.isError, false);
+  assert.ok(result.content[0].text.length < 200, result.content[0].text.slice(0, 200));
+  assert.deepEqual(result.content[1], {type: 'image', data: png, mimeType: 'image/png'});
+});
