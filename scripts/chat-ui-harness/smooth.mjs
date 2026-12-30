@@ -40,6 +40,7 @@ async function trial(mode,n,h,rep){
         let body=read(file);
         if(f==='laolao-process-card.js')body=body.replace('createObserver(records => {','createObserver(records => { if(window.measuring){window.cards++;if(window.variant==="card")return;}');
         if(f==='laolao-dom-watch.js')body=body.replace('function flush() {','function flush() { if(window.measuring){window.watches++;if(window.variant==="watch"){rafScheduled=false;pendingRecords=[];return;}}');
+        if(mode==='width'&&f.endsWith('.css'))body=body.replaceAll(':has(.chat-text>:nth-child(2),.chat-text :is(ul,ol,table,pre,blockquote,hr,h1,h2,h3,h4))',':is(.streaming,[data-test-rich])');
         if(mode==='guard'&&f.endsWith('.css'))body=body.replaceAll(':has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked]))','[data-test-legacy-tool]');
         if(mode==='classic'&&f.endsWith('.css'))body=body.replaceAll(':has(>head>link[rel~=stylesheet][href*="laolao-classic-shell.css"])','[data-test-legacy-shell]');
         if(f==='laolao-buddy-rig.js')body=body.replace('frame(now) {','frame(now) { if(window.measuring){window.rig++; if(window.variant==="buddy"){this.raf=requestAnimationFrame(t=>this.frame(t));return;}}');
@@ -55,9 +56,10 @@ async function trial(mode,n,h,rep){
   await page.goto(origin+'/chat?laolao-dock=1&session=agent%3Aunrestricted%3Adashboard%3Aharness0001');
   await page.waitForFunction(()=>window.__fake.state.sockets.size && document.querySelector('.chat-thread')&&!document.getElementById('laolao-splash'),null,{timeout:60000}).catch(async()=>{console.log(errors,await page.evaluate(()=>[document.querySelector('#laolao-splash')?.outerHTML.slice(0,220),typeof window.PinkieMotion,!!document.querySelector('.chat-thread'),[...document.scripts].map(s=>s.src).filter(s=>s.includes('splash')),document.body.innerText.slice(0,100),__fake.state.sockets.size,__fake.tail(5)]));throw Error('页面没准备好')});
   await page.evaluate(mode=>{
-    if(mode==='park'){
+    if(['park','paragraph','code','table','rest'].includes(mode)){
       const style=document.createElement('style');
-      style.textContent='.chat-bubble.streaming .chat-text > :is(p,ul,ol,pre,blockquote,div,table){content-visibility:auto;contain-intrinsic-block-size:auto 48px}';
+      const tags={park:'p,ul,ol,pre,blockquote,div,table',paragraph:'p',code:'div.code-block-wrapper,pre',table:'table',rest:'ul,ol,pre,blockquote,div,table'};
+      style.textContent='.chat-bubble.streaming .chat-text > :is('+tags[mode]+'){content-visibility:auto;contain-intrinsic-block-size:auto 48px}';
       document.head.append(style);
     }
     if(mode==='glass'||mode==='has'||mode==='link'||mode==='root'||mode==='group'){
@@ -74,6 +76,15 @@ async function trial(mode,n,h,rep){
     __fake.startRun('bench','输出长回复');
   },mode);
   await wait(1700);
+  const prefix=mode==='small'?n-600:0;
+  const stream=unit.repeat(Math.ceil(n/unit.length)).slice(0,n);
+  if(prefix>0){
+    await page.evaluate(async text=>{
+      __fake.chatDelta('bench',text,'');
+      __fake.agentStream('bench','assistant',{text,delta:text});
+      for(let i=0;i<5;i++) await new Promise(requestAnimationFrame);
+    },stream.slice(0,prefix));
+  }
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
   const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
@@ -83,25 +94,25 @@ async function trial(mode,n,h,rep){
   if(mode==='stats')cdp.on('Tracing.dataCollected',({value})=>{
     for(const e of value)for(const x of e.args?.selector_stats?.selector_timings??[]){
       const key=x.selector??x.selector_text??JSON.stringify(x);
-      selectors.set(key,(selectors.get(key)||0)+(x.elapsed??x.elapsed_us??1));
+      selectors.set(key,(selectors.get(key)||0)+(x['elapsed (us)']??0));
     }
   });
   cdp.on('Tracing.dataCollected',({value})=>{for(const e of value)if(e.name==='Paint'&&e.ph==='X'&&e.dur){paints+=Math.max(0,e.ts+e.dur-Math.max(paintEnd,e.ts));paintEnd=Math.max(paintEnd,e.ts+e.dur)}});
   const before=await sample();
   await cdp.send('Tracing.start',{categories:mode==='stats'?'devtools.timeline,disabled-by-default-blink.debug':'devtools.timeline',transferMode:'ReportEvents'});
   const start=await metrics();
-  const data=await page.evaluate(async ({text,chunk})=>{
+  const data=await page.evaluate(async ({text,chunk,prefix})=>{
     const frames=[],cost=[],long=[],writes={};
     const mo=new MutationObserver(rs=>{for(const r of rs){const k=r.target.tagName+'.'+r.attributeName;writes[k]=(writes[k]??0)+1;}});
     for(const el of [document.documentElement,document.body,document.querySelector('.chat-thread')])mo.observe(el,{attributes:true});
     const obs=new PerformanceObserver(l=>long.push(...l.getEntries().map(e=>e.duration)));
     obs.observe({type:'longtask'});
     const raf=()=>new Promise(r=>requestAnimationFrame(()=>r(performance.now())));
-    let last=await raf(),prev='',first,kept=0;
+    let last=await raf(),prev=text.slice(0,prefix),first,kept=0;
     window.m={scroll:0,parse:0,chars:0,highlight:0,math:0,pane:0,thread:0,history:0};
     window.watches=window.cards=window.rig=window.amb=0;window.measuring=true;
     const begin=last;
-    for(let i=0;i<text.length;i+=chunk){
+    for(let i=prefix;i<text.length;i+=chunk){
       const full=text.slice(0,i+chunk);
       const a=performance.now();
       __fake.chatDelta('bench',full,prev);
@@ -122,7 +133,7 @@ async function trial(mode,n,h,rep){
     const thread=document.querySelector('.chat-thread');
     mo.disconnect();
     return {m:window.m,writes,visible:bubble?.checkVisibility({visibilityProperty:true,opacityProperty:true}),parked:thread.querySelectorAll('[data-pinkie-offscreen]').length,height:thread.clientHeight,frames,cost,long,elapsed:last-begin,watches,cards,rig,amb,kept,len:bubble?.textContent.length,groups:thread.querySelectorAll('.chat-group').length,canvas:[...document.querySelectorAll('canvas')].map(c=>[c.className,c.width,c.height]),math:bubble?.querySelectorAll('.katex').length,code:bubble?.querySelectorAll('pre').length,gap:thread.scrollHeight-thread.scrollTop-thread.clientHeight,probe:document.body.innerText.slice(-150)};
-  },{text:unit.repeat(Math.ceil(n/unit.length)).slice(0,n),chunk:Number(step)||n/20});
+  },{text:stream,prefix,chunk:Number(step)||(n-prefix)/20});
   const end=await metrics();
   const done=new Promise(r=>cdp.once('Tracing.tracingComplete',r));
   await cdp.send('Tracing.end');await done;

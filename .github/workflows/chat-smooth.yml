@@ -14,8 +14,8 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { id: scope, modes: 'base,root,group,link,park', sizes: '10000', history: 40 }
-          - { id: growth, modes: 'base,has,park', sizes: '50000', history: 0 }
+          - { id: parts, modes: 'base,paragraph,rest,code,table,width,park', sizes: '10000', history: 0 }
+          - { id: small, modes: small, sizes: '2000,10000,30000,50000', history: 0 }
           - { id: selectors, modes: stats, sizes: '500', history: 0 }
     steps:
       - uses: actions/checkout@v4
