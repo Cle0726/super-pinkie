@@ -33,9 +33,9 @@ async function previewCard(code) {
 
 const greeting = {
   title: '新年快乐，别一个人跨年，碧琪来找你啦',
-  message: `那些挑灯学习的夜晚、反复推敲的灵感，还有无数次想放弃又咬牙撑住的瞬间——其实你已经走了很远。
+  message: `那些一个人熬夜学习、对着屏幕反复改想法，累得不想动却还是默默撑过来的夜晚——其实你已经走得很远啦。
 
-谢谢你让才半岁的 Super Pinkie 参与了你的日常，也陪着碧琪慢慢长大。送你一张重置卡，新的一年，你想去的地方，碧琪陪你一起。`,
+谢谢你让才半岁的 Super Pinkie 一直待在你身边，也陪着碧琪慢慢长大。这张重置卡塞给你，新的一年，你想去的地方，碧琪陪你一起。`,
 };
 const signature = 'Super Pinkie · 碧琪';
 const mailStats = mail => mail?.enabled
