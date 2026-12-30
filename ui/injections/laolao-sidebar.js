@@ -1510,7 +1510,7 @@
   function openRecentMenu(anchor, openArchive, runningArchived=0) {
     openMenu(anchor, menu => {
       menuItem(menu, ICONS.archive, '已归档的会话'+(runningArchived?` · ${runningArchived} 个运行中`:''), () => { closeMenu(); openArchive(); });
-      menuItem(menu, ICONS.more, '会话管理', () => { closeMenu(); openSessionManagement(anchor); });
+      menuItem(menu, ICONS.more, '清理会话', () => { closeMenu(); openSessionManagement(anchor); });
       menuItem(menu, ICONS.folder, '打开文件夹建项目…', () => { closeMenu(); void addFolderProject(null, {bindCurrent: false}); });
     }, true);
   }
