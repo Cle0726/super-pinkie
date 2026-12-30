@@ -335,3 +335,84 @@ test('chat terminal applies final usage immediately and session switch A -> B ->
   await flush();
   assert.equal(h.api.currentUsage()?.used, 83000, 'post-final sessions.list reconciles persisted truth cleanly');
 });
+
+test('stale post-run sessions.changed never reverts live usage back to pre-run tokens, reconciles via retry, and honors real compaction', async () => {
+  const key = 'agent:main:s1';
+  const h = boot({sessions: {[key]: {totalTokens: 20000, contextTokens: 1000000, hasActiveRun: true, compactionCount: 0}}});
+  await flush();
+  assert.equal(h.api.currentUsage()?.used, 20000);
+
+  // Mid-run step brings usage up to 65k.
+  h.emit('session.message', {
+    sessionKey: key,
+    message: {role: 'assistant', usage: {input: 65000}},
+    session: {contextTokens: 1000000, hasActiveRun: true, compactionCount: 0},
+  });
+  assert.equal(h.api.currentUsage()?.used, 65000);
+
+  // Terminal lifecycle broadcasts sessions.changed BEFORE updateSessionStoreAfterAgentRun finishes writing disk:
+  // totalTokens is still the stale pre-run 20k and hasActiveRun flips to false.
+  h.emit('sessions.changed', {
+    sessionKey: key,
+    phase: 'end',
+    session: {totalTokens: 20000, totalTokensFresh: true, contextTokens: 1000000, hasActiveRun: false, compactionCount: 0},
+  });
+  assert.equal(h.api.currentUsage()?.used, 65000, 'stale pre-write terminal snapshot must not regress ring to 20k');
+
+  // Even an immediate sessions.list still seeing stale 20k before disk write completes must hold 65k.
+  const beforeRetry = h.count('sessions.list');
+  h.sessions[key] = {totalTokens: 20000, totalTokensFresh: true, contextTokens: 1000000, hasActiveRun: false, compactionCount: 0};
+  h.runTimers();
+  await flush();
+  assert.ok(h.count('sessions.list') > beforeRetry, 'stale post-run snapshot schedules reconcile refresh');
+  assert.equal(h.api.currentUsage()?.used, 65000);
+
+  // Once the store write finishes with 67k, follow-up refresh reconciles cleanly.
+  h.sessions[key] = {totalTokens: 67000, totalTokensFresh: true, contextTokens: 1000000, hasActiveRun: false, compactionCount: 0};
+  h.advance(3100);
+  h.tick();
+  await flush();
+  assert.equal(h.api.currentUsage()?.used, 67000);
+
+  // Next run reaches 180k then genuinely compacts to 18k (compactionCount 0 -> 1): must drop immediately.
+  h.emit('session.message', {
+    sessionKey: key,
+    message: {role: 'assistant', usage: {input: 180000}},
+    session: {contextTokens: 1000000, hasActiveRun: true, compactionCount: 0},
+  });
+  assert.equal(h.api.currentUsage()?.used, 180000);
+  h.emit('sessions.changed', {
+    sessionKey: key,
+    phase: 'end',
+    session: {totalTokens: 18000, totalTokensFresh: true, contextTokens: 1000000, hasActiveRun: false, compactionCount: 1},
+  });
+  assert.equal(h.api.currentUsage()?.used, 18000, 'real compaction must immediately lower ring count');
+});
+
+test('currentSessionKey falls back to native chat pane when URL and sidebar active item are absent, and reacts to session/gateway events', async () => {
+  const key = 'agent:main:native-pane';
+  const h = boot({session: '', sessions: {[key]: {totalTokens: 42000, contextTokens: 1000000, hasActiveRun: false}}});
+  h.location.search = '';
+  const pane = h.el('openclaw-chat-pane');
+  pane.state = {sessionKey: key};
+
+  assert.equal(h.api.currentSessionKey(), key);
+  const before = h.count('sessions.list');
+  h.window.dispatchEvent(new CustomEvent('pinkie:session-selected', {detail: {sessionKey: key}}));
+  await flush();
+  assert.equal(h.count('sessions.list'), before + 1);
+  assert.equal(h.api.currentUsage()?.used, 42000);
+
+  // Live event now matches instead of being silently dropped.
+  h.emit('session.message', {
+    sessionKey: key,
+    message: {role: 'assistant', usage: {input: 55000}},
+  });
+  assert.equal(h.api.currentUsage()?.used, 55000);
+
+  // Gateway ready triggers an immediate refresh even within idle throttle.
+  const beforeReady = h.count('sessions.list');
+  h.window.dispatchEvent(new Event('pinkie:sidebar-gateway-ready'));
+  await flush();
+  assert.equal(h.count('sessions.list'), beforeReady + 1);
+});
