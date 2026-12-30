@@ -3,7 +3,7 @@ import {getActiveMetreLock} from './metre-lock.mjs';
 import {sessionTool} from './session-titles.mjs';
 import {COLORS, boardAllowed, sharedWhiteboardStore} from './whiteboard-store.mjs';
 
-// 白板 PR ②：碧琪动手的工具。只在想法模式的会话里有；写进去的元素服务器记成 by = pinkie，页面用粉色线和「碧琪」角标标出。
+// 白板 PR ②：碧琪动手的工具。学习、项目、想法模式的会话里有；写进去的元素服务器记成 by = pinkie，页面用粉色线和「碧琪」角标标出。
 // 不覆盖用户：改、挪、删已有元素都要带她读到的 rev；用户在这之间改过的元素不动，原样退回最新版本让她重读。
 export const TOOL_NAME = 'pinkie_whiteboard';
 export const ACTIONS = ['read', 'add_notes', 'group', 'link', 'edit', 'delete'];

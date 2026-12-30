@@ -10,12 +10,16 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'whiteboard-'));
 const note = (id, extra = {}) => ({id, kind: 'note', x: 10, y: 20, w: 160, h: 120, text: '想法', ...extra});
 const put = (item, baseRev = 0) => ({op: 'put', baseRev, item});
 
-test('前提：只有想法模式的会话能开白板', () => {
-  assert.equal(boardAllowed(KEY), true);
-  for (const key of ['agent:main:main', 'agent:metre:main', 'agent:learning:main', 'agent:project:main', '', 'thinking']) {
+test('前提：学习、项目、想法模式的会话能开白板', () => {
+  for (const key of [KEY, 'agent:learning:main', 'agent:project:main']) {
+    assert.equal(boardAllowed(key), true, key);
+  }
+  for (const key of ['agent:main:main', 'agent:metre:main', 'agent:unrestricted:main', '', 'thinking']) {
     assert.equal(boardAllowed(key), false, key);
   }
   const store = new WhiteboardStore(tmp());
+  assert.equal(store.get('agent:learning:main').ok, true);
+  assert.equal(store.get('agent:project:main').ok, true);
   assert.throws(() => store.get('agent:metre:main'), /不能开白板/);
   assert.throws(() => store.apply('agent:main:main', [put(note('n00001'))], 'user'), /不能开白板/);
 });

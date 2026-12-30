@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import {agentOf, readSessionJson, registerSessionMethod, writeSessionJson} from './session-titles.mjs';
 
-// 白板（想法模式 / 灵感圆桌）：每个会话一块，跟着会话存。
+// 白板（学习 / 项目 / 想法模式 / 灵感圆桌）：每个会话一块，跟着会话存。
 // 并发：每个元素带自己的 rev。改一个元素要带上它的 baseRev（新建填 0）；
 // 服务器上这个元素已经被别人改过（rev 更大）就不改，原样退回当前版本，
 // 所以用户和碧琪同时改不同元素都生效，同时改同一个元素后到的不会盖掉先到的。
@@ -11,8 +11,8 @@ export const KINDS = ['note', 'ink', 'box', 'link'];
 export const COLORS = ['sun', 'mint', 'sky', 'rose', 'paper'];
 export const ACTORS = ['user', 'pinkie'];
 export const LIMITS = Object.freeze({items: 2000, text: 2000, label: 200, points: 2000, ops: 200, coord: 1e6, size: 2e4, group: 40});
-// 只有想法模式的会话能开白板；灵感圆桌的白板存在圆桌自己的服务里，规则同这里。
-export const BOARD_AGENTS = new Set(['thinking']);
+// 学习、项目、想法模式的会话能开白板；灵感圆桌的白板存在圆桌自己的服务里，规则同这里。
+export const BOARD_AGENTS = new Set(['thinking', 'learning', 'project']);
 
 const ID = /^[A-Za-z0-9_-]{6,40}$/;
 const num = (v, lim = LIMITS.coord) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim;

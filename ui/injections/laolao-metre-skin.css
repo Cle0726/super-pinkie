@@ -36,7 +36,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__welcome > img,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__welcome > h2,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__welcome > p,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__greeting,
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) #pinkie-party-entry,
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) #pinkie-party-entry, html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) #pinkie-whiteboard-entry,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) #pinkie-roundtable-entry,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) #pinkie-power-entry img { display: none !important; }
 /* 消息：用户那条不用粉色竖线；助手的回答用无衬线（照 Claude 截图） */

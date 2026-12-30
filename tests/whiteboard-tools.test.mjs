@@ -11,10 +11,12 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'whiteboard-tool-'));
 const setup = () => { const store = new WhiteboardStore(tmp()); return {store, tool: new WhiteboardTool(store)}; };
 const userNote = (store, id, extra = {}) => store.apply(KEY, [{op: 'put', baseRev: 0, item: {id, kind: 'note', x: 0, y: 0, w: 160, h: 120, text: '用户写的', ...extra}}], 'user').applied[0];
 
-test('前提：只有想法模式的会话拿得到这个工具', () => {
+test('前提：学习、项目、想法模式的会话拿得到这个工具', () => {
   const tool = setup().tool;
-  assert.equal(whiteboardTool(tool, {sessionKey: KEY}).name, TOOL_NAME);
-  for (const key of ['agent:main:main', 'agent:metre:main', 'agent:learning:main', 'agent:project:main', '']) {
+  for (const key of [KEY, 'agent:learning:main', 'agent:project:main']) {
+    assert.equal(whiteboardTool(tool, {sessionKey: key}).name, TOOL_NAME, key);
+  }
+  for (const key of ['agent:main:main', 'agent:metre:main', 'agent:unrestricted:main', '']) {
     assert.equal(whiteboardTool(tool, {sessionKey: key}), null, key);
   }
   assert.throws(() => tool.run('agent:main:main', {action: 'read'}), /不能开白板/);
