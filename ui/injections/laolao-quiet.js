@@ -49,17 +49,14 @@
   }
   function loadSignature() {
     const entry = document.querySelector(legacySelector + '[data-pinkie-signature]');
-    if (entry) signatureLoaded = activateScript(entry).then(() => { signatureMotion = window.gsap; });
+    if (entry) signatureLoaded = activateScript(entry).then(() => { signatureMotion = window.gsap; window.gsap?.config?.({autoSleep: 30}); window.gsap?.ticker?.sleep?.(); });
     return signatureLoaded;
   }
   function loadLegacy() {
     if (want() || (!root.hasAttribute('data-laolao-mode') && root.hasAttribute('data-laolao-splash-metre'))) return;
     if (legacyLoaded) return legacyLoaded;
     const scripts = [...document.querySelectorAll(legacySelector + ':not([data-pinkie-signature])')];
-    // Dynamic classic scripts with async=false execute in insertion order.
-    // The study vendors snapshot and restore window.gsap around their own copy.
-    legacyLoaded = Promise.all([loadSignature(), ...scripts.map(activateScript)])
-      .then(() => { if (want()) stopLegacyMotion(); });
+    legacyLoaded = Promise.all([loadSignature(), ...scripts.map(activateScript)]).then(stopLegacyMotion);
     return legacyLoaded;
   }
   window.__pinkieQuiet = Object.freeze({
@@ -102,16 +99,17 @@
   // 几十个模块各自 300–1500ms 的轮询加起来，是 Metre 空闲 CPU 下不到 1% 的主要原因，在这里统一放慢，
   // 不用逐个模块改。只认 chat / agent 事件，不认 RPC 回包：否则轮询自己发的请求会把自己一直叫醒。
   // 一分钟都没人动、也没有对话事件，再放慢到 30 秒一次（几十个轮询每 5 秒一轮，原生 WebKit 里仍有约 1–2% 空闲 CPU）。
-  const IDLE_AFTER = 5_000, IDLE_FLOOR = 5_000, SHORT = 5_000, DEEP_AFTER = 60_000, DEEP_FLOOR = 30_000;
+  const IDLE_AFTER = 5_000, IDLE_FLOOR = 5_000, SHORT = 5_000, DEEP_AFTER = 60_000, DEEP_FLOOR = 30_000, ACTIVE_IDLE_AFTER = 15_000;
   const nativeSetInterval = window.setInterval, nativeClearInterval = window.clearInterval;
   const nativeSetTimeout = window.setTimeout, nativeClearTimeout = window.clearTimeout;
   const paced = new Map();
   let nextPaced = 0x40000000, lastActive = Date.now();
-  const idle = () => quiet && Date.now() - lastActive > IDLE_AFTER;
+  const idleDuration = () => { const elapsed = Date.now() - lastActive; return quiet ? elapsed : document.hidden ? Math.max(IDLE_AFTER + 1, elapsed) : (!root.hasAttribute('data-pinkie-running') && elapsed > ACTIVE_IDLE_AFTER ? elapsed : 0); };
+  const idle = () => idleDuration() > IDLE_AFTER;
   const arm = (rec, delay) => { rec.due = Date.now() + delay; rec.timer = nativeSetTimeout.call(window, () => tick(rec), delay); };
   function tick(rec) {
     if (!paced.has(rec.id)) return;
-    const still = quiet ? Date.now() - lastActive : 0;
+    const still = idleDuration();
     arm(rec, still > DEEP_AFTER ? Math.max(rec.ms, DEEP_FLOOR) : still > IDLE_AFTER ? Math.max(rec.ms, IDLE_FLOOR) : rec.ms);
     rec.fn.apply(window, rec.args);
   }

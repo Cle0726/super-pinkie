@@ -156,6 +156,18 @@ class InAppBrowserIdleReapTest(unittest.TestCase):
         self.assertEqual([m["action"] for m in received if "action" in m], [])
         self.assertTrue(manager.host_running())
 
+    def test_passive_status_and_tab_list_polls_do_not_prevent_idle_reap(self):
+        manager = inapp_browser.BrowserManager(self.root, idle_timeout=60.0, idle_check_interval=0)
+        _proc, received, cleanup = _attach_fake_host(manager, open_flag=False, desk_open=False)
+        self.addCleanup(cleanup)
+        stale = time.monotonic() - 120.0
+        manager.last_activity = stale
+        reply = manager.request({"action": "status"}, launch=False)
+        self.assertTrue(reply.get("ok"))
+        self.assertEqual(manager.last_activity, stale)
+        self.assertTrue(manager.reap_idle_host())
+        self.assertFalse(manager.host_running())
+
 
 if __name__ == "__main__":
     unittest.main()

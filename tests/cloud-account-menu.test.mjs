@@ -37,7 +37,8 @@ async function openMenu(status) {
     addEventListener() {}, dispatchEvent() {},
     __laolaoSidebar: {gwRequest: async () => status},
   };
-  script.runInNewContext({window, document, AbortController, CustomEvent: class {}, setTimeout() {}});
+  const ctx = {window, document, AbortController, CustomEvent: class {}, setTimeout() {}};
+  script.runInNewContext(ctx);
   await window.Pinkie.official.refresh();
   window.Pinkie.membership.barClick(element('button'), false);
   const menu = document.body.lastChild;

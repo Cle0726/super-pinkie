@@ -430,43 +430,39 @@
     return box;
   }
 
+  const pendingScrollShells = new Set(); let scrollFlushTimer = 0;
+  function flushThinkingScrolls() { scrollFlushTimer = 0; for (const s of pendingScrollShells) if (s?.isConnected) s.scrollTop = s.scrollHeight; pendingScrollShells.clear(); }
+  function queueThinkingScroll(shell, immediate) {
+    if (!shell) return;
+    pendingScrollShells.add(shell);
+    if (immediate) { if (scrollFlushTimer) { clearTimeout(scrollFlushTimer); scrollFlushTimer = 0; } scrollFlushTimer = setTimeout(flushThinkingScrolls, 0); }
+    else if (!scrollFlushTimer) scrollFlushTimer = setTimeout(flushThinkingScrolls, 120);
+  }
   function updateBox(slot, box, key, index, ep, record, last) {
-    const id = epKey(key, index);
-    const thinking = Boolean(last && run.thinkingSince && run.key === key);
-    const now = performance.now(), t = typing.get(id);
-    const typed = t ? Math.min(ep.text.length, Math.floor(typedLength(t, now))) : ep.text.length;
-    const isTyping = typed < ep.text.length;
-    if (t && !isTyping && !t.doneAt) {
-      t.doneAt = now;
-      setTimeout(schedule, holdFor(ep) + 20);
-    }
+    const id = epKey(key, index), thinking = Boolean(last && run.thinkingSince && run.key === key), now = performance.now(), t = typing.get(id);
+    const typed = t ? Math.min(ep.text.length, Math.floor(typedLength(t, now))) : ep.text.length, isTyping = typed < ep.text.length;
+    if (t && !isTyping && !t.doneAt) { t.doneAt = now; setTimeout(schedule, holdFor(ep) + 20); }
     const holding = Boolean(t && !isTyping && now - t.doneAt < holdFor(ep));
     if (t && !isTyping && !holding && !thinking) typing.delete(id);
     if (isTyping) typingFrame = true;
-    const live = thinking || isTyping || holding;
-    const opened = openedThoughts.has(id);
-    // Folding a finished thought shrinks the card; keep the reader in place.
+    const live = thinking || isTyping || holding, opened = openedThoughts.has(id);
+    if (isTyping && t && t.lastPaint && now - t.lastPaint < 32 && box.classList.contains("is-live") === live && box.classList.contains("is-typing") === isTyping && box.classList.contains("is-open") === opened) return;
+    if (t) t.lastPaint = now;
     if (box.classList.contains("is-live") !== live && !live) preserveSlot(slot, () => box.classList.remove("is-live"));
-    box.classList.toggle("is-live", live);
-    box.classList.toggle("is-typing", isTyping);
-    box.classList.toggle("is-open", opened);
-    const head = box.querySelector(".pinkie-thinking__head");
-    const expanded = String(live || opened);
+    if (box.classList.contains("is-live") !== live) box.classList.toggle("is-live", live);
+    if (box.classList.contains("is-typing") !== isTyping) box.classList.toggle("is-typing", isTyping);
+    if (box.classList.contains("is-open") !== opened) box.classList.toggle("is-open", opened);
+    const head = box.querySelector(".pinkie-thinking__head"), expanded = String(live || opened);
     if (head.getAttribute("aria-expanded") !== expanded) head.setAttribute("aria-expanded", expanded);
-    const label = box.querySelector(".pinkie-thinking__label");
-    const ms = (ep.legacy ? record.ms : ep.ms) + (thinking ? Date.now() - run.thinkingSince : 0);
-    const text = live ? `正在思考 · ${Math.round(ms / 1000)}s`
-      : `思考了 ${duration(ms || 1000)}${ep.legacy && record.count > 1 ? ` · ${record.count} 次` : ""}`;
+    const label = box.querySelector(".pinkie-thinking__label"), ms = (ep.legacy ? record.ms : ep.ms) + (thinking ? Date.now() - run.thinkingSince : 0);
+    const text = live ? `正在思考 · ${Math.round(ms / 1000)}s` : `思考了 ${duration(ms || 1000)}${ep.legacy && record.count > 1 ? ` · ${record.count} 次` : ""}`;
     if (label.textContent !== text) label.textContent = text;
     const body = box.querySelector(".pinkie-thinking__text");
     const visibleText = isTyping ? ep.text.slice(0, typed) : ep.text;
     const changed = body.textContent !== visibleText;
     if (changed) body.textContent = visibleText;
-    // Follow new text inside the 68px live window, but never fight a reader
-    // who grabbed the body. Rewriting the full text node every frame and
-    // resetting scrollTop unconditionally is what made the page feel sticky.
     const shell = box.querySelector(".pinkie-thinking__body");
-    if (live && !opened && changed && box.dataset.pinkieFollow !== "0") shell.scrollTop = shell.scrollHeight;
+    if (live && !opened && changed && box.dataset.pinkieFollow !== "0") queueThinkingScroll(shell, !isTyping);
   }
 
   function renderStatus(slot) {
@@ -552,14 +548,14 @@
   let scrollHoldSeq = 0;
   // Keep the scroll position anchored when an injected card resizes while not at bottom.
   function preserveSlot(slot, change) {
-    const pane = slot.closest?.('openclaw-chat-pane'), viewport = window.__pinkieChatViewport, snapshot = viewport?.capture?.(pane);
+    const pane = slot.closest?.('openclaw-chat-pane'), viewport = window.__pinkieChatViewport, isNative = Boolean(pane?.querySelector?.('.chat-thread-inner--virtual'));
     const thread = slot.closest?.('.chat-thread') || pane?.querySelector?.('.chat-thread') || document.querySelector('.chat-thread');
     if (!thread || !thread.dataset || thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 2) {
-      return viewport?.preserve && !snapshot?.native ? viewport.preserve(pane, change) : change();
+      return viewport?.preserve && !isNative ? viewport.preserve(pane, change) : change();
     }
     const top = thread.scrollTop, token = String(++scrollHoldSeq);
     thread.dataset.pinkieHold = token;
-    const result = viewport?.preserve && !snapshot?.native ? viewport.preserve(pane, change) : change();
+    const result = viewport?.preserve && !isNative ? viewport.preserve(pane, change) : change();
     thread.scrollTop = top;
     requestAnimationFrame(() => {
       if (thread.isConnected) thread.scrollTop = top;
@@ -578,8 +574,8 @@
     );
     const details = card?.querySelector?.("details.pinkie-process");
     if (details?.dataset) {
-      if (has) details.dataset.pinkieHasThinking = "1";
-      else delete details.dataset.pinkieHasThinking;
+      if (has) { if (details.dataset.pinkieHasThinking !== "1") details.dataset.pinkieHasThinking = "1"; }
+      else if ("pinkieHasThinking" in details.dataset) delete details.dataset.pinkieHasThinking;
     }
   }
   // Older cards are projected as a summary-only shell; Lit removes their row
@@ -601,7 +597,7 @@
     details.append(slot);
   }
   function markCard(card) {
-    if (!card?.matches?.('.chat-group--process[data-pinkie-process]')) return;
+    if (!card?.matches?.('.chat-group--process[data-pinkie-process]')) return false;
     const key = card.dataset.pinkieProcess;
     const previous = processCardKeys.get(card);
     if (previous && previous !== key && processCards.get(previous) === card) processCards.delete(previous);
@@ -611,11 +607,13 @@
     ensureFallbackSlot(card);
     adoptPrior(card, key);
     dirtyCards.add(card);
+    return true;
   }
   function indexCards(root) {
-    if (!root) return;
-    markCard(root);
-    root.querySelectorAll?.('.chat-group--process[data-pinkie-process]').forEach(markCard);
+    if (!root) return false;
+    let found = markCard(root);
+    if (root.querySelectorAll) for (const node of root.querySelectorAll('.chat-group--process[data-pinkie-process]')) if (markCard(node)) found = true;
+    return found;
   }
   function markCurrent() {
     const card = processCards.get(run.key || run.doneKey);
@@ -656,7 +654,7 @@
       if (record.type !== 'attributes' && record.target.closest?.('[data-pinkie-thinking], [data-pinkie-status]')) continue;
       const owner = record.target.closest?.('.chat-group--process[data-pinkie-process]');
       if (owner) { markCard(owner); changed = true; }
-      for (const node of record.addedNodes || []) { indexCards(node); changed = true; }
+      for (const node of record.addedNodes || []) if (node && (node.nodeType === undefined || node.nodeType === 1) && indexCards(node)) changed = true;
       for (const node of record.removedNodes || []) {
         const removed = [];
         if (node.matches?.('.chat-group--process[data-pinkie-process]')) removed.push(node);
