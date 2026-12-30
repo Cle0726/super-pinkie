@@ -26,19 +26,10 @@ jobs:
           Start-Service TermService
           Get-Service TermService | Format-List Status, StartType
           exit 0
-      - name: 放行本机凭据，最小化时保持画面
+      - name: 只走脚本（不开第二个桌面）
         timeout-minutes: 6
         shell: powershell
-        continue-on-error: true
-        run: powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/pc-child/probe.ps1 -KeepRendering -Delegate
-      - name: 不改最小化设置，对照一次
-        timeout-minutes: 6
-        shell: powershell
-        continue-on-error: true
-        run: |
-          if ((Test-Path proof/summary-keep-delegate.json) -and (Select-String -Quiet -Pattern '"connect":\s*"ok"' proof/summary-keep-delegate.json)) {
-            powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/pc-child/probe.ps1 -Delegate
-          }
+        run: powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/pc-child/probe.ps1 -Local -Out proof
       - uses: actions/upload-artifact@v4
         if: always()
         with:

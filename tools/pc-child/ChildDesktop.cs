@@ -25,6 +25,7 @@ namespace PinkieChild {
         }
         public static bool Enabled() { bool on; Check(WTSIsChildSessionsEnabled(out on),"WTSIsChildSessionsEnabled"); return on; }
         public static void Enable() { Check(WTSEnableChildSessions(true),"WTSEnableChildSessions"); }
+        public static void Disable() { Check(WTSEnableChildSessions(false),"WTSEnableChildSessions"); }
         // 没有子会话时返回 -1。
         public static int ChildId() {
             uint id;

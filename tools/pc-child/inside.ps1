@@ -11,7 +11,7 @@ try {
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
-public static class Input {
+public static class PinkieInput {
   [DllImport("user32")] public static extern bool SetCursorPos(int x,int y);
   [DllImport("user32")] public static extern void mouse_event(uint flags,int dx,int dy,uint data,UIntPtr extra);
   [DllImport("user32")] public static extern bool SetForegroundWindow(IntPtr h);
@@ -38,11 +38,11 @@ public static class Input {
         $result = [ordered]@{ round = $name; session = $me }
         try {
             $box.Text = ''; $script:clicks = 0
-            [void][Input]::SetForegroundWindow($form.Handle); $form.Activate(); Pump 300
+            [void][PinkieInput]::SetForegroundWindow($form.Handle); $form.Activate(); Pump 300
             $p = $button.PointToScreen((New-Object Drawing.Point 80, 25))
-            $result.moved = [Input]::SetCursorPos($p.X, $p.Y); Pump 100
-            [Input]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-            [Input]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Pump 300
+            $result.moved = [PinkieInput]::SetCursorPos($p.X, $p.Y); Pump 100
+            [PinkieInput]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+            [PinkieInput]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Pump 300
             [void]$box.Focus(); Pump 100
             [Windows.Forms.SendKeys]::SendWait("hello $name"); Pump 400
             $result.typed = $box.Text
@@ -53,9 +53,9 @@ public static class Input {
             $result.childClipboard = [Windows.Forms.Clipboard]::GetText()
             $result.clicks = $script:clicks
             $cursor = New-Object Drawing.Point
-            [void][Input]::GetCursorPos([ref]$cursor)
+            [void][PinkieInput]::GetCursorPos([ref]$cursor)
             $result.cursor = "$($cursor.X),$($cursor.Y)"
-            $result.front = ([Input]::GetForegroundWindow() -eq $form.Handle)
+            $result.front = ([PinkieInput]::GetForegroundWindow() -eq $form.Handle)
             try {
                 $at = $form.PointToScreen((New-Object Drawing.Point 300, 150))
                 $shot = New-Object Drawing.Bitmap 1, 1
