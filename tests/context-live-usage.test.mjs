@@ -416,3 +416,24 @@ test('currentSessionKey falls back to native chat pane when URL and sidebar acti
   await flush();
   assert.equal(h.count('sessions.list'), beforeReady + 1);
 });
+
+test('switching can share the picker snapshot, but reselecting reads fresh usage', async () => {
+  const key = 'agent:main:second';
+  const h = boot({sessions: {[key]: {totalTokens: 900, contextTokens: 10000}}});
+  await flush();
+  vm.runInNewContext(fs.readFileSync(new URL('../ui/injections/laolao-session-display.js', import.meta.url), 'utf8'), {window: h.window});
+  const before = h.count('sessions.list');
+  h.location.search = '?session=' + encodeURIComponent(key);
+  const select = () => h.window.dispatchEvent(new CustomEvent('pinkie:session-selected', {detail: {sessionKey: key}}));
+  const picker = h.window.Pinkie.sessionDisplay(h.window.__laolaoSidebar.gwRequest, key, 'picker');
+  select();
+  await picker;
+  await flush();
+  assert.equal(h.count('sessions.list'), before + 1);
+  assert.equal(h.api.currentUsage()?.used, 900);
+  h.sessions[key].totalTokens = 1200;
+  select();
+  await flush();
+  assert.equal(h.count('sessions.list'), before + 2);
+  assert.equal(h.api.currentUsage()?.used, 1200);
+});

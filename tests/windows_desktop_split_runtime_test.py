@@ -241,6 +241,8 @@ class WindowsDesktopSplitRuntimeTest(unittest.TestCase):
         self.assertEqual(
             args,
             [
+                "--stack-size=8192",
+                "--max-old-space-size=256",
                 str(entry),
                 "node",
                 "run",
@@ -279,6 +281,42 @@ class WindowsDesktopSplitRuntimeTest(unittest.TestCase):
                 self.assertIn("creationflags", spawned["kwargs"])
         finally:
             control.close()
+
+    def test_gateway_supervisor_passes_stack_size_and_heap_cap_flags(self):
+        install = self.root / "install-gw"
+        node_bin = install / "runtime" / "bin" / "node.exe"
+        entry = install / "runtime" / "node_modules" / "openclaw" / "openclaw.mjs"
+        node_bin.parent.mkdir(parents=True)
+        entry.parent.mkdir(parents=True)
+        node_bin.write_bytes(b"")
+        entry.write_text("// stub\n", encoding="utf-8")
+
+        runtime = desktop.BundledRuntime(install)
+        supervisor = desktop.GatewaySupervisor(runtime)
+        spawned = {}
+        fake_proc = _FakePopenProcess()
+
+        def fake_popen(cmd, **kwargs):
+            spawned["cmd"] = cmd
+            stdout = kwargs.get("stdout")
+            if stdout and hasattr(stdout, "close"):
+                stdout.close()
+            return fake_proc
+
+        with (
+            mock.patch.object(desktop, "http_ready", return_value=False),
+            mock.patch.object(desktop, "keep_gateway_after_close", return_value=True),
+            mock.patch.object(desktop, "append_log"),
+            mock.patch.object(supervisor, "root_proxy", return_value=None),
+            mock.patch.object(desktop.subprocess, "Popen", side_effect=fake_popen),
+        ):
+            supervisor.start()
+        self.assertEqual(spawned["cmd"][:4], [str(node_bin), "--stack-size=8192", "--max-old-space-size=768", str(entry)])
+
+        ran = {}
+        with mock.patch.object(desktop.subprocess, "run", side_effect=lambda cmd, **kw: ran.setdefault("cmd", cmd) or subprocess.CompletedProcess(cmd, 0, b"{}", b"")):
+            supervisor._node_command("config", "validate", "--json")
+        self.assertEqual(ran["cmd"][:4], [str(node_bin), "--stack-size=8192", "--max-old-space-size=512", str(entry)])
 
     def test_dock_window_before_show_calls_native_glass_and_corners_without_error(self):
         fake_dock = _FakeDockWindow()

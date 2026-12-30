@@ -1325,7 +1325,7 @@
         const agentId = /^agent:([^:]+):/.exec(key)?.[1];
         void Promise.all([
           loadCatalog(rpc, agentId || ""),
-          rpc("sessions.list", agentId ? {agentId, limit: 1000} : {limit: 1000}, 15_000),
+          window.Pinkie?.sessionDisplay?.(rpc, key, "picker") || rpc("sessions.list", agentId ? {agentId, limit: 1000} : {limit: 1000}, 15_000),
         ]).then(([models, sessions]) => {
           if (fallbackStates.get(details) !== state || currentSessionKey(details) !== key) return;
           state.models = [...models];
