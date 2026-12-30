@@ -4,6 +4,15 @@
   'use strict';
   const ns = window.Pinkie ||= {};
   if (ns.chatLive || !window.CSS?.highlights || !window.Highlight || !window.StaticRange || !Intl.Segmenter) return;
+  // 2027.1.13 leaves the command's one-shot marker set. Newer stages
+  // already clear it on the title before the event bubbles here.
+  function clearCommandBump(event) {
+    if (event.animationName === 'tr-update' && event.target.matches('.cle-run[data-bump] > b')) {
+      event.target.parentElement.removeAttribute('data-bump');
+    }
+  }
+  document.addEventListener('animationend', clearCommandBump);
+  document.addEventListener('animationcancel', clearCommandBump);
   const selector = '.chat-bubble.streaming:not(.chat-bubble--tool-shell) .chat-text';
   const segmenter = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
   const previous = new WeakMap();
