@@ -947,6 +947,8 @@ def run_desktop(resource_root, prepare, update_health_token=None):
         if installing:
             show_update_in_progress(installing)
             return
+    # 安装文件核对（正式版）从这里就开跑，和开窗口同时做；block 在下面定义，bootstrap 里才会用到。
+    package = startup_check(lambda error: block(error), lambda message: append_log("guard", message))
     # The local loading movie precedes install_native_bridge. Give only
     # noninteractive startup surfaces and the usual title strip to pywebview,
     # never the whole document or the recovery controls.
@@ -1132,8 +1134,6 @@ def run_desktop(resource_root, prepare, update_health_token=None):
         leave.daemon = True
         leave.start()
         enforce_guard_exit()
-
-    package = startup_check(block, lambda message: append_log("guard", message))
 
     def bootstrap():
         if package:
