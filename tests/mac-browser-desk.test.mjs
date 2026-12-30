@@ -192,3 +192,28 @@ test('the app and evidence prompts agree on Mac background use, handoff and how 
     else process.env.PINKIE_BROWSER_DESK=previous;
   }
 });
+
+test('reload failures distinguish pause, active handoff, confirmation and legacy ambiguity', async t=>{
+  const {tool,servers}=desk(t);
+  const browser=tool('agent:learning:handoff');
+  async function reload(reason,result) {
+    servers.request=async()=>({ok:false,reason,result});
+    return (await browser.execute('reload',{action:'reload',tabId:'page'})).details;
+  }
+  const paused=await reload('此页已暂停。',{tabId:'page',paused:true,manual:false});
+  assert.equal(paused.nextAction,'wait-for-resume');
+  assert.equal(paused.manual,false);
+  assert.equal(paused.tabId,'page');
+  assert.match(paused.hint,/继续/);
+  assert.doesNotMatch(paused.hint,/接管|交还/);
+  const held=await reload('本人正在操作此页。',{tabId:'page',paused:true,manual:true});
+  assert.equal(held.nextAction,'wait-for-handoff');
+  assert.equal(held.manual,true);
+  assert.match(held.hint,/交还/);
+  const confirm=await reload('请接管确认。');
+  assert.match(confirm.hint,/需要本人确认/);
+  assert.doesNotMatch(confirm.hint,/已暂停|已接管/);
+  const legacy=await reload('这个网页已暂停或由本人接管，等交还后再观察。');
+  assert.equal(legacy.nextAction,'status');
+  assert.match(legacy.hint,/status/);
+});

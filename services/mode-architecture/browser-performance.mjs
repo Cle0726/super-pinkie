@@ -445,7 +445,8 @@ export async function runFast(params,{native='webkit',request,memory,ownerKey,lo
       }
       if(!result.tabId||data.tabId&&data.tabId!==result.tabId)throw Error(short(reply.reason)||'没有取得当前标签。');
       if(data.engine)result.engine=data.engine;
-      if(data.paused||data.manual)throw Error('已暂停或由用户接管。');
+      if(data.manual)throw Error('本人正在操作此页，请等「交还」后重新观察。');
+      if(data.paused)throw Error('此页已暂停，请在网页小窗点「继续」后重新观察。');
       if(!reply.ok)throw Object.assign(Error(short(reply.reason)||'操作失败'),{loadFailed:data.loadFailed===true});
       return merge(data);
     };
@@ -585,7 +586,7 @@ export async function runFast(params,{native='webkit',request,memory,ownerKey,lo
       if(owner&&steps.length)memory.trail(owner).saved=true;
       result.reason=signal.aborted?'已取消或超时。':short(e.message);
       result.mayHaveExecuted=attempting;
-      result.nextAction=/暂停|接管/.test(result.reason)?'wait-for-handoff':'snapshot-before-retry';
+      result.nextAction=/暂停/.test(result.reason)?'wait-for-resume':/接管|交还/.test(result.reason)?'wait-for-handoff':'snapshot-before-retry';
     }finally{
       release?.();
       result.ms=Date.now()-start;

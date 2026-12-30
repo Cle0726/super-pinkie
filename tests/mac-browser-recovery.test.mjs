@@ -47,6 +47,45 @@ import WebKit
             chat.orderOut(nil)
         }
         let delegate = AppDelegate()
+        for shared in [false, true] {
+            let browser = BrowserDesk(host:delegate, sharedInput:shared)
+            func call(_ action:String) -> DeskData {
+                var response:DeskData = [:]
+                var body:DeskData = ["action":action,"deskOwner":"fixture","sharedInput":!shared]
+                if action == "tab" { body["op"] = "new" }
+                precondition(browser.route(body) { response = $0 })
+                return response
+            }
+            precondition(call("tab")["ok"] as? Bool == true)
+            let tab = browser.tabs[0]
+            func edit(_ enabled:Bool, closing:Bool = false) {
+                tab.manual = enabled
+                browser.pause(tab,tab.panelPause(enabled || closing))
+            }
+            edit(true)
+            let state = (call("status")["result"] as! DeskData)
+            precondition(state["manual"] as? Bool == !shared && state["paused"] as? Bool == !shared)
+            if !shared {
+                let blocked = call("reload")
+                precondition((blocked["result"] as! DeskData)["manual"] as? Bool == true)
+            }
+            edit(false,closing:true)
+            precondition(!tab.manual && tab.paused == !shared)
+            browser.pause(tab,true)
+            if shared {
+                edit(true)
+                edit(false,closing:true)
+            }
+            let paused = call("reload")
+            let result = paused["result"] as! DeskData
+            precondition(result["manual"] as? Bool == false && result["paused"] as? Bool == true)
+            precondition(!(paused["reason"] as! String).contains("接管"))
+            browser.pause(tab,false)
+            edit(true)
+            if !shared { edit(false) }
+            precondition(call("close")["ok"] as? Bool == true)
+            browser.stop()
+        }
         // The sidebar and menu must reopen the same desk even before any agent task.
         delegate.openBrowserWorkspace(url:nil)
         let desk = app.windows.compactMap { $0 as? DeskCardWindow }.first { $0.isVisible }!
