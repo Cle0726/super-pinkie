@@ -286,7 +286,7 @@
   const actionRows = new WeakMap();
   function prepare(owner, key, signature, busy, container = owner) {
     const prev = actionRows.get(owner);
-    if (prev?.key === key && owner.dataset.pinkieActions === signature && (!prev.row || container.contains(prev.row))) {
+    if (prev?.key === key && owner.dataset.pinkieActions === signature && (!prev.row || prev.row.parentElement === container || prev.row.parentElement?.parentElement === container)) {
       if (prev.busy !== busy) prev.update(busy);
       return null;
     }
@@ -331,8 +331,8 @@
     const userGroup = userGroupBefore(group), userId = userGroup ? lastEntryIn(userGroup, history) : '';
     const ownId = lastEntryIn(group, history);
     const streaming = Boolean(group.querySelector('.chat-bubble.streaming'));
-    const hasSbs = Boolean(window.Pinkie?.sideBySide && window.Pinkie.sideBySide.supported?.() !== false);
-    const signature = [userId, ownId, editable, streaming, ratings[ownId] || '', hasSbs].join('|');
+    const supportsSbs = window.Pinkie?.sideBySide?.supported?.() !== false;
+    const signature = [userId, ownId, editable, streaming, ratings[ownId] || '', supportsSbs, Boolean(window.Pinkie?.sideBySide)].join('|');
     const footer = group.querySelector('.chat-group-footer');
     const state = footer && prepare(group, key, signature, busy, footer);
     if (!state || streaming || !ownId) return;
@@ -344,7 +344,7 @@
     if (editable && userId) {
       const retry = button('重新回答', 'retry', () => void act(pane, key, 'pinkie.chat.regenerate', {entryId: userId}, {focus: userId}));
       const more = button('换个模型重新回答', 'caret', event => void modelMenu(event.currentTarget, pane, key, userId), 'pinkie-msg-btn--caret');
-      const sbs = hasSbs && button('并排再答', 'sbs', () => void window.Pinkie.sideBySide.start({pane, key, entryId: userId, anchor: group}), 'pinkie-msg-btn--sbs');
+      const sbs = supportsSbs && window.Pinkie?.sideBySide && button('并排再答', 'sbs', () => void window.Pinkie.sideBySide.start({pane, key, entryId: userId, anchor: group}), 'pinkie-msg-btn--sbs');
       state.controls.push(...[retry, more, sbs].filter(Boolean));
       const split = el('span', 'pinkie-msg-split'); split.append(retry, more); row.append(split);
       if (sbs) row.append(sbs);
