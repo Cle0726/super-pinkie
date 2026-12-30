@@ -3,6 +3,7 @@
 # 用法：powershell -STA -ExecutionPolicy Bypass -File probe.ps1 [-KeepRendering] [-Delegate]
 param([switch]$KeepRendering, [switch]$Delegate, [string]$Out = 'proof')
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Path "$PSScriptRoot\ChildDesktop.cs" -ReferencedAssemblies System.Windows.Forms, System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
@@ -53,7 +54,7 @@ try {
         $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CredentialsDelegation'
         foreach ($pair in @(@('AllowDefaultCredentials', 'ConcatenateDefaults_AllowDefault'), @('AllowDefCredentialsWhenNTLMOnly', 'ConcatenateDefaults_AllowDefNTLMOnly'))) {
             New-Item -Force "$policy\$($pair[0])" | Out-Null
-            Set-ItemProperty "$policy\$($pair[0])" 1 'TERMSRV/localhost'
+            Set-ItemProperty "$policy\$($pair[0])" 1 'TERMSRV/*'
             Set-ItemProperty $policy $pair[0] 1 -Type DWord
             Set-ItemProperty $policy $pair[1] 1 -Type DWord
         }
@@ -82,7 +83,7 @@ try {
     $report.skipped = $rdp.Skipped
 
     $states = New-Object Collections.Generic.List[string]
-    $until = (Get-Date).AddSeconds(150)
+    $until = (Get-Date).AddSeconds(90)
     while ((Get-Date) -lt $until -and -not (Test-Path "$dir\ready.txt")) {
         $now = "$($rdp.Link)/$([PinkieChild.Sessions]::ChildId())"
         if ($states.Count -eq 0 -or $states[$states.Count - 1] -ne $now) { $states.Add($now); Step "state/child=$now" }

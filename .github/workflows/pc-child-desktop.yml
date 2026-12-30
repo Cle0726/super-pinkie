@@ -26,23 +26,18 @@ jobs:
           Start-Service TermService
           Get-Service TermService | Format-List Status, StartType
           exit 0
-      - name: 默认设置下试一次
+      - name: 放行本机凭据，最小化时保持画面
         timeout-minutes: 6
         shell: powershell
         continue-on-error: true
-        run: powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/pc-child/probe.ps1
-      - name: 最小化时保持画面再试一次
-        timeout-minutes: 6
-        shell: powershell
-        continue-on-error: true
-        run: powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/pc-child/probe.ps1 -KeepRendering
-      - name: 连不上时放行本机凭据再试一次
+        run: powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/pc-child/probe.ps1 -KeepRendering -Delegate
+      - name: 不改最小化设置，对照一次
         timeout-minutes: 6
         shell: powershell
         continue-on-error: true
         run: |
-          if (-not (Select-String -Quiet -Pattern '"connect":\s*"ok"' proof/summary-keep.json)) {
-            powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/pc-child/probe.ps1 -KeepRendering -Delegate
+          if ((Test-Path proof/summary-keep-delegate.json) -and (Select-String -Quiet -Pattern '"connect":\s*"ok"' proof/summary-keep-delegate.json)) {
+            powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/pc-child/probe.ps1 -Delegate
           }
       - uses: actions/upload-artifact@v4
         if: always()
