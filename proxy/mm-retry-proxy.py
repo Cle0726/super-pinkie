@@ -519,7 +519,10 @@ MODEL_RESCUE_BLIND_HINT = re.compile(
 MODEL_RESCUE_BLIND_TTL = 7 * 24 * 3600.0
 # 不是聊天模型的(画图、视频、语音、向量), 不拿来当替身。
 MODEL_RESCUE_SKIP = re.compile(
-    r"imagine|image|video|veo-|embed|tts|whisper|speech|audio|transcri|rerank|moderation|search",
+    r"imagine|image|video|veo-|embed|tts|whisper|speech|audio|transcri|rerank|moderation|search|"
+    r"(?:^|[-_.:@/])(?:veo|sora|flow|cue|muse|flux|dall-?e|sdxl?|stable-diffusion|seedream|seededit|"
+    r"midjourney|mj|ideogram|recraft|cogview|kolors|jimeng|nano-banana|t2i|i2v|t2v|kling|seedance|vidu|"
+    r"hailuo|runway|pika|pixverse|ltx|voice|asr|stt|realtime|music|suno|lyria|ocr)(?=$|[-_.:@/\d])",
     re.IGNORECASE,
 )
 MODEL_RESCUE_STATE_DIR = os.environ.get(
@@ -657,14 +660,14 @@ class ModelRescue:
             with self.lock:
                 seers = sorted(self.sees, key=lambda m: -float(self.sees[m] or 0))
             for target in seers:
-                if target != model and not self.is_dead(target) and not self.is_blind(target):
+                if target != model and not MODEL_RESCUE_SKIP.search(target) and not self.is_dead(target) and not self.is_blind(target):
                     return target
             return None
         with self.lock:
             if not self.is_dead(model):
                 return None
             target = self.routes.get(model)
-        if target and not self.is_dead(target) and (not needs_images or self.can_see(target)):
+        if target and not MODEL_RESCUE_SKIP.search(target) and not self.is_dead(target) and (not needs_images or self.can_see(target)):
             return target
         return None
 
@@ -735,7 +738,7 @@ class ModelRescue:
             response = connection.getresponse()
             if response.status == 200:
                 data = json.loads(response.read().decode("utf-8", "replace"))
-                models = [m.get("id") for m in data.get("data") or [] if isinstance(m, dict) and m.get("id")]
+                models = [m.get("id") for m in data.get("data") or [] if isinstance(m, dict) and m.get("id") and m.get("available") is not False]
         except (OSError, ValueError, http.client.HTTPException):
             models = []
         finally:

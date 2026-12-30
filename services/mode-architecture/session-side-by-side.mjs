@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {modelKind} from './model-purpose.mjs';
 import {agentOf, isInternalMessage, logSessionFailure, readSessionJson, registerSessionMethod, writeSessionJson} from './session-titles.mjs';
 import {BUSY, SessionBranches, hasSessionHeader, imageAttachmentsOf, userTextOf} from './session-branch.mjs';
 import {REVIEW_TOOLS} from './reasoning.mjs';
@@ -47,6 +48,7 @@ export function validateModels(models) {
   if (!Array.isArray(models) || models.length !== 2) throw userError('请选两个模型');
   const pair = models.map(model => (typeof model === 'string' ? model.trim() : ''));
   if (!pair.every(model => MODEL.test(model))) throw userError('模型名称不对');
+  if (pair.some(model => modelKind(model) !== 'chat')) throw userError('并排答需要选择两个对话模型。');
   if (pair[0] === pair[1]) throw userError(SAME_MODEL);
   return pair;
 }

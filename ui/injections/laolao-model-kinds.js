@@ -1,10 +1,9 @@
-// 聊天目录按用途过滤。未知型号保留，服务商名不参与判断。
+// 只有网关确认能生成的模型才有 generationKind，原生聊天目录里的媒体行不能直接使用。
 (() => {
   "use strict";
   const Pinkie = window.Pinkie = window.Pinkie || {};
   if (Pinkie.modelKinds) return;
 
-  // 词的两头要是分隔符或数字，免得把 "video" 认进别的单词里（veo3、wan2.2-t2v 这类也能认出）。
   const word = (list) => new RegExp(`(?:^|[-_.:@/\\s])(?:${list})(?=$|[-_.:@/\\s\\d])`, "i");
   // 顺序就是优先级：先认检索类和「视频」字样，再认图片，最后认厂商的视频型号名（kling-image 仍算图片）。
   const RULES = [
@@ -14,6 +13,7 @@
     ["video", word("kling|seedance|vidu|hailuo|runway|pika|pixverse|ltx|cogvideox?"), null],
     ["voice", word("tts|stt|asr|speech|voice|audio|whisper|transcribe|realtime|cosyvoice|sovits"), /语音|配音/],
     ["music", word("music|suno|udio|lyria"), /音乐|作曲/],
+    ["video", word("flow|cue|muse"), null],
   ];
   /* ref 是 `服务商/模型 ID`，服务商名不参与判断。认不出的一律当对话模型。 */
   function of(ref, name = "") {
@@ -23,7 +23,7 @@
   }
 
   const chat = (model) => of(`${model.provider}/${model.id}`, model.name) === "chat";
-  const chatRow = (row) => of(row.getAttribute("data-chat-model-option"),
+  const chatRow = (row) => of(row.getAttribute?.("data-chat-model-option"),
     row.querySelector?.(".chat-controls__model-option-title")?.textContent
       || row.querySelector?.(".chat-controls__model-option-name")?.textContent
       || (row.dataset.pinkieSources ? row.textContent : "")) === "chat";

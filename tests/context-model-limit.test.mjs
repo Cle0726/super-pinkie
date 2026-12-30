@@ -73,7 +73,8 @@ test('later sync and sign-in retain a cap, never copy it to a new sibling, and o
   await h.save(500000);
   await h.sync(1000000);
   assert.equal(h.models()[0].contextTokens, 500000);
-  assert.equal(h.models()[2].contextTokens, 1000000);
+  assert.equal(h.models().some(model => model.id === 'small'), false, 'an unlisted official model is revoked');
+  assert.equal(h.models().find(model => model.id === ref.modelId + '-high').contextTokens, 1000000);
   await h.setup.save({preset: 'official', providerId: 'official', models: [{id: ref.modelId, meta: {contextWindow: 1000000}}]});
   assert.equal(h.models()[0].contextTokens, 500000);
   await h.sync(400000);

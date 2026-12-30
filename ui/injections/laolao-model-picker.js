@@ -100,10 +100,12 @@
     }
     syncAllPickers();
   });
+  window.addEventListener("pinkie:generation-changed", () => catalogRequests.clear());
   function loadCatalog(rpc, agentId) {
     const cached = catalogRequests.get(agentId);
     if (cached && Date.now() - cached.at < 300_000) return cached.promise;
-    const promise = rpc("chat.metadata", agentId ? {agentId} : {}, 15_000).then((metadata) =>
+    const request = rpc("chat.metadata", agentId ? {agentId} : {}, 15_000);
+    const promise = (window.Pinkie?.modelKinds?.load(rpc, request) || request).then((metadata) =>
       (Array.isArray(metadata?.models) ? metadata.models : [])
         .filter((model) => model?.available !== false && model?.provider && model?.id)
     ).catch((error) => {
@@ -317,7 +319,7 @@
 
   function repairModelName(name) { return String(name || "").replace(/\u00c2\u00b7/g, "\u00b7"); }
   function presentationModels(models, selectedModel = "") {
-    models = models.filter(window.Pinkie?.modelKinds?.chat || Boolean).map((model) => {
+    models = models.filter(model => model.generationKind || window.Pinkie?.modelKinds?.chat(model) !== false).map((model) => {
       // 先摘掉上游渠道后缀，避免「· kiro · K」重复。
       const name = repairModelName(model.name || model.id)
         .replace(/\s*[·•]\s*Work\s*Buddy\s*$/i, "")
@@ -326,7 +328,7 @@
     });
     const seenFamilies = new Set();
     const folded = models.flatMap((model) => {
-      const family = modelFamily(model, models);
+      const family = !model.generationKind && modelFamily(model, models);
       if (!family) return [{...model, family: null,
         sources: [`${model.provider}/${model.id}`]}];
       const key = `${family.provider}/${family.canonical}`;
@@ -341,7 +343,7 @@
     for (const model of folded) {
       // Provider names are routing details. The same model ID is one choice,
       // but keep every backing route so an existing session stays selected.
-      const key = model.id.toLowerCase() + "|" + modelOrigin(model) + (model.provider === "official" ? "|official" : ""); // 官方和自己的不合并
+      const key = model.generationKind ? model.provider + "/" + model.id : model.id.toLowerCase() + "|" + modelOrigin(model) + (model.provider === "official" ? "|official" : ""); // 官方和自己的不合并
       const previous = byId.get(key);
       if (!previous) { byId.set(key, model); continue; }
       const sources = [...new Set([...previous.sources, ...model.sources])];
@@ -375,20 +377,17 @@
   const MODEL_NAME_ORDER = new Intl.Collator("en", {numeric: true, sensitivity: "base"});
   function hiddenPickerModel(model, selected = "") {
     const ref = `${model?.provider || ""}/${model?.id || ""}`;
-    return model?.available === false || (unnamedModel(ref) && !model?.sources?.includes(selected) && ref !== selected && model?.id !== selected);
+    return model?.available === false || (!model?.generationKind && unnamedModel(ref) && !model?.sources?.includes(selected) && ref !== selected && model?.id !== selected);
   }
+  const FAMILY_NAMES = {gpt: "GPT", codex: "Codex", gemini: "Gemini", gemma: "Gemma", claude: "Claude", grok: "Grok",
+    deepseek: "DeepSeek", kimi: "Kimi", moonshot: "Kimi", glm: "GLM", zai: "GLM", mistral: "Mistral",
+    llama: "Llama", ollama: "Llama", mimo: "MiMo", step: "StepFun"};
   function modelGroup(model) {
     const fullId = String(model.id || "").toLowerCase();
     if (doubaoWebName(fullId)) return "豆包";
     const id = fullId.split("/").at(-1);
     const family = /^(gpt|codex|gemini|gemma|claude|grok|deepseek|kimi|moonshot|glm|zai|mistral|llama|ollama|mimo|step)[-_.]/.exec(id)?.[1];
-    if (family) return ({
-      gpt: "GPT", codex: "Codex",
-      gemini: "Gemini", gemma: "Gemma", claude: "Claude",
-      grok: "Grok", deepseek: "DeepSeek", kimi: "Kimi", moonshot: "Kimi", glm: "GLM",
-      zai: "GLM", mistral: "Mistral",
-      llama: "Llama", ollama: "Llama", mimo: "MiMo", step: "StepFun",
-    })[family];
+    if (family) return FAMILY_NAMES[family];
     if (/^(?:qwen|qwq)\d*[-_.]/.test(id)) return "Qwen";
     if (/^(?:hunyuan|hy\d+[a-z]*)(?:[-_.:]|$)/.test(id)) return "混元";
     if (/^spark(?:[-_.:]|$)|^generalv\d|^4\.0ultra$/.test(id)) return "讯飞星火";
@@ -442,18 +441,14 @@
         zai: "zai", ollama: "ollama", groq: "groq", minimax: "minimax", doubao: "doubao"})[source] || "crossmodel";
   }
   // 官方目录用品牌分组，不用品牌判断能否展示。仅第一段是服务商，后面整段都是模型 ID。
-  function splitOption(ref) {
-    const slash = ref.indexOf("/");
-    return {provider: slash < 0 ? "" : ref.slice(0, slash), id: ref.slice(slash + 1)};
-  }
+  function splitOption(ref) { const slash = ref.indexOf("/"); return {provider: slash < 0 ? "" : ref.slice(0, slash), id: ref.slice(slash + 1)}; }
   function unnamedModel(ref) { const {provider, id} = splitOption(ref); return !(id && provider === "official") && !idBrand(id); }
 
-  // Settings shares the same catalog, family folding, availability and brand ordering.
   window.__laolaoModelPickerCatalog = Object.freeze({
-    load(agentId = "main") {
+    load(agentId = "main", {includeGeneration = false} = {}) {
       const rpc = window.__laolaoSidebar?.gwRequest;
       if (typeof rpc !== "function") return Promise.reject(new Error("模型目录暂时不可用"));
-      return loadCatalog(rpc, agentId);
+      return loadCatalog(rpc, agentId).then(rows => includeGeneration ? rows : rows.filter(m => !m.generationKind));
     },
     present: groupedPresentationModels, group: modelGroup, brand: modelBrand,
   });
@@ -741,7 +736,7 @@
     releasePopupLayout(details);
     if (details?.dataset) details.dataset.pinkiePickerView = "model";
     const surface = surfaceStates.get(details);
-    if (surface) { surface.brand = "common"; const search = surface.menu.querySelector?.(".chat-controls__model-search"); if (search) search.value = ""; }
+    if (surface) { surface.brand = "common"; surface.kind = ""; const search = surface.menu.querySelector?.(".chat-controls__model-search"); if (search) search.value = ""; }
     effortTriggers.get(details)?.setAttribute("aria-expanded", "false");
     const timer = autoSaveTimers.get(details);
     if (timer !== undefined) window.clearTimeout?.(timer);
@@ -895,7 +890,7 @@
     }
     if (view === "model") {
       const surface = surfaceStates.get(details);
-      if (surface) { surface.brand = "common"; const search = surface.menu.querySelector?.(".chat-controls__model-search"); if (search) search.value = ""; }
+      if (surface) { surface.brand = "common"; surface.kind = ""; const search = surface.menu.querySelector?.(".chat-controls__model-search"); if (search) search.value = ""; }
     }
     details.dataset.pinkiePickerView = view;
     details.dataset.pinkieModelsOpen = view === "model" ? "1" : "0";
@@ -1199,8 +1194,7 @@
     }
     if (details.dataset) details.dataset.pinkieFoldedCatalog = "1";
     const items = groupedPresentationModels(state.models, state.selectedModel);
-    const groups = [...new Set(items.map(modelGroup))];
-    const selected = items.find((model) => model.sources.includes(state.selectedModel));
+    const groups = [...new Set(items.map(modelGroup))], selected = items.find(model => model.sources.includes(state.selectedModel));
     const selectedId = state.selectedModel?.slice(state.selectedModel.indexOf("/") + 1) || state.session?.model || "";
     const selectedGroup = selected ? modelGroup(selected) : selectedId ? modelGroup({id: selectedId}) : "";
     const activeGroup = groups.includes(state.activeGroup) ? state.activeGroup
@@ -1241,7 +1235,8 @@
       if (model.family) option.dataset.pinkieFamily = `${model.family.provider}/${model.family.canonical}`;
       const selected = model.sources.includes(state.selectedModel);
       option.setAttribute("aria-selected", String(selected));
-      option.disabled = Boolean(state.session?.hasActiveRun);
+      if (model.generationKind) option.dataset.pinkieGeneration = model.generationKind;
+      option.disabled = !model.generationKind && Boolean(state.session?.hasActiveRun);
       option.textContent = model.name || model.id;
       fragment.append(option);
     }
@@ -1354,7 +1349,7 @@
         });
       }
     }
-    if (window.Pinkie?.modelPickerSurface || state.models.length) {
+    if (window.Pinkie?.modelPickerSurface || state.models.length || state.loadedAt) {
       browser.querySelector?.(":scope > .pinkie-fallback-message")?.remove?.();
       renderFallbackCatalog(details, browser, state);
     } else if (state.error && document.createElement) {
@@ -1403,14 +1398,13 @@
     void rpc("pinkie.models.sync", {}, 15_000).catch(() => null).then(async () => {
       catalogRequests.delete(agentId);
       const models = await loadCatalog(rpc, agentId);
-      if (fallbackStates.get(details) !== state || !models.length) return;
+      if (fallbackStates.get(details) !== state) return;
       state.models = [...models];
       state.loadedAt = Date.now();
       schedule(details);
     }).catch(() => {}).finally(() => { state.refreshing = false; });
   }
 
-  // Keep native buttons in place: their owner still handles selection, routing and saving.
   const surfaceStates = new WeakMap();
   const RECENT_MODELS_KEY = "pinkie:model-picker:recent:v1";
   const SURFACE_BRANDS = ["gemini", "openai", "codex", "deepseek", "minimax", "grok", "crossmodel", "zai", "kimi", "doubao", "claude", "alibaba", "mistral", "ollama", "hunyuan", "perplexity", "groq", "mimo", "stepfun", "antigravity", "workbuddy"];
@@ -1432,8 +1426,7 @@
   }
   function modelSurfaceRows(menu) {
     // Ignore the old host's hidden provider panel when a recovered catalog is present.
-    const catalog = menu.querySelector(".pinkie-fallback-catalog") || menu;
-    return [...catalog.querySelectorAll("[data-chat-model-option]")].filter((row) => row.dataset.pinkieHiddenModel !== "1");
+    return [...(menu.querySelector(".pinkie-fallback-catalog") || menu).querySelectorAll("[data-chat-model-option]")].filter((row) => row.dataset.pinkieHiddenModel !== "1");
   }
   function rowBrand(row) {
     const {provider, id} = splitOption(row.getAttribute("data-chat-model-option") || "");
@@ -1459,7 +1452,7 @@
     if (!menu?.querySelectorAll || !browser?.querySelectorAll || !document.createElement) return;
     menu.dataset.pinkiePickerSurface = "1";
     const rows = modelSurfaceRows(menu);
-    if (!rows.length) return;
+    if (!rows.length && !surfaceStates.has(details)) return;
     let state = surfaceStates.get(details);
     if (!state || state.menu !== menu) {
       state = {menu, brand: "common", signature: "", bar: null, empty: null};
@@ -1483,6 +1476,7 @@
     // 去掉日期会撞名的同名选项（同一模型的不同日期版本）才保留日期尾巴。
     const labels = rows.map((row) => window.Pinkie?.modelNameUtil?.normalizeLabel([...(row.querySelector(".chat-controls__model-option-title")?.childNodes || [])].map((node) => node.textContent).join("")) || "");
     for (const [index, row] of rows.entries()) {
+      window.Pinkie?.modelKinds?.mark(row);
       repairOptionName(row, Boolean(labels[index]) && labels.filter((label) => label === labels[index]).length > 1);
       const brand = rowBrand(row);
       surfaceBrand(row, brand);
@@ -1500,12 +1494,15 @@
       if (row.dataset.pinkieContext !== context) row.dataset.pinkieContext = context;
     }
     const query = search.value.trim().toLocaleLowerCase();
-    const scope = rows.filter(window.Pinkie?.modelKinds?.chatRow || Boolean), allowed = new Set(scope);
-    const named = scope.filter(row => row.getAttribute("aria-selected") === "true" || !unnamedModel(row.getAttribute("data-chat-model-option") || "")).length;
+    const kinds = window.Pinkie?.modelKinds;
+    const scope = rows.filter(kinds?.render({menu, before: state.bar || browser, rows, state, query,
+      redraw: () => { browser.scrollTop = 0; syncCatalogSurface(details, menu, browser); }}) || Boolean), allowed = new Set(scope);
+    const named = scope.filter(row => row.dataset.pinkieGeneration || row.getAttribute("aria-selected") === "true" || !unnamedModel(row.getAttribute("data-chat-model-option") || "")).length;
     const official = (row) => String(row.getAttribute("data-chat-model-option")).startsWith("official/"), officialCount = scope.filter(official).length; // 官方单独一个标签，两边都有时品牌标签只放自己的
-    const split = officialCount > 0 && named > officialCount, fixed = officialCount ? ["common", "official", "all"] : ["common", "all"];
+    const split = officialCount > 0 && named > officialCount, fixed = officialCount ? ["official", "all"] : ["all"];
+    if (!state.kind || state.kind === "chat") fixed.unshift("common");
     const inBrand = (row, brand) => row.dataset.pinkieBrand === brand && !(split && official(row)), brands = SURFACE_BRANDS.filter((brand) => scope.some((row) => inBrand(row, brand)));
-    if (!fixed.includes(state.brand) && !brands.includes(state.brand)) state.brand = "common";
+    if (!fixed.includes(state.brand) && !brands.includes(state.brand)) state.brand = fixed[0];
     if (!state.bar?.isConnected) {
       state.bar = document.createElement("div");
       state.bar.className = "pinkie-model-filters";
@@ -1531,9 +1528,10 @@
       }
       state.bar.replaceChildren(fragment);
     }
-    const selected = scope.find(row => row.getAttribute("aria-selected") === "true");
-    const selectedValue = selected?.getAttribute("data-chat-model-option");
-    const normalize = value => scope.find(row => row.getAttribute("data-chat-model-option") === value
+    const chats = rows.filter(row => !row.dataset.pinkieGeneration && kinds?.chatRow(row) !== false);
+    const selected = chats.find(row => row.getAttribute("aria-selected") === "true");
+    const selectedValue = selected?.dataset.chatModelOption;
+    const normalize = value => chats.find(row => row.getAttribute("data-chat-model-option") === value
       || (() => { try { return JSON.parse(row.dataset.pinkieSources || "[]").includes(value); } catch { return false; } })())?.getAttribute("data-chat-model-option");
     const fallback = fallbackStates.get(details);
     const confirmed = !fallback?.switchingModel && !activeSaves.has(details) && !pendingPatches.has(details);
@@ -1550,25 +1548,25 @@
     let visible = 0; // Metre favourites (laolao-metre-fav.js) sit between the current model and the recent ones in 常用模型.
     for (const [index, row] of rows.entries()) {
       const value = row.getAttribute("data-chat-model-option");
-      const order = query ? Number(row.dataset.chatModelRank ?? index) : state.brand !== "common" ? row === selected ? -1 : index : row === selected ? -1
+      const order = query ? Number(row.dataset.chatModelRank ?? index) : state.brand !== "common" ? row === selected && state.brand !== "official" ? -1 : index : row === selected ? -1
         : favs.includes(value) ? favs.indexOf(value) : recentOrder.includes(value) ? favs.length + recentOrder.indexOf(value) : rows.length + favs.length + index;
       if (row.style.getPropertyValue("--pinkie-model-order") !== String(order)) row.style.setProperty("--pinkie-model-order", String(order));
       const haystack = [row.dataset.chatModelName, row.dataset.chatModelKeywords, row.dataset.chatModelProviderLabel,
         row.getAttribute("data-chat-model-option"), row.dataset.pinkieSources, row.querySelector(".chat-controls__model-option-name")?.textContent || row.textContent].join(" ").toLocaleLowerCase();
-      const included = state.brand === "all" || (state.brand === "common"
+      const included = (query && state.kind) || state.brand === "all" || (state.brand === "common"
         ? Boolean(query) || common.has(row.getAttribute("data-chat-model-option")) : state.brand === "official" ? official(row) : inBrand(row, state.brand));
-      const unnamed = row !== selected && unnamedModel(value);
+      const unnamed = row !== selected && unnamedModel(value) && !row.dataset.pinkieGeneration;
       const hidden = unnamed || !included || !allowed.has(row) || Boolean(query && !haystack.includes(query));
       if (row.hidden !== hidden) row.hidden = hidden;
       if (row.hasAttribute("data-pinkie-filter-hidden") !== hidden) row.toggleAttribute("data-pinkie-filter-hidden", hidden);
       if (!hidden) visible += 1;
     }
+    kinds?.headings(rows, state, query, row => modelGroup(splitOption(row.dataset.chatModelOption)));
     state.bar.querySelectorAll("[data-pinkie-model-filter]").forEach((tab) => {
       const active = tab.dataset.pinkieModelFilter === state.brand;
       if (tab.getAttribute("aria-pressed") !== String(active)) tab.setAttribute("aria-pressed", String(active));
     });
-    // Native search ranks options and owns ids. Keep its keyboard highlight on a
-    // visible row after a brand filter so Enter cannot select a hidden model.
+    // Keep the keyboard highlight on a visible row after filtering.
     const enabled = rows.filter((row) => !row.hidden && !row.disabled);
     let highlighted = enabled.find((row) => row.hasAttribute("data-chat-model-highlighted"));
     highlighted ||= enabled.find((row) => row.getAttribute("aria-selected") === "true") || enabled[0];
@@ -1624,7 +1622,7 @@
       return;
     }
     const row = event.target.closest?.("[data-chat-model-option]");
-    if (row && !row.disabled && row.closest("[data-pinkie-picker-surface]")) {
+    if (row && !row.disabled && !row.dataset.pinkieGeneration && row.closest("[data-pinkie-picker-surface]")) {
       // Remember confirmed native selection on the next render, not a failed save.
       const details = row.closest("details");
       window.setTimeout?.(() => {
@@ -1817,7 +1815,7 @@
     }
     const modelOption = event.target.closest?.("[data-chat-model-option]");
     if (modelOption) {
-      if (window.Pinkie?.modelKinds?.chatRow(modelOption) === false) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+      if (window.Pinkie?.modelKinds?.handle(modelOption, event)) return;
       const fallbackOption = modelOption.classList?.contains?.("pinkie-fallback-option");
       if (fallbackOption) {
         event.preventDefault?.();

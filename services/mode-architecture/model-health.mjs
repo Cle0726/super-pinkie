@@ -1,3 +1,4 @@
+import {modelKind} from './model-purpose.mjs';
 // 模型失败的真实原因 + 「换成哪个模型再发一次」。
 //
 // 聊天记录（chat.history）会把失败回复的 errorMessage 删掉，界面只剩一句「这次回复没能
@@ -108,7 +109,7 @@ export function configuredModels(config = {}, agentId = '') {
   }
   // 别的模式在用的后备也是「配好的、能用的」候选（例如无限模式的 gemini-3-flash）。
   for (const item of agents) if (Array.isArray(item?.model?.fallbacks)) out.push(...item.model.fallbacks);
-  return [...new Set(out.filter((value) => typeof value === 'string' && value.includes('/')))];
+  return [...new Set(out.filter((value) => typeof value === 'string' && value.includes('/') && modelKind(value) === 'chat'))];
 }
 
 export class ModelHealth {
@@ -174,7 +175,7 @@ export class ModelHealth {
     };
     const recentOk = [...this.models.keys()].reverse().filter(usable);
     const pool = [...new Set([...candidates.filter(usable), ...recentOk, ...candidates])];
-    return pool.find((model) => model && model !== failedModel && !failedRecently(model)) || '';
+    return pool.find((model) => model && modelKind(model) === 'chat' && model !== failedModel && !failedRecently(model)) || '';
   }
 
   failure(sessionKey = '', {candidates = []} = {}) {
