@@ -45,6 +45,7 @@ test('碧琪画图形与自由笔迹（draw）：自动排到用户内容右侧�
   const notes = drawn.changed.filter(it => it.kind === 'note');
   // arrow produces 2 strokes (shaft + head), plus circle, round_rect, star, and 1 freehand stroke = 6 inks
   assert.equal(inks.length, 6);
+  assert.equal(store.get("agent:learning:main").items.filter(it => it.straight).length, 5);
   assert.equal(notes.length, 2);
   assert.ok(drawn.changed.every(it => it.by === 'pinkie'));
   assert.ok(inks.some(it => it.color === 'sky') && inks.some(it => it.color === '#e0508f'));

@@ -48,6 +48,7 @@ export function cleanItem(raw) {
       if (!Array.isArray(p) || p.length !== 2 || !num(p[0]) || !num(p[1])) throw new Error('笔迹坐标不对');
       return [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10];
     });
+    if (raw.straight === true) item.straight = true;
     item.width = num(raw.width, 12) && raw.width >= 1 ? raw.width : 2;
     if (typeof raw.color === 'string' && (INK_COLORS.has(raw.color) || HEX_COLOR.test(raw.color))) {
       item.color = raw.color;

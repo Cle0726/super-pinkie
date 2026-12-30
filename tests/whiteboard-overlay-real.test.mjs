@@ -76,7 +76,7 @@ const probe = (page) => page.evaluate((NATIVE) => {
   const r = document.querySelector('.pk-whiteboard').getBoundingClientRect();
   const W = innerWidth; const H = innerHeight;
   const gx = r.left / 2; const gy = r.top / 2; const gr = (W + r.right) / 2; const gb = (H + r.bottom) / 2;
-  const pts = {tl: [gx, gy], tr: [gr, gy], bl: [gx, gb], br: [gr, gb], top: [W / 2, gy], bar: [W / 2, 20], left: [gx, H / 2], bottom: [W / 2, gb]};
+  const pts = {aboveBoard: [W / 2, r.top - 4], tl: [gx, gy], tr: [gr, gy], bl: [gx, gb], br: [gr, gb], top: [W / 2, gy], bar: [W / 2, 20], left: [gx, H / 2], bottom: [W / 2, gb]};
   const out = {gap: [r.left, r.top, W - r.right, H - r.bottom].map(Math.round)};
   for (const [k, [x, y]] of Object.entries(pts)) {
     const e = document.elementFromPoint(x, y);
@@ -175,7 +175,7 @@ test('#113 real page: whiteboard overlay has a solid scrim, aria-modal and inert
         for (const k of [...CORNERS, 'top', 'bar', 'left', 'bottom']) assert.ok(hit[k].own, `${tag}: ${k} 点 ${JSON.stringify(hit[k].at)} 命中了页面的 ${hit[k].tag}，不是白板、遮罩或桌面壳`);
         for (const k of [...CORNERS, 'left', 'bottom']) assert.ok(hit[k].own === 'scrim' || hit[k].own === 'native', `${tag}: ${k} 角外应该是遮罩，命中了 ${hit[k].tag}`);
         // 窄屏留白只有 8px，四边的改大小把手会盖住边上的点；点击挑一个确实落在遮罩上的点
-        const clickKey = ['left', 'top', 'bottom', ...CORNERS, 'bar'].find((k) => hit[k].own === 'scrim');
+        const clickKey = ['left', 'aboveBoard', 'top', 'bottom', ...CORNERS, 'bar'].find((k) => hit[k].own === 'scrim');
         assert.ok(clickKey, `${tag}: 没有一个点落在遮罩上 ${JSON.stringify(hit)}`);
 
         // 点遮罩：不穿透、白板关掉、inert 全撤
