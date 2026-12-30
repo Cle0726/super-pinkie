@@ -113,5 +113,5 @@
       tiles.append(tile(input, anchor));
     }
   }
-  window.Pinkie?.domWatch?.watch('.pinkie-tray', paint);
+  window.Pinkie?.domWatch?.watch('.pinkie-tray', paint, {attributes: false, characterData: false});
 })();

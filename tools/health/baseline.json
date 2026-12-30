@@ -2,10 +2,10 @@
   "injectionTotals": {
     "important": 3836,
     "importantIndirect": 2,
-    "mutationObserverRefs": 8,
+    "mutationObserverRefs": 7,
     "mutationObservers": 7,
     "observeUnclear": 3,
-    "setIntervalRefs": 5,
+    "setIntervalRefs": 4,
     "setIntervals": 14,
     "subtreeObserverCalls": 0,
     "windowGlobals": 36,
@@ -146,7 +146,7 @@
     "ui/injections/laolao-companion.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 1219,
+      "lines": 1218,
       "mutationObserverRefs": 0,
       "mutationObservers": 1,
       "observeUnclear": 0,
@@ -211,11 +211,11 @@
     "ui/injections/laolao-dom-watch.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 149,
-      "mutationObserverRefs": 2,
+      "lines": 142,
+      "mutationObserverRefs": 1,
       "mutationObservers": 0,
       "observeUnclear": 3,
-      "setIntervalRefs": 2,
+      "setIntervalRefs": 1,
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 0,
@@ -455,6 +455,19 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
+    "ui/injections/laolao-plans-support.js": {
+      "important": 0,
+      "importantIndirect": 0,
+      "lines": 57,
+      "mutationObserverRefs": 0,
+      "mutationObservers": 0,
+      "observeUnclear": 0,
+      "setIntervalRefs": 0,
+      "setIntervals": 0,
+      "subtreeObserverCalls": 0,
+      "windowGlobals": 0,
+      "windowGlobalsIndirect": 0
+    },
     "ui/injections/laolao-process-card.css": {
       "important": 24,
       "importantIndirect": 0,
@@ -484,7 +497,7 @@
     "ui/injections/laolao-quiet.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 160,
+      "lines": 158,
       "mutationObserverRefs": 0,
       "mutationObservers": 1,
       "observeUnclear": 0,
@@ -745,6 +758,32 @@
       "important": 106,
       "importantIndirect": 0,
       "lines": 317,
+      "mutationObserverRefs": 0,
+      "mutationObservers": 0,
+      "observeUnclear": 0,
+      "setIntervalRefs": 0,
+      "setIntervals": 0,
+      "subtreeObserverCalls": 0,
+      "windowGlobals": 0,
+      "windowGlobalsIndirect": 0
+    },
+    "ui/injections/laolao-reset-card.css": {
+      "important": 0,
+      "importantIndirect": 0,
+      "lines": 93,
+      "mutationObserverRefs": 0,
+      "mutationObservers": 0,
+      "observeUnclear": 0,
+      "setIntervalRefs": 0,
+      "setIntervals": 0,
+      "subtreeObserverCalls": 0,
+      "windowGlobals": 0,
+      "windowGlobalsIndirect": 0
+    },
+    "ui/injections/laolao-reset-card.js": {
+      "important": 0,
+      "importantIndirect": 0,
+      "lines": 232,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1306,7 +1345,7 @@
         "file": "ui/control-ui.index.html",
         "line": 13,
         "source": "pages",
-        "value": "20261228"
+        "value": "20261229"
       },
       {
         "column": 50,

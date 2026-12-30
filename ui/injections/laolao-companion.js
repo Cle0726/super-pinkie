@@ -196,9 +196,8 @@
     preload();
     ensureRig();
     // 追加卡留在她左侧；她始终趴在输入框上沿。
-    const queue = document.querySelector(".chat-queue");
-    const qr = queue?.getBoundingClientRect();
-    document.documentElement.toggleAttribute("data-pinkie-queue", Boolean(qr?.height));
+    const queue = document.querySelector(".chat-queue"), hasQueue = Boolean(queue && queue.childElementCount && queue.getBoundingClientRect().height);
+    if (document.documentElement.hasAttribute("data-pinkie-queue") !== hasQueue) document.documentElement.toggleAttribute("data-pinkie-queue", hasQueue);
     if (buddy.dataset.mode !== mode()) {
       if (settingsDialog?.open) settingsDialog.close();
       buddy.dataset.mode = mode(); requestVersion += 1; hideBubble(); hideMenu();
@@ -348,7 +347,7 @@
     menu.append(el("div", "pinkie-buddy__sep"));
     item("ambient", prefs.ambient ? "关掉氛围" : "打开氛围", () => { prefs.ambient = !prefs.ambient; savePrefs(); ambient.sync(); });
     item("quote", prefs.quotes ? "不说随机一句" : "随机说一句", () => { prefs.quotes = !prefs.quotes; savePrefs(); quotes.reschedule(); if (prefs.quotes) quotes.showSoon(); else if (bubble.classList.contains("is-quote")) hideBubble(); });
-    item("narrate", prefs.narrate ? "不播报进度" : "播报干活进度", () => { prefs.narrate = !prefs.narrate; savePrefs(); if (!prefs.narrate) caption.classList.remove("is-shown"); });
+    item("narrate", prefs.narrate ? "不播报进度" : "播报干活进度", () => { prefs.narrate = !prefs.narrate; savePrefs(); if (!prefs.narrate && caption.classList.contains("is-shown")) caption.classList.remove("is-shown"); });
     item("settings", "模型与参数", openSettings, "也可右键");
     if (window.__pinkiePower) item("power", "进阶调节", () => window.__pinkiePower.open(), "特效 · 记录 · 渲染");
     if (menu.hasAttribute("popover")) menu.showPopover();
@@ -666,7 +665,7 @@
   const stopFocus = (done = false) => {
     focus = null; document.documentElement.removeAttribute("data-pinkie-focus");
     document.documentElement.style.removeProperty("--pinkie-focus-progress");
-    caption.classList.remove("is-shown");
+    if (caption.classList.contains("is-shown")) caption.classList.remove("is-shown");
     if (done === true) { happyUntil = Date.now() + 3000; setState("happy"); burstFrom(figure, "done"); say(`你专注了 ${FOCUS_MINUTES} 分钟，超棒！起来伸个懒腰、看看远处、喝口水吧。`, {sticky: true}); }
   };
   const tickFocus = () => {
@@ -1009,7 +1008,7 @@
     const now = Date.now(), run = running();
     document.documentElement.toggleAttribute("data-pinkie-running", run || (preview && previewUntil > now && previewState === "working"));
     if (wasRunning && !run) {
-      happyUntil = now + 2200; lastNarrated = ""; caption.classList.remove("is-shown");
+      happyUntil = now + 2200; lastNarrated = ""; if (caption.classList.contains("is-shown")) caption.classList.remove("is-shown");
       setTimeout(() => burstFrom(figure, "done"), 120);
     }
     wasRunning = run;
@@ -1025,7 +1024,7 @@
     if (preview && previewUntil > now) next = previewState;
     setState(next);
     gaze(run, typing, ta);
-    if (run) narrate(); else if (!focus) caption.classList.remove("is-shown");
+    if (run) narrate(); else if (!focus && caption.classList.contains("is-shown")) caption.classList.remove("is-shown");
     tickFocus();
     quotes.tick(now);
   };

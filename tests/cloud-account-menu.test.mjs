@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
+const resetCardScript = new vm.Script(readFileSync(new URL('../ui/injections/laolao-reset-card.js', import.meta.url), 'utf8'));
 const script = new vm.Script(readFileSync(new URL('../ui/injections/laolao-official-service.js', import.meta.url), 'utf8'));
 
 // Exercise the actual account menu without a gateway, a browser, or a network request.
@@ -35,7 +36,9 @@ async function openMenu(status) {
     addEventListener() {}, dispatchEvent() {},
     __laolaoSidebar: {gwRequest: async () => status},
   };
-  script.runInNewContext({window, document, AbortController, CustomEvent: class {}, setTimeout() {}});
+  const ctx = {window, document, AbortController, CustomEvent: class {}, setTimeout() {}};
+  resetCardScript.runInNewContext(ctx);
+  script.runInNewContext(ctx);
   await window.Pinkie.official.refresh();
   window.Pinkie.membership.barClick(element('button'), false);
   const menu = document.body.lastChild;
