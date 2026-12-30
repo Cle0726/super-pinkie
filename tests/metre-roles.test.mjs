@@ -1098,7 +1098,8 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
     ['project', 23460, 720, '20344a09b7d3c7d31cb3e4f03705bef739e369ac049a8924b23207185c424158'],
     ['thinking', 17690, 483, '361d59497b613a1ba06683d82b239e69320d97314b9100d700bdd427a0213168'],
     ['learning', 14321, 13, 'ec66373b1c2a1a08607060ec3718dda9b4dec4acca4aca59ef87540bb94d9e2d'],
-    ['metre', 5348, 1, 'f9685145ed91ad5977119754c54759094e250ae2e258fc4ace79b23ce314cddc'],
+    // Shorter introduction leaves room for the six-mode web and board guide.
+    ['metre', 5348, -144, 'b2b8218e74034a5338166baba8d9371b464d19247239c448f6a2b9158a0ac37b'],
   ]) {
     const entry = mode === 'metre' ? expected.metre : expected.modes[mode];
     if (!entry) continue; // captures from before Metre was sampled
@@ -1137,6 +1138,8 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
       if (['main', 'project', 'thinking', 'learning'].includes(mode)) text = text.replace('聊天已支持富回复', `${planBlock}\n聊天已支持富回复`);
       text = text.replace(richEnd, end => entry === expected.metre ? end : end + REPLY_SHAPE);
       text = text.replace('- 用户明确要求“记住”时，', start => correctionRule + start);
+      const collaboration = '\n想法、学习、项目、Metre 可缩放白板，用 pinkie_whiteboard 先 read 再 draw 或 mindmap。Mac 工具箱网页协作可发图和视频。仅经用户同意用 web_gpt 提问，provider=chatgpt|gemini|doubao|deepseek。\n';
+      text = text.replace('\n【全局交付真实性门禁】', collaboration + '\n【全局交付真实性门禁】');
       const longer = text.length - sample.text.length;
       Object.assign(sample, {pluginChars: sample.pluginChars + longer, total: sample.total + longer, sha256: sha(text), text});
     }
