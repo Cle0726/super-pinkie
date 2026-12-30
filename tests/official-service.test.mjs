@@ -224,7 +224,7 @@ test('gateway methods use the right scopes and hide unexpected error text', asyn
   const h = harness(relay());
   registerOfficialService({runtime: {config: h.config, state: {resolveStateDir: () => h.stateDir}}, registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts})},
     {...h.setup, list() { throw new Error(`boom ${KEY}`); }}, {fetchImpl: relay().fetchImpl});
-  assert.deepEqual([...methods].filter(([name]) => !name.startsWith('pinkie.live.')).map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.official.redeem', 'operator.admin'], ['pinkie.official.previewCode', 'operator.admin'], ['pinkie.official.signupStatus', 'operator.read'], ['pinkie.official.signupCode', 'operator.admin'], ['pinkie.official.signup', 'operator.admin'], ['pinkie.official.passwordCode', 'operator.admin'], ['pinkie.official.profile', 'operator.read'], ['pinkie.official.profile.save', 'operator.approvals'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
+  assert.deepEqual([...methods].filter(([name]) => !name.startsWith('pinkie.live.')).map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.official.redeem', 'operator.admin'], ['pinkie.official.previewCode', 'operator.admin'], ['pinkie.official.ackGift', 'operator.admin'], ['pinkie.official.useGift', 'operator.admin'], ['pinkie.official.signupStatus', 'operator.read'], ['pinkie.official.signupCode', 'operator.admin'], ['pinkie.official.signup', 'operator.admin'], ['pinkie.official.passwordCode', 'operator.admin'], ['pinkie.official.profile', 'operator.read'], ['pinkie.official.profile.save', 'operator.approvals'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
   let reply; await methods.get('pinkie.official.login').fn({params: {username: 'studio01', password: PASSWORD}, respond: (...args) => { reply = args; }});
   assert.equal(reply[0], false); assert.equal(reply[2].message, '操作没有完成，请稍后再试。');
 });
@@ -330,4 +330,27 @@ test('login preserves upstream context_window, max_output_tokens, and reasoning 
   assert.equal(byId.get('gpt-6.3-astra').maxTokens, 128_000);
   assert.deepEqual(byId.get('gpt-6.3-astra').compat?.supportedReasoningEfforts, ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.equal(byId.get('plain-fallback').contextWindow, 128_000);
+});
+
+test('gift gateway: own link only, legacy 404, confirmed gift id and verified zero', async () => {
+  const gift = {id: 'a-1', message: '你好\n碧琪', seen_at: null, dismissed_at: null};
+  const member = {plan: 'free', plans: [], used_percent: 85, gifts: [gift]};
+  const server = relay({
+    'POST /pinkie/v1/devices': () => ({body: {key: KEY, link_token: 'link-token', device: {id: '0123456789abcdef'}}}),
+    'GET /pinkie/v1/membership': () => ({body: member}),
+    'POST /pinkie/v1/membership/gifts/a-1/ack': ({action}) => ({body: {id: gift.id, first: action === 'seen'}}),
+    'POST /pinkie/v1/membership/gifts/old/use': () => ({status: 404, body: {error: {code: 'NOT_FOUND'}}}),
+    'POST /pinkie/v1/membership/gifts/a-1/use': () => ({body: {...member, gifts: [], gift_id: gift.id, redeemed_kind: 'weekly_reset', reset_applied: true}}),
+  });
+  const {service} = harness(server);
+  await assert.rejects(service.useGift({id: gift.id}), /登录/);
+  assert.deepEqual((await service.login({username: 'studio01', password: PASSWORD})).membership.gifts, [gift]);
+  await assert.rejects(service.ackGift({id: '../a', action: 'seen'}), /编号/);
+  assert.equal((await service.ackGift({id: gift.id, action: 'seen'})).first, true);
+  await assert.rejects(service.useGift({id: 'old'}), /不支持/);
+  await assert.rejects(service.useGift({id: gift.id}), /核实/);
+  member.used_percent = 0;
+  const result = await service.useGift({id: gift.id});
+  assert.deepEqual([result.resetApplied, result.giftId, result.membership.gifts], [true, gift.id, []]);
+  assert.ok(server.calls.filter(c => c.route.includes('/gifts/')).every(c => c.headers['X-Pinkie-Link'] === 'link-token'));
 });

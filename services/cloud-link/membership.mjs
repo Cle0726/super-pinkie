@@ -22,6 +22,15 @@ const recognized = [...PLANS, {id: 'dev', name: '开发者', title: 'pinkie-dev'
 const rank = id => recognized.findIndex(plan => plan.id === id);
 
 export function prepare(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS reset_gifts (
+    id TEXT PRIMARY KEY, batch_id TEXT NOT NULL, user_id INTEGER NOT NULL,
+    title TEXT NOT NULL, message TEXT NOT NULL, sender TEXT NOT NULL DEFAULT 'Super Pinkie · 碧琪',
+    created_at INTEGER NOT NULL, seen_at INTEGER, dismissed_at INTEGER, used_at INTEGER,
+    revoked_at INTEGER, reset_pending TEXT, note TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS reset_gifts_user ON reset_gifts(user_id, used_at, revoked_at);
+  CREATE INDEX IF NOT EXISTS reset_gifts_batch ON reset_gifts(batch_id);`);
+
   db.exec('CREATE TABLE IF NOT EXISTS codes (hash TEXT PRIMARY KEY, plan TEXT NOT NULL, created_at INTEGER NOT NULL, used_by INTEGER, used_at INTEGER)');
   // 两个服务共享同一份 SQLite，兼容旧表以及同时启动时另一端刚完成迁移的情况。
   for (const [name, type] of [['kind', "TEXT NOT NULL DEFAULT 'membership'"], ['reset_pending', 'TEXT']]) {
@@ -121,7 +130,38 @@ export function createMembership({db, request, HttpError, now = Date.now}) {
     };
   }
 
-  const status = userId => inTurn(userId, async () => shape(await current(userId)));
+  const available = 'user_id = ? AND used_at IS NULL AND revoked_at IS NULL';
+  const listGifts = db.prepare(`SELECT id, title, message, sender, created_at, seen_at, dismissed_at,
+    reset_pending IS NOT NULL AS pending FROM reset_gifts WHERE ${available} ORDER BY created_at DESC, rowid DESC`);
+  const gifts = userId => listGifts.all(userId).map(row => ({...row, pending: Boolean(row.pending)}));
+  const status = userId => inTurn(userId, async () => ({...await shape(await current(userId)), gifts: gifts(userId)}));
+  const missingGift = () => new HttpError(404, 'GIFT_UNAVAILABLE', '这张重置卡已使用、已撤回或不存在，请刷新卡包。');
+
+  function ackGift(userId, id, action) {
+    if (!['seen', 'dismiss'].includes(action)) throw new HttpError(400, 'BAD_ACTION', '请选择查看或收下。');
+    const at = now();
+    // 同时在线的电脑和手机只能有一端取得首次展示权。手动打开卡包不受限制。
+    const changed = db.prepare(`UPDATE reset_gifts SET seen_at = COALESCE(seen_at, ?),
+      dismissed_at = COALESCE(dismissed_at, ?) WHERE id = ? AND ${available} AND (? = 'dismiss' OR seen_at IS NULL)
+      RETURNING seen_at, dismissed_at`).get(at, action === 'dismiss' ? at : null, id, userId, action);
+    const row = changed ?? db.prepare(`SELECT seen_at, dismissed_at FROM reset_gifts WHERE id = ? AND ${available}`).get(id, userId);
+    if (!row) throw missingGift();
+    return {id, ...row, first: action === 'seen' && Boolean(changed)};
+  }
+
+  const useGift = (userId, id) => inTurn(userId, async () => {
+    const gift = db.prepare(`SELECT id, reset_pending FROM reset_gifts WHERE id = ? AND ${available}`).get(id, userId);
+    if (!gift) throw missingGift();
+    return resetWeek(userId, gift);
+  });
+
+  // 只在核验后写 used_at。预留期间仍可在卡包中查结果，但不能被撤回或二次预留。
+  const holdGift = db.prepare(`UPDATE reset_gifts SET reset_pending = ? WHERE id = ? AND ${available} AND reset_pending IS NULL`);
+  const finishGift = db.prepare(`UPDATE reset_gifts SET used_at = ?, reset_pending = NULL, seen_at = COALESCE(seen_at, ?)
+    WHERE id = ? AND ${available} AND reset_pending = ?`);
+  const refundGift = db.prepare(`UPDATE reset_gifts SET reset_pending = NULL WHERE id = ? AND ${available} AND reset_pending = ?`);
+  const pendingReset = db.prepare(`SELECT 1 FROM reset_gifts WHERE user_id = ? AND reset_pending IS NOT NULL
+    UNION ALL SELECT 1 FROM codes WHERE used_by = ? AND reset_pending IS NOT NULL LIMIT 1`);
 
   const usedCode = () => new HttpError(409, 'USED_CODE', '这个兑换码已经用过了。');
   function lookup(userId, code) {
@@ -156,36 +196,50 @@ export function createMembership({db, request, HttpError, now = Date.now}) {
     };
   });
 
-  const uncertain = () => new HttpError(503, 'RESET_PENDING', '重置结果待核实，请稍后用原码重试，暂时不要使用其他卡。');
+  const uncertain = () => new HttpError(503, 'RESET_PENDING', '重置结果待核实，请稍后用原卡核实，暂时不要使用其他卡。');
 
   // 同一笔请求只发一次 POST。若回读也超时，保留凭据，原用户重试只查结果，不再发起清零。
-  async function verifyReset(userId, hash, receipt, canRefund) {
+  async function verifyReset(userId, {id, hash}, receipt, canRefund) {
     const before = JSON.parse(receipt);
     const after = await inspect(userId).catch(() => null);
     if (!after || ['id', 'plan_id', 'end_time', 'next_reset_time', 'amount_total'].some(key => before[key] !== after.row[key])) throw uncertain();
     if (after.row.amount_used === 0) {
       const member = await shape(after);
-      if (finish.run(hash, receipt).changes !== 1) throw usedCode();
-      return {...member, redeemed_kind: 'weekly_reset', reset_applied: true};
+      const at = now();
+      const result = id ? finishGift.run(at, at, id, userId, receipt) : finish.run(hash, receipt);
+      if (result.changes !== 1) throw id ? missingGift() : usedCode();
+      return {...member, gifts: gifts(userId), redeemed_kind: 'weekly_reset', reset_applied: true, ...(id ? {gift_id: id} : {})};
     }
     if (canRefund && after.row.amount_used === before.amount_used) {
-      if (refund.run(hash, receipt).changes !== 1) throw usedCode();
+      const result = id ? refundGift.run(id, userId, receipt) : refund.run(hash, receipt);
+      if (result.changes !== 1) throw id ? missingGift() : usedCode();
       throw new HttpError(503, 'RESET_FAILED', '本周用量未清零，卡未消耗，请稍后重试。');
     }
     throw uncertain();
   }
 
   async function resetWeek(userId, found) {
-    if (found.reset_pending) return verifyReset(userId, found.hash, found.reset_pending, now() - found.used_at >= 30000);
+    if (found.reset_pending) {
+      const started = found.used_at ?? JSON.parse(found.reset_pending).started;
+      return verifyReset(userId, found, found.reset_pending, now() - started >= 30000);
+    }
     const {row} = requireHeld(await inspect(userId));
     if (row.amount_used <= 0) throw new HttpError(409, 'ALREADY_FULL', '本周额度尚未使用，无需重置，卡未消耗。');
     const {id, plan_id, amount_used, amount_total, end_time, next_reset_time} = row;
-    const receipt = JSON.stringify({id, plan_id, amount_used, amount_total, end_time, next_reset_time, nonce: crypto.randomUUID()});
-    if (reserve.run(userId, now(), receipt, found.hash).changes !== 1) throw usedCode();
+    const started = now();
+    const receipt = JSON.stringify({id, plan_id, amount_used, amount_total, end_time, next_reset_time, started, nonce: crypto.randomUUID()});
+    // 不跨网络持有写锁；两种卡共享同一个待核实门禁，即使连接服务重启也有效。
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (pendingReset.get(userId, userId)) throw uncertain();
+      const held = found.id ? holdGift.run(receipt, found.id, userId) : reserve.run(userId, started, receipt, found.hash);
+      if (held.changes !== 1) throw found.id ? missingGift() : usedCode();
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
     const result = await request(`/api/subscription/admin/users/${userId}/subscriptions/reset`, {
       method: 'POST', body: {plan_id, advance_reset_time: false},
     }).catch(() => null);
-    return verifyReset(userId, found.hash, receipt, result !== null);
+    return verifyReset(userId, found, receipt, result !== null);
   }
 
   const redeem = (userId, code) => inTurn(userId, async () => {
@@ -206,7 +260,7 @@ export function createMembership({db, request, HttpError, now = Date.now}) {
     return shape(await current(userId));
   });
 
-  return {status, preview, redeem};
+  return {status, preview, redeem, ackGift, useGift};
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

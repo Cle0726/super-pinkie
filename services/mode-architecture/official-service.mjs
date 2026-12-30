@@ -170,6 +170,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   const memberOf = body => (body && typeof body.plan === 'string' && Array.isArray(body.plans) ? {
     plan: body.plan, name: String(body.name || ''), usedPercent: Math.min(100, Math.max(0, Number(body.used_percent) || 0)),
     resetsAt: Number(body.resets_at) || null, expiresAt: Number(body.expires_at) || null, plans: body.plans,
+    gifts: Array.isArray(body.gifts) ? body.gifts.filter(g => typeof g?.id === 'string' && typeof g.message === 'string') : [],
   } : null);
   async function membership() {
     const {linkToken} = readState();
@@ -178,6 +179,33 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     // 不是用邀请码注册的账号开不了档位：把后端那句话带给账号卡。
     if (res?.status === 403 && res.json?.error?.code === 'NEED_INVITE') return {needInvite: String(res.json.error.message || '')};
     return res?.ok ? memberOf(res.json) : null;
+  }
+
+  async function giftRequest(id, route, body) {
+    const {linkToken} = readState();
+    if (!linkToken || !provider()?.apiKey) throw fail('请登录官方服务后再打开卡包。');
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) throw fail('重置卡编号无效。');
+    const res = await request('/pinkie/v1/membership/gifts/' + id + '/' + route, {
+      method: 'POST', headers: {'X-Pinkie-Link': linkToken}, body, timeoutMs: route === 'use' ? 40000 : 10000,
+    });
+    if (readState().linkToken !== linkToken) throw fail('账号已切换，请刷新卡包。');
+    if (res.status === 404 && res.json?.error?.code !== 'GIFT_UNAVAILABLE') throw fail('当前会员服务还不支持赠卡，请稍后再试。');
+    if (!res.ok) throw fail(res.json?.error?.message || '暂时无法读取重置卡，请稍后再试。');
+    return res.json;
+  }
+
+  async function ackGift({id, action} = {}) {
+    if (!['seen', 'dismiss'].includes(action)) throw fail('请选择查看或收下。');
+    return giftRequest(id, 'ack', {action});
+  }
+
+  async function useGift({id} = {}) {
+    const body = await giftRequest(id, 'use', {});
+    const member = memberOf(body);
+    if (!member || body.gift_id !== id || body.redeemed_kind !== 'weekly_reset' || body.reset_applied !== true || body.used_percent !== 0) {
+      throw fail('重置结果待核实，请稍后在卡包中查看。');
+    }
+    return {...await accountStatus(member), resetApplied: true, giftId: id};
   }
 
   async function codeRequest(params, route) {
@@ -303,7 +331,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     return {loggedIn: false};
   }
 
-  return {profile, status, login, logout, previewCode, redeem, signupStatus, signupCode, signup, passwordCode, phone, buildReport, memoryOwner: () => readState().username};
+  return {profile, status, login, logout, previewCode, redeem, ackGift, useGift, signupStatus, signupCode, signup, passwordCode, phone, buildReport, memoryOwner: () => readState().username};
 }
 
 // 实时画面一秒要好几帧，App 每次截图都新写一个文件：读完马上删，不然会一直占硬盘。
@@ -340,6 +368,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
   for (const [name, scope, run] of [
     ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout], ['official.redeem', 'operator.admin', service.redeem],
     ['official.previewCode', 'operator.admin', service.previewCode],
+    ['official.ackGift', 'operator.admin', service.ackGift], ['official.useGift', 'operator.admin', service.useGift],
     ['official.signupStatus', 'operator.read', service.signupStatus], ['official.signupCode', 'operator.admin', service.signupCode], ['official.signup', 'operator.admin', service.signup], ['official.passwordCode', 'operator.admin', service.passwordCode],
     ['official.profile', 'operator.read', () => ({...service.profile.get(), latestUsage: latestUsage()})], ['official.profile.save', 'operator.approvals', params => ({...service.profile.save(params), latestUsage: latestUsage()})],
     ['phone.status', 'operator.read', service.phone.status], ['phone.set', 'operator.admin', service.phone.set],
