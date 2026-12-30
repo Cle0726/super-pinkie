@@ -1,4 +1,6 @@
 // 会员：假中转站记套餐，兑换码和档位规则走真接口。
+import {createHash} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -19,7 +21,20 @@ async function rig(t, {admin = {token: ADMIN, userId: 1}} = {}) {
     if (token !== ADMIN || init.headers['New-Api-User'] !== '1') return reply(null, 401);
     if (at === 'GET /api/user/') return reply({items: [{id: 1}, {id: 7}], total: 2});
     if (at === 'GET /api/subscription/admin/plans') return reply(titles.map((title, i) => ({plan: {id: i + 1, title}})));
-    if (at === 'GET /api/subscription/admin/users/7/subscriptions') return reply(subs.map(subscription => ({subscription})));
+    if (at === 'GET /api/subscription/admin/users/7/subscriptions') {
+      if (trouble.offline) throw new Error('timeout');
+      return reply(subs.map(subscription => ({subscription})));
+    }
+    if (at === 'POST /api/subscription/admin/users/7/subscriptions/reset') {
+      const body = JSON.parse(init.body);
+      (trouble.resets ??= []).push(body);
+      if (trouble.reset === 'refuse') return reply(null, 400);
+      if (trouble.reset === 'offline') { trouble.offline = true; throw new Error('timeout'); }
+      if (trouble.reset !== 'noop') subs.find(row => row.plan_id === body.plan_id).amount_used = 0;
+      if (trouble.reset === 'silent') throw new Error('timeout');
+      if (trouble.reset === 'changed') subs[0].next_reset_time++;
+      return reply(null);
+    }
     if (at === 'POST /api/subscription/admin/users/7/subscriptions') {
       if (trouble.bind === 'refuse') return reply(null, 400);
       const plan = JSON.parse(init.body).plan_id, seconds = Math.floor(clock.now / 1000);
@@ -34,7 +49,7 @@ async function rig(t, {admin = {token: ADMIN, userId: 1}} = {}) {
   const port = await new Promise(r => link.server.listen(0, '127.0.0.1', () => r(link.server.address().port)));
   t.after(async () => { await link.close(); store.close(); });
   const call = async (method, path, body, token = TOKEN) => {
-    const res = await fetch(`http://127.0.0.1:${port}/pinkie/v1${path}`, {method, headers: {Authorization: `Bearer ${token}`, ...(body ? {'Content-Type': 'application/json'} : {})}, body: body && JSON.stringify(body)});
+    const res = await fetch(`http://127.0.0.1:${port}/pinkie/v1${path}`, {method, headers: {...(typeof token === 'string' ? {Authorization: `Bearer ${token}`} : token), ...(body ? {'Content-Type': 'application/json'} : {})}, body: body && JSON.stringify(body)});
     return {status: res.status, body: await res.json()};
   };
   return {call, subs, store, clock, trouble, titles, redeem: code => call('POST', '/membership/redeem', {code})};
@@ -142,4 +157,105 @@ test('dev tier works when present and missing pinkie-dev never breaks the core 4
   r.titles.push('pinkie-dev');
   const opened = await r.redeem(devCode);
   assert.deepEqual([opened.status, opened.body.plan, opened.body.plans.some(item => item.id === 'dev')], [200, 'dev', true]);
+});
+
+test('legacy codes migrate in place and new reset cards require no plan', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec("CREATE TABLE codes(hash TEXT PRIMARY KEY, plan TEXT NOT NULL, created_at INTEGER NOT NULL, used_by INTEGER, used_at INTEGER); INSERT INTO codes VALUES ('old','plus',1,9,2)");
+    mint(db, null, 1, START, 'weekly_reset');
+    mint(db, 'pro');
+    assert.deepEqual(db.prepare('SELECT kind, plan, used_by FROM codes ORDER BY rowid').all().map(row => Object.values(row)),
+      [['membership', 'plus', 9], ['weekly_reset', '', null], ['membership', 'pro', null]]);
+    assert.throws(() => mint(db, null, 1, START, 'other'), /卡种/);
+  } finally { db.close(); }
+});
+
+const resetCode = r => mint(r.store.db, null, 1, START, 'weekly_reset')[0];
+const preview = (r, code) => r.call('POST', '/membership/code/preview', {code});
+
+test('preview is authenticated, read-only and does not auto-create a subscription', async t => {
+  const r = await rig(t), [normal] = mint(r.store.db, 'plus'), reset = resetCode(r);
+  assert.equal((await r.call('POST', '/membership/code/preview', {code: normal}, 'bad')).status, 401);
+  assert.equal((await preview(r, normal)).body.plan_name, 'Plus');
+  assert.equal((await preview(r, 'bad')).body.error.code, 'BAD_CODE');
+  assert.equal((await preview(r, reset)).body.error.code, 'NO_PLAN');
+  assert.equal((await r.redeem(reset)).body.error.code, 'NO_PLAN');
+  assert.equal(r.subs.length, 0);
+  assert.equal((await r.redeem(normal)).body.plan, 'plus');
+  assert.equal((await preview(r, normal)).body.error.code, 'USED_CODE');
+});
+
+for (const [idx, plan] of PLANS.entries()) test('reset only active ' + plan.id + ' with legacy redeem and preview', async t => {
+  const r = await rig(t), code = resetCode(r);
+  await r.call('GET', '/membership');
+  if (idx) {
+    r.subs[0].amount_used = 800;
+    await r.redeem(mint(r.store.db, plan.id)[0]);
+  }
+  const active = r.subs.at(-1);
+  assert.equal((await preview(r, code)).body.already_full, true);
+  const full = await r.redeem(code);
+  assert.deepEqual([full.status, full.body.error.code], [409, 'ALREADY_FULL']);
+  active.amount_used = 234;
+  const unchanged = structuredClone(r.subs);
+  assert.deepEqual((await preview(r, code)).body, {kind: 'weekly_reset', plan: plan.id, plan_name: plan.name,
+    used_percent: 24, resets_at: active.next_reset_time * 1000, expires_at: idx ? active.end_time * 1000 : null, already_full: false});
+  assert.deepEqual(r.subs, unchanged);
+  const pair = await Promise.all([r.redeem(code), r.redeem(code)]);
+  const done = pair.find(x => x.status === 200).body;
+  assert.deepEqual([done.plan, done.redeemed_kind, done.reset_applied, done.used_percent], [plan.id, 'weekly_reset', true, 0]);
+  assert.equal(pair.find(x => x.status === 409).body.error.code, 'USED_CODE');
+  assert.deepEqual(r.trouble.resets, [{plan_id: idx + 1, advance_reset_time: false}]);
+  unchanged.at(-1).amount_used = 0;
+  assert.deepEqual(r.subs, unchanged);
+});
+
+test('reset refused or no-op is refunded; timeout after commit is verified without replay', async t => {
+  const r = await rig(t), code = resetCode(r);
+  await r.call('GET', '/membership'); r.subs[0].amount_used = 32;
+  for (const mode of ['refuse', 'noop']) {
+    r.trouble.reset = mode;
+    assert.equal((await r.redeem(code)).body.error.code, 'RESET_FAILED');
+    assert.equal((await preview(r, code)).status, 200);
+  }
+  r.trouble.reset = 'silent';
+  assert.equal((await r.redeem(code)).body.reset_applied, true);
+  assert.equal((await r.redeem(code)).body.error.code, 'USED_CODE');
+  assert.equal(r.trouble.resets.length, 3);
+});
+
+for (const applied of [true, false]) test('lost read-back reconciles the original claim: ' + applied, async t => {
+  const r = await rig(t), code = resetCode(r);
+  await r.call('GET', '/membership'); r.subs[0].amount_used = 32;
+  r.trouble.reset = 'offline';
+  assert.equal((await r.redeem(code)).body.error.code, 'RESET_PENDING');
+  r.trouble.offline = false;
+  if (applied) r.subs[0].amount_used = 0;
+  r.clock.now += 31000;
+  assert.equal((await preview(r, code)).body.pending, true);
+  const check = await r.redeem(code);
+  assert.equal(applied ? check.body.reset_applied : check.body.error.code, applied ? true : 'RESET_FAILED');
+  assert.equal(r.trouble.resets.length, 1);
+  if (!applied) assert.equal((await preview(r, code)).status, 200);
+});
+
+test('a changed reset date does not pass verification', async t => {
+  const r = await rig(t), code = resetCode(r);
+  await r.call('GET', '/membership'); r.subs[0].amount_used = 32;
+  r.trouble.reset = 'changed';
+  assert.equal((await r.redeem(code)).body.error.code, 'RESET_PENDING');
+});
+
+test('linked phone or desktop can preview without spending and redeem through the old endpoint', async t => {
+  const r = await rig(t), code = resetCode(r), token = 's'.repeat(43);
+  r.store.s.add.run('phone1', 7, 'mobile', 'ios', '', 1, '', createHash('sha256').update(token).digest('hex'), START);
+  const headers = {'X-Pinkie-Link': token};
+  await r.call('GET', '/membership', undefined, headers);
+  r.subs[0].amount_used = 500;
+  const route = '/membership/code/preview';
+  assert.equal((await r.call('POST', route, {code}, {'X-Pinkie-Link': 'x'.repeat(43)})).status, 401);
+  assert.equal((await r.call('POST', route, {code}, headers)).body.used_percent, 50);
+  assert.equal((await r.call('POST', '/membership/redeem', {code}, headers)).body.reset_applied, true);
+  assert.equal((await r.call('POST', route, {code}, headers)).body.error.code, 'USED_CODE');
 });

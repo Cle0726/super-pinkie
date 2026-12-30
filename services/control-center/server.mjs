@@ -115,11 +115,13 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     catch { return []; }
   }
   const codeId = hash => hash.slice(0, 16);
-  async function codes() {
+  async function codes({query}) {
+    const kind = query.get('kind') ?? '';
+    if (!['', 'membership', 'weekly_reset'].includes(kind)) throw bad('卡种不对。');
     const notes = new Map(db.prepare('SELECT hash, note FROM notes').all().map(row => [row.hash, row.note]));
-    const rows = links.prepare('SELECT hash, plan, created_at, used_by, used_at FROM codes ORDER BY created_at DESC, rowid DESC LIMIT 1000').all();
+    const rows = links.prepare("SELECT hash, kind, plan, created_at, used_by, used_at, reset_pending IS NOT NULL AS pending FROM codes WHERE ? = '' OR kind = ? ORDER BY created_at DESC, rowid DESC LIMIT 1000").all(kind, kind);
     const names = rows.some(row => row.used_by !== null) ? new Map((await relay.members()).map(member => [member.id, member.username])) : new Map();
-    return rows.map(row => ({id: codeId(row.hash), plan: row.plan, createdAt: row.created_at, usedAt: row.used_at, usedBy: row.used_by === null ? null : names.get(row.used_by) ?? `#${row.used_by}`, note: notes.get(row.hash) ?? ''}));
+    return rows.map(row => ({id: codeId(row.hash), kind: row.kind, pending: Boolean(row.pending), plan: row.plan || null, createdAt: row.created_at, usedAt: row.used_at, usedBy: row.used_by === null ? null : names.get(row.used_by) ?? `#${row.used_by}`, note: notes.get(row.hash) ?? ''}));
   }
 
   const freeRouterPlatformRow = async () => {
@@ -426,18 +428,18 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     }],
     ['GET', 'codes', codes],
     ['POST', 'codes', ({body, name}) => {
-      const note = text(body.note, 60);
-      let made; try { made = mint(links, String(body.plan ?? ''), Number(body.count ?? 1), now()); } catch (error) { throw bad(`${error.message}。`); }
+      const note = text(body.note, 60), kind = body.kind ?? 'membership';
+      let made; try { made = mint(links, String(body.plan ?? ''), Number(body.count ?? 1), now(), kind); } catch (error) { throw bad(`${error.message}。`); }
       if (note) for (const code of made) db.prepare('INSERT OR REPLACE INTO notes (hash, note) VALUES (?, ?)').run(sha256(code.replace(/^PINKIE-|-/g, '')), note);
-      act(name, `开 ${made.length} 个 ${planName(body.plan)} 兑换码${note ? `（${note}）` : ''}`);
+      act(name, `开 ${made.length} 个 ${kind === 'weekly_reset' ? '周额度重置卡' : planName(body.plan) + ' 兑换码'}${note ? `（${note}）` : ''}`);
       return {codes: made};
     }],
     ['DELETE', 'codes/:x', ({x, name}) => {
-      const row = links.prepare('SELECT hash, plan, used_by FROM codes WHERE substr(hash, 1, 16) = ?').get(x);
+      const row = links.prepare('SELECT hash, kind, plan, used_by FROM codes WHERE substr(hash, 1, 16) = ?').get(x);
       if (!row) throw new HttpError(404, 'NOT_FOUND', '没有这个兑换码。');
       if (row.used_by !== null || links.prepare('DELETE FROM codes WHERE hash = ? AND used_by IS NULL').run(row.hash).changes !== 1) throw new HttpError(409, 'USED_CODE', '用过的兑换码不能删。');
       db.prepare('DELETE FROM notes WHERE hash = ?').run(row.hash);
-      act(name, `删掉 1 个没用过的 ${planName(row.plan)} 兑换码`);
+      act(name, `删掉 1 个没用过的 ${row.kind === 'weekly_reset' ? '周额度重置卡' : planName(row.plan) + ' 兑换码'}`);
       return {ok: true};
     }],
     ['GET', 'signup', signup],

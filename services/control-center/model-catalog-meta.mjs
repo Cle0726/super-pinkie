@@ -147,6 +147,8 @@ const EXACT_MODEL_SPECS = Object.freeze({
   'solar-mini-4.5': {contextWindow: 524_288, maxOutputTokens: 131_072},
   'doubao-xiaodou': {contextWindow: 256_000, maxOutputTokens: 32_000},
   'doubao-xiaodou-think': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  '豆包': {contextWindow: 256_000, maxOutputTokens: 32_000},
+  'agent_brain': {contextWindow: 128_000, maxOutputTokens: 32_000},
   'gemma-4-26b': {contextWindow: 262_144, maxOutputTokens: 65_536},
   'agnes-3.0-flash': {contextWindow: 262_144, maxOutputTokens: 65_536},
   'agnes-2.5-flash': {contextWindow: 262_144, maxOutputTokens: 65_536},

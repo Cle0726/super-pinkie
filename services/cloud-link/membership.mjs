@@ -1,7 +1,8 @@
 // 会员：四档，每周一重置的用量，不能花钱买，只能用兑换码换。用量和到期由中转站（new-api 的套餐）记，这里只管档位和兑换码。
 //
 //   GET  /membership          现在哪一档、这周用了多少、什么时候重置和到期，以及四档各有什么
-//   POST /membership/redeem   {code} 用兑换码开通
+//   POST /membership/code/preview  {code} 只读预览，不自动开档
+//   POST /membership/redeem   {code} 开通会员或重置本周用量
 //
 // 开兑换码（在容器里）：node services/cloud-link/membership.mjs mint plus 5
 import crypto from 'node:crypto';
@@ -23,6 +24,14 @@ export const planOfTitle = title => PLANS.find(plan => title === plan.title || t
 
 export function prepare(db) {
   db.exec('CREATE TABLE IF NOT EXISTS codes (hash TEXT PRIMARY KEY, plan TEXT NOT NULL, created_at INTEGER NOT NULL, used_by INTEGER, used_at INTEGER)');
+  // 两个服务共享同一份 SQLite，兼容旧表以及同时启动时另一端刚完成迁移的情况。
+  for (const [name, type] of [['kind', "TEXT NOT NULL DEFAULT 'membership'"], ['reset_pending', 'TEXT']]) {
+    const hasColumn = () => db.prepare('PRAGMA table_info(codes)').all().some(col => col.name === name);
+    if (!hasColumn()) {
+      try { db.exec(`ALTER TABLE codes ADD COLUMN ${name} ${type}`); }
+      catch (error) { if (!hasColumn()) throw error; }
+    }
+  }
   db.exec('CREATE TABLE IF NOT EXISTS shared (name TEXT PRIMARY KEY, value TEXT NOT NULL)');
 }
 
@@ -39,14 +48,16 @@ export function writeShared(db, name, value) {
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const clean = code => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^PINKIE/, '');
 
-export function mint(db, plan, count = 1, now = Date.now()) {
-  if (rank(plan) < 1) throw new Error('档位只能是 plus、pro、max、dev');
+export function mint(db, plan, count = 1, now = Date.now(), kind = 'membership') {
+  if (!['membership', 'weekly_reset'].includes(kind)) throw new Error('卡种不对');
+  if (kind === 'weekly_reset') plan = ''; // 旧表 plan 非空；重置卡不绑定档位
+  else if (rank(plan) < 1) throw new Error('档位只能是 plus、pro、max、dev');
   if (!Number.isSafeInteger(count) || count < 1 || count > 200) throw new Error('一次 1 到 200 个');
   prepare(db);
-  const add = db.prepare('INSERT INTO codes (hash, plan, created_at) VALUES (?, ?, ?)');
+  const add = db.prepare('INSERT INTO codes (hash, plan, created_at, kind) VALUES (?, ?, ?, ?)');
   return Array.from({length: count}, () => {
     const body = Array.from({length: 16}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
-    add.run(sha256(body), plan, now);
+    add.run(sha256(body), plan, now, kind);
     return `PINKIE-${body.match(/.{4}/g).join('-')}`;
   });
 }
@@ -55,7 +66,10 @@ export function createMembership({db, request, HttpError, allowed = async () => 
   prepare(db);
   const claim = db.prepare('UPDATE codes SET used_by = ?, used_at = ? WHERE hash = ? AND used_by IS NULL');
   const release = db.prepare('UPDATE codes SET used_by = NULL, used_at = NULL WHERE hash = ? AND used_by = ?');
-  const find = db.prepare('SELECT plan, used_by FROM codes WHERE hash = ?');
+  const find = db.prepare('SELECT plan, kind, used_by, used_at, reset_pending FROM codes WHERE hash = ?');
+  const reserve = db.prepare("UPDATE codes SET used_by = ?, used_at = ?, reset_pending = ? WHERE hash = ? AND kind = 'weekly_reset' AND used_by IS NULL");
+  const finish = db.prepare('UPDATE codes SET reset_pending = NULL WHERE hash = ? AND reset_pending = ?');
+  const refund = db.prepare('UPDATE codes SET used_by = NULL, used_at = NULL, reset_pending = NULL WHERE hash = ? AND reset_pending = ?');
   const busy = new Map();   // 同一个人的开通排队，连点两下不会开两份
   const known = new Map();  // 有过档位的人，到期后照样回到免费档
   let ids = null, tiers = null, quota = null;
@@ -149,10 +163,75 @@ export function createMembership({db, request, HttpError, allowed = async () => 
 
   const status = userId => inTurn(userId, async () => shape(await current(userId)));
 
-  const redeem = (userId, code) => inTurn(userId, async () => {
+  const usedCode = () => new HttpError(409, 'USED_CODE', '这个兑换码已经用过了。');
+  function lookup(userId, code) {
     const body = clean(code), hash = sha256(body), found = body.length === 16 ? find.get(hash) : null;
     if (!found) throw new HttpError(404, 'BAD_CODE', '兑换码不对，请检查后再试。');
-    if (found.used_by !== null) throw new HttpError(409, 'USED_CODE', '这个兑换码已经用过了。');
+    if (found.used_by !== null && !(found.reset_pending && found.used_by === userId)) throw usedCode();
+    return {...found, hash};
+  }
+
+  async function inspect(userId) {
+    const rows = await active(userId);
+    known.delete(userId);
+    return rows[0];
+  }
+
+  function requireHeld(held) {
+    if (!held) throw new HttpError(409, 'NO_PLAN', '暂无有效套餐，不能使用周额度重置卡。');
+    if (!Number.isFinite(held.row.amount_used) || !Number.isSafeInteger(held.row.plan_id) || held.row.plan_id <= 0) throw down();
+    return held;
+  }
+
+  const preview = (userId, code) => inTurn(userId, async () => {
+    const found = lookup(userId, code), reset = found.kind === 'weekly_reset';
+    const held = await inspect(userId);
+    if (reset) requireHeld(held);
+    const plan = reset ? held.plan : PLANS.find(p => p.id === found.plan);
+    if (!plan) throw down();
+    const member = held && await shape(held);
+    return {
+      kind: found.kind, plan: plan.id, plan_name: plan.name, used_percent: member?.used_percent ?? 0,
+      resets_at: member?.resets_at ?? null, expires_at: member?.expires_at ?? null,
+      already_full: reset && held.row.amount_used <= 0, ...(found.reset_pending ? {pending: true} : {}),
+    };
+  });
+
+  const uncertain = () => new HttpError(503, 'RESET_PENDING', '重置结果待核实，请稍后用原码重试，暂时不要使用其他卡。');
+
+  // 同一笔请求只发一次 POST。若回读也超时，保留凭据，原用户重试只查结果，不再发起清零。
+  async function verifyReset(userId, hash, receipt, canRefund) {
+    const before = JSON.parse(receipt);
+    const after = await inspect(userId).catch(() => null);
+    if (!after || ['id', 'plan_id', 'end_time', 'next_reset_time', 'amount_total'].some(key => before[key] !== after.row[key])) throw uncertain();
+    if (after.row.amount_used === 0) {
+      const member = await shape(after);
+      if (finish.run(hash, receipt).changes !== 1) throw usedCode();
+      return {...member, redeemed_kind: 'weekly_reset', reset_applied: true};
+    }
+    if (canRefund && after.row.amount_used === before.amount_used) {
+      if (refund.run(hash, receipt).changes !== 1) throw usedCode();
+      throw new HttpError(503, 'RESET_FAILED', '本周用量未清零，卡未消耗，请稍后重试。');
+    }
+    throw uncertain();
+  }
+
+  async function resetWeek(userId, found) {
+    if (found.reset_pending) return verifyReset(userId, found.hash, found.reset_pending, now() - found.used_at >= 30000);
+    const {row} = requireHeld(await inspect(userId));
+    if (row.amount_used <= 0) throw new HttpError(409, 'ALREADY_FULL', '本周额度尚未使用，无需重置，卡未消耗。');
+    const {id, plan_id, amount_used, amount_total, end_time, next_reset_time} = row;
+    const receipt = JSON.stringify({id, plan_id, amount_used, amount_total, end_time, next_reset_time, nonce: crypto.randomUUID()});
+    if (reserve.run(userId, now(), receipt, found.hash).changes !== 1) throw usedCode();
+    const result = await request(`/api/subscription/admin/users/${userId}/subscriptions/reset`, {
+      method: 'POST', body: {plan_id, advance_reset_time: false},
+    }).catch(() => null);
+    return verifyReset(userId, found.hash, receipt, result !== null);
+  }
+
+  const redeem = (userId, code) => inTurn(userId, async () => {
+    const found = lookup(userId, code), {hash} = found;
+    if (found.kind === 'weekly_reset') return resetWeek(userId, found);
     // 免费档关着时，新账号手上没有任何档位，兑换码就是第一个。
     const held = await current(userId).catch(error => { if (error.code === 'NO_PLAN') return null; throw error; });
     if (held && rank(held.plan.id) >= rank(found.plan)) {
@@ -169,7 +248,7 @@ export function createMembership({db, request, HttpError, allowed = async () => 
     return shape(await current(userId));
   });
 
-  return {status, redeem};
+  return {status, preview, redeem};
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

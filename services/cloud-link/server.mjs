@@ -217,11 +217,15 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
       throttle(`device:${device.id}`, perMinute);
       return {...mine(device.user_id), self: device.id};
     }
-    if (at === 'GET /membership' || at === 'POST /membership/redeem') {
+    if (at === 'GET /membership' || at === 'POST /membership/redeem' || at === 'POST /membership/code/preview') {
       if (!membership) throw new HttpError(503, 'MEMBERSHIP_DOWN', '会员服务还没有开通。');
       const userId = req.headers['x-pinkie-link'] ? linkDevice(req).user_id : (await relay.identify(/^Bearer ([\w.~+/=-]{20,4096})$/.exec(req.headers.authorization || '')?.[1] ?? '')).id;
       throttle(`user:${userId}`, perMinute);
       if (at === 'GET /membership') return membership.status(userId);
+      if (at === 'POST /membership/code/preview') {
+        throttle(`preview:${userId}`, 5);
+        return membership.preview(userId, (await readBody(req)).code);
+      }
       // 不让人猜码。
       throttle(`redeem:${userId}`, 5);
       return membership.redeem(userId, (await readBody(req)).code);

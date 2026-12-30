@@ -28,8 +28,8 @@
 - 没有「重设密码」：中转站要求管理员当场验证身份，中控台做不了，页面上不放这个按钮
 
 ## 兑换码
-- `GET api/codes` → `[{id,plan,createdAt,usedAt,usedBy,note}]`，不含码本身
-- `POST api/codes` `{plan,count,note}` → `{codes:["PINKIE-XXXX-XXXX-XXXX-XXXX"]}`，只显示这一次
+- `GET api/codes`（可选 `?kind=membership|weekly_reset`）→ `[{id,kind,plan,createdAt,usedAt,usedBy,note,pending}]`，不含码本身
+- `POST api/codes` `{kind,plan,count,note}`（默认会员卡 membership；weekly_reset 不绑定档位；1～200 张） → `{codes:["PINKIE-XXXX-XXXX-XXXX-XXXX"]}`，只显示这一次
 - `DELETE api/codes/:id`，只能删没用过的
 
 ## 注册（邮箱 + 邀请码）

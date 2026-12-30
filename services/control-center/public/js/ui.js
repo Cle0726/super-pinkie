@@ -118,13 +118,14 @@ export function choose({ title, detail, actions }) {
 export const confirm = ({ title, detail, action }) => choose({ title, detail, actions: [{ value: true, label: action, solid: true }] });
 
 // 只显示一次的内容（密码、兑换码）
-export function secretOnce({ title, lines, note }) {
+export function secretOnce({ title, lines, note, onPreview }) {
   const text = lines.join('\n');
   const copy = h('button', { type: 'button', class: 'btn solid', autofocus: true, onclick: async () => {
     try { await navigator.clipboard.writeText(text); copy.lastChild.textContent = '已复制'; }
     catch { const range = document.createRange(); range.selectNodeContents(list); getSelection().removeAllRanges(); getSelection().addRange(range); toast('请手动复制', { bad: true }); }
   } }, icon('copy'), h('span', null, '复制'));
-  const list = h('ul', { class: 'secrets' }, lines.map((l) => h('li', null, l)));
+  const list = h('ul', { class: 'secrets' }, lines.map((l) => h('li', null, l,
+    onPreview && h('button', { type: 'button', class: 'btn quiet small', onclick: () => onPreview(l) }, '预览 / 分享'))));
   const m = modal({
     title, className: 'secret', dismissable: false,
     body: [h('p', { class: 'warn-line' }, note || '只显示这一次，关掉前先复制'), list, h('div', { class: 'actions' }, copy, h('button', { type: 'button', class: 'btn quiet', onclick: () => m.close() }, '已保存，关闭'))],

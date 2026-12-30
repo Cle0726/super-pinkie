@@ -1347,3 +1347,23 @@ test('Pinkie mail bridge: classifies New-API English/Chinese emails, rewrites to
   assert.ok(!rawDb.includes('qq-auth-secret'));
   assert.deepEqual(bridge.getPublicConfig(), {host: 'smtp.qq.com', port: 465, account: 'bot@qq.com', from: 'bot@qq.com'});
 });
+
+test('reset cards: issue, filter, keep secrets and void only unclaimed cards', async t => {
+  const r = await rig(t); await r.enter();
+  const kind = 'weekly_reset';
+  await r.call('POST', 'codes', {plan: 'pro'});
+  for (const count of [0, 201, 1.5]) assert.equal((await r.call('POST', 'codes', {kind, count})).status, 400);
+  assert.equal((await r.call('POST', 'codes', {kind: 'wrong', plan: 'pro'})).status, 400);
+  const made = (await r.call('POST', 'codes', {kind, count: 200, note: '活动'})).body.codes;
+  assert.equal(new Set(made).size, 200);
+  const rows = (await r.call('GET', 'codes?kind=weekly_reset')).body;
+  assert.equal(rows.length, 200);
+  assert.ok(rows.every(row => row.kind === kind && row.plan === null && row.note === '活动'));
+  assert.ok(!JSON.stringify(rows).includes(clean(made[0])));
+  assert.deepEqual((await r.call('GET', 'codes?kind=membership')).body.map(x => x.kind), ['membership']);
+  assert.equal((await r.call('GET', 'codes?kind=bad')).status, 400);
+  r.links.prepare("UPDATE codes SET used_by=2, used_at=?, reset_pending='{}' WHERE substr(hash,1,16)=?").run(NOW, rows[0].id);
+  assert.equal((await r.call('DELETE', 'codes/' + rows[0].id)).status, 409);
+  assert.equal((await r.call('DELETE', 'codes/' + rows[1].id)).status, 200);
+  assert.equal((await r.call('GET', 'codes?kind=weekly_reset')).body.length, 199);
+});

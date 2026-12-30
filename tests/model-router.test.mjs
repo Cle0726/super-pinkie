@@ -1395,3 +1395,16 @@ test('model-router: image request on text-only small model seamlessly rescues to
     await new Promise(r => mockUpstream.close(r));
   }
 });
+
+test('model catalog meta: 豆包 and agent_brain always carry explicit context_window and max_output_tokens', async () => {
+  const {enrichModelsListPayload} = await import('../services/control-center/model-catalog-meta.mjs');
+  const enriched = enrichModelsListPayload({
+    object: 'list',
+    data: [{id: '豆包', object: 'model'}, {id: 'agent_brain', object: 'model'}],
+  });
+  const byId = new Map(enriched.data.map(row => [row.id, row]));
+  assert.equal(byId.get('豆包').context_window, 256_000);
+  assert.equal(byId.get('豆包').max_output_tokens, 32_000);
+  assert.equal(byId.get('agent_brain').context_window, 128_000);
+  assert.equal(byId.get('agent_brain').max_output_tokens, 32_000);
+});
