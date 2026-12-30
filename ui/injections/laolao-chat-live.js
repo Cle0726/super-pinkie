@@ -96,6 +96,14 @@
   function update(records) {
     const changed = new Set();
     for (const {type, target, addedNodes} of records) {
+      if (type === 'characterData') {
+        const parent = target.parentElement;
+        if (parent?.classList.contains('markdown-plain-text-fallback')) {
+          const root = parent.closest(selector);
+          if (root) changed.add(root);
+        }
+        continue;
+      }
       if (type !== 'childList' || !addedNodes?.length) continue;
       const root = target.closest?.('.chat-text');
       if (root) {

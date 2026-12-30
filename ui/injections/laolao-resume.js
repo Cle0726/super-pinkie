@@ -789,10 +789,10 @@
   });
   document.addEventListener("scroll", (event) => {
     const thread = event.target;
-    if (thread?.scrollTop > 96 || !thread?.matches?.(".chat-thread, .chat-messages, .chat-thread-scroll")) return;
+    if (!thread?.matches?.(".chat-thread, .chat-messages, .chat-thread-scroll")) return;
     const pane = paneForEvent(event);
     // Native scroll handlers own their preload threshold and request staging.
-    if (pane && !pane.__pinkieLegacyHistoryPaged && typeof pane.loadOlderMessages !== "function") {
+    if (pane && !pane.__pinkieLegacyHistoryPaged && typeof pane.loadOlderMessages !== "function" && !(thread.scrollTop > 96)) {
       void loadEarlierHistory(pane);
     }
   }, {capture: true, passive: true});
