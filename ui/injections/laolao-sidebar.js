@@ -1443,7 +1443,7 @@
   function askCleanup() {
     showModal({
       title: "一键清理会话记录",
-      body: "只清理当前模式中未整理的会话及聊天记录；其他三个模式不会受影响。当前打开、置顶和项目内会话都会保留。此操作不可撤销，确定继续吗？",
+      body: "只清理当前模式中未整理的会话及聊天记录；其他模式不会受影响。当前打开、置顶和项目内会话都会保留。此操作不可撤销，确定继续吗？",
       dangerText: "确认清理",
       busyText: "清理中…",
       onConfirm: cleanupSessions,

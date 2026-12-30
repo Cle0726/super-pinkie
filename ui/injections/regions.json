@@ -21,7 +21,7 @@
         "laolao-motion-preference.js",
         "laolao-motion.js",
         "laolao-motion-system.css",
-        "laolao-quiet.js",
+        "laolao-quiet.js", "laolao-default-mode.js",
         "laolao-theme.css",
         "laolao-classic-shell.js",
         "laolao-redesign.css",
