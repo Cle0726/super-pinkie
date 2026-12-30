@@ -4977,7 +4977,7 @@ html:not([data-laolao-plain-composer]) .dashboard-header__breadcrumb-current {
 html:not([data-laolao-plain-composer]) .laolao-usage__chip:not(.laolao-usage__chip--runtime):not(.laolao-usage__chip--cost) {
   display: none !important;
 }
-html:not([data-laolao-plain-composer]) :has(> .laolao-usage__chip):hover > .laolao-usage__chip {
+html:not([data-laolao-plain-composer]) .laolao-usage:hover > .laolao-usage__chip {
   display: inline-flex !important;
 }
 html:not([data-laolao-plain-composer]) .laolao-usage__chip {
