@@ -13,32 +13,42 @@ html[data-pinkie-night] .pinkie-process__summary > .cle-glyph--live canvas {
   filter: brightness(1.25) drop-shadow(0 0 0.55px #b4caff);
 }
 
-/* Streaming text can appear without a process card. Reuse its native label. */
+/* The status above the reply already describes the work. */
+.pinkie-public-progress .chat-bubble.streaming[data-pinkie-streaming]::after,
 .pinkie-public-progress .chat-bubble.streaming::after {
-  --pulse-bar: linear-gradient(currentColor, currentColor);
-  color: #a02764;
-  background: var(--pulse-bar) 9px center / 2px 5px no-repeat,
-              var(--pulse-bar) 13px center / 2px 11px no-repeat,
-              var(--pulse-bar) 17px center / 2px 7px no-repeat, #fff1f8;
-  border-color: #e9aac9;
-  padding: 3px 9px 3px 25px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
+  content: none;
+  display: none;
 }
-html[data-pinkie-night] .pinkie-public-progress .chat-bubble.streaming::after {
-  color: #ffd3e9;
-  background-color: #582443;
-  border-color: #a85d85;
+.pinkie-public-progress .chat-bubble.streaming > .pinkie-stream-cursor {
+  display: none;
 }
-@media (prefers-reduced-motion: no-preference) {
-  html:not([data-pinkie-reduce-motion], [data-pinkie-lite], [data-pinkie-lite-mode])
-    .pinkie-public-progress .chat-bubble.streaming::after {
-    animation: pinkie-output-bars 1.05s ease-in-out infinite;
-  }
+
+/* Keep the native feather mask on arrival but don't move the whole paragraph.
+   The streaming text itself is revealed by range, including across line wraps. */
+@property --pinkie-reply-edge {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 148%;
 }
-@keyframes pinkie-output-bars {
-  0%, 100% { background-size: 2px 5px, 2px 11px, 2px 7px; }
-  33% { background-size: 2px 8px, 2px 5px, 2px 12px; }
-  66% { background-size: 2px 12px, 2px 8px, 2px 4px; }
+.pinkie-public-progress .chat-thread .chat-group.assistant.r3-in--assistant,
+.pinkie-public-progress .chat-thread .chat-group.assistant.r3-settled .chat-bubble.fade-in {
+  animation: none;
 }
+.pinkie-public-progress .chat-thread .chat-group.assistant.r3-in--assistant
+  .chat-bubble.fade-in:not(.chat-bubble--tool-shell) {
+  animation: pinkie-arrive 380ms ease-out both;
+  mask-image: linear-gradient(to bottom, #000 calc(var(--pinkie-reply-edge) - 45%), transparent var(--pinkie-reply-edge));
+}
+@keyframes pinkie-arrive {
+  from { --pinkie-reply-edge: 12%; filter: blur(2px); }
+  to { --pinkie-reply-edge: 148%; filter: none; }
+}
+
+/* Custom highlights leave Lit, links and text selection intact. */
+::highlight(pinkie-ink-0) { color: color-mix(in srgb, var(--chat-text, CanvasText) 12%, transparent); }
+::highlight(pinkie-ink-1) { color: color-mix(in srgb, var(--chat-text, CanvasText) 25%, transparent); }
+::highlight(pinkie-ink-2) { color: color-mix(in srgb, var(--chat-text, CanvasText) 42%, transparent); }
+::highlight(pinkie-ink-3) { color: color-mix(in srgb, var(--chat-text, CanvasText) 60%, transparent); }
+::highlight(pinkie-ink-4) { color: color-mix(in srgb, var(--chat-text, CanvasText) 76%, transparent); }
+::highlight(pinkie-ink-5) { color: color-mix(in srgb, var(--chat-text, CanvasText) 89%, transparent); }
+::highlight(pinkie-ink-6) { color: color-mix(in srgb, var(--chat-text, CanvasText) 96%, transparent); }
