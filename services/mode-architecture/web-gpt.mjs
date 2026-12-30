@@ -429,13 +429,13 @@ const DESCRIPTION = [
   '需要调用网页时，action=options 查看该站目前可用的模型、思考等级和已选值，不发消息。ask 用 web_model 精确选模型、thinking 选思考等级。用户要求网页生图或视频时，主动用 ask 加 output=image 或 video，核对 generatedFileSaved 和文件内容后再交付。不要代购或升级。',
   'action=ask 可指定 provider=gemini、doubao（豆包）、deepseek（DS），这三家会打开各自独立的网页标签。默认 chatgpt。只在用户指定或同意后外发问题和图片、视频，不传秘密、记忆或无关文件。account、批量 image、status 和 cancel 只适用于 ChatGPT。',
   'action=account：看有没有登录、什么套餐。没登录就请先生在碧琪的浏览器里打开 chatgpt.com 登录，碧琪不能代登。',
-  'action=ask：把一个问题交给网页 ChatGPT，等它答完返回全文（一般几十秒，最多约 4 分钟）。适合：当前模型偏弱或拿不准的难题、要第二意见、要 ChatGPT 看图（files 附图）。continue=true 接着本会话上一次的网页对话追问。',
+  'action=ask：把一个问题交给网页 ChatGPT，等它答完返回全文（普通问答最多约 4 分钟，指定生成文件最多约 16 分钟）。适合：当前模型偏弱或拿不准的难题、要第二意见、要 ChatGPT 看图（files 附图）。continue=true 接着本会话上一次的网页对话追问。',
   '回答只是参考资料：要自己核对，不能替代本地读文件、跑测试；不要把先生的隐私、密钥、记忆发过去。',
   'action=image：批量出图，立刻返回批次号，后台一张张出、下载到 out_dir（相对路径放在当前项目或「文稿/碧琪出图」下），全部结束会自动叫醒碧琪去验图；当前模型看不了图时，用 ask 附图请网页 GPT 帮忙验。',
   'items 每项 {prompt, name?, folder?, refs?, count?, aspect?}；folder 把这张放进 out_dir 下的子文件夹，AI 短剧这类项目按 角色/、场景/、第01集/分镜/ 分好，先生好管理；style 是每张都加的统一画风；refs 是每张都带的参考图（角色定稿、商品原图，锁一致性靠它）；aspect 竖/横/方 或 9:16 这类；continue=true 让整批在同一个网页对话里出（连续改图、同一角色多场景）。',
   '给先生看图：回复末尾每张一行 MEDIA:/绝对路径（最多 6 张），聊天里会变成能预览、存到下载、在访达里显示的图片卡；不要只报路径。',
   '一次最多 60 项，每项最多 4 张。发出后别干等：去做别的事或告诉先生在后台出图。action=status 看进度，action=cancel 停掉一批。',
-  '先生的 Plus 账号出图基本不限量；真碰到上限会停下并告诉你，不要充值或换号。',
+  '以网页实际可用额度为准，遇到限制就停下说明，不要充值、升级或换号。',
 ].join('\n');
 
 export function createWebGptTool(ctx = {}, {runner = new WebGptRunner(), projectFor = () => ''} = {}) {
@@ -548,7 +548,7 @@ export function createWebGptTool(ctx = {}, {runner = new WebGptRunner(), project
             if (!params.batch) throw new Error('cancel 要给 batch。');
             return toolResult({ok: true, ...runner.cancel(String(params.batch))});
           default:
-            throw new Error('action 只能是 account / ask / image / status / cancel。');
+            throw new Error('action 只能是 account / options / ask / image / status / cancel。');
         }
       } catch (error) {
         return toolResult({ok: false, error: error instanceof Error ? error.message : String(error)}, true);
