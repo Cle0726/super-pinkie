@@ -464,13 +464,13 @@ extension BrowserDesk {
             web.load(URLRequest(url:url))
             return done(["opened":true])
         }
-        guard ["snapshot","upload","fill","send","media"].contains(op) else { return fail("未知网页协作操作") }
+        guard ["snapshot","upload","fill","send","media","output","preferences"].contains(op) else { return fail("未知网页协作操作") }
         guard let browser = connector(mode), !browser.isLoading, browser.url?.scheme == "https", browser.url?.host == host else {
             if op == "snapshot" { return done(["ready":false, "login":connector(mode)?.url?.host == "accounts.google.com"]) }
             return fail("网页已切换或正在接管")
         }
         // Explicit allowlist: app-browser authentication and local session metadata must stay native.
-        var request = body.filter { ["provider","operation","url","text","users","answers","files","minTiles","index","question"].contains($0.key) }
+        var request = body.filter { ["provider","operation","url","text","users","answers","files","minTiles","index","question","output","webModel","thinking"].contains($0.key) }
         Task { @MainActor in
             if agent && op == "upload" {
                 guard let refs = body["refs"] as? [String], (1...6).contains(refs.count) else { return fail("每次可附 1 至 6 个附件") }
@@ -609,7 +609,7 @@ extension BrowserDesk {
       const last = replies.at(-1), query = prompts.at(-1);
       const normalize = text => (text || "").replace(/\s+/g, " ").trim();
       const question = normalize((query?.querySelector("[data-testid=user-prompt-content],[data-test-id=user-prompt-content], .query-text, .user-query-bubble-with-background") || query)?.innerText);
-      const reply = (last?.querySelector("[data-dil-response],[data-testid=message_text_content],message-content,.markdown,.ds-markdown,:scope[data-test-id=model-response]>div:first-child")?.innerText || last?.innerText || "").trim();
+      let reply = (last?.querySelector("[data-dil-response],[data-testid=message_text_content],message-content,.markdown,.ds-markdown,:scope[data-test-id=model-response]>div:first-child")?.innerText || last?.innerText || "").trim();
       const generating = !!find('button.stop-button,button[aria-label*="Stop response" i],button[aria-label*="停止"],[data-testid="stop-button"],[data-testid="stop_button"],button[data-test-id="stop-button"],.response-container.streaming');
       let form = composer?.closest('form,[data-testid="chat_input"],input-container');
       if (!form && composer) {
@@ -623,8 +623,73 @@ extension BrowserDesk {
       const work = !!find('[aria-checked=true][aria-label="Work"],[aria-checked=true][aria-label="工作"],[aria-selected=true][aria-label="工作"]') ||
         all('[aria-checked=true],[aria-pressed=true],[aria-selected=true]').some(e=>visible(e) && /^(Work|工作)$/i.test(e.innerText.trim())) ||
         /[?&]surface=work/i.test(location.search);
-      const media = last ? all("img,video",last).filter(e => visible(e) && (e.tagName === "VIDEO" || (e.naturalWidth >= 160 && e.clientWidth >= 96)) &&
-        !e.closest("button[aria-label*=avatar], [role=toolbar]") && /^(https:|blob:|data:image\/)/.test(e.currentSrc || e.src)).slice(0,6) : [];
+      // A generated ChatGPT gallery is a sibling of the final text response.
+      // Only accept galleries after this user turn, including image-only answers.
+      const gallery = modernGPT && query ? all('[data-testid=generated-image-gallery] img,[data-response-body] video')
+        .filter(e => query.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) : [];
+      const media = [...new Set([...(last ? all("img,video",last) : []), ...gallery])]
+        .filter(e => visible(e) && (e.tagName === "VIDEO" || (e.naturalWidth >= 160 && e.clientWidth >= 96)) &&
+          !e.closest("button[aria-label*=avatar], [role=toolbar]") && /^(https:|blob:|data:image\/)/.test(e.currentSrc || e.src)).slice(0,6);
+      if (provider === "gemini" && media.length)
+        reply = reply.split("\n").filter(line=>!/^(修改|编辑图片|Edit image|more_horiz|download|play_arrow|pause|volume_up|volume_off|\d+:\d+\s*\/\s*\d+:\d+)$/i.test(line.trim())).join("\n").trim();
+      const fileButtons = modernGPT && last ? all('button[aria-label]',last).filter(b=>visible(b) &&
+        /^(下载|download)\s+.+\.(mp4|mov|webm|png|jpe?g|gif|webp)$/i.test(b.getAttribute('aria-label'))) : [];
+      media.push(...fileButtons.slice(0,6-media.length));
+      const mediaKind = el => el.tagName === "BUTTON" ?
+        (/\.(mp4|mov|webm)$/i.test(el.getAttribute("aria-label")) ? "VIDEO" : "IMG") : el.tagName;
+      // WebKit may revoke a download URL immediately after the click. Hold the
+      // matching local blob only while the site's own Download action is pending.
+      function download(button,el) {
+        if (!el.isConnected || location.origin+location.pathname !== url) return null;
+        return new Promise(resolve => {
+          const create = URL.createObjectURL, pending = new Map();
+          const track = function(blob) {
+            const key = create.call(URL,blob);
+            if (blob instanceof Blob && /^(image|video)\//.test(blob.type) && blob.size <= 33554432 && pending.size < 8)
+              pending.set(key,blob);
+            return key;
+          };
+          const finish = value => {
+            if (URL.createObjectURL === track) URL.createObjectURL = create;
+            pending.clear();
+            clearTimeout(timer);
+            document.removeEventListener("click",capture,true);
+            resolve(value);
+          };
+          const capture = event => {
+            const a = event.target.closest?.('a[download]');
+            if (!a?.href.startsWith("blob:"+location.origin+"/") || !last?.isConnected ||
+                location.origin+location.pathname !== url || event.isTrusted) return;
+            const blob = pending.get(a.href);
+            if (!blob || !blob.type.startsWith(mediaKind(el) === "VIDEO" ? "video/" : "image/")) return;
+            if (provider==="chatgpt" && !el.getAttribute("aria-label").endsWith(a.download)) return;
+            event.preventDefault();
+            finish(new Response(blob));
+          };
+          const timer = setTimeout(()=>finish(null),30000);
+          URL.createObjectURL = track;
+          document.addEventListener("click",capture,true);
+          try { button.click(); } catch { finish(null); }
+        });
+      }
+      async function geminiDownload(el) {
+        if (el.tagName === "VIDEO") {
+          const button = all('button[data-test-id="download-button"]',last)[media.filter(m=>m.tagName==="VIDEO").indexOf(el)];
+          return button ? download(button,el) : null;
+        }
+        const triggers = all('[data-test-id="image-overflow-menu-button"]',last);
+        const trigger = triggers[request.index];
+        if (!trigger || find('[role=menu]')) return null;
+        trigger.click();
+        for (let i=0; i<24; i++) {
+          await new Promise(resolve => setTimeout(resolve,100));
+          const button = all('[role=menuitem],[role=menu] button').find(b=>visible(b) &&
+            /^(download|下载|下载原图|download full size)(\s+(下载|下载原图|download|download full size))?$/i.test(normalize(b.innerText)));
+          if (button) return download(button,el);
+        }
+        if (find('[role=menu]')) trigger.click();
+        return null;
+      }
       const videoInput = all("input[type=file]").some(e=>!e.disabled && /video|mp4/i.test(e.accept)) || provider === "gemini";
       if (request.operation === "media") {
         if (url !== request.url || users !== request.users || answers !== request.answers || question !== request.question)
@@ -633,7 +698,10 @@ extension BrowserDesk {
         if (!el) return null;
         return (async () => {
           const source = el.currentSrc || el.src;
-          const response = await fetch(source,{credentials:"same-origin",redirect:"error"});
+          const original = provider === "gemini" ? await geminiDownload(el) :
+            el.tagName === "BUTTON" ? await download(el,el) : null;
+          if (!original && !source) return null;
+          const response = original || await fetch(source,{credentials:"same-origin",redirect:"error"});
           if (!response.ok || Number(response.headers.get("content-length")) > 33554432) return null;
           const blob = await response.blob();
           if (blob.size > 33554432 || !/^(image\/(png|jpeg|webp|gif)|video\/(mp4|webm|quicktime))$/.test(blob.type)) return null;
@@ -648,13 +716,155 @@ extension BrowserDesk {
       const uploading = form && !!find('[role=progressbar],progress,[aria-busy=true]',form);
       const send = form && find(rules[5],form);
       const clickable = send && !send.disabled && send.getAttribute("aria-disabled") !== "true";
-      if (request.operation === "snapshot") return {url, transient, work, videoInput, media:media.map(e=>e.tagName), ready:!!composer, login, users, answers, question, reply, generating, uploading:!!uploading, tiles:tiles.length, canSend:!!clickable};
+      const selectedOutput = () => {
+        const chip = find('button[aria-label^="取消选择"],button[aria-label^="Deselect" i],button[aria-label^="Remove tool" i]');
+        const label = normalize(chip?.innerText);
+        return /^movie\b/.test(label) ? "video" : /^image_create\b/.test(label) ? "image" : "";
+      };
+      const output = provider === "gemini" ? selectedOutput() : "";
+      if (request.operation === "snapshot") return {url, transient, work, output, videoInput, media:media.map(mediaKind), ready:!!composer, login, users, answers, question, reply, generating, uploading:!!uploading, tiles:tiles.length, canSend:!!clickable};
       if (work || login || !composer || generating || url !== request.url || users !== request.users || answers !== request.answers)
         return {error:"网页对话状态有变化，已停止发送"};
-      const text = request.text;
+      const text = request.operation === "preferences" ? "preferences" : request.text;
       if (typeof text !== "string" || !text.trim()) return {error:"请输入问题"};
       const draft = normalize(composer.value || composer.innerText);
       if (draft && draft !== normalize(text)) return {error:"网页里已有其他草稿，请先处理"};
+      // Only use public menu options in this tab. Re-open after changes to read
+      // back the actual selection, since some model switches reset reasoning.
+      async function preferences() {
+        const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
+        const fresh = () => location.origin+location.pathname === url && composer.isConnected &&
+          all(modernGPT ? "[data-user-message-bubble]" : rules[3]).length === users;
+        const model = String(request.webModel || "").trim(), thinking = request.thinking || "";
+        const fail = reason => ({error:reason+"，未发送"});
+        if (provider === "deepseek") {
+          const toggle = all('.ds-toggle-button').find(e=>visible(e) && /^(深度思考|DeepThink)(?:\s|$)/i.test(e.innerText.trim()));
+          if (!toggle || model || (thinking && !["on","off"].includes(thinking))) return fail("当前 DeepSeek 仅支持开关深度思考");
+          const state = () => toggle.classList.contains("ds-toggle-button--selected") ? "on" : "off";
+          if (thinking && thinking !== state()) { toggle.click(); await pause(350); }
+          if (!fresh() || !toggle.isConnected || (thinking && thinking !== state())) return fail("无法确认深度思考状态");
+          return {models:[],levels:["on","off"],thinking:state()};
+        }
+        const gem = provider === "gemini", gpt = provider === "chatgpt";
+        const picker = () => find(gpt ? 'button[aria-label="选择 ChatGPT 模型"],button[aria-label*="ChatGPT model" i],button[data-testid="model-switcher-dropdown-button"]' :
+          gem ? 'button[data-test-id="bard-mode-menu-button"]' : '[data-testid="chat_input_action_model"]');
+        const disabled = b => b.disabled || b.hasAttribute("data-disabled") || b.getAttribute("aria-disabled")==="true" ||
+          b.getAttribute("aria-haspopup")==="dialog" || /upsell|locked|upgrade|购买|升级|限额|已锁定|工作模式|订阅|^lock\b/i.test([b.innerText,b.getAttribute("data-test-id"),b.getAttribute("aria-label")].join(" "));
+        const menu = () => find('[role=menu]');
+        const rows = () => all('[role=menu] [role=menuitemradio],[role=menu] [role=menuitem]').filter(b=>visible(b)&&!disabled(b));
+        const models = () => rows().filter(b=>gem ? b.matches('[data-test-id^="bard-mode-option-"][role=menuitemradio]') :
+          gpt ? b.getAttribute('role')==="menuitemradio" : !b.getAttribute("aria-haspopup"));
+        const lines = b => (b?.innerText||"").split("\n").map(t=>t.trim()).filter(t=>t&&!/^(check_small|新|new)$/i.test(t));
+        const name = b => {
+          const list = lines(b);
+          return gem && !/^(自动|auto)$/i.test(list[0]) ? list.at(-1) : list[0];
+        };
+        const currentModel = () => (gem || gpt) ? name(models().find(b=>b.getAttribute("aria-checked")==="true")) : name(picker());
+        const key = (node,code) => {
+          node.focus();
+          for(const type of ["keydown","keyup"]) node.dispatchEvent(new KeyboardEvent(type,{key:code,code,bubbles:true,cancelable:true}));
+        };
+        const close = async () => {
+          for(let i=0; i<2 && menu();i++){
+            const active = document.activeElement;
+            key(active?.closest('[role=menu]') ? active : menu(),"Escape");
+            await pause(180);
+          }
+        };
+        const open = async () => {
+          if (!fresh() || !picker() || menu()) return false;
+          if (!gem && !gpt) picker().dispatchEvent(new PointerEvent("pointerdown",{button:0,pointerType:"mouse",bubbles:true,cancelable:true}));
+          else picker().click();
+          for(let i=0;i<15 && !models().length;i++) await pause(120);
+          return !!models().length && fresh();
+        };
+        if (menu()) return fail("网页菜单已打开，请先关闭");
+        try {
+          if (!await open()) return fail("找不到可用模型菜单，请检查网页");
+          if (model && currentModel() !== model) {
+            const option = models().find(b=>name(b)===model);
+            if (!option || !fresh()) return fail("模型不可用，请从可选列表中选择");
+            option.click();
+            await pause(550);
+            await close();
+            if (!await open() || currentModel() !== model) return fail("未能确认已选模型");
+          }
+          const info = {models:models().map(name).filter(Boolean),webModel:currentModel()||"",levels:[],thinking:""};
+          if (gem) {
+            const trigger = rows().find(b=>/^(思考等级|思考程度|thinking level)/i.test(normalize(b.innerText)));
+            if (trigger) { trigger.click(); await pause(400); }
+            const levels = () => rows().filter(b=>!b.hasAttribute("data-test-id") && b.getAttribute("role")==="menuitemradio");
+            const level = b => ({低:"low",中:"medium",高:"high",low:"low",medium:"medium",high:"high"})[lines(b)[0]?.toLowerCase()];
+            info.levels = levels().map(level).filter(Boolean);
+            info.thinking = level(levels().find(b=>b.getAttribute("aria-checked")==="true"))||"";
+            if (thinking && info.thinking !== thinking) {
+              const option = levels().find(b=>level(b)===thinking);
+              if (!option || !fresh()) return fail("当前模型不支持所选思考等级");
+              option.click();
+              await pause(600);
+              await close();
+              if (!await open() || info.webModel !== currentModel()) return fail("模型状态已变化");
+              const row = rows().find(b=>/^(思考等级|思考程度|thinking level)/i.test(normalize(b.innerText)));
+              if (row) { row.click(); await pause(400); }
+              info.thinking = level(levels().find(b=>b.getAttribute("aria-checked")==="true"))||"";
+            }
+          } else if (gpt) {
+            const slider = () => find('[data-reasoning-slider]');
+            const read = () => {
+              const id = slider()?.getAttribute("aria-describedby")?.split(" ")[0];
+              const label = document.getElementById(id)?.textContent?.split(/[,，]/)[0].trim().toLowerCase();
+              return ({即时:"instant",instant:"instant",低:"low",low:"low",中:"medium",medium:"medium",高:"high",high:"high"})[label]||"";
+            };
+            const pos = () => Number(slider()?.querySelector('[role=slider]')?.getAttribute("aria-valuenow") ?? -1);
+            // Higher positions can switch to a different model family or a paid mode.
+            if (slider() && pos() >= 0 && pos() <= 2 && read() === ["instant","medium","high"][pos()]) {
+              info.levels = ["instant","medium","high"].slice(0,1+Number(slider().querySelector('[role=slider]').getAttribute("aria-valuemax")));
+              if (thinking && info.levels.includes(thinking)) {
+                const goal = info.levels.indexOf(thinking);
+                for(let i=0;i<2 && pos()!==goal;i++) {
+                  if (!fresh() || pos()<0 || info.levels[pos()]!==read()) return fail("思考强度滑杆已变化");
+                  key(slider(),pos()>goal?"ArrowLeft":"ArrowRight");
+                  await pause(450);
+                }
+              }
+            }
+            info.thinking = read();
+          }
+          if (!fresh() || (thinking && info.thinking!==thinking)) return fail("未能确认思考等级");
+          return info;
+        } finally { await close(); }
+      }
+      if (request.operation === "preferences") {
+        if (draft || uploading || removeButtons.length) return {error:"请先处理网页草稿"};
+        return preferences();
+      }
+      if (provider === "gemini" && request.operation === "output") {
+        if (!["video","image"].includes(request.output) || draft || removeButtons.length || uploading)
+          return {error:"请先处理 Gemini 网页中的草稿和附件"};
+        if (output === request.output) return {output};
+        if (output) return {error:"请先在 Gemini 取消已选的生成工具，或新开对话"};
+        const trigger = find('button[aria-label^="打开输入菜单"],button[aria-label*="input menu" i],button[aria-label*="upload" i][aria-haspopup=menu]');
+        if (!trigger || find('[role=menu]')) return {error:"请在 Gemini 网页手动选择生成工具"};
+        return (async () => {
+          trigger.click();
+          let expanded = false, selected = false;
+          for (let i=0; i<40; i++) {
+            await new Promise(resolve=>setTimeout(resolve,100));
+            if (location.origin+location.pathname !== url) break;
+            if (selectedOutput() === request.output) return {output:request.output};
+            if (selected) continue;
+            const options = all('[role=menu] [role^=menuitem]').filter(e=>visible(e) && !e.disabled && e.getAttribute("aria-disabled")!=="true");
+            const expected = request.output === "video" ? /^(movie )?(创作视频|生成视频|create videos?|generate videos?)$/i :
+              /^(image_create )?(创作图片|生成图片|create images?|generate images?)$/i;
+            const choice = options.find(b=>expected.test(normalize(b.innerText)));
+            if (choice) { choice.click(); selected = true; continue; }
+            const more = options.find(b=>/^(more_horiz )?(更多工具|more tools)( keyboard_arrow_right)?$/i.test(normalize(b.innerText)));
+            if (!expanded && more) { more.click(); expanded = true; }
+          }
+          return {error:"无法确认 Gemini 的生成工具，未发送。请在右侧网页检查账号权限"};
+        })();
+      }
+      if (provider === "gemini" && output !== (request.output || "")) return {error:"Gemini 生成工具已变化，未发送"};
       if ((request.operation === "upload" || !request.minTiles) && (removeButtons.length || uploading))
         return {error:"网页里已有附件，请先处理"};
       if (request.operation === "upload") {

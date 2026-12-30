@@ -148,3 +148,73 @@ test('agent video uses the site picker capability and labels silent contact shee
     assert.deepEqual(upload.refs,[path.join(workspaceDir,'clip.mp4')]);
   }
 });
+
+test('model discovery is read-only, settings are verified before media generation, and text is never a saved video', async () => {
+  const calls = [];
+  let state, mode = 'video';
+  const runner = new WebGptRunner({pollMs:0,request:async (action,req)=>{
+    assert.equal(action,'web_collab');
+    calls.push(req);
+    if (req.operation==='open') state = {url:req.url,ready:true,users:0,answers:0,tiles:0};
+    if (req.operation==='preferences') return {ok:true,result:{
+      models:['Neon'],levels:['low','high'],webModel:'Neon',thinking:'high'}};
+    if (req.operation==='output') state.output = req.output;
+    if (req.operation==='send') state = {...state,sent:true,question:req.text,users:1,answers:1,
+      reply:'done',media:mode==='video'?['VIDEO']:[]};
+    if (req.operation==='media') return {ok:true,result:{path:'/Downloads/result.mp4'}};
+    return {ok:true,result:state};
+  }});
+  const tool = createWebGptTool({sessionKey:'agent:project:media'},{runner});
+  const options = await tool.execute('read',{provider:'gemini',action:'options'});
+  assert.deepEqual(options.details.models,['Neon']);
+  assert.deepEqual(calls.map(c=>c.operation),['open','snapshot','preferences']);
+  const ask = web_model => tool.execute('ask',{action:'ask',provider:'gemini',web_model,
+    thinking:'high',output:'video',question:'小球弹跳'});
+  assert.equal((await ask('locked')).isError,true);
+  assert.equal(calls.some(c=>c.operation==='send'),false);
+  const result = (await ask('Neon')).details;
+  assert.equal(result.generatedFileSaved,true);
+  assert.equal(result.show,'MEDIA:/Downloads/result.mp4');
+  assert.equal(result.selection.thinking,'high');
+  assert.equal(calls.filter(c=>c.operation==='send').length,1);
+  assert.equal(calls.find(c=>c.operation==='output').output,'video');
+  mode = 'text';
+  const text = (await ask('Neon')).details;
+  assert.equal(text.generatedFileSaved,false);
+  assert.match(text.warning,/没有取回/);
+});
+
+test('GPT sibling galleries and generated file buttons belong to the latest turn only', async t => {
+  const swift = readFileSync(new URL('../desktop/macos/pinkie/Sources/BrowserDesk.swift',import.meta.url),'utf8');
+  const adapter = swift.split('private static let webPageAdapter = #"""')[1].split('"""#')[0].trim();
+  const browser = await launchRealBrowser();
+  t.after(()=>browser.close());
+  const page = await browser.newPage();
+  await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:
+    '<div data-testid=generated-image-gallery><img></div><div data-user-message-bubble>request</div>'+
+    '<div data-testid=generated-image-gallery><img></div>'+
+    '<div data-chatgpt-assistant-response><button aria-label="Download ball.mp4">download</button></div>'}));
+  const url = 'https://chatgpt.com/c/generated';
+  await page.goto(url);
+  await page.evaluate(async ()=>{
+    await Promise.all([...document.images].map(img=>{
+      img.src=document.createElement('canvas').toDataURL();
+      return img.decode();
+    }));
+    window.originalCreate = URL.createObjectURL;
+    document.querySelector('button').onclick=()=>{
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob(['fixture'],{type:'video/mp4'}));
+      a.download='ball.mp4';
+      document.body.append(a);
+      a.click();
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    };
+  });
+  const run = operation => page.evaluate('('+adapter+')('+JSON.stringify({
+    provider:'chatgpt',operation,url,users:1,answers:1,question:'request',index:1})+')');
+  assert.deepEqual((await run('snapshot')).media,['IMG','VIDEO']);
+  assert.equal(await run('media'),'data:video/mp4;base64,Zml4dHVyZQ==');
+  assert.equal(await page.evaluate(()=>URL.createObjectURL===window.originalCreate),true);
+});

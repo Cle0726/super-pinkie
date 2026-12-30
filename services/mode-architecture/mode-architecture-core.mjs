@@ -348,7 +348,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     // Keep changing facts out of the system prefix so later turns can reuse it.
     const turnContext = [];
     const blocks = [
-      '\n想法、学习、项目、Metre 可缩放白板，用 pinkie_whiteboard 先 read 再 draw 或 mindmap。Mac 工具箱网页协作可发图和视频。仅经用户同意用 web_gpt 提问，provider=chatgpt|gemini|doubao|deepseek。\n',
+      '\n想法、学习、项目、Metre 可缩放白板，用 pinkie_whiteboard 先 read 再 draw 或 mindmap。Mac 网页协作须经同意，web_gpt provider=chatgpt|gemini|doubao|deepseek。options 查模型和思考等级，ask 选 web_model、thinking，GPT 和 Gemini 生图视频加 output=image|video，验文件。\n',
       ...(!tierPrompt ? ['\n' + COMPLETION_TRUTH_RULES + '\n'] : []),
       ...(!metre ? ['\n' + TOOL_PROGRESS_RULES + '\n'] : []),
       ...(!metre ? ['\n' + TOOL_BATCH_RULES + '\n'] : [METRE_BATCH_LINE]),
