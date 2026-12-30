@@ -456,3 +456,45 @@ test('an unanswered sign-up check is never shown as closed registration', async 
   const shut = closed.gate.openLogin(); await settle();
   assert.match(shut.querySelector('[data-slot="subtitle"]').textContent, /暂未开放/);
 });
+
+test('reset card flow: cancel and full do not spend; confirm refreshes without an upgrade; legacy skips the dialog', async () => {
+  const file = fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-reset-card.js'), 'utf8');
+  const body = makeNode('body'), buttons = new Map(), calls = [];
+  const window = {__pinkieAsset: name => name};
+  vm.runInNewContext(file, {window, document: {body}});
+  const state = {plans: {isConnected: true}, data: {username: 'alice'}};
+  const el = (tag, cls, parent, text) => {
+    const node = makeNode(tag);
+    node.textContent = text;
+    node.classList = {add() {}};
+    node.showModal = () => {};
+    node.close = value => { node.returnValue = value; node.dispatchEvent({type: 'close'}); };
+    parent.append(node);
+    return node;
+  };
+  const flow = window.Pinkie.resetCard({
+    el, btn: (text, cls, parent, fn) => buttons.set(text, fn), state,
+    call: async (method, {code}) => {
+      calls.push([method, code]);
+      if (method === 'redeem') return {resetApplied: true, username: 'alice', membership: {usedPercent: 0}};
+      return {kind: code === 'old' ? 'legacy' : 'weekly_reset', alreadyFull: code === 'full', planName: '免费', usedPercent: 77};
+    },
+    render: () => {}, renderPlans: () => {}, modelsChanged: () => assert.fail('reset is not an upgrade'),
+  });
+  await assert.rejects(flow.redeemCode('full'), /无需重置/);
+  const cancel = flow.redeemCode('card');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(body.children[0].children[0].src, '/laolao-reset-card-ticket.webp');
+  buttons.get('取消')();
+  assert.equal(await cancel, null);
+  assert.equal(calls.filter(([name]) => name === 'redeem').length, 0);
+  const confirm = flow.redeemCode('card');
+  await new Promise(resolve => setImmediate(resolve));
+  buttons.get('确认重置')();
+  flow.afterRedeem(await confirm, null, true);
+  assert.equal(state.data.membership.usedPercent, 0);
+  assert.equal(body.children[0].children[0].src, '/laolao-reset-card-vignette.webp');
+  buttons.get('知道了')();
+  await flow.redeemCode('old');
+  assert.deepEqual(calls.filter(([name]) => name === 'redeem'), [['redeem', 'card'], ['redeem', 'old']]);
+});

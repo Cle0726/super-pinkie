@@ -267,6 +267,11 @@
       redeeming = true;
       for (const node of form.elements) node.disabled = true;
       redeem(code).then((next) => {
+        if (next === null) {
+          for (const node of form.elements) node.disabled = false;
+          input.focus();
+          return;
+        }
         const upgraded = upgradeTarget(before, next);
         if (!next?.membership) {
           onAfterRedeem(next || stateData, null, false);

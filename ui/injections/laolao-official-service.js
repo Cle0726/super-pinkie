@@ -481,14 +481,13 @@
 
   function renderPlans(note = "", tone = "", upgrade = null) {
     const layer = state.plans, member = membership();
+    const {redeemCode, afterRedeem} = Pinkie.resetCard({el, btn, state, call, render, renderPlans, modelsChanged});
     if (!layer) return;
     if (!member) { closePlans(); return; }
     if (typeof Pinkie.accountGate?.renderPlansSheet === "function") {
       Pinkie.accountGate.renderPlansSheet({
         layer, member, stateData: state.data, note, tone, upgrade, closePlans, usageText, dateOf, usageBar, plainError,
-        redeem: (code) => call("redeem", {code}, 60000),
-        onAfterRedeem: (next, upgraded, rerender) => {
-          state.data = next; render(); modelsChanged(); if (rerender) renderPlans(`已开通 ${state.data?.membership?.name || "会员"}。`, "success", upgraded); },
+        redeem: redeemCode, onAfterRedeem: afterRedeem,
       });
       return;
     }
@@ -529,8 +528,9 @@
       if (!code) { renderPlans("请填写兑换码。", "error"); state.plans.querySelector("input")?.focus(); return; }
       if (state.redeeming) return;
       state.redeeming = true; for (const node of form.elements) node.disabled = true;
-      call("redeem", {code}, 60000).then((next) => {
-        state.data = next; render(); renderPlans(`已开通 ${state.data?.membership?.name || "会员"}。`, "success"); modelsChanged();
+      redeemCode(code).then((next) => {
+        if (next === null) { for (const node of form.elements) node.disabled = false; input.focus(); return; }
+        afterRedeem(next, null, true);
       }, (error) => { renderPlans(plainError(error), "error"); const f = state.plans?.querySelector("input"); if (f) { f.value = code; f.focus(); } }).finally(() => { state.redeeming = false; });
     });
     layer.replaceChildren(sheet);

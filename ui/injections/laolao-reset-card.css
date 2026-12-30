@@ -1,0 +1,21 @@
+/* 周额度重置卡：标题、用量与操作均为真文字，不烧进卡面。 */
+dialog.pinkie-reset {
+  width: min(660px, 92vw); padding: 0; border: 1px solid #b49468; border-radius: 8px;
+  color: #392921; background: #fff9ee; box-shadow: 0 20px 72px #30122038;
+  font-family: "Songti SC", "Noto Serif SC", SimSun, serif; position: fixed; margin: auto;
+}
+.pinkie-reset::backdrop { background: #26192370 }
+.pinkie-reset__art { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2 }
+.pinkie-reset__copy { position: absolute; inset: 0 46% 0 7%; display: flex; flex-direction: column; justify-content: center; gap: 14px }
+.pinkie-reset__copy h2 { margin: 0; color: #822744; font-weight: 600; line-height: 1.3; font-family: inherit; font-size: clamp(22px, 3vw, 32px) }
+.pinkie-reset__copy p { margin: 0; font-size: 15px; line-height: 1.7 }
+.pinkie-reset__actions { display: flex; gap: 10px; flex-wrap: wrap }
+.pinkie-reset__actions button { cursor: pointer; border: 1px solid #aa7e6a; border-radius: 100px; padding: 9px 18px; background: transparent; color: #62223b; font: inherit }
+.pinkie-reset__actions .pinkie-reset__primary { color: white; background: #822744; border-color: #822744 }
+dialog.pinkie-reset--done { width: min(390px, 92vw); background: white; text-align: center }
+.pinkie-reset--done .pinkie-reset__art { width: 44%; aspect-ratio: 1; margin: 24px auto 0 }
+.pinkie-reset--done .pinkie-reset__copy { position: static; padding: 18px 24px 28px; align-items: center }
+@media (max-width: 580px), (max-height: 480px) {
+  .pinkie-reset .pinkie-reset__copy { position: static; padding: 20px; align-items: center }
+  .pinkie-reset .pinkie-reset__art { width: min(80%, 280px); margin: 16px auto 0 }
+}

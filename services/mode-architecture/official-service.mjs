@@ -124,6 +124,23 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     return key.startsWith('sk-') ? key : `sk-${key}`;
   }
 
+  function upstreamRowMeta(row) {
+    const meta = {};
+    const posInt = v => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= 100_000_000 ? v : 0);
+    const windows = ['context_window', 'context_length', 'contextWindow', 'contextLength'].map(k => posInt(row?.[k])).filter(Boolean);
+    if (windows.length) meta.contextWindow = Math.min(...windows);
+    const outputs = ['max_output_tokens', 'max_tokens', 'maxOutputTokens', 'maxTokens'].map(k => posInt(row?.[k])).filter(Boolean);
+    if (outputs.length) meta.maxTokens = Math.min(...outputs);
+    const rawEfforts = row?.supported_reasoning_efforts ?? row?.reasoning_efforts ?? row?.compat?.supportedReasoningEfforts;
+    const allowed = new Set(['none', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'adaptive', 'max', 'ultra']);
+    if (Array.isArray(rawEfforts) && rawEfforts.length && rawEfforts.length <= 10 && rawEfforts.every(e => typeof e === 'string' && allowed.has(e.toLowerCase()))) {
+      meta.compat = {supportsReasoningEffort: true, supportedReasoningEfforts: [...new Set(rawEfforts.map(e => e.toLowerCase()))]};
+    }
+    const label = [row?.display_name, row?.displayName, row?.name].find(v => typeof v === 'string' && v.trim() && v.trim() !== row.id && v.trim().length <= 160);
+    if (label) meta.name = label.trim();
+    return meta;
+  }
+
   async function listModels(key) {
     const listed = await request('/v1/models', {token: key});
     if (!listed.ok || !Array.isArray(listed.json?.data)) throw fail('暂时读不到这个账号的模型，请稍后再试。');
@@ -140,9 +157,10 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
       preset: OFFICIAL_ID, ...(provider() ? {providerId: OFFICIAL_ID} : {}), apiKey: key, baseUrl: `${base}/v1`,
       models: rows.map(row => {
         const {id, supported_endpoint_types} = row;
-        const {name, vision, ...meta} = MODEL_META[id] || {};
+        const {name, vision, ...fallback} = MODEL_META[id] || {};
+        const {name: upstreamName, ...limits} = upstreamRowMeta(row);
         const displayName = row.display_name || row.displayName || row.name;
-        return {id, name: name || id, displayName, supported_endpoint_types, vision: vision !== false, meta};
+        return {id, name: upstreamName || name || id, displayName, supported_endpoint_types, vision: vision !== false, meta: {...fallback, ...limits}};
       }),
       ...(takeDefault && chats.length ? {defaultModel: DEFAULT_MODELS.find(id => chats.includes(id)) || chats[0]} : {}),
     });
@@ -162,12 +180,30 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     return res?.ok ? memberOf(res.json) : null;
   }
 
-  async function redeem(params = {}) {
+  async function codeRequest(params, route) {
     const code = String(params.code ?? '').trim(), {linkToken} = readState(), entry = provider();
     if (!code) throw fail('请填写兑换码。');
     if (!entry?.apiKey || !linkToken) throw fail('请退出后重新登录，再用兑换码。');
-    const res = await request('/pinkie/v1/membership/redeem', {method: 'POST', body: {code: code.slice(0, 80)}, headers: {'X-Pinkie-Link': linkToken}, timeoutMs: 40000});
+    return request('/pinkie/v1/membership/' + route, {method: 'POST', body: {code: code.slice(0, 80)}, headers: {'X-Pinkie-Link': linkToken}, timeoutMs: 40000});
+  }
+
+  async function previewCode(params = {}) {
+    const res = await codeRequest(params, 'code/preview');
+    // 旧服务没有这个路由。BAD_CODE 同样是 404，但绝不能触发第二次请求。
+    if (res.status === 404 && (!res.json?.error || res.json.error.code === 'NOT_FOUND')) return {kind: 'legacy'};
+    const data = res.json;
+    if (!res.ok || !['membership', 'weekly_reset'].includes(data?.kind)) throw fail(data?.error?.message || '无法预览兑换码，请稍后再试。');
+    return {kind: data.kind, plan: data.plan, planName: data.plan_name, usedPercent: data.used_percent,
+      resetsAt: data.resets_at, expiresAt: data.expires_at, alreadyFull: data.already_full, pending: data.pending === true};
+  }
+
+  async function redeem(params = {}) {
+    const entry = provider(), res = await codeRequest(params, 'redeem');
     if (!res.ok || !memberOf(res.json)) throw fail(res.json?.error?.message || '会员服务暂时不可用，请稍后再试。');
+    if (res.json.redeemed_kind === 'weekly_reset' && res.json.reset_applied === true) {
+      // 直接使用核验过的会员快照，不再拉取模型或用滞后的用量覆盖它。
+      return {...await accountStatus(memberOf(res.json)), resetApplied: true};
+    }
     // 已经开通了；模型没更新成也不能说兑换失败。
     try { const rows = await listModels(entry.apiKey); if (rows.length) await saveModels(entry.apiKey, rows); } catch {}
     return status();
@@ -225,7 +261,8 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     catch { return {error: {code: 'LOGIN_AFTER_SIGNUP', message: '注册好了，请用邮箱和密码登录。'}}; }
   }
 
-  async function status() {
+  const status = () => accountStatus();
+  async function accountStatus(verified) {
     const entry = provider();
     if (!entry?.apiKey) return {loggedIn: false};
     const out = {loggedIn: true, username: String(readState().username || ''), displayName: String(readState().displayName || readState().username || ''), modelCount: (entry.models || []).length + generationEntries(current(), OFFICIAL_ID).length,
@@ -235,7 +272,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
       out.displayName = personal.displayName;
       if (personal.avatar) out.avatar = personal.avatar;
     }
-    const member = membership();
+    const member = verified ?? membership();
     try {
       const usage = await request('/api/usage/token/', {token: entry.apiKey, timeoutMs: 10000});
       const quota = usage.json?.data?.user_quota?.total_available;
@@ -266,7 +303,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     return {loggedIn: false};
   }
 
-  return {profile, status, login, logout, redeem, signupStatus, signupCode, signup, passwordCode, phone, buildReport, memoryOwner: () => readState().username};
+  return {profile, status, login, logout, previewCode, redeem, signupStatus, signupCode, signup, passwordCode, phone, buildReport, memoryOwner: () => readState().username};
 }
 
 // 实时画面一秒要好几帧，App 每次截图都新写一个文件：读完马上删，不然会一直占硬盘。
@@ -302,6 +339,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
   const latestUsage = registerPhoneMeter(api, stateDir, service.memoryOwner);
   for (const [name, scope, run] of [
     ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout], ['official.redeem', 'operator.admin', service.redeem],
+    ['official.previewCode', 'operator.admin', service.previewCode],
     ['official.signupStatus', 'operator.read', service.signupStatus], ['official.signupCode', 'operator.admin', service.signupCode], ['official.signup', 'operator.admin', service.signup], ['official.passwordCode', 'operator.admin', service.passwordCode],
     ['official.profile', 'operator.read', () => ({...service.profile.get(), latestUsage: latestUsage()})], ['official.profile.save', 'operator.approvals', params => ({...service.profile.save(params), latestUsage: latestUsage()})],
     ['phone.status', 'operator.read', service.phone.status], ['phone.set', 'operator.admin', service.phone.set],
