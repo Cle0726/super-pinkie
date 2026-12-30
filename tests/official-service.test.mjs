@@ -166,6 +166,24 @@ test('logout removes the key and moves the default to another provider, or clear
   assert.deepEqual(await only.service.status(), {loggedIn: false});
 });
 
+test('membership passes through at most four named raster codes, never payment metadata', async () => {
+  const member = {plan: 'free', plans: []};
+  const {service} = harness(relay({
+    'POST /pinkie/v1/devices': () => ({body: {key: KEY, link_token: 'link-token', device: {id: '0123456789abcdef'}}}),
+    'GET /pinkie/v1/membership': () => ({body: member}),
+  }));
+  const before = await service.login({username: 'studio01', password: PASSWORD});
+  assert.deepEqual(before.membership.payment, []);
+  const methods = ['png', 'jpeg', 'webp', 'png', 'jpeg'].map((format, i) => ({
+    name: '  ' + i + '微信'.repeat(12), qr: 'data:image/' + format + ';base64,QUJDRA==', account: 'private', note: 'secret',
+  }));
+  member.payment = [null, {name: '无图'}, {name: ' ', qr: methods[0].qr}, {name: 1, qr: methods[0].qr},
+    ...['https://example.org/a.png', 'data:image/svg+xml;base64,QUJD', 'data:image/png;base64,??', 'javascript:alert(1)']
+      .map(qr => ({name: '无效', qr})), ...methods];
+  assert.deepEqual((await service.status()).membership.payment,
+    methods.slice(0, 4).map(({name, qr}) => ({name: name.trim().slice(0, 20), qr})));
+});
+
 test('membership replaces points, and a code brings the new plan and its models', async () => {
   const member = plan => ({plan, name: plan === 'pro' ? 'Pro' : '免费', used_percent: 12, resets_at: 5, expires_at: plan === 'pro' ? 9 : null, plans: [{id: 'free', name: '免费', times: 1, models: []}]});
   let plan = 'free';

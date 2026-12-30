@@ -7,6 +7,7 @@
 //   POST   /build                   这台设备用的是哪一版（用 link_token），只记录，见 builds.mjs
 //   POST   /events                  电脑发一条提醒（任务完成、等你确认）        ┐ 用 link_token
 //   GET    /events?after=0          手机按序号取提醒                              ┘
+//   GET    /support                官网公开收款码（仅名称和图片，无需登录）
 //   GET    /membership             会员档位和这周用量；POST /membership/redeem 用兑换码（见 membership.mjs；都也接受 link_token）
 //   WS     /link/host               电脑常驻连接                                  ┐ 请求头 X-Pinkie-Link: <link_token>
 //   WS     /link/to/{电脑编号}       手机连这台电脑，数据原样转给电脑上的网关      ┘
@@ -187,6 +188,7 @@ export function createLinkServer({store, relay, admin = null, aboutKey = process
     const at = `${req.method} ${pathOf(req)}`;
     if (at === 'GET /health') { store.db.prepare('SELECT 1').get(); return {ok: true, hosts: hosts.size}; }
     throttle(`ip:${ipOf(req)}`, perMinute * 4);
+    if (at === 'GET /support') return membership ? membership.publicSupport() : {enabled: false, methods: []};
     if (at === 'DELETE /self') { const device = linkDevice(req); forgetDevice(device.user_id, device.id); return {ok: true}; }
     if (at === 'POST /build') {
       const device = linkDevice(req);
