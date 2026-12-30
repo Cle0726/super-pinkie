@@ -10,6 +10,27 @@ import {COMPLETION_CLAIM, DELIVERY_CLAIM, DELIVERY_GUARD_TOOL, ENGLISH_EXTERNAL_
 import {BACKGROUND_FINISHED_CLAIM, FILE_OR_RUN_REQUEST, actionClaimText, agentWorkspaceDir, assertRunOutputPath, backgroundStillRunning, claimedVisualInspection, compactJson, compactToolEvidence, compareSnapshot, completionRunKey, contentInspectionReason, contractTimeBoundary, delegatedWork, deliveryTaskPrompt, douyinWorkflowReason, effectVerificationReason, entryMentionsFile, entryText, evidenceItems, evidencePath, evidenceTamperingReason, executedLockedVerifier, existingPathInside, faststartOk, fileSha256, hasReportedMutation, hostFileMutationReceipt, inlineDeliveryOnly, isHonestIncomplete, isLikelyActionRequest, isPathInside, isReadOnlyDiagnosticRequest, missingVerifierReason, parseIsoMs, probeImageFile, probeVideoFile, promiseWithoutActionReason, proseOnly, registerVerifier, replyDeliveredKinds, resultText, skillHasVerifier, skillProjectRoot, snapshotFile, sourceDisclosureReason, toolArgumentsText, toolCallKey, toolEffectKind, toolIsMechanicalCheck, toolResultFailed, toolTargetPaths, trustedCapture, trustedDoubaoSubmit, trustedUiEntry, verificationFailure, verifierContractReason, verifierSkillFile, withoutPastProgress, workFirstContext, workFirstTextTask, workflowExpectedCounts, workflowRunDir, writeJsonAtomic} from './evidence-rules.mjs';
 import {assistantTextFromMessages, modeForContext} from './deliberation-audit.mjs';
 
+// Use structured tool receipts only. A page can say "saved" without producing a file.
+function collaborationReceipt(name, params, details) {
+  if (details?.ok !== true) return '';
+  if (name === 'pinkie_whiteboard' && Number.isInteger(details.rev)) {
+    if (params.action === 'read') return Array.isArray(details.items) ? 'board-read' : '';
+    if ([details.changed, details.removed].some(items => Array.isArray(items) && items.length)) return 'board-change';
+  }
+  if (name === 'web_gpt' && params.action === 'ask' && details.generatedFileSaved === true &&
+      ['image','video'].includes(params.output) && Array.isArray(details.media)) {
+    const ext = params.output === 'video' ? /\.(mp4|mov|webm)$/i : /\.(png|jpe?g|gif|webp)$/i;
+    for (const file of details.media) {
+      if (typeof file !== 'string' || !path.isAbsolute(file) || !ext.test(file)) continue;
+      try {
+        const stat = fs.lstatSync(file);
+        if (stat.isFile() && stat.size > 0) return 'media-saved';
+      } catch { /* The user may have moved or removed the file. */ }
+    }
+  }
+  return '';
+}
+
 export class CompletionIntegrityGuard {
   constructor() {
     this.runs = new Map();
@@ -88,6 +109,7 @@ export class CompletionIntegrityGuard {
         name: String(entry?.name || ''), failed: Boolean(entry?.failed),
         output: String(entry?.output || '').slice(0, 6_000),
         params: entry?.params && typeof entry.params === 'object' ? entry.params : {},
+        receipt: entry?.receipt || '',
         effects: Array.isArray(entry?.effects) ? entry.effects : [], at: Number(entry?.at) || 0,
       })) : [],
       skills: new Map(Array.isArray(value.skills) ? value.skills.filter(row => Array.isArray(row) && row.length === 2) : []),
@@ -201,6 +223,7 @@ export class CompletionIntegrityGuard {
       output,
       params,
       effects,
+      receipt: failed ? '' : collaborationReceipt(event.toolName, params, event.result?.details),
       hostVerified: !failed && (event.result?.details?.verification === 'label_seen' || event.result?.details?.saveState === 'changed'),
       at: Date.now(),
     };
@@ -665,6 +688,8 @@ export class CompletionIntegrityGuard {
       // requests; a request to edit/create/delete can never pass with reads.
       const mutationRun = isMutationRequest(prompt) || reportedMutation;
       const executed = state.tools.some(entry => !entry.failed && (
+        (entry.name === 'pinkie_whiteboard' && (entry.receipt === 'board-change' || (!mutationRun && entry.receipt === 'board-read'))) ||
+        (entry.name === 'web_gpt' && entry.receipt === 'media-saved') ||
         EXECUTION_TOOL.test(entry.name) || isSessionOperationEvidence(entry, prompt) || (!mutationRun && OBSERVATION_TOOL.test(entry.name))
       ));
       if (!executed && !delegatedWork(state)) return this.revise(key, '这是执行型请求，但本轮没有任何真实执行工具记录');
