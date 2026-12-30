@@ -224,7 +224,7 @@ test('gateway methods use the right scopes and hide unexpected error text', asyn
   const h = harness(relay());
   registerOfficialService({runtime: {config: h.config, state: {resolveStateDir: () => h.stateDir}}, registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts})},
     {...h.setup, list() { throw new Error(`boom ${KEY}`); }}, {fetchImpl: relay().fetchImpl});
-  assert.deepEqual([...methods].filter(([name]) => !name.startsWith('pinkie.live.')).map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.official.redeem', 'operator.admin'], ['pinkie.official.signupStatus', 'operator.read'], ['pinkie.official.signupCode', 'operator.admin'], ['pinkie.official.signup', 'operator.admin'], ['pinkie.official.passwordCode', 'operator.admin'], ['pinkie.official.profile', 'operator.read'], ['pinkie.official.profile.save', 'operator.approvals'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
+  assert.deepEqual([...methods].filter(([name]) => !name.startsWith('pinkie.live.')).map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.official.redeem', 'operator.admin'], ['pinkie.official.previewCode', 'operator.admin'], ['pinkie.official.ackGift', 'operator.admin'], ['pinkie.official.useGift', 'operator.admin'], ['pinkie.official.signupStatus', 'operator.read'], ['pinkie.official.signupCode', 'operator.admin'], ['pinkie.official.signup', 'operator.admin'], ['pinkie.official.passwordCode', 'operator.admin'], ['pinkie.official.profile', 'operator.read'], ['pinkie.official.profile.save', 'operator.approvals'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
   let reply; await methods.get('pinkie.official.login').fn({params: {username: 'studio01', password: PASSWORD}, respond: (...args) => { reply = args; }});
   assert.equal(reply[0], false); assert.equal(reply[2].message, '操作没有完成，请稍后再试。');
 });
@@ -279,4 +279,78 @@ test('looking at the screen can be switched off on its own', async () => {
   assert.deepEqual((({enabled, screen}) => [enabled, screen])(h.service.phone.set({screen: false})), [true, false]);
   assert.equal(h.service.phone.screenAllowed(), false);
   assert.throws(() => h.service.phone.set({}), /true 或 false/);
+});
+
+test('code preview needs a link, only missing routes downgrade, reset uses verified quota without changing models', async () => {
+  const member = {plan: 'free', name: '免费', used_percent: 77, plans: []};
+  const server = relay({
+    'POST /pinkie/v1/devices': () => ({body: {key: KEY, link_token: 'link-token', device: {id: '0123456789abcdef'}}}),
+    'GET /pinkie/v1/membership': () => ({body: member}),
+    'POST /pinkie/v1/membership/code/preview': ({code}) => {
+      if (code === 'old') return {status: 404, body: {error: {code: 'NOT_FOUND'}}};
+      if (code === 'bad') return {status: 404, body: {error: {code: 'BAD_CODE', message: '兑换码不对'}}};
+      if (code === 'busy') return {status: 503};
+      return {body: {...member, plan_name: member.name, already_full: false, kind: 'weekly_reset'}};
+    },
+    'POST /pinkie/v1/membership/redeem': () => ({body: {...member, used_percent: 0, redeemed_kind: 'weekly_reset', reset_applied: true}}),
+  });
+  const h = harness(server);
+  await assert.rejects(h.service.previewCode({code: 'card'}), /登录/);
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.equal((await h.service.previewCode({code: 'old'})).kind, 'legacy');
+  await assert.rejects(h.service.previewCode({code: 'bad'}), /兑换码不对/);
+  await assert.rejects(h.service.previewCode({code: 'busy'}), /无法预览/);
+  const preview = await h.service.previewCode({code: 'card'});
+  assert.deepEqual([preview.kind, preview.usedPercent, preview.planName], ['weekly_reset', 77, '免费']);
+  assert.equal(server.calls.at(-1).headers['X-Pinkie-Link'], 'link-token');
+  assert.ok(!server.calls.some(call => call.route.endsWith('/redeem')));
+  const before = server.calls.length;
+  const result = await h.service.redeem({code: 'card'});
+  assert.deepEqual([result.membership.usedPercent, result.resetApplied, result.membership.plan], [0, true, 'free']);
+  assert.ok(!server.calls.slice(before).some(call => call.route.endsWith('/models') || call.route.endsWith('/membership')));
+});
+
+test('login preserves upstream context_window, max_output_tokens, and reasoning efforts instead of falling back to 128K', async () => {
+  const server = relay({
+    'GET /v1/models': () => ({body: {data: [
+      {id: 'hy4-flash', context_window: 1_000_000, max_output_tokens: 64_000, supported_reasoning_efforts: ['high']},
+      {id: 'spark-x2.6', context_window: 1_000_000, max_output_tokens: 32_000, supported_reasoning_efforts: ['high']},
+      {id: 'gpt-6.3-astra', context_window: 272_000, max_output_tokens: 128_000, supported_reasoning_efforts: ['low', 'medium', 'high', 'xhigh', 'max']},
+      {id: 'plain-fallback'},
+    ]}}),
+  });
+  const h = harness(server);
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  const byId = new Map(h.cfg.models.providers.official.models.map(m => [m.id, m]));
+  assert.equal(byId.get('hy4-flash').contextWindow, 1_000_000);
+  assert.equal(byId.get('hy4-flash').maxTokens, 64_000);
+  assert.equal(byId.get('spark-x2.6').contextWindow, 1_000_000);
+  assert.equal(byId.get('spark-x2.6').maxTokens, 32_000);
+  assert.equal(byId.get('gpt-6.3-astra').contextWindow, 272_000);
+  assert.equal(byId.get('gpt-6.3-astra').maxTokens, 128_000);
+  assert.deepEqual(byId.get('gpt-6.3-astra').compat?.supportedReasoningEfforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.equal(byId.get('plain-fallback').contextWindow, 128_000);
+});
+
+test('gift gateway: own link only, legacy 404, confirmed gift id and verified zero', async () => {
+  const gift = {id: 'a-1', message: '你好\n碧琪', seen_at: null, dismissed_at: null};
+  const member = {plan: 'free', plans: [], used_percent: 85, gifts: [gift]};
+  const server = relay({
+    'POST /pinkie/v1/devices': () => ({body: {key: KEY, link_token: 'link-token', device: {id: '0123456789abcdef'}}}),
+    'GET /pinkie/v1/membership': () => ({body: member}),
+    'POST /pinkie/v1/membership/gifts/a-1/ack': ({action}) => ({body: {id: gift.id, first: action === 'seen'}}),
+    'POST /pinkie/v1/membership/gifts/old/use': () => ({status: 404, body: {error: {code: 'NOT_FOUND'}}}),
+    'POST /pinkie/v1/membership/gifts/a-1/use': () => ({body: {...member, gifts: [], gift_id: gift.id, redeemed_kind: 'weekly_reset', reset_applied: true}}),
+  });
+  const {service} = harness(server);
+  await assert.rejects(service.useGift({id: gift.id}), /登录/);
+  assert.deepEqual((await service.login({username: 'studio01', password: PASSWORD})).membership.gifts, [gift]);
+  await assert.rejects(service.ackGift({id: '../a', action: 'seen'}), /编号/);
+  assert.equal((await service.ackGift({id: gift.id, action: 'seen'})).first, true);
+  await assert.rejects(service.useGift({id: 'old'}), /不支持/);
+  await assert.rejects(service.useGift({id: gift.id}), /核实/);
+  member.used_percent = 0;
+  const result = await service.useGift({id: gift.id});
+  assert.deepEqual([result.resetApplied, result.giftId, result.membership.gifts], [true, gift.id, []]);
+  assert.ok(server.calls.filter(c => c.route.includes('/gifts/')).every(c => c.headers['X-Pinkie-Link'] === 'link-token'));
 });

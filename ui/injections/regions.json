@@ -125,8 +125,8 @@
         ".laolao-update-dialog"
       ],
       "files": [
-        "laolao-settings-user.js",
-        "laolao-membership.css", "laolao-official-service.js",
+        "laolao-settings-user.js", "laolao-membership.css", "laolao-official-service.js", "laolao-reset-card.js", "laolao-reset-card.css",
+        "laolao-reset-card-ticket.webp", "laolao-reset-card-vignette.webp", "laolao-reset-card-emblem.webp",
         "laolao-account-gate.css", "laolao-account-gate.js", "laolao-about-you.css", "laolao-about-you.js"
       ]
     },
