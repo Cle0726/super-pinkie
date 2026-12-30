@@ -62,9 +62,12 @@ export function compareWindow(state, seen) {
 
 export function createWatches({file, probe, toasts = readToasts, send, isBusy = () => false, now = Date.now}) {
   let watches = (() => { const rows = readJson(file, []); return Array.isArray(rows) ? rows : []; })();
-  let timer = null, running = false;
+  let started = false, timer = null, running = false;
   const memory = new Map();   // 编号 → 对照物，只在内存里；重启后重新记一次当前样子
-  const save = () => writeJson(file, watches);
+  const save = () => {
+    writeJson(file, watches);
+    syncTimer();
+  };
   const view = watch => ({id: watch.id, name: watch.name, source: watch.source, app: watch.app, title: watch.title, every_seconds: watch.every / 1000, until: new Date(watch.until).toISOString(), wakes: watch.wakes, lost: watch.lost === true});
   const mine = session => watches.filter(watch => watch.session === session);
 
@@ -111,14 +114,24 @@ export function createWatches({file, probe, toasts = readToasts, send, isBusy = 
       const at = now(), live = watches.filter(watch => watch.until > at);
       if (live.length !== watches.length) { watches = live; save(); }
       for (const watch of live) {
-        if (at < (watch.next || 0)) continue;
+        if (!watches.includes(watch) || at < (watch.next || 0)) continue;
         watch.next = at + watch.every;
         await check(watch).catch(() => {});
       }
-    } finally { running = false; }
+    } finally { running = false; syncTimer(); }
   }
-  function start() { if (timer) return; timer = setInterval(() => { tick(); }, TICK_MS); timer.unref?.(); }
-  function stop() { clearInterval(timer); timer = null; memory.clear(); }
+  function syncTimer() {
+    for (const id of memory.keys()) if (!watches.some(watch => watch.id === id)) memory.delete(id);
+    if (!started || !watches.length) {
+      clearInterval(timer);
+      timer = null;
+    } else if (!timer) {
+      timer = setInterval(() => { tick().catch(() => {}); }, TICK_MS);
+      timer.unref?.();
+    }
+  }
+  function start() { started = true; syncTimer(); }
+  function stop() { started = false; syncTimer(); memory.clear(); }
 
   async function add(params, session) {
     const source = params.source === 'notifications' ? 'notifications' : 'window', app = text(params.app, 80), title = text(params.title, 120), then = String(params.then ?? '').trim().slice(0, 4000);

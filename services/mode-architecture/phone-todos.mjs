@@ -42,7 +42,7 @@ function defaultReminders(due, timed, now) {
 }
 
 export function createTodos({file, remind = () => {}, now = Date.now}) {
-  let timer = null;
+  let started = false, timer = null;
   const read = () => {
     const raw = readJson(file, {});
     return {items: Array.isArray(raw?.items) ? raw.items : [], receipts: Array.isArray(raw?.receipts) ? raw.receipts : []};
@@ -50,6 +50,7 @@ export function createTodos({file, remind = () => {}, now = Date.now}) {
   const write = ({items, receipts}) => {
     const open = items.filter(item => !item.doneAt), done = items.filter(item => item.doneAt).sort((a, b) => b.doneAt - a.doneAt);
     writeJson(file, {items: [...open, ...done.slice(0, KEEP_DONE)], receipts: receipts.slice(-KEEP_RECEIPTS)});
+    syncTimer(open);
   };
   const show = item => ({id: item.id, title: item.title, note: item.note, due: item.due, timed: item.timed, remind: item.remind.map(row => row.at), doneAt: item.doneAt,
     when: item.due ? showWhen(item.due, item.timed, now()) : '', overdue: !item.doneAt && Boolean(item.due) && item.due < now()});
@@ -140,8 +141,17 @@ export function createTodos({file, remind = () => {}, now = Date.now}) {
     return list().items.filter(item => item.due && item.due < end).map(({title, when, overdue}) => ({title, when, overdue}));
   }
 
-  function start() { if (timer) return; timer = setInterval(() => { try { tick(); } catch { /* 下一分钟再试 */ } }, TICK_MS); timer.unref?.(); }
-  function stop() { clearInterval(timer); timer = null; }
+  function syncTimer(items) {
+    if (!started || !items.some(item => item && !item.doneAt && Array.isArray(item.remind) && item.remind.some(row => row && !row.sent))) {
+      clearInterval(timer);
+      timer = null;
+    } else if (!timer) {
+      timer = setInterval(() => { try { tick(); } catch { /* 下一分钟再试 */ } }, TICK_MS);
+      timer.unref?.();
+    }
+  }
+  function start() { started = true; syncTimer(read().items); }
+  function stop() { started = false; clearInterval(timer); timer = null; }
   return {list, add, change, undo, tick, briefingInfo, start, stop};
 }
 

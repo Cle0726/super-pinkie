@@ -96,3 +96,20 @@ test('没有提及的消息原样编辑；手打的「提到的文件」不当�
     assert.equal(await sent(page), `${plain}\n谢谢`);
   });
 });
+
+test('only the active desktop pane claims metadata and the empty loading shell reads nothing', async () => {
+  await withMessage('原文', async page => {
+    const checks = await page.evaluate(async () => {
+      const pane = document.querySelector('openclaw-chat-pane');
+      const bridge = window.__pinkieMessageActions;
+      const active = bridge.ownsMetadata(pane);
+      const other = bridge.ownsMetadata(document.createElement('openclaw-chat-pane'));
+      window.calls.length = 0;
+      pane.state.chatMessages = [];
+      bridge.paint();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      return {active, other, calls: window.calls.map(call => call.method)};
+    });
+    assert.deepEqual(checks, {active: true, other: false, calls: []});
+  });
+});
