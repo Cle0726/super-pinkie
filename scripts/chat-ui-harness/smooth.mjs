@@ -55,10 +55,18 @@ async function trial(mode,n,h,rep){
   await page.goto(origin+'/chat?laolao-dock=1&session=agent%3Aunrestricted%3Adashboard%3Aharness0001');
   await page.waitForFunction(()=>window.__fake.state.sockets.size && document.querySelector('.chat-thread')&&!document.getElementById('laolao-splash'),null,{timeout:60000}).catch(async()=>{console.log(errors,await page.evaluate(()=>[document.querySelector('#laolao-splash')?.outerHTML.slice(0,220),typeof window.PinkieMotion,!!document.querySelector('.chat-thread'),[...document.scripts].map(s=>s.src).filter(s=>s.includes('splash')),document.body.innerText.slice(0,100),__fake.state.sockets.size,__fake.tail(5)]));throw Error('页面没准备好')});
   await page.evaluate(mode=>{
-    if(mode==='glass'||mode==='has'){
+    if(mode==='park'){
+      const style=document.createElement('style');
+      style.textContent='.chat-bubble.streaming .chat-text > :is(p,ul,ol,pre,blockquote,div,table){content-visibility:auto;contain-intrinsic-block-size:auto 48px}';
+      document.head.append(style);
+    }
+    if(mode==='glass'||mode==='has'||mode==='link'||mode==='root'||mode==='group'){
       const visit=rules=>{for(const rule of rules){
         if(rule.cssRules)visit(rule.cssRules);
         if(mode==='has' && rule.selectorText?.includes(':has('))rule.selectorText=':not(*)';
+        if(mode==='link'&&rule.selectorText?.includes(':has(link'))rule.selectorText=rule.selectorText.replaceAll(':has(link',':has(> head > link');
+        if(mode==='root'&&rule.selectorText?.includes(':has(')&&/^(?:html|body|:where\(html)/.test(rule.selectorText))rule.selectorText=':not(*)';
+        if(mode==='group'&&rule.selectorText?.includes(':has(')&&rule.selectorText.includes('chat-group'))rule.selectorText=':not(*)';
         if(mode==='glass')rule.style?.removeProperty('backdrop-filter');
       }};
       for(const sheet of document.styleSheets)visit(sheet.cssRules);
@@ -69,17 +77,28 @@ async function trial(mode,n,h,rep){
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
   const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
-  let paints=0,paintEnd=0;
+  const selectors=new Map();
+  let paints=0,paintEnd=0,styled=0;
+  cdp.on('Tracing.dataCollected',({value})=>{for(const e of value)if(e.name==='UpdateLayoutTree')styled+=e.args?.elementCount??0});
+  if(mode==='stats')cdp.on('Tracing.dataCollected',({value})=>{
+    for(const e of value)for(const x of e.args?.selector_stats?.selector_timings??[]){
+      const key=x.selector??x.selector_text??JSON.stringify(x);
+      selectors.set(key,(selectors.get(key)||0)+(x.elapsed??x.elapsed_us??1));
+    }
+  });
   cdp.on('Tracing.dataCollected',({value})=>{for(const e of value)if(e.name==='Paint'&&e.ph==='X'&&e.dur){paints+=Math.max(0,e.ts+e.dur-Math.max(paintEnd,e.ts));paintEnd=Math.max(paintEnd,e.ts+e.dur)}});
   const before=await sample();
-  await cdp.send('Tracing.start',{categories:'devtools.timeline',transferMode:'ReportEvents'});
+  await cdp.send('Tracing.start',{categories:mode==='stats'?'devtools.timeline,disabled-by-default-blink.debug':'devtools.timeline',transferMode:'ReportEvents'});
   const start=await metrics();
   const data=await page.evaluate(async ({text,chunk})=>{
-    const frames=[],cost=[],long=[];
+    const frames=[],cost=[],long=[],writes={};
+    const mo=new MutationObserver(rs=>{for(const r of rs){const k=r.target.tagName+'.'+r.attributeName;writes[k]=(writes[k]??0)+1;}});
+    for(const el of [document.documentElement,document.body,document.querySelector('.chat-thread')])mo.observe(el,{attributes:true});
     const obs=new PerformanceObserver(l=>long.push(...l.getEntries().map(e=>e.duration)));
     obs.observe({type:'longtask'});
     const raf=()=>new Promise(r=>requestAnimationFrame(()=>r(performance.now())));
     let last=await raf(),prev='',first,kept=0;
+    window.m={scroll:0,parse:0,chars:0,highlight:0,math:0,pane:0,thread:0,history:0};
     window.watches=window.cards=window.rig=window.amb=0;window.measuring=true;
     const begin=last;
     for(let i=0;i<text.length;i+=chunk){
@@ -101,13 +120,14 @@ async function trial(mode,n,h,rep){
     long.push(...obs.takeRecords().map(e=>e.duration));obs.disconnect();
     const bubble=document.querySelector('.streaming .chat-text');
     const thread=document.querySelector('.chat-thread');
-    return {visible:bubble?.checkVisibility({visibilityProperty:true,opacityProperty:true}),parked:thread.querySelectorAll('[data-pinkie-offscreen]').length,height:thread.clientHeight,frames,cost,long,elapsed:last-begin,watches,cards,rig,amb,kept,len:bubble?.textContent.length,groups:thread.querySelectorAll('.chat-group').length,canvas:[...document.querySelectorAll('canvas')].map(c=>[c.className,c.width,c.height]),math:bubble?.querySelectorAll('.katex').length,code:bubble?.querySelectorAll('pre').length,gap:thread.scrollHeight-thread.scrollTop-thread.clientHeight,probe:document.body.innerText.slice(-150)};
+    mo.disconnect();
+    return {m:window.m,writes,visible:bubble?.checkVisibility({visibilityProperty:true,opacityProperty:true}),parked:thread.querySelectorAll('[data-pinkie-offscreen]').length,height:thread.clientHeight,frames,cost,long,elapsed:last-begin,watches,cards,rig,amb,kept,len:bubble?.textContent.length,groups:thread.querySelectorAll('.chat-group').length,canvas:[...document.querySelectorAll('canvas')].map(c=>[c.className,c.width,c.height]),math:bubble?.querySelectorAll('.katex').length,code:bubble?.querySelectorAll('pre').length,gap:thread.scrollHeight-thread.scrollTop-thread.clientHeight,probe:document.body.innerText.slice(-150)};
   },{text:unit.repeat(Math.ceil(n/unit.length)).slice(0,n),chunk:Number(step)||n/20});
   const end=await metrics();
   const done=new Promise(r=>cdp.once('Tracing.tracingComplete',r));
   await cdp.send('Tracing.end');await done;
   const after=await sample();
-  const row={info,mode,n,h,rep,before,after,...data,paint:paints/1000,errors};
+  const row={styled,selectors:[...selectors].sort((a,b)=>b[1]-a[1]).slice(0,20),info,mode,n,h,rep,before,after,...data,paint:paints/1000,errors};
   for(const k of ['ScriptDuration','LayoutDuration','RecalcStyleDuration','TaskDuration','LayoutCount','RecalcStyleCount'])row[k]=(end[k]-start[k])*(k.endsWith('Duration')?1000:1);
   const sorted=data.frames.toSorted((a,b)=>a-b);
   const q=p=>sorted[Math.ceil(sorted.length*p)-1];

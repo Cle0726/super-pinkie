@@ -14,10 +14,9 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { id: empty, modes: base, sizes: '2000,10000,50000', history: 0 }
-          - { id: history, modes: base, sizes: '2000,10000,50000', history: 40 }
-          - { id: css, modes: 'base,guard,classic,has,glass', sizes: '10000', history: 40 }
-          - { id: js, modes: 'base,watch,card,buddy,ambient', sizes: '10000', history: 40 }
+          - { id: scope, modes: 'base,root,group,link,park', sizes: '10000', history: 40 }
+          - { id: growth, modes: 'base,has,park', sizes: '50000', history: 0 }
+          - { id: selectors, modes: stats, sizes: '500', history: 0 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,7 +37,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/deps" --ignore-scripts --no-save playwright@1.56.1
           export NODE_PATH="$RUNNER_TEMP/deps/node_modules"
           python3 -B scripts/chat-ui-harness/smooth-setup.py "$RUNNER_TEMP/site"
-          node scripts/chat-ui-harness/smooth.mjs "$RUNNER_TEMP" "${{ matrix.id }}" "${{ matrix.modes }}" "${{ matrix.sizes }}" "${{ matrix.history }}" 3
+          node scripts/chat-ui-harness/smooth.mjs "$RUNNER_TEMP" "${{ matrix.id }}" "${{ matrix.modes }}" "${{ matrix.sizes }}" "${{ matrix.history }}" 3 "${{ matrix.id == 'selectors' && 500 || 0 }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
