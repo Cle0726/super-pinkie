@@ -5,12 +5,8 @@
   'use strict';
   if (window.__pinkieMessageActions) return;
   const BUSY = '这轮跑完再改';
-  const el = (tag, className = '', text = '') => {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text) node.textContent = text;
-    return node;
-  };
+  const el = (tag, className = '', text = '') =>
+    Object.assign(document.createElement(tag), {className, textContent: text});
   const request = (method, params, timeout = 30_000) => {
     const rpc = window.__laolaoSidebar?.gwRequest;
     return typeof rpc === 'function' ? rpc(method, params, timeout) : Promise.reject(new Error('网关未连接'));
@@ -30,8 +26,7 @@
   }
   function button(label, iconName, onClick, className = '') {
     const node = el('button', 'pinkie-msg-btn ' + className);
-    node.type = 'button';
-    node.title = label;
+    node.type = 'button'; node.title = label;
     node.setAttribute('aria-label', label);
     if (iconName) node.append(icon(iconName));
     else node.textContent = label;
@@ -279,34 +274,41 @@
   }
   // ── decorate ──
   function userGroupBefore(group) {
-    for (let node = group.previousElementSibling; node; node = node.previousElementSibling) {
-      if (!node.classList?.contains('chat-group')) continue;
-      if (node.classList.contains('user')) return node;
-    }
-    return null;
+    let node = group.previousElementSibling;
+    while (node && !node.matches('.chat-group.user')) node = node.previousElementSibling;
+    return node;
   }
   function lastEntryIn(group, history) {
-    const bubbles = [...group.querySelectorAll('.chat-bubble[data-message-id]')];
-    for (let index = bubbles.length - 1; index >= 0; index--) {
-      const id = entryIdOf(lookup(bubbles[index].dataset.messageId, history));
-      if (id) return id;
+    return [...group.querySelectorAll('.chat-bubble[data-message-id]')].reverse()
+      .map(node => entryIdOf(lookup(node.dataset.messageId, history))).find(Boolean) || '';
+  }
+  // Keep idle/run transitions local: only toggle controls that aren't at a branch boundary.
+  const actionRows = new WeakMap();
+  function prepare(owner, key, signature, busy, container = owner) {
+    const prev = actionRows.get(owner);
+    if (prev?.key === key && owner.dataset.pinkieActions === signature && (!prev.row || container.contains(prev.row))) {
+      if (prev.busy !== busy) prev.update(busy);
+      return null;
     }
-    return '';
+    owner.dataset.pinkieActions = signature;
+    container.querySelector(owner === container ? ':scope > .pinkie-msg-row' : '.pinkie-msg-row')?.remove();
+    const controls = [], state = {key, controls, update(next) {
+      this.busy = next;
+      for (const node of controls) { node.disabled = next; node.title = next ? BUSY : node.getAttribute('aria-label'); }
+    }};
+    actionRows.set(owner, state);
+    return state;
   }
   function decorateUser(pane, key, bubble, history, editable, busy) {
-    const item = lookup(bubble.dataset.messageId, history);
-    const entryId = entryIdOf(item);
-    const signature = [entryId, editable, busy, JSON.stringify(variants.get(entryId) || null)].join('|');
-    if (bubble.dataset.pinkieActions === signature) return;
-    bubble.dataset.pinkieActions = signature;
-    bubble.querySelector(':scope > .pinkie-msg-row')?.remove();
-    if (!item) return;
+    const item = lookup(bubble.dataset.messageId, history), entryId = entryIdOf(item);
+    const signature = [entryId, Boolean(item), editable, JSON.stringify(variants.get(entryId) || null)].join('|');
+    const state = prepare(bubble, key, signature, busy);
+    if (!state || !item) return;
     const row = el('div', 'pinkie-msg-row pinkie-msg-row--user');
     row.append(button('复制', 'copy', () => void copyText(splitMentions(textOf(item)).typed)));
     if (editable && entryId) {
       const edit = button('编辑', 'edit', () => startEdit(pane, key, bubble, item));
-      edit.disabled = busy; if (busy) edit.title = BUSY;
-      row.append(edit);
+      state.controls.push(edit); row.append(edit);
     }
     const variant = variants.get(entryId);
     if (variant && variant.total > 1) {
@@ -317,24 +319,23 @@
       };
       const prev = button('上一版', '', () => go(-1), 'pinkie-msg-variants__step'); prev.textContent = '‹';
       const next = button('下一版', '', () => go(1), 'pinkie-msg-variants__step'); next.textContent = '›';
-      prev.disabled = busy || variant.index <= 1; next.disabled = busy || variant.index >= variant.total;
+      prev.disabled = variant.index <= 1; next.disabled = variant.index >= variant.total;
+      state.controls.push(...[prev, next].filter(node => !node.disabled));
       nav.append(prev, el('span', 'pinkie-msg-variants__count', `${variant.index} / ${variant.total}`), next);
       row.prepend(nav);
     }
     bubble.append(row);
+    state.row = row; state.update(busy);
   }
   function decorateAssistant(pane, key, group, history, editable, busy) {
-    const userGroup = userGroupBefore(group);
-    const userId = userGroup ? lastEntryIn(userGroup, history) : '';
+    const userGroup = userGroupBefore(group), userId = userGroup ? lastEntryIn(userGroup, history) : '';
     const ownId = lastEntryIn(group, history);
     const streaming = Boolean(group.querySelector('.chat-bubble.streaming'));
     const hasSbs = Boolean(window.Pinkie?.sideBySide && window.Pinkie.sideBySide.supported?.() !== false);
-    const signature = [userId, ownId, editable, busy, streaming, ratings[ownId] || '', window.Pinkie?.sideBySide?.supported?.() !== false, Boolean(window.Pinkie?.sideBySide)].join('|');
+    const signature = [userId, ownId, editable, streaming, ratings[ownId] || '', hasSbs].join('|');
     const footer = group.querySelector('.chat-group-footer');
-    if (!footer || group.dataset.pinkieActions === signature) return;
-    group.dataset.pinkieActions = signature;
-    footer.querySelector('.pinkie-msg-row')?.remove();
-    if (streaming || !ownId) return;
+    const state = footer && prepare(group, key, signature, busy, footer);
+    if (!state || streaming || !ownId) return;
     let slot = footer.querySelector('.chat-group-footer-actions'); if (!slot) { slot = el('div', 'chat-group-footer-actions'); footer.append(slot); }
     const messages = [...group.querySelectorAll('.chat-bubble[data-message-id]')]
       .map(node => lookup(node.dataset.messageId, history)).filter(Boolean);
@@ -344,7 +345,7 @@
       const retry = button('重新回答', 'retry', () => void act(pane, key, 'pinkie.chat.regenerate', {entryId: userId}, {focus: userId}));
       const more = button('换个模型重新回答', 'caret', event => void modelMenu(event.currentTarget, pane, key, userId), 'pinkie-msg-btn--caret');
       const sbs = hasSbs && button('并排再答', 'sbs', () => void window.Pinkie.sideBySide.start({pane, key, entryId: userId, anchor: group}), 'pinkie-msg-btn--sbs');
-      for (const node of [retry, more, sbs].filter(Boolean)) { node.disabled = busy; if (busy) node.title = BUSY; }
+      state.controls.push(...[retry, more, sbs].filter(Boolean));
       const split = el('span', 'pinkie-msg-split'); split.append(retry, more); row.append(split);
       if (sbs) row.append(sbs);
     }
@@ -353,19 +354,18 @@
       {label: '复制', run: () => void copyText(plainText(markdown()))},
       {label: '复制为 Markdown', run: () => void copyText(markdown())},
     ]), 'pinkie-msg-btn--caret');
-    const copySplit = el('span', 'pinkie-msg-split'); copySplit.append(copy, copyMore);
-    row.append(copySplit);
+    const copySplit = el('span', 'pinkie-msg-split'); copySplit.append(copy, copyMore); row.append(copySplit);
     const current = ratings[ownId];
     const up = button('有帮助', 'up', () => void rate(key, ownId, current === 'up' ? null : 'up'), 'pinkie-msg-thumb');
     const down = button('不太好', 'down', event => {
       if (current === 'down') { void rate(key, ownId, null); return; }
-      const anchor = event.currentTarget;
-      feedbackNote(anchor, note => void rate(key, ownId, 'down', note.trim()));
+      feedbackNote(event.currentTarget, note => void rate(key, ownId, 'down', note.trim()));
     }, 'pinkie-msg-thumb');
     up.setAttribute('aria-pressed', String(current === 'up'));
     down.setAttribute('aria-pressed', String(current === 'down'));
     row.append(up, down);
     slot.append(row);
+    state.row = row; state.update(busy);
   }
   // ── 失败卡：说清楚为什么没成，给一个「换成 xx 再发一次」 ──
   // 聊天记录不保留失败原因（errorMessage 会被网关删掉），原因由插件记着：pinkie.model.failure。
