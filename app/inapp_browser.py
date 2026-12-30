@@ -893,10 +893,10 @@ class BrowserManager:
 
     def request(self, message: Dict[str, Any], launch: bool = True, timeout: Optional[float] = None,
                 touch: bool = True) -> Dict[str, Any]:
-        if touch:
+        action = str(message.get("action", ""))
+        if touch and not (action == "status" or (action == "tab" and message.get("op") == "list")):
             self.last_activity = time.monotonic()
         request_id = str(message.get("id") or uuid.uuid4().hex)
-        action = str(message.get("action", ""))
         desk = bool(message.get("deskOwner"))
         if desk and action == "vpn":
             return {"id": request_id, "ok": False, "reason": "后台网页不支持此操作。"}

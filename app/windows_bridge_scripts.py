@@ -594,19 +594,30 @@ BRIDGE_SCRIPT = r"""
         return {interval,occupiedCount:occupied.length};
       };
       let timer=0;
-      const schedule = () => {if(!timer)timer=setTimeout(()=>{timer=0;update();},80);};
+      const schedule = (event) => {
+        if(event?.type==='scroll' && event.target!==document && event.target!==window && !event.target?.closest?.(headers))return;
+        if(!timer)timer=setTimeout(()=>{timer=0;update();},80);
+      };
+      const observed=new WeakSet();
       const observer=typeof MutationObserver === 'function' ? new MutationObserver(records=>{
         if(records.some(r=>{
           const e=r.target.nodeType===1?r.target:r.target.parentElement;
           if(e?.closest?.(headers))return true;
           return [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&(n.matches?.(headers)||n.querySelector?.(headers)));
-        })) schedule();
+        })) { attach(); schedule(); }
       }) : null;
-      observer?.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','aria-hidden','aria-expanded','class']});
+      const attach = () => {
+        if(!observer)return;
+        for(const h of document.querySelectorAll(headers)){
+          if(!observed.has(h)){observed.add(h);observer.observe(h,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','aria-hidden','aria-expanded','class']});}
+        }
+      };
+      attach();
+      const watchSub=window.Pinkie?.domWatch?.watch?.(headers,()=>{attach();schedule();},{attributes:false,characterData:false});
+      if(!watchSub) observer?.observe(document.body,{subtree:true,childList:true});
       window.addEventListener('resize',schedule,{passive:true});
       document.addEventListener('scroll',schedule,{passive:true,capture:true});
-      const interval=setInterval(update,1200);
-      window.__pinkieNativeDragLayout={update,dispose(){clearInterval(interval);clearTimeout(timer);observer?.disconnect();window.removeEventListener('resize',schedule);document.removeEventListener('scroll',schedule,true);}};
+      window.__pinkieNativeDragLayout={update,dispose(){clearTimeout(timer);observer?.disconnect();watchSub?.disconnect?.();window.removeEventListener('resize',schedule);document.removeEventListener('scroll',schedule,true);}};
       return update();
     })();
     window.__pinkieCheckForUpdates = () => inspectUpdate(false);
