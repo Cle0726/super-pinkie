@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {once} from 'node:events';
-import {registerOfficialGeneration} from '../services/mode-architecture/official-generation.mjs';
+import {orderOfficialGenerationIds, registerOfficialGeneration} from '../services/mode-architecture/official-generation.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
 import {createModelSetup} from '../services/mode-architecture/model-setup.mjs';
 import {createModelSynchronizer} from '../services/mode-architecture/model-sync.mjs';
 import {generationCatalog, mediaEntries, modelKind, replaceGeneration} from '../services/mode-architecture/model-purpose.mjs';
@@ -199,4 +201,56 @@ test('video can finish synchronously in the message body without polling', async
   }}]});
   assert.equal((await video()).videos[0].url, 'https://cdn.example.org/out.mp4?token=demo');
   assert.equal(calls.filter(c => c.route.startsWith('/v1/videos')).length, 0);
+});
+
+test('official generation provider updates models/defaultModel dynamically after login and prefers flagship image/video models', async () => {
+  const cfg = {models: {providers: {}}};
+  const config = {current: () => cfg, async mutateConfigFile({mutate}) { await mutate(cfg); return {nextConfig: cfg}; }};
+  const providers = {};
+  registerOfficialGeneration({
+    runtime: {config},
+    registerGatewayMethod() {},
+    registerImageGenerationProvider(p) { providers.image = p; },
+    registerVideoGenerationProvider(p) { providers.video = p; },
+  });
+  // 未登录前：列表为空，defaultModel 为 undefined，isConfigured 为 false
+  assert.deepEqual(providers.image.models, []);
+  assert.equal(providers.image.defaultModel, undefined);
+  assert.equal(providers.image.isConfigured({cfg}), false);
+
+  // 免费档登录后无需重启：立刻自动选 flux
+  cfg.models.providers.official = {apiKey: key, baseUrl: 'https://api.cle0726.cv/v1', models: [{id: 'hy4-flash'}]};
+  replaceGeneration(cfg, 'official', [{id: 'flux', kind: 'image'}]);
+  assert.equal(providers.image.isConfigured({cfg}), true);
+  assert.deepEqual(providers.image.models, ['flux']);
+  assert.equal(providers.image.defaultModel, 'flux');
+
+  // 升档到 Pro/Max 后无需重启：按质量优先级选 gemini-nano-banana-3，而不是按字母把 dall-e-3 排第一
+  replaceGeneration(cfg, 'official', [
+    {id: 'dall-e-3', kind: 'image'},
+    {id: 'doubao-image', kind: 'image'},
+    {id: 'flux', kind: 'image'},
+    {id: 'gemini-3.1-flash-image', kind: 'image'},
+    {id: 'gemini-nano-banana-3', kind: 'image'},
+    {id: 'gpt-image-2.6', kind: 'image'},
+    {id: 'doubao-video', kind: 'video'},
+    {id: 'flow-veo-3.1-fast', kind: 'video'},
+    {id: 'grok-imagine-video-1.5', kind: 'video'},
+  ]);
+  assert.equal(providers.image.defaultModel, 'gemini-nano-banana-3');
+  assert.deepEqual(providers.image.models, [
+    'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'gpt-image-2.6', 'doubao-image', 'flux', 'dall-e-3',
+  ]);
+  assert.equal(providers.video.defaultModel, 'flow-veo-3.1-fast');
+  assert.deepEqual(orderOfficialGenerationIds(['dall-e-3', 'zeta-image', 'flux'], 'image'), ['flux', 'dall-e-3', 'zeta-image']);
+});
+
+test('all four user personas instruct proactive image_generate without waiting for user prompts', () => {
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+  for (const mode of ['chat', 'project', 'learning', 'thinking']) {
+    const content = fs.readFileSync(path.join(root, 'personas', mode, 'AGENTS.md'), 'utf8');
+    assert.match(content, /image_generate/, `${mode}/AGENTS.md must mention image_generate`);
+    assert.match(content, /主动.*image_generate/, `${mode}/AGENTS.md must instruct proactive image_generate`);
+    assert.match(content, /生图提示词/, `${mode}/AGENTS.md must forbid waiting for the user to write image prompts`);
+  }
 });
