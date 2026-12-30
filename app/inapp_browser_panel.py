@@ -345,7 +345,7 @@ class DeskPanel:
         self.timer.Stop()
         self.form.Hide()
         if self.current() and self.current().desk.manual:
-            self.desk.pause(self.current(), True)
+            self.desk.set_manual(self.current(), False, closing=True)
 
     def size_key(self, manual):
         return "manual" if manual else "wide" if self.wide else "preview"
@@ -508,7 +508,7 @@ class DeskPanel:
                 return
             manual = not task.manual
             self.text.Clear()
-            self.desk.pause(tab, manual, manual)
+            self.desk.set_manual(tab, manual)
             if manual:
                 (tab.view if tab.view is not None else self.text).Focus()
         elif action == "pause" and task and not task.manual:
