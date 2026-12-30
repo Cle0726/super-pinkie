@@ -336,12 +336,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func windowWillEnterFullScreen(_ notification: Notification) {
         fullScreenTransitionInProgress = true
         setFullScreenChrome(true)
+        browserDesk.followFullScreen(window)
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
         fullScreenTransitionInProgress = false
         updateBrowserWorkspaceWidth()
+        browserDesk.followFullScreen(window)
         notifyFullScreenState(true)
+    }
+
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        fullScreenTransitionInProgress = false
+        browserDesk.followFullScreen(nil)
+        setFullScreenChrome(false)
     }
 
     func windowWillExitFullScreen(_ notification: Notification) {
@@ -351,6 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func windowDidExitFullScreen(_ notification: Notification) {
         fullScreenTransitionInProgress = false
+        browserDesk.followFullScreen(nil)
         setFullScreenChrome(false)
         updateBrowserWorkspaceWidth()
         clampWindowToVisibleScreen()
