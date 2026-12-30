@@ -68,11 +68,12 @@ Register-ScheduledTask -TaskName "碧琪-整理下载" -Action $action -Trigger 
 - 必须操作软件界面时用 `computer_flow`（Mac 和 Windows 都有），不现写 PowerShell、AppleScript、pyautogui 脚本：
   1. 先 `flows` 看这台电脑上有没有存好的流程，有就 `run_flow`。
   2. 没有：`windows` 和 `ui` 看清窗口名和控件的真实名字（一轮）。
-  3. 把整件事写成一个 `steps` 一次发完：`open_app` → `wait_window` → `ui_click` / `ui_set` / `keys` / `type` → `screenshot`。哪一步失败会停在那一步并说原因，改那一步接着发，不从头来。
+  3. 把整件事写成一个 `steps` 一次发完：`open_app` → `wait_window` → `ui_click` / `ui_set` / `click` / `type` / `keys` → `screenshot`。哪一步失败会停在那一步并说原因，改那一步接着发，不从头来。
   4. 跑通了、以后还会做：`save_flow` 存下来，会变的内容写成 `{{变量}}`。
-  示范（Windows，把一段话存成记事本文件）：`[{"op":"open_app","name":"记事本"},{"op":"wait_window","window":"记事本"},{"op":"type","text":"{{内容}}"},{"op":"keys","keys":"ctrl+s"},{"op":"wait_window","window":"另存为"},{"op":"ui_set","window":"另存为","name":"文件名","value":"{{文件名}}"},{"op":"keys","keys":"enter"}]`
-- 网页上的操作用浏览器工具，不用它。控件没有名字（游戏、画布）或需要通用跨软件后台操作时，用 `computer`：它能看任何窗口和屏幕，按控件或坐标操作。
-- 发布、提交、付款、发送消息这类对外的最后一步，每次都等用户确认；密码和验证码让用户自己输。
+  示范（Windows，往记事本里写一段话）：`[{"op":"open_app","name":"记事本"},{"op":"wait_window","window":"记事本"},{"op":"type","text":"{{内容}}"},{"op":"screenshot","window":"记事本"}]`
+  Windows 上这些动作用的是我自己的后台鼠标和键盘，不抢用户的。`click` 的 x、y 从 `screenshot {window}` 那张图上量。后台有做不到的：很多软件收不到 Ctrl、Shift、Alt 组合键（`keys` 报系统限制时改点控件或菜单项），浏览器和网页做的软件收不到后台按键和打字（网页用浏览器工具），终端收不到打字。做不到就照实说，不换成抢用户鼠标键盘的办法。
+- 网页上的操作用浏览器工具，不用它。控件没有名字（游戏、画布）时，Windows 用它的 `screenshot {window}` 和 `click`，Mac 用 `computer`；要拖动、滚轮时用 `computer`。
+- 哪些步骤要先问用户，按系统提示里的【授权】来；密码和验证码让用户自己输。
 
 ### 后台无感执行（Windows 隐藏虚拟桌面 + 进程树自动清理）
 

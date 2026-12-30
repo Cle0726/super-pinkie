@@ -18,8 +18,8 @@ import {createHmac,randomBytes} from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
-import {windowsDriver} from './computer-tool.mjs';
-import {declinesControl, withDesktopLease, checkParallelFlow, runPinnedFlow, WINDOWS_FLOW_OPS, PARALLEL_NOTICE, controlPlan} from './parallel-control.mjs';
+import {windowsDriver, cuaEndpoint} from './computer-tool.mjs';
+import {declinesControl, withDesktopLease, checkParallelFlow, runPinnedFlow, WINDOWS_FLOW_OPS, WINDOWS_WRITE_OPS, PARALLEL_NOTICE, controlPlan} from './parallel-control.mjs';
 import {agentHalo} from './windows-halo.mjs';
 import {DESK_PS1, comboToVk} from './desk-win.mjs';
 
@@ -123,14 +123,13 @@ function match(p, name, type) {
 const JXA = Object.freeze({
   windows: `${JXA_LIB} JSON.stringify({windows: se.processes.whose({backgroundOnly: false})().map(p => { let t = ''; try { t = p.windows().map(w => w.name()).filter(Boolean)[0] || ''; } catch (e) {} return {app: p.name(), title: t}; })})`,
   front: `${JXA_LIB} (() => { try { const p = proc(''); let t = ''; try { t = p.windows[0].name(); } catch (e) {} return p.name() + (t ? ': ' + t : ''); } catch (e) { return ''; } })()`,
-  focus: `${JXA_LIB} function run(argv) { const p = proc(argv[0]); p.frontmost = true; return JSON.stringify({focused: p.name()}); }`,
+  pid: `${JXA_LIB} function run(argv) { const p = proc(argv[0]); return JSON.stringify({app: p.name(), pid: p.unixId()}); }`,
   close_app: `${JXA_LIB} function run(argv) { const p = proc(argv[0]); const n = p.name(); Application(n).quit(); return JSON.stringify({closed: n}); }`,
   window_set: `${JXA_LIB} function run(argv) { const s = JSON.parse(argv[0]); const p = proc(s.window); const w = p.windows[0]; if (s.x != null && s.y != null) w.position = [s.x, s.y]; if (s.w != null && s.h != null) w.size = [s.w, s.h]; const pos = w.position(), size = w.size(); return JSON.stringify({window: p.name(), rect: [pos[0], pos[1], size[0], size[1]]}); }`,
   ui: `${JXA_LIB} function run(argv) { const s = JSON.parse(argv[0]); const p = proc(s.window); const max = s.max || 120; const skip = new Set(['AXGroup', 'AXScrollArea', 'AXSplitGroup', 'AXImage', 'AXUnknown', 'AXScrollBar', 'AXSplitter', 'AXLayoutArea']); const found = match(p, s.filter || '', s.type || ''); const list = []; for (const hit of found) { const role = hit.role, name = hit.text; if (!name || (!s.all && skip.has(role))) continue; let rect = null; const a = hit.pr.position, b = hit.pr.size; if (a && b) rect = [a[0], a[1], b[0], b[1]]; list.push({name: name.slice(0, 80), type: role.replace(/^AX/, ''), rect}); if (list.length >= max) break; } return JSON.stringify({window: p.name(), total: found.length, elements: list}); }`,
   ui_click: `${JXA_LIB} function run(argv) { const s = JSON.parse(argv[0]); const p = proc(s.window); const found = match(p, s.name, s.type || ''); if (!found.length) throw new Error('NO_ELEMENT: 「' + p.name() + '」的窗口里没有叫「' + s.name + '」的控件。先用 ui 列出窗口里有什么。'); const hit = found[s.index || 0]; if (!hit) throw new Error('NO_ELEMENT: 只有 ' + found.length + ' 个控件对得上'); hit.el.click(); return JSON.stringify({clicked: hit.text, matches: found.length}); }`,
   ui_set: `${JXA_LIB} function run(argv) { const s = JSON.parse(argv[0]); const p = proc(s.window); const found = match(p, s.name, s.type || ''); if (!found.length) throw new Error('NO_ELEMENT: 「' + p.name() + '」的窗口里没有叫「' + s.name + '」的控件。先用 ui 列出窗口里有什么。'); const hit = found[s.index || 0]; if (!hit) throw new Error('NO_ELEMENT: 只有 ' + found.length + ' 个控件对得上'); hit.el.value = s.value; return JSON.stringify({set: hit.text || s.name}); }`,
-  menu: `${JXA_LIB} function run(argv) { const s = JSON.parse(argv[0]); const p = proc(s.app); p.frontmost = true; let node = p.menuBars[0].menuBarItems.byName(s.path[0]); for (let i = 1; i < s.path.length; i += 1) node = node.menus[0].menuItems.byName(s.path[i]); node.click(); return JSON.stringify({menu: s.path.join(' > ')}); }`,
-  keys: `function run(argv) { const se = Application('System Events'); const combos = JSON.parse(argv[0]); for (const c of combos) { if (c.code != null) se.keyCode(c.code, {using: c.using}); else se.keystroke(c.key, {using: c.using}); delay(0.06); } return '{}'; }`,
+  menu: `${JXA_LIB} function run(argv) { const s = JSON.parse(argv[0]); const p = proc(s.app); let node = p.menuBars[0].menuBarItems.byName(s.path[0]); for (let i = 1; i < s.path.length; i += 1) node = node.menus[0].menuItems.byName(s.path[i]); node.click(); return JSON.stringify({menu: s.path.join(' > ')}); }`,
 });
 
 function sh(command, args, {input, timeout = 20000} = {}) {
@@ -151,13 +150,43 @@ const running = new Set();
 const TAKEN = '用户接管了电脑，这串步骤停在中间。等交还后先看清画面再继续。';
 export function interruptDesk() { agentHalo.cue('stop'); for (const stop of running) stop(); }
 
-async function macStep(step) {
+// 按键和打字走 CuaDriver 发给指定软件的进程：不切前台，不碰用户的键盘和剪贴板。
+const DRIVER_KEY = Object.freeze({enter: 'return', esc: 'escape', backspace: 'delete', delete: 'forward_delete', del: 'forward_delete'});
+const DRIVER_MOD = Object.freeze({cmd: 'cmd', command: 'cmd', mod: 'cmd', ctrl: 'ctrl', control: 'ctrl', shift: 'shift', alt: 'option', option: 'option'});
+export function macDriver(tool, args, run = sh) {
+  let endpoint;
+  try { endpoint = cuaEndpoint(); }
+  catch { throw new Error('后台键盘要用 CuaDriver，它现在没连上。没有发出去，也不改用会抢用户键盘的办法。'); }
+  const out = run(endpoint.binaryPath, ['call', tool, JSON.stringify(args), '--socket', endpoint.socketPath, '--json']);
+  let json; try { json = JSON.parse(out); } catch { throw new Error('桌面执行器返回的内容读不懂，先只读核对，不要重发。'); }
+  // CuaDriver 0.22 出错也正常退出，只回 {code, detail, tool}。
+  if (json.isError || (typeof json.code === 'string' && typeof json.detail === 'string')) {
+    const why = String(json.detail || json.content?.find?.(item => item.type === 'text')?.text || '').slice(0, 200);
+    throw new Error(`这一步没有确认成功，先只读核对，不要重发。${why}`);
+  }
+  return json;
+}
+export function driverPress(combo, pid) {
+  const parts = String(combo).toLowerCase().split('+').map(part => part.trim()).filter(Boolean)
+    .map(part => DRIVER_MOD[part] || DRIVER_KEY[part] || part);
+  return parts.length > 1 ? {tool: 'hotkey', args: {pid, keys: parts}} : {tool: 'press_key', args: {pid, key: parts[0]}};
+}
+// 没写 window 时用本次流程里打开或指定过的软件，绝不发给用户正在用的那个。
+function macTarget(step, flow) {
+  const name = step.window || flow.app;
+  if (!name) throw new Error('没指明软件，不能打到用户正在用的窗口上。先 open_app、wait_window，或给 window。');
+  flow.app = name;
+  return jxa('pid', name);
+}
+
+async function macStep(step, flow) {
+  if (step.op !== 'keys' && step.op !== 'type') flow.app = step.window || step.app || (step.op === 'open_app' ? step.name : flow.app);
   switch (step.op) {
     case 'windows': return jxa('windows');
-    case 'open_app': sh('open', ['-a', step.name]); return {launched: step.name};
-    case 'open': sh('open', [step.target]); return {opened: step.target};
+    case 'open_app': sh('open', ['-g', '-a', step.name]); return {launched: step.name};
+    case 'open': sh('open', ['-g', step.target]); return {opened: step.target};
     case 'close_app': return jxa('close_app', step.name);
-    case 'focus': return jxa('focus', step.window);
+    case 'focus': return {focused: jxa('pid', step.window).app, note: '键盘指向它，没有切到前台'};
     case 'wait_window': {
       const limit = Number(step.timeout) || 10000, started = Date.now(), want = String(step.window).toLowerCase();
       while (Date.now() - started < limit) {
@@ -168,15 +197,19 @@ async function macStep(step) {
       throw new Error(`TIMEOUT: ${limit} 毫秒内没有等到「${step.window}」的窗口`);
     }
     case 'window_set': return jxa('window_set', step);
-    case 'keys': if (step.window) jxa('focus', step.window); jxa('keys', step.combos.map(macCombo)); return {pressed: step.combos.join(' ')};
+    case 'keys': {
+      const {pid, app} = macTarget(step, flow);
+      for (const combo of step.combos) {
+        const {tool, args} = driverPress(combo, pid);
+        macDriver(tool, args);
+        await sleep(60);
+      }
+      return {pressed: step.combos.join(' '), app};
+    }
     case 'type': {
-      if (step.window) jxa('focus', step.window);
-      let old = null; try { old = sh('pbpaste', []); } catch { /* 剪贴板里不是文字 */ }
-      sh('pbcopy', [], {input: String(step.text)});
-      jxa('keys', [macCombo('cmd+v')]);
-      await sleep(150);
-      if (old) sh('pbcopy', [], {input: old});
-      return {typed: String(step.text).length};
+      const {pid, app} = macTarget(step, flow);
+      macDriver('type_text', {pid, text: String(step.text)});
+      return {typed: String(step.text).length, app};
     }
     case 'ui': return jxa('ui', step);
     case 'ui_click': return jxa('ui_click', step);
@@ -191,13 +224,13 @@ async function macStep(step) {
 }
 
 async function runMac(steps) {
-  const results = [];
+  const results = [], flow = {};
   let taken = false;
   const stop = () => { taken = true; };
   running.add(stop);
   for (const step of steps) {
     if (taken) { results.push({op: step.op, ok: false, error: TAKEN}); break; }
-    try { results.push({op: step.op, ok: true, ...(await macStep(step))}); }
+    try { results.push({op: step.op, ok: true, ...(await macStep(step, flow))}); }
     catch (error) { results.push({op: step.op, ok: false, error: String(error?.message || error)}); break; }
     if (step.after != null) await sleep(Math.min(Number(step.after) || 0, 30000));
   }
@@ -248,23 +281,25 @@ export async function runSteps(steps, {platform = process.platform, runner, driv
   const normalized = normalizeSteps(steps, {platform});
   if (platform === 'win32') {
     checkParallelFlow(normalized);
-    if (normalized.some(s=>s.op==='ui_click'||s.op==='ui_set')) requireDuet();
+    if (normalized.some(s=>WINDOWS_WRITE_OPS.includes(s.op))) requireDuet();
   }
   if (runner) return runner(normalized);
   if (platform === 'darwin') return runMac(normalized);
   if (platform === 'win32') {
-    const writes=normalized.some(s=>s.op==='ui_click'||s.op==='ui_set');
+    const writes=normalized.some(s=>WINDOWS_WRITE_OPS.includes(s.op));
+    // 某个窗口的截图要走驱动；只读流程的全屏图照旧用系统截图。
+    const windowShot=normalized.some(s=>s.op==='screenshot' && s.window!==undefined);
     // The original PowerShell reader remains available without the SDK.
     // Never run it after a failed write or an interrupted operation.
     if (signal?.aborted || agentHalo.paused) throw Error(TAKEN);
     let sdk;
     if (pcDuetEnabled()) {
       try { sdk=driver===undefined ? windowsDriver() : driver; }
-      catch (error) { if (writes) throw error; }
+      catch (error) { if (writes || windowShot) throw error; }
     }
     const screenshot=normalized.some(s=>s.op==='screenshot');
-    if (writes && (screenshot || !sdk)) throw Error('后台执行器不可用或截图与写入混用。未执行，不能改用前台。');
-    if (sdk && !screenshot) {
+    if ((writes || windowShot) && !sdk) throw Error('后台执行器不可用。未执行，不能改用前台。');
+    if (sdk && (writes || windowShot || !screenshot)) {
       const controller=new AbortController(), stop=()=>controller.abort();
       running.add(stop);
       const combined=signal ? AbortSignal.any([signal,controller.signal]) : controller.signal;
@@ -275,13 +310,24 @@ export async function runSteps(steps, {platform = process.platform, runner, driv
         if (!writes && !combined.aborted && !agentHalo.paused && normalized.length===1 &&
             normalized[0].op==='windows' && result.results[0]?.unavailable)
           return await readWindows(normalized);
-        return result;
+        return keepShots(result, normalized);
       }
       finally { running.delete(stop); }
     }
     return readWindows(normalized);
   }
   throw new Error('这个系统上没有电脑操控的现成动作，改用命令行。');
+}
+
+// 驱动交回来的图存进专用目录，同时原样带给模型看。
+function keepShots(outcome, steps) {
+  for (const {index, data, mimeType} of outcome.images || []) {
+    const file = mimeType === 'image/jpeg' ? steps[index].path.replace(/\.png$/, '.jpg') : steps[index].path;
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+    fs.writeFileSync(file, Buffer.from(data, 'base64'));
+    outcome.results[index].path = file;
+  }
+  return outcome;
 }
 
 /* ───────── 流程：这台电脑上跑通过的步骤，存下来重放 ───────── */
@@ -320,7 +366,7 @@ export class FlowStore {
 export function formatRun({results = [], foreground = ''}, total) {
   const lines = [];
   results.forEach((item, index) => {
-    const {op, ok, error, ...rest} = item;
+    const {op, ok, error, observed, ...rest} = item;
     if (!ok) { lines.push(`${index + 1}. ${op} 失败：${error}`); return; }
     let detail = '';
     if (op === 'ui') detail = `「${rest.window}」里的控件（共 ${rest.total}，列出 ${rest.elements?.length || 0}）：\n${(rest.elements || []).map(el => `     ${el.type}「${el.name}」${el.id ? ` id=${el.id}` : ''}${el.enabled === false ? '（不可用）' : ''}${el.actions?.length ? ' ['+el.actions.join('/')+']' : ''}`).join('\n')}`;
@@ -336,7 +382,8 @@ export function formatRun({results = [], foreground = ''}, total) {
   return lines.join('\n');
 }
 
-const reply = (text, details, isError = false) => ({content: [{type: 'text', text}], details, ...(isError ? {isError: true} : {})});
+const reply = (text, details, isError = false, images = []) => ({content: [{type: 'text', text},
+  ...images.map(image => ({type: 'image', data: image.data, mimeType: image.mimeType || 'image/png'}))], details, ...(isError ? {isError: true} : {})});
 
 // A template may only generalize the most recent successful Windows run.
 // Retain short-lived keyed fingerprints, never raw field values or tokens.
@@ -350,19 +397,19 @@ function rememberRun(owner,steps) {
 }
 function validateTemplate(owner,steps) {
   checkParallelFlow(steps);
-  if (steps.some(s=>s.op==='ui_click'||s.op==='ui_set')) requireDuet();
+  if (steps.some(s=>WINDOWS_WRITE_OPS.includes(s.op))) requireDuet();
   const run=verifiedRuns.get(owner);
   const safe=run && run.until>Date.now() && steps.length===run.shape.length && steps.every((s,i)=>{
     const actual=run.shape[i];
     return Object.keys(s).length===Object.keys(actual).length && Object.entries(s).every(([k,v])=>{
       if (!Object.hasOwn(actual,k)) return false;
       const variable=typeof v==='string' && slotPattern.test(v);
-      if (k==='value'||k==='previous') return variable;
+      if (k==='value'||k==='previous'||k==='text') return variable;
       if (variable && ['window','name','filter'].includes(k)) return true;
       return !String(v).includes('{{') && fingerprint(v)===actual[k];
     });
   });
-  if (!safe) throw Error('只能保存本会话最近 10 分钟内跑通的步骤。输入值和旧值请用完整的 {{变量}}，不要为保存流程重复提交。');
+  if (!safe) throw Error('只能保存本会话最近 10 分钟内跑通的步骤。输入值、打的字和旧值请用完整的 {{变量}}，不要为保存流程重复提交。');
 }
 
 export function createDeskTool(ctx, {store = new FlowStore(), platform = process.platform, runner} = {}) {
@@ -373,30 +420,32 @@ export function createDeskTool(ctx, {store = new FlowStore(), platform = process
     name: 'computer_flow', label: '操控软件',
     description: (mac?'':desktopGuide) + (!mac && !pcDuetEnabled() ?
       'Windows computer_flow 的常规步骤仅可只读查看 windows、ui、wait_window、wait、screenshot。已存流程仅可运行只读步骤。写入请使用已核对窗口的 computer。' : !mac ? [
-      'Windows computer_flow：后台读取或按控件名批量操作，不用编写脚本。'+PARALLEL_NOTICE,
-      '网页只用 app_browser。do=run，steps 每步 op 为 windows（列窗口）、ui {window,filter?}（查看真实控件和支持的动作）、ui_set {window,name,value,previous?}（已有内容只有在已确认 previous 与当前值一致时才替换）、ui_click {window,name}、wait_window {window,timeout?}、wait {ms}、screenshot（全屏）。',
-      '窗口用唯一完整标题，控件用准确名称或 id，重名需核对 type 或 index。需要窗口截图或窗口按键时优先 computer；没打开的软件请用户先打开。',
-      '用 flows 查流程、save_flow {name,steps,note} 保存同会话刚跑通的原步骤（value、previous 改用 {{变量}}，不保存实际内容）、run_flow {name,vars} 替换 {{变量}} 重放、delete_flow 删除。流程不合适先 ui 重新定位，不重复执行已生效的步骤。发送、提交、付款、删除先问用户。',
+      'Windows computer_flow：用碧琪自己的后台鼠标和键盘成批操作软件，不用编写脚本。'+PARALLEL_NOTICE,
+      '网页只用 app_browser。do=run，steps 每步 op 为 open_app {name}（按名字打开软件，不抢前台）、wait_window {window,timeout?}、windows（列窗口）、focus {window}（指定后面的键鼠发给哪个窗口，不切到前台）、ui {window,filter?}（查看真实控件和支持的动作）、ui_click {window,name}、ui_set {window,name,value,previous?}（已有内容只有在已确认 previous 与当前值一致时才替换）、click {x,y,window?,button?,double?}（x、y 是这个窗口截图里的坐标）、type {text,window?}、keys {keys,window?}（如 "enter"、"ctrl+s"，几组用空格隔开）、screenshot {window?}（带 window 拍这个窗口，量坐标用它）、wait {ms}。',
+      'click、type、keys 没写 window 时，发给本次流程里刚打开或指定过的窗口，不会落到用户正在用的窗口。窗口用完整标题，刚用 open_app 打开的可以直接用软件名；控件用准确名称或 id，重名需核对 type 或 index。',
+      '系统限制（照实说，不换前台或脚本硬做）：很多软件在后台收不到 Ctrl、Shift、Alt 组合键（菜单里写着快捷键的老式软件、控件上标了快捷键的除外），收不到就点控件或菜单项；浏览器和用网页技术做的软件收不到后台按键和打字，网页改用 app_browser；终端和部分老框架软件也收不到。复制粘贴用的是和用户共用的剪贴板。',
+      '用 flows 查流程、save_flow {name,steps,note} 保存同会话刚跑通的原步骤（value、previous、text 改用 {{变量}}，不保存实际内容）、run_flow {name,vars} 替换 {{变量}} 重放、delete_flow 删除。流程不合适先 ui 重新定位，不重复执行已生效的步骤。',
+      '哪些步骤要先问用户，按系统提示里的【授权】来；密码和验证码让用户自己输。',
     ].join('\n') : [
       `操控这台电脑上的软件（${mac ? 'Mac 的 App' : 'Windows 的程序 / exe'}），用现成的动作，一次可以连做很多步。要打开软件、点按钮、填内容、按快捷键、导出文件这类事，优先用它，不要现写脚本${mac ? '，也不用 computer 工具一步一步点' : '（PowerShell、AutoHotkey、pyautogui 都不用写）'}。`,
       '用法一：do="run"，steps 是按顺序做的动作列表，一轮做完；哪一步失败就停在那一步并告诉你原因，最后回报现在最前面的窗口。',
       '动作（op）：',
       '- open_app {name}：按名字打开软件（中文名、英文名都行）。open {target}：打开文件、文件夹或网址。close_app {name}。',
-      '- windows：列出现在开着的窗口。focus {window}：把一个窗口切到最前。wait_window {window, timeout}：等一个窗口出现（毫秒）。window_set {window, x, y, w, h}：移动和调整大小。',
+      '- windows：列出现在开着的窗口。focus {window}：指定后面的按键和打字发给哪个软件（不切到前台）。wait_window {window, timeout}：等一个窗口出现（毫秒）。window_set {window, x, y, w, h}：移动和调整大小。',
       '- ui {window, filter?}：列出一个窗口里能操作的控件（按钮、输入框、菜单项）的真实名字。ui_click {window, name}：按名字点一个控件。ui_set {window, name, value}：往一个输入框里填内容。名字有重复时加 index（从 0 起）或 type。',
-      `- keys {keys, window?}：按快捷键，如 "${mac ? 'cmd+s' : 'ctrl+s'}"、"enter"；连按几组用空格隔开（"${mac ? 'cmd+a cmd+c' : 'ctrl+a ctrl+c'}"）。type {text, window?}：在当前光标处输入文字（中文也行）。`,
+      `- keys {keys, window?}：按快捷键，如 "${mac ? 'cmd+s' : 'ctrl+s'}"、"enter"；连按几组用空格隔开（"${mac ? 'cmd+a cmd+c' : 'ctrl+a ctrl+c'}"）。type {text, window?}：往那个软件里打字（中文也行）。按键和打字在后台发给指定软件，不碰用户的键盘和剪贴板；没写 window 就用本次打开或指定过的那个。`,
       mac ? '- menu {app, path}：点菜单栏，如 path: ["文件", "导出为 PDF…"]。' : '- click {x, y, button?, double?}：按屏幕坐标点（只在控件没有名字时用，坐标从 screenshot 的结果里量）。',
       '- clipboard_get、clipboard_set {text}、screenshot {window?, path?}、wait {ms}。每一步都可以加 after（做完等多少毫秒）。',
       '怎么又快又准：先 windows / ui 看清真实的窗口名和控件名（一轮），然后把整件事的步骤一次发完（一轮），最后看结果或截图确认（一轮）。按名字点控件，不猜坐标。软件刚打开要等窗口：open_app 后面跟一步 wait_window。',
       '用法二，存成流程：一串步骤跑通之后，do="save_flow"（name、steps、note）存到这台电脑上；会变的内容写成 {{变量}}（如 {{联系人}}、{{内容}}）。下次同样的事 do="run_flow"（name、vars）一步重放。do="flows" 看这台电脑上已经存了哪些，动手前先看一眼有没有现成的。do="delete_flow" 删掉坏了的。流程重放失败（软件更新了、按钮改名了）时，用 ui 看一下现在的名字，改好步骤再 save_flow 覆盖。',
-      '发送消息、提交、付款、删除这类对外或不可恢复的最后一步，先问用户；密码和验证码让用户自己输。',
+      '哪些步骤要先问用户，按系统提示里的【授权】来；密码和验证码让用户自己输。',
     ].join('\n')),
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
         ...(mac?{}:desktopFields),
         do: {type: 'string', enum: [...(mac?[]:fileOps),'run', 'flows', 'save_flow', 'run_flow', 'delete_flow'], description: '默认 run'},
-        steps: {type: 'array', maxItems: MAX_STEPS, items: {type: 'object', additionalProperties: true, properties: {op: {type: 'string', enum: mac ? DESK_OPS : pcDuetEnabled() ? WINDOWS_FLOW_OPS : WINDOWS_FLOW_OPS.filter(op=>!['ui_click','ui_set'].includes(op))}}, required: ['op']}, description: 'run 和 save_flow 用：按顺序做的动作'},
+        steps: {type: 'array', maxItems: MAX_STEPS, items: {type: 'object', additionalProperties: true, properties: {op: {type: 'string', enum: mac ? DESK_OPS : pcDuetEnabled() ? WINDOWS_FLOW_OPS : WINDOWS_FLOW_OPS.filter(op=>!WINDOWS_WRITE_OPS.includes(op))}}, required: ['op']}, description: 'run 和 save_flow 用：按顺序做的动作'},
         name: {type: 'string', description: 'save_flow / run_flow / delete_flow 用：流程的名字'},
         vars: {type: 'object', additionalProperties: true, description: 'run_flow 用：流程里 {{变量}} 的值'},
         note: {type: 'string', description: 'save_flow 用：一句话说明这个流程做什么、什么时候用'},
@@ -446,13 +495,13 @@ export function createDeskTool(ctx, {store = new FlowStore(), platform = process
         const failed=outcome.results.findIndex(item=>!item.ok);
         const review=!mac&&!ok&&(
           /NO_ELEMENT|AMBIGUOUS_ELEMENT|NO_WINDOW|BACKGROUND_UNAVAILABLE|窗口或控件列表已变化/.test(outcome.results[failed]?.error||'')||
-          steps.slice(0,failed<0?outcome.results.length:failed+1).some(s=>s.op==='ui_click'||s.op==='ui_set'));
+          steps.slice(0,failed<0?outcome.results.length:failed+1).some(s=>WINDOWS_WRITE_OPS.includes(s.op)));
         if(flowName)store.mark(flowName,ok,review,flow.savedAt);
         const recovery=review?{state:'review',step:failed<0?outcome.results.length+1:failed+1,
           replay:false,action:'ui',note:'只读核对当前窗口和已生效的步骤，再处理未完成部分。不要重放整批。'}:undefined;
         if (!mac && ok) rememberRun(owner,steps);
         const text = formatRun(outcome, steps.length) + (ok && !flowName && steps.length >= 4 ? '\n这串步骤跑通了。如果这件事以后还会做，现在用 save_flow 存成流程（会变的内容换成 {{变量}}）。' : '') + (!ok && flowName ? `\n流程「${flowName}」这次没跑通，可能软件界面变了：用 ui 看现在的控件名，改好步骤后 save_flow 覆盖。` : '');
-        return reply(text, {ok, steps: steps.length, done: outcome.results.filter(item => item.ok).length, results: outcome.results, foreground: outcome.foreground,...(recovery?{recovery}:{})}, !ok);
+        return reply(text, {ok, steps: steps.length, done: outcome.results.filter(item => item.ok).length, results: outcome.results, foreground: outcome.foreground,...(recovery?{recovery}:{})}, !ok, outcome.images);
       } catch (error) {
         const message = String(error?.message || error);
         return reply(message, {error: message}, true);

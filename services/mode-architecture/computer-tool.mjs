@@ -24,6 +24,21 @@ function computerToolResult(value, isError = false) {
   };
 }
 
+// Mac 的 CuaDriver 把截图放在回复的 JSON 里。原样当文字交回去，模型看不到画面，上下文还被塞满。
+const PICTURE = /^(?:iVBORw0KGgo|\/9j\/)/;
+function cliResult(json) {
+  const data = json?.structuredContent || json || {};
+  const content = Array.isArray(json?.content) ? json.content : [];
+  const block = content.find(item => item?.type === 'image');
+  const picture = [block?.data, data.screenshot_png_b64, data.screenshot].find(v => typeof v === 'string' && PICTURE.test(v));
+  if (!picture) return computerToolResult(json);
+  const {screenshot_png_b64, screenshot, ...rest} = data;
+  const text = json.structuredContent ? {...json, structuredContent: rest, content: content.filter(item => item?.type !== 'image')} : rest;
+  const result = computerToolResult(text);
+  result.content.push({type: 'image', data: picture, mimeType: picture.startsWith('/9j/') ? 'image/jpeg' : 'image/png'});
+  return result;
+}
+
 // 这台 Windows 的常驻执行器。没装组件（旧安装包、ARM 电脑）时返回 null。
 const SLOT = Symbol.for('pinkie.computerWorker');
 export function windowsDriver(slot = globalThis) {
@@ -78,7 +93,8 @@ const WINDOWS_GUIDE = [
   '填表模板 window_form：传入已核对的 pid、window_id、window_title 和 fields:[{name:"标题",value:"草稿"}]。精确定位空白 Edit，批量填写并回读；不覆盖已有内容，不提交，不能用于密码。',
   '4. 鼠标：click 左键、right_click 右键、double_click 双击，用 element_token 或截图里的 x、y。滚轮 scroll {direction:"up|down|left|right", amount:3, x?, y?}。按住左键拖 drag {x, y, direction:"up|down|left|right", distance} 或 {from_x, from_y, to_x, to_y, duration_ms?}。都要带 pid、window_id。滚轮和拖动会自动带回做完后的截图。',
   '5. 鼠标动作都在后台做，不动用户的鼠标。回执说没有效果就换控件编号、键盘或别的位置再试；还不行就告诉用户这个软件现在操作不了哪一步。遇到 background_unavailable 就停下说明，不重放已经执行的步骤。',
-  '6. 常规动作只操作已核对窗口内的控件或窗口截图坐标，禁止 target:desktop、run_script、系统剪贴板。软件没开时用 launch_app {name} 或 {path} 打开，不抢前台。',
+  '键盘：press_key、hotkey、type_text 都带 pid、window_id 发到指定窗口。系统限制：很多软件在后台收不到 Ctrl、Shift、Alt 组合键（菜单里写着快捷键的老式软件、控件上标了快捷键的除外），浏览器和用网页技术做的软件收不到后台按键和打字，终端和部分老框架软件也收不到；回 background_unavailable 就换控件点按或 set_value，还不行照实说。复制粘贴用的是和用户共用的剪贴板。',
+  '6. 常规动作只操作已核对窗口内的控件或窗口截图坐标，禁止 target:desktop、run_script。软件没开时用 launch_app {name} 或 {path} 打开，不抢前台。',
   '陌生或改版表单：window_form 使用 preview_only:true 核对每个目标，字段可附 aliases（最多 3 个已核准同义名称，不要推测），plan.fieldIndex 是字段序号，choiceIndex 从原名 1 算起。只有唯一的 empty 可写，同值跳过，冲突或 unconfirmedIndex 只读核对，禁止重放。预览不代表写入授权。',
   '参数不确定时用 describe_tool（动作名放 arguments.name），全部动作用 list_tools，详细用法用 get_guide。',
   '哪些步骤要先问用户，按系统提示里的【授权】来；密码和验证码让用户自己输。',
@@ -243,7 +259,7 @@ async function runWindows(driver, action, args, timeoutMs, signal, update, show,
   return {content: [{type: 'text', text: prefix+body}, ...images.map(image => ({type: 'image', data: image.data, mimeType: image.mimeType}))], details: {action, ...(verifiedTarget?{observed:verifiedTarget}:{}), ...(isError ? {error: text} : {})}, isError: Boolean(isError)};
 }
 
-function cuaEndpoint(environment = process.env) {
+export function cuaEndpoint(environment = process.env) {
   const raw = String(environment.OPENCLAW_CUA_DRIVER_ENDPOINT || '').trim();
   // 走到这里说明这台 Windows 没带执行器组件；别让碧琪以为稍后会连上而反复重试。
   if (!raw && process.platform === 'win32') throw new Error('这台 Windows 电脑上没有 computer 桌面执行器，不要重试它。computer_flow 仅可只读查看窗口与控件，不执行写入。');
@@ -276,7 +292,7 @@ export function createCuaComputerTool(
     name: 'computer',
     label: '电脑操控',
     description: (pcDuetEnabled() ? OFFICE_GUIDE + TABLE_GUIDE : '') + (driver ? (pcDuetEnabled() ? WINDOWS_GUIDE :
-      '先在后台做，不抢用户的鼠标和焦点。查看窗口用 list_windows 或 get_window_state，软件没开用 launch_app。已核对的窗口用 pid、window_id 和控件编号调用 click、right_click、double_click、set_value 或 run_steps，滚轮用 scroll {direction, amount}，拖动用 drag {x, y, direction, distance}。鼠标动作都在后台做，不动用户的鼠标。网页只用 app_browser。不得使用剪贴板或重发未确认的写入。密码、验证码请本人输入，发送、付款、删除须按授权规则确认。') : process.platform==='win32' ? '本机未发现后台执行器。网页使用 app_browser，桌面仅可通过 computer_flow 只读查看。'+PARALLEL_NOTICE : '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。'),
+      '先在后台做，不抢用户的鼠标和焦点。查看窗口用 list_windows 或 get_window_state，软件没开用 launch_app。已核对的窗口用 pid、window_id 和控件编号调用 click、right_click、double_click、set_value 或 run_steps，滚轮用 scroll {direction, amount}，拖动用 drag {x, y, direction, distance}。鼠标动作都在后台做，不动用户的鼠标。网页只用 app_browser。不要重发未确认的写入。密码、验证码请本人输入，发送、付款、删除须按授权规则确认。') : process.platform==='win32' ? '本机未发现后台执行器。网页使用 app_browser，桌面仅可通过 computer_flow 只读查看。'+PARALLEL_NOTICE : '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。动作都在后台做（不传 delivery_mode:"foreground"），不抢用户的鼠标、键盘和焦点。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。'),
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -378,7 +394,7 @@ export function createCuaComputerTool(
         const output = String(stdout || stderr || '').trim();
         if (!output) return finish(computerToolResult({ok: true, action}));
         try {
-          return finish(computerToolResult(JSON.parse(output)));
+          return finish(cliResult(JSON.parse(output)));
         } catch {
           return finish(computerToolResult(output));
         }
