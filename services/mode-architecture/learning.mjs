@@ -1,4 +1,4 @@
-import {modelKind} from './model-purpose.mjs';
+import {chatModel} from './model-purpose.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -2042,7 +2042,7 @@ export class LearningNotesOrganizer {
       for (const model of provider.models || []) {
         const base = noteModelBase(model.baseUrl || provider.baseUrl);
         const api = model.api || provider.api || 'openai-completions';
-        if (!base || !model.id || modelKind(providerId + '/' + model.id, model.name) !== 'chat' || !NOTE_MODEL_APIS.has(api) || (Array.isArray(model.input) && !model.input.includes('text'))) continue;
+        if (!base || !model.id || !chatModel(model, providerId) || !NOTE_MODEL_APIS.has(api) || (Array.isArray(model.input) && !model.input.includes('text'))) continue;
         const name = doubaoWebName(model.id, model.name) || model.name || model.id;
         models.push({
           ref: providerId + '/' + model.id, name, model, provider, api, base, apiKey,

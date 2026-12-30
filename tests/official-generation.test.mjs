@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import {registerOfficialGeneration} from '../services/mode-architecture/official-generation.mjs';
 import {createModelSetup} from '../services/mode-architecture/model-setup.mjs';
 import {createModelSynchronizer} from '../services/mode-architecture/model-sync.mjs';
-import {generationCatalog, modelKind, replaceGeneration} from '../services/mode-architecture/model-purpose.mjs';
+import {generationCatalog, mediaEntries, modelKind, replaceGeneration} from '../services/mode-architecture/model-purpose.mjs';
 import {catalog, chooseRoleModel, listModels} from '../services/mode-architecture/metre-models.mjs';
 import {configuredModels, ModelHealth} from '../services/mode-architecture/model-health.mjs';
 import {CodeAssistant} from '../services/mode-architecture/workbench-lsp.mjs';
@@ -84,6 +84,24 @@ test('account list is authoritative, generation choices preserve chat and are re
   assert.deepEqual(cfg.agents.defaults, {model: {primary: 'official/glm-5.3'}});
 });
 
+test('purpose survives alias discovery and revoked routes leave no stale generation fallbacks', async t => {
+  const {config, cfg, rpc, image, routes, calls} = await relay(t);
+  const defaults = cfg.agents.defaults;
+  defaults.imageGenerationModel = {primary: 'official/gpt-image-2', fallbacks: ['official/other-image', 'mine/flux'], timeoutMs: 4000};
+  defaults.videoGenerationModel = {primary: 'mine/sora-2', fallbacks: ['official/veo-3.1']};
+  routes['/v1/models'] = () => ({data: [{id: 'hy4-flash'}, {id: 'studio', supported_endpoint_types: ['image-generation']},
+    {id: 'clip-1', display_name: '生成视频'}, {id: 'private', available: false, name: '生图'}]});
+  delete routes['/api/pricing'];
+  await createModelSynchronizer({runtime: {config}}).sync();
+  assert.deepEqual(defaults.imageGenerationModel, {primary: 'mine/flux', fallbacks: [], timeoutMs: 4000});
+  assert.deepEqual(defaults.videoGenerationModel, {primary: 'mine/sora-2', fallbacks: []});
+  const choices = (await rpc('generation')).payload;
+  assert.deepEqual(choices.officialChat, ['hy4-flash']);
+  assert.deepEqual(choices.models.map(({id, kind}) => [id, kind]), [['studio', 'image'], ['clip-1', 'video']]);
+  assert.equal((await image('studio')).images[0].mimeType, 'image/png');
+  assert.equal(calls.at(-1).route, '/v1/images/generations');
+});
+
 test('image endpoint and chat image fields, markdown and URL delivery use declared protocols and isolate credentials', async t => {
   const {image, calls, origin, routes} = await relay(t);
   routes['/art.png'] = () => Buffer.from(png, 'base64');
@@ -130,7 +148,7 @@ test('video polling returns a playable asset, handles failures and stops at the 
 
 test('own provider must be registered, usable and explicitly support each model', async () => {
   const cfg = {models: {providers: {mine: {apiKey: key}}}};
-  replaceGeneration(cfg, 'mine', ['sora-2', 'gpt-image-2', 'gpt-image-3', 'gpt-realtime']);
+  replaceGeneration(cfg, 'mine', mediaEntries('mine', ['sora-2', 'gpt-image-2', 'gpt-image-3', 'gpt-realtime'].map(id => ({id}))));
   const lookup = kind => ({
     image: {models: ['gpt-image-2'], generateImage() {}, isConfigured: () => true},
     video: {models: ['sora-2'], generateVideo() {}, isConfigured: () => false},
@@ -176,7 +194,9 @@ test('self-service setup discovers generation separately and rechecks the saved 
 
 test('video can finish synchronously in the message body without polling', async t => {
   const {routes, video, calls} = await relay(t);
-  routes['/v1/chat/completions'] = () => ({choices: [{message: {content: '[视频](https://cdn.example.org/out.mp4?token=demo)'}}]});
+  routes['/v1/chat/completions'] = () => ({choices: [{message: {
+    images: [{url: 'https://cdn.example.org/poster.png'}], content: '[视频](https://cdn.example.org/out.mp4?token=demo)',
+  }}]});
   assert.equal((await video()).videos[0].url, 'https://cdn.example.org/out.mp4?token=demo');
   assert.equal(calls.filter(c => c.route.startsWith('/v1/videos')).length, 0);
 });

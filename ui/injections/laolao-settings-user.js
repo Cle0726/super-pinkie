@@ -1197,7 +1197,7 @@
     try {
       const catalogApi = window.__laolaoModelPickerCatalog;
       if (!catalogApi?.load || !catalogApi?.present) throw new Error("模型目录暂不可用");
-      const models = await catalogApi.load("main");
+      const models = await catalogApi.load("main", {includeGeneration: true});
       const modelValue = configuredModelValue(state.config);
       state.models = catalogApi.present(models, modelValue);
       buildModelChoices(catalogApi);

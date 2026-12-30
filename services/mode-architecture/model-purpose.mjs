@@ -23,34 +23,50 @@ export function modelKind(ref, name = "") {
   return "chat";
 }
 
-export const chatModel = (model, provider = '') => model?.available !== false &&
-  modelKind(provider + '/' + model?.id, model?.name) === 'chat';
+// Store only the id and purpose, including aliases whose ID alone is ambiguous.
+function purpose(model, provider) {
+  if (model?.supported_endpoint_types?.includes?.('image-generation')) return 'image';
+  return modelKind(provider + '/' + model?.id, model?.display_name || model?.displayName || model?.name);
+}
+export const chatModel = (model, provider = '') => model?.available !== false && purpose(model, provider) === 'chat';
 export const fields = {image: 'imageGenerationModel', video: 'videoGenerationModel', voice: 'voiceModel'};
 const plugin = 'pinkie-mode-architecture';
 const primary = value => typeof value === 'string' ? value : value?.primary || '';
 const directory = cfg => cfg.plugins?.entries?.[plugin]?.config?.generationModels || {};
-export const generationIds = (cfg, provider) => directory(cfg)[provider] || [];
-export function mediaIds(provider, rows) {
-  return [...new Set(rows.filter(row => {
-    const kind = modelKind(provider + '/' + row.id);
-    return row.available !== false && (kind === 'image' || kind === 'video' || (kind === 'voice' && provider !== 'official'));
-  }).map(row => row.id))].sort();
+export const generationEntries = (cfg, provider) => directory(cfg)[provider] || [];
+export const generationIds = (cfg, provider, kind) => generationEntries(cfg, provider)
+  .filter(entry => entry.kind === kind).map(entry => entry.id);
+export function mediaEntries(provider, rows) {
+  const byId = new Map();
+  for (const row of rows) {
+    if (row.available === false) continue;
+    const kind = purpose(row, provider);
+    if (kind === 'image' || kind === 'video' || (kind === 'voice' && provider !== 'official')) byId.set(row.id, kind);
+  }
+  return [...byId.keys()].sort().map(id => ({id, kind: byId.get(id)}));
 }
 
 // Keep generation IDs out of the kernel's chat catalog. Update them in the same
 // transaction as the provider so switching accounts cannot retain old choices.
-export function replaceGeneration(cfg, provider, ids) {
-  if (ids.length) {
+export function replaceGeneration(cfg, provider, entries) {
+  if (entries.length) {
     cfg.plugins ??= {};
     cfg.plugins.entries ??= {};
     const entry = cfg.plugins.entries[plugin] ??= {};
     entry.config ??= {};
-    (entry.config.generationModels ??= {})[provider] = ids;
+    (entry.config.generationModels ??= {})[provider] = entries;
   } else delete directory(cfg)[provider];
   const defaults = cfg.agents?.defaults;
-  for (const field of Object.values(fields)) {
-    const ref = primary(defaults?.[field]);
-    if (ref.startsWith(provider + '/') && !ids.includes(ref.slice(provider.length + 1))) delete defaults[field];
+  const allowed = new Map(entries.map(({id, kind}) => [provider + '/' + id, kind]));
+  for (const [kind, field] of Object.entries(fields)) {
+    const value = defaults?.[field];
+    if (!value) continue;
+    const keep = ref => !ref.startsWith(provider + '/') || allowed.get(ref) === kind;
+    if (Array.isArray(value.fallbacks)) value.fallbacks = value.fallbacks.filter(keep);
+    if (!keep(primary(value))) {
+      if (value.fallbacks?.length) value.primary = value.fallbacks.shift();
+      else delete defaults[field];
+    }
   }
 }
 
@@ -63,7 +79,7 @@ export function cleanChatDefaults(cfg, provider, models) {
     if (!value) continue;
     if (Array.isArray(value.fallbacks)) value.fallbacks = value.fallbacks.filter(valid);
     if (!valid(primary(value))) {
-      const next = value.fallbacks?.[0] || (models.length && prefix + models[0].id);
+      const next = value.fallbacks?.shift() || (models.length && prefix + models[0].id);
       if (!next) delete owner.model;
       else if (typeof value === 'string') owner.model = next;
       else value.primary = next;
@@ -85,11 +101,11 @@ async function coreProvider(kind, id, cfg) {
 
 export async function generationCatalog(cfg, lookup = coreProvider) {
   const models = [];
-  for (const [provider, ids] of Object.entries(directory(cfg))) {
+  for (const provider of Object.keys(directory(cfg))) {
     const account = cfg.models?.providers?.[provider];
     if (!account?.apiKey) continue;
     for (const kind of Object.keys(fields)) {
-      const candidates = ids.filter(id => modelKind(provider + '/' + id) === kind);
+      const candidates = generationIds(cfg, provider, kind);
       if (!candidates.length) continue;
       let supported;
       if (provider !== 'official') {
@@ -128,7 +144,7 @@ export function registerGenerationChoices(api) {
       if (!row) throw Error();
       const field = fields[row.kind];
       await config.mutateConfigFile({base: 'source', afterWrite: {mode: 'auto'}, mutate(draft) {
-        if (!draft.models?.providers?.[row.provider] || !generationIds(draft, row.provider).includes(row.id)) throw Error();
+        if (!draft.models?.providers?.[row.provider] || !generationIds(draft, row.provider, row.kind).includes(row.id)) throw Error();
         draft.agents ??= {};
         const defaults = draft.agents.defaults ??= {};
         const tools = draft.tools;

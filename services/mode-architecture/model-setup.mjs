@@ -14,7 +14,7 @@
 // 密钥：只存在 openclaw.json 的 models.providers.<id>.apiKey（现有的凭据位置）；返回给界面的只有末四位；
 // 不写日志、不进模型上下文；出错信息里出现密钥会被抹掉。
 import fs from 'node:fs';
-import {chatModel, cleanChatDefaults, mediaIds, replaceGeneration} from './model-purpose.mjs';
+import {chatModel, cleanChatDefaults, mediaEntries, replaceGeneration} from './model-purpose.mjs';
 import path from 'node:path';
 
 // 以前在非 UTF-8 locale 的 Windows 上，配置读写的某一步把 UTF-8 的「·」（字节 C2 B7）按
@@ -293,7 +293,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       const list = await call(fetchImpl, `${base}/models`, {key});
       if (list.ok && Array.isArray(list.json?.data)) {
         listed = true;
-        const media = mediaIds(preset.id, list.json.data.filter(row => officialModelId(row?.id)));
+        const media = mediaEntries(preset.id, list.json.data.filter(row => officialModelId(row?.id)));
         if (media.length) mediaSources.add(base);
         else mediaSources.delete(base);
         models = list.json.data.filter(row => row && typeof row.id === 'string' && MODEL_ID.test(row.id) && chatModel(row))
@@ -382,11 +382,11 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       .filter(row => row && row.available !== false && (id === OFFICIAL_ID ? officialModelId(row.id) : MODEL_ID.test(String(row.id || ''))))
       .slice(0, id === OFFICIAL_ID ? MODEL_CATALOG_LIMIT : 200);
     const chosen = requested.filter(row => chatModel(row, id));
-    let media = mediaIds(id, requested);
+    let media = mediaEntries(id, requested);
     if (id !== OFFICIAL_ID && (media.length || mediaSources.has(baseUrl))) {
       const list = await call(fetchImpl, baseUrl + '/models', {key}).catch(() => null);
       media = list?.ok && Array.isArray(list.json?.data)
-        ? mediaIds(id, list.json.data.filter(row => officialModelId(row?.id))) : [];
+        ? mediaEntries(id, list.json.data.filter(row => officialModelId(row?.id))) : [];
     }
     if (!chosen.length && !media.length) throw new Error('至少选一个模型');
     const existingById = new Map((editing ? providers[editing]?.models || [] : []).map(m => [m.id, m]));

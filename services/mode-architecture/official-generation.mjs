@@ -1,6 +1,6 @@
 // The account catalog grants access. Pricing only describes the wire format.
 import {setTimeout as delay} from 'node:timers/promises';
-import {generationIds, modelKind, registerGenerationChoices} from './model-purpose.mjs';
+import {generationIds, registerGenerationChoices} from './model-purpose.mjs';
 
 const TIMEOUT = {image: 180_000, video: 600_000};
 const DENIED = '这个账号暂时用不了该模型，请换一个再试。';
@@ -63,14 +63,16 @@ function result(body, kind) {
   const data = Array.isArray(body.data) ? body.data[0] : body.data;
   const message = body.choices?.[0]?.message;
   const parts = Array.isArray(message?.content) ? message.content : [message?.content];
-  for (const part of [data, body, message, message?.images?.[0], message?.videos?.[0], ...parts, typeof body.output === 'string' ? body.output : body.output?.[0], body.result, data?.result]) {
+  // Some video replies put a poster in images and the actual clip in content.
+  const media = message?.[kind + 's']?.[0];
+  for (const part of [data, body, message, media, ...parts, typeof body.output === 'string' ? body.output : body.output?.[0], body.result, data?.result]) {
     if (!part) continue;
     if (part.b64_json) return {base64: part.b64_json};
     const value = typeof part === 'string' ? part : part[kind + '_url'] || part[kind] || part.url || part.text;
     const text = value?.url || value;
     if (typeof text !== 'string') continue;
     const encoded = text.match(/data:(image\/(?:png|jpeg|webp)|video\/(?:mp4|webm));base64,([a-z0-9+/=]+)/i);
-    if (encoded) return {base64: encoded[2], mimeType: encoded[1]};
+    if (encoded && encoded[1].toLowerCase().startsWith(kind + '/')) return {base64: encoded[2]};
     const links = text.match(/https?:\/\/[^\s<>"'()\]]+/gi);
     if (links?.length) return {url: links.find(link => kind === 'video' && /\.(mp4|webm)(\?|$)/i.test(link)) || links[0]};
   }
@@ -98,7 +100,7 @@ export function registerOfficialGeneration(api, {fetchImpl = fetch, pollMs = 300
       const cfg = req.cfg || api.runtime.config.current?.();
       const account = cfg?.models?.providers?.official;
       const model = req.model;
-      if (!account?.apiKey || !generationIds(cfg, 'official').includes(model) || modelKind('official/' + model) !== kind) fail(403);
+      if (!account?.apiKey || !generationIds(cfg, 'official', kind).includes(model)) fail(403);
       const base = new URL(account.baseUrl.replace(/\/+$/, '') + '/');
       if (base.username || base.password || (base.protocol !== 'https:' &&
         !(base.protocol === 'http:' && base.hostname === '127.0.0.1'))) fail();
@@ -140,7 +142,7 @@ export function registerOfficialGeneration(api, {fetchImpl = fetch, pollMs = 300
             return checkedAsset(await read(remote, kind === 'video' ? 128 * 1024 * 1024 : limit), kind);
           }
           if (url.protocol !== 'https:') fail();
-          // Never forward account headers to storage. Let the kernel guard DNS and redirects.
+          // Deliver video links directly. Use the kernel's guarded downloader for remote images.
           if (kind === 'video') return {url: url.href, mimeType: /\.webm$/i.test(url.pathname) ? 'video/webm' : 'video/mp4'};
           const {buffer} = await api.runtime.channel.media.fetchRemoteMedia({
             url: url.href, maxBytes: limit, timeoutMs: Math.max(1, end - Date.now()), requestInit: {signal},
@@ -166,7 +168,7 @@ export function registerOfficialGeneration(api, {fetchImpl = fetch, pollMs = 300
   }
 
   function provider(kind) {
-    const ids = cfg => generationIds(cfg || {}, 'official').filter(id => modelKind('official/' + id) === kind);
+    const ids = cfg => generationIds(cfg || {}, 'official', kind);
     const models = ids(api.runtime.config.current?.() || api.config);
     return {id: 'official', label: '官方模型', models, defaultModel: models[0], defaultTimeoutMs: TIMEOUT[kind],
       isConfigured: ({cfg}) => Boolean(cfg?.models?.providers?.official?.apiKey && ids(cfg).length)};

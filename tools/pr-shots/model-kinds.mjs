@@ -106,7 +106,12 @@ try {
           } else {
             await option('official/grok-imagine-video').click();
             await menu.locator('[data-chat-model-option="official/grok-imagine-video"][aria-pressed=true]').waitFor();
-            assert.deepEqual(await page.evaluate(() => window.writes), ['official/grok-imagine-video']);
+            await tab('image').click();
+            await option('official/gemini-3.1-flash-image').click();
+            await menu.locator('[data-chat-model-option="official/gemini-3.1-flash-image"][aria-pressed=true]').waitFor();
+            await tab('video').click();
+            await menu.locator('[data-chat-model-option="official/grok-imagine-video"][aria-pressed=true]:visible').waitFor();
+            assert.deepEqual(await page.evaluate(() => window.writes), ['official/grok-imagine-video', 'official/gemini-3.1-flash-image']);
           }
         }
       } else {

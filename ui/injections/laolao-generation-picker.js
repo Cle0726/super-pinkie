@@ -84,19 +84,19 @@
   window.addEventListener?.("pinkie:models-changed", () => { selected.clear(); revision++; account++; });
 
   async function load(rpc, metadata) {
-    const version = revision;
+    const version = revision, owner = account;
     const [catalog, extra] = await Promise.all([metadata, Promise.resolve().then(() =>
       rpc("pinkie.models.generation", {}, 10000)).catch(() => null)]);
     const allowed = Array.isArray(extra?.officialChat) ? new Set(extra.officialChat) : null;
     const models = (Array.isArray(catalog?.models) ? catalog.models : []).filter(m =>
       m?.id && m.provider && m.available !== false && chat(m) &&
       (m.provider !== "official" || !allowed || allowed.has(m.id)));
-    if (version !== revision) return {models};
-    if (Array.isArray(extra?.models)) selected.clear();
+    if (owner !== account) return {models: []};
+    if (version === revision && Array.isArray(extra?.models)) selected.clear();
     for (const m of Array.isArray(extra?.models) ? extra.models : []) {
-      if (!m?.id || !m.provider || m.available === false || !fields[m.kind] || m.kind !== of(ref(m))) continue;
+      if (!m?.id || !m.provider || m.available === false || !Object.hasOwn(fields, m.kind)) continue;
       models.push({...m, generationKind: m.kind});
-      if (m.selected) selected.set(m.kind, ref(m));
+      if (version === revision && m.selected) selected.set(m.kind, ref(m));
     }
     return {models};
   }

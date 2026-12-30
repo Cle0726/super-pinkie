@@ -58,7 +58,13 @@
     "properties": {
       "generationModels": {
         "type": "object",
-        "additionalProperties": {"type": "array", "items": {"type": "string"}}
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "kind"],
+            "properties": {"id": {"type": "string"}, "kind": {"enum": ["image", "video", "voice"]}}
+          }
+        }
       },
       "companionModel": {
         "type": "string",

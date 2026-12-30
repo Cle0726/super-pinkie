@@ -6,7 +6,7 @@ const POLL_MS = 5 * 60_000;
 const MIN_REQUEST_GAP_MS = 30_000;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*(?:\/[a-zA-Z0-9][a-zA-Z0-9_.:-]*)*$/;
-import {chatModel, cleanChatDefaults, generationIds, mediaIds, replaceGeneration} from './model-purpose.mjs';
+import {chatModel, cleanChatDefaults, generationEntries, mediaEntries, replaceGeneration} from './model-purpose.mjs';
 // Keep the default's scope consistent with the startup migration in setup.py.
 const NON_CHAT_VISION_ID = /imagine|image|video|veo-|embed|tts|whisper|speech|audio|transcri|rerank|moderation|search/i;
 // 从 ID 认出它是哪个模型（和 ui/injections/laolao-model-picker.js 的 idBrand 同一套规则，测试守着两边一致）。
@@ -317,8 +317,8 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         return {name,available:1, additions,legacy:[],imagePending:[],workBuddyPending:[],autoThinkingPending:[],
           reasoningPending:[],contextUpdates:[],contextUpdated:0,contextCapped:[],unnamed:0,baseUrl:provider.baseUrl};
       }
-      const media = mediaIds(name, payload.data.filter(row => officialModelId(row?.id)));
-      const mediaChanged = JSON.stringify(media) !== JSON.stringify(generationIds(snapshot, name));
+      const media = mediaEntries(name, payload.data.filter(row => officialModelId(row?.id)));
+      const mediaChanged = JSON.stringify(media) !== JSON.stringify(generationEntries(snapshot, name));
       const removed = (provider.models || []).filter(m => name === OFFICIAL_ID ? !allowed.has(m.id) : !chatModel(m, name)).map(m => m.id);
       return {name, media, mediaChanged, removed, baseUrl:provider.baseUrl, available: ids.length, unnamed: name === OFFICIAL_ID ? 0 : ids.filter((id) => !known.has(id) && !recognizedModelId(id)).length,
         additions, nameUpdates,

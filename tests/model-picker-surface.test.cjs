@@ -253,6 +253,18 @@ test('neither default settings nor native search can select a generation model, 
   assert.ok(rows[3].hasAttribute('data-chat-model-highlighted'));
 });
 
+test('regenerate and side-by-side share a chat-only catalog even after settings loaded generation models', async () => {
+  const h = harness(sources[0]);
+  h.win.__laolaoSidebar = {gwRequest: async name => name === 'chat.metadata'
+    ? {models: [{provider: 'official', id: 'glm-5.3'}]}
+    : {officialChat: ['glm-5.3'], models: [{provider: 'official', id: 'gpt-image-2', kind: 'image'}]}};
+  const catalog = h.win.__laolaoModelPickerCatalog;
+  const settings = await catalog.load('main', {includeGeneration: true});
+  assert.equal(catalog.present(settings).length, 2);
+  assert.deepEqual(Array.from(catalog.present(await catalog.load('main')), row => row.id), ['glm-5.3']);
+  assert.equal(settings.length, 2);
+});
+
 test('only gateway-approved generation routes get tabs, cross-kind search, and separate checked defaults', async () => {
   const h = harness(sources[0]);
   const kinds = h.win.Pinkie.modelKinds;
@@ -283,4 +295,7 @@ test('only gateway-approved generation routes get tabs, cross-kind search, and s
   h.sync();
   assert.deepEqual(shown().map(r => r.dataset.chatModelOption), ['official/veo3']);
   assert.deepEqual(Array.from(h.api.recentModels()), ['official/glm-5.3']);
+  h.browser.children = [];
+  h.sync();
+  assert.equal(state.kindBar, null, 'revoking the last route removes its tabs');
 });

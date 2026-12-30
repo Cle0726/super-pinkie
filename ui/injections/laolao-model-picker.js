@@ -445,10 +445,10 @@
   function unnamedModel(ref) { const {provider, id} = splitOption(ref); return !(id && provider === "official") && !idBrand(id); }
 
   window.__laolaoModelPickerCatalog = Object.freeze({
-    load(agentId = "main") {
+    load(agentId = "main", {includeGeneration = false} = {}) {
       const rpc = window.__laolaoSidebar?.gwRequest;
       if (typeof rpc !== "function") return Promise.reject(new Error("模型目录暂时不可用"));
-      return loadCatalog(rpc, agentId);
+      return loadCatalog(rpc, agentId).then(rows => includeGeneration ? rows : rows.filter(m => !m.generationKind));
     },
     present: groupedPresentationModels, group: modelGroup, brand: modelBrand,
   });
@@ -1349,7 +1349,7 @@
         });
       }
     }
-    if (window.Pinkie?.modelPickerSurface || state.models.length) {
+    if (window.Pinkie?.modelPickerSurface || state.models.length || state.loadedAt) {
       browser.querySelector?.(":scope > .pinkie-fallback-message")?.remove?.();
       renderFallbackCatalog(details, browser, state);
     } else if (state.error && document.createElement) {
@@ -1398,7 +1398,7 @@
     void rpc("pinkie.models.sync", {}, 15_000).catch(() => null).then(async () => {
       catalogRequests.delete(agentId);
       const models = await loadCatalog(rpc, agentId);
-      if (fallbackStates.get(details) !== state || !models.length) return;
+      if (fallbackStates.get(details) !== state) return;
       state.models = [...models];
       state.loadedAt = Date.now();
       schedule(details);
@@ -1452,7 +1452,7 @@
     if (!menu?.querySelectorAll || !browser?.querySelectorAll || !document.createElement) return;
     menu.dataset.pinkiePickerSurface = "1";
     const rows = modelSurfaceRows(menu);
-    if (!rows.length) return;
+    if (!rows.length && !surfaceStates.has(details)) return;
     let state = surfaceStates.get(details);
     if (!state || state.menu !== menu) {
       state = {menu, brand: "common", signature: "", bar: null, empty: null};
