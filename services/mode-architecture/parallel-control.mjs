@@ -361,13 +361,15 @@ function planForIntent(prompt,platform) {
     return {kind:'desktop',dedicated:true,hint:'【界面重新核对】先用 window_probe 确认当前窗口，传 window_form preview_only:true 制定只读计划，仅可传用户已确认的 aliases。重名、失效、已有内容或切换对象就停止；不要重放旧流程或已完成的步骤。'+PARALLEL_NOTICE};
   if(/拖动|拖拽|拖到/.test(instruction)&&!observeOnly.test(instruction)&&!readIntent.test(instruction))
     return {kind:'desktop',dedicated:true,hint:'【窗口内拖动】先定位唯一窗口取图；window_drag 按住左键移动，duration_ms 只是移动时间。后台长按用有 PinkieHold1 接入的 window_hold_drag，传 route 和 hold_ms。复杂路径用 window_path_view 与 window_path，优先后台控件或消息。画面变化或已发出动作就停下核对。'+PARALLEL_NOTICE};
-  const task = /表单|填写|填入|填表|填好/.test(text) ? '按唯一标题与字段名用 window_form 一次填入并回读，不提交。' :
+  const special = /表单|填写|填入|填表|填好/.test(text) ? '按唯一标题与字段名用 window_form 一次填入并回读，不提交。' :
     /进度|完成了没|状态|报错|检查|盯着/.test(text) ? '查多个窗口用 window_status；单窗口可用 get_window_state，后续 since:"latest"，不点确认或关闭弹窗。' :
     /未读|消息|回复/.test(text) ? '先核对窗口、账号与对象，只读未读；仅在确认当前会话后用 window_form 填草稿，不按回车。' :
-    /另存|保存|导出/.test(text) ? '先核对文件和输出路径；保存带 outputFile，未确认先只读回查，不重复导出。' :
-    '已知窗口完整标题用 get_window_state {window_title}，否则 list_windows；确定的动作合并 run_steps。';
+    /另存|保存|导出/.test(text) ? '先核对文件和输出路径；保存带 outputFile，未确认先只读回查，不重复导出。' : '';
+  // 手册让她用 computer_flow 做成串的点和打字；只有 computer 独有的模板才改用它，两边不打架。
+  const task = special ? '这类用 computer：'+special :
+    '开软件、点、打字按手册用 computer_flow 一次做完；只看某个窗口用 computer 的 get_window_state {window_title}。';
   const scope=contextKind(instruction)?'微信/QQ/WPS 填写前用 window_probe 带 context_label 核对会话或工作表，window_form 同样传入，不确定就停下，不换低层动作。':'';
-  return {kind:'desktop',hint:'【Windows 后台操控】优先 computer，'+task+scope+PARALLEL_NOTICE};
+  return {kind:'desktop',hint:'【Windows 后台操控】'+task+scope+PARALLEL_NOTICE};
 }
 
 // Read the pinned driver's text tree once per state. Never persist runtime
