@@ -164,3 +164,16 @@ test('c092fc4b：只打包产出可执行文件的那份原生源码，并在签
   // 共享 UI 由 apply-theme.sh 装进 control-ui；核对必须在它之后、签名之前。
   assert.ok(theme < ui && ui < sign, 'bundle.py check 的位置不对');
 });
+
+test('WKWebView 放大镜截屏桥接：仅主框架受信任消息可触发 takeSnapshot 并通过 nativeCapture.resolve 回传', () => {
+  const text = launcher();
+  assert.match(text, /WKUserScript\(\s*source:\s*nativeViewportCaptureBridge,\s*injectionTime:\s*\.atDocumentStart,\s*forMainFrameOnly:\s*true\s*\)/);
+  const start = at(text, 'body["action"] as? String == "capture-viewport"', 'capture-viewport 消息分支');
+  const branch = text.slice(Math.max(0, start - 160), start + 260);
+  assert.match(branch, /message\.frameInfo\.isMainFrame/, 'capture-viewport 必须限制在主框架');
+  assert.match(branch, /captureViewportSnapshot\(in:\s*sourceWebView,\s*requestID:\s*reqID\)/);
+  const snap = body(text, 'private func captureViewportSnapshot(');
+  assert.match(snap, /config\.afterScreenUpdates\s*=\s*true/);
+  assert.match(snap, /target\.takeSnapshot\(with:\s*config\)/);
+  assert.match(snap, /window\.Pinkie\?\.nativeCapture\?\.resolve\?\.\(id,\s*url\)/);
+});
