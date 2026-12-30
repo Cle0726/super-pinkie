@@ -159,6 +159,8 @@ private final class CardContent:NSView {
 final class BrowserPanel:NSObject, NSWindowDelegate {
     private unowned let desk:BrowserDesk
     private var window:DeskCardWindow?
+    private weak var fullScreenOwner: NSWindow?
+    private var presented = false
     private let chrome = CardContent()
     private let toolbar = CardContent()
     private lazy var surface = glassSurface(radius:19,content:toolbar)
@@ -294,6 +296,23 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         } else { window.setFrame(target,display:true) }
     }
     func windowWillResize(_ sender:NSWindow,to frameSize:NSSize)->NSSize { folded ? desiredSize : size(frameSize.width) }
+    // Only the visible preview follows the main window to its full-screen Space.
+    // Never attach the background WebKit hosts or broadcast them to all Spaces.
+    func followFullScreen(_ owner: NSWindow?) {
+        fullScreenOwner = owner
+        guard presented, let window else { return }
+        if window.parent !== owner {
+            window.parent?.removeChildWindow(window)
+            owner?.addChildWindow(window, ordered: .above)
+        }
+        if let screen = owner?.screen ?? window.screen {
+            let bounds = screen.visibleFrame
+            var frame = window.frame
+            frame.origin.x = max(bounds.minX, min(frame.minX, bounds.maxX - frame.width))
+            frame.origin.y = max(bounds.minY, min(frame.minY, bounds.maxY - frame.height))
+            if frame.origin != window.frame.origin { window.setFrameOrigin(frame.origin) }
+        }
+    }
     func show(selecting target:BrowserTask? = nil) {
         if window == nil { build() }
         if let target, !manual, target !== selected {
@@ -306,6 +325,8 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         guard let window else { return }
         let entering = !window.isVisible
         if entering && deskMotion { window.alphaValue = 0 }
+        presented = true
+        if let fullScreenOwner { followFullScreen(fullScreenOwner) }
         window.orderFront(nil)
         if entering {
             NSAnimationContext.runAnimationGroup { context in
@@ -325,6 +346,8 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     func hideWorkTab() { if !manual { window?.close() } }
     @objc private func hide() { window?.close() }
     func windowWillClose(_ notification:Notification) {
+        presented = false
+        if let window { window.parent?.removeChildWindow(window) }
         if let tab = selected, tab.manual { releaseTab(tab,paused:true,closing:true) }
         timer?.invalidate()
         playback?.invalidate()
