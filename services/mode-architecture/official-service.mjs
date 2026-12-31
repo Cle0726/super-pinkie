@@ -164,25 +164,40 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     });
   }
 
-  // 会员归连接服务管，凭这台电脑的连接凭证就能查。没有凭证或服务没开通时是 null，界面照旧显示积分。
+  // 带设备凭据时，会员查询失败不应退回到积分显示。
+  let pending = null, lastSeen = null, revision = 0;
+  function invalidateAccount() { revision++; pending = null; lastSeen = null; }
+  const validMethods = methods => Array.isArray(methods)
+      ? methods
+        .filter(m => typeof m?.name === 'string' && m.name.trim() && typeof m.qr === 'string' && m.qr.length <= 500_000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(m.qr))
+        .slice(0, 4)
+        .map(m => ({name: m.name.trim().slice(0, 20), qr: m.qr}))
+      : [];
+  async function support() {
+    const res = await request('/pinkie/v1/support', {timeoutMs: 10000});
+    if (!res.ok || !Array.isArray(res.json?.methods)) throw fail('暂时无法加载收款码，请重试。');
+    return res.json.enabled ? validMethods(res.json.methods) : [];
+  }
   const memberOf = body => (body && typeof body.plan === 'string' && Array.isArray(body.plans) ? {
     plan: body.plan, name: String(body.name || ''), usedPercent: Math.min(100, Math.max(0, Number(body.used_percent) || 0)),
     resetsAt: Number(body.resets_at) || null, expiresAt: Number(body.expires_at) || null, plans: body.plans,
-    payment: Array.isArray(body.payment)
-      ? body.payment
-        .filter(m => typeof m?.name === 'string' && m.name.trim() && typeof m.qr === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(m.qr))
-        .slice(0, 4)
-        .map(m => ({name: m.name.trim().slice(0, 20), qr: m.qr}))
-      : [],
+    payment: validMethods(body.payment),
+    supportAvailable: body.support_available === true,
     gifts: Array.isArray(body.gifts) ? body.gifts.filter(g => typeof g?.id === 'string' && typeof g.message === 'string') : [],
   } : null);
   async function membership() {
     const {linkToken} = readState();
     if (!linkToken) return null;
-    const res = await request('/pinkie/v1/membership', {headers: {'X-Pinkie-Link': linkToken}, timeoutMs: 10000}).catch(() => null);
-    // 不是用邀请码注册的账号开不了档位：把后端那句话带给账号卡。
-    if (res?.status === 403 && res.json?.error?.code === 'NEED_INVITE') return {needInvite: String(res.json.error.message || '')};
-    return res?.ok ? memberOf(res.json) : null;
+    const res = await request('/pinkie/v1/membership', {
+      headers: {'X-Pinkie-Link': linkToken, 'X-Pinkie-Summary': '1'}, timeoutMs: 10000,
+    }).catch(() => null);
+    const value = res?.ok && memberOf(res.json);
+    if (value) return {value};
+    const code = res?.json?.error?.code;
+    if (res?.status === 401) return {state:'removed', message:'这台设备已下线，请重新登录。'};
+    if (res?.status === 403 && code === 'NEED_INVITE') return {state:'invite', message:res.json.error.message || '该账号需要邀请码。'};
+    if (res?.status === 403 && code === 'NO_PLAN') return {state:'noPlan', message:'还没有开通会员，请使用兑换码。'};
+    return {state:'unavailable', message:'暂时无法更新会员信息，请稍后刷新。'};
   }
 
   async function giftRequest(id, route, body) {
@@ -200,7 +215,9 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
 
   async function ackGift({id, action} = {}) {
     if (!['seen', 'dismiss'].includes(action)) throw fail('请选择查看或收下。');
-    return giftRequest(id, 'ack', {action});
+    const reply = await giftRequest(id, 'ack', {action});
+    invalidateAccount();
+    return reply;
   }
 
   async function useGift({id} = {}) {
@@ -209,6 +226,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     if (!member || body.gift_id !== id || body.redeemed_kind !== 'weekly_reset' || body.reset_applied !== true || body.used_percent !== 0) {
       throw fail('重置结果待核实，请稍后在卡包中查看。');
     }
+    invalidateAccount();
     return {...await accountStatus(member), resetApplied: true, giftId: id};
   }
 
@@ -216,7 +234,9 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     const code = String(params.code ?? '').trim(), {linkToken} = readState(), entry = provider();
     if (!code) throw fail('请填写兑换码。');
     if (!entry?.apiKey || !linkToken) throw fail('请退出后重新登录，再用兑换码。');
-    return request('/pinkie/v1/membership/' + route, {method: 'POST', body: {code: code.slice(0, 80)}, headers: {'X-Pinkie-Link': linkToken}, timeoutMs: 40000});
+    const reply = await request('/pinkie/v1/membership/' + route, {method: 'POST', body: {code: code.slice(0, 80)}, headers: {'X-Pinkie-Link': linkToken}, timeoutMs: 40000});
+    if (linkToken !== readState().linkToken) throw fail('账号已切换，请刷新后重试。');
+    return reply;
   }
 
   async function previewCode(params = {}) {
@@ -232,6 +252,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   async function redeem(params = {}) {
     const entry = provider(), res = await codeRequest(params, 'redeem');
     if (!res.ok || !memberOf(res.json)) throw fail(res.json?.error?.message || '会员服务暂时不可用，请稍后再试。');
+    invalidateAccount();
     if (res.json.redeemed_kind === 'weekly_reset' && res.json.reset_applied === true) {
       // 直接使用核验过的会员快照，不再拉取模型或用滞后的用量覆盖它。
       return {...await accountStatus(memberOf(res.json)), resetApplied: true};
@@ -276,6 +297,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
       }
       await request('/api/user/auth/logout', {...auth, method: 'POST', body: {}, timeoutMs: 5000}).catch(() => {});
     }
+    invalidateAccount();
     phone.sync();
     void buildReport.send();
     return status();
@@ -305,7 +327,14 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     catch { return {error: {code: 'LOGIN_AFTER_SIGNUP', message: '注册好了，请用邮箱和密码登录。'}}; }
   }
 
-  const status = () => accountStatus();
+  // 只合并同一设备正在进行的读取；不让切换账号、退出或兑换前的回包覆盖新状态。
+  function status() {
+    const token = readState().linkToken, key = provider()?.apiKey;
+    if (pending && pending.token === token && pending.key === key) return pending.promise;
+    const promise = accountStatus().finally(() => { if (pending?.promise === promise) pending = null; });
+    pending = {token, key, promise};
+    return promise;
+  }
   async function accountStatus(verified) {
     const entry = provider();
     if (!entry?.apiKey) return {loggedIn: false};
@@ -316,22 +345,44 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
       out.displayName = personal.displayName;
       if (personal.avatar) out.avatar = personal.avatar;
     }
-    const member = verified ?? membership();
+    const requestRevision = revision, device = readState();
+    const member = verified ? {value:verified} : membership();
+    let usage;
     try {
-      const usage = await request('/api/usage/token/', {token: entry.apiKey, timeoutMs: 10000});
+      usage = await request('/api/usage/token/', {token: entry.apiKey, timeoutMs: 10000});
       const quota = usage.json?.data?.user_quota?.total_available;
-      if (usage.status === 401 || usage.status === 403) return {...out, expired: true, message: '登录已失效，请重新登录。'};
       if (Number.isFinite(quota)) out.points = toPoints(quota);
       else out.message = '暂时读不到积分。';
     } catch { out.message = '暂时读不到积分。'; }
-    out.membership = await member;
-    if (readState().devicePending) {
+    const result = await member;
+    if (requestRevision !== revision || device.linkToken !== readState().linkToken || entry.apiKey !== provider()?.apiKey) {
+      throw fail('账号信息已更新，请刷新。');
+    }
+    if (usage?.status === 401 || usage?.status === 403) {
+      lastSeen = null;
+      return {...out, expired: true, points:null, message: '登录已失效，请重新登录。'};
+    }
+    if (device.devicePending) {
       out.devicePending = true;
       out.message = [out.message, '已登录，手机连接和会员查询尚未完成。请重新登录以登记设备。'].filter(Boolean).join(' ');
     }
-    if (out.membership && 'needInvite' in out.membership) { out.message = out.membership.needInvite; out.membership = null; out.points = null; return out; }
-    // 有会员就按每周用量算，不再说积分。
-    if (out.membership) { out.points = null; out.message = ''; }
+    if (result) {
+      out.points = null;
+      if (result.value) {
+        out.membership = result.value;
+        out.message = '';
+        // 仅记展示用的名字和时间，不能拿旧档位判断权益。
+        lastSeen = {token:device.linkToken, name:result.value.name, at:Date.now()};
+      } else {
+        out.membershipState = result.state;
+        out.message = result.message;
+        if (result.state === 'removed') out.deviceRemoved = true;
+        if (result.state !== 'unavailable') lastSeen = null;
+        if (lastSeen?.name && lastSeen.token === device.linkToken) {
+          out.message += ' 上次查询：' + lastSeen.name + '（' + new Date(lastSeen.at).toLocaleString('zh-CN') + '）。';
+        }
+      }
+    }
     return out;
   }
 
@@ -344,14 +395,16 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
       await setup.removeOfficial();
     }
     const {linkToken} = readState();
+    invalidateAccount();
     phone.stop();
     // 注销失败也照样退出：设备列表里还能下线它。
     if (linkToken) await request('/pinkie/v1/self', {method: 'DELETE', headers: {'X-Pinkie-Link': linkToken}, timeoutMs: 5000}).catch(() => {});
     if (file) fs.rmSync(file, {force: true});
+    invalidateAccount();
     return {loggedIn: false};
   }
 
-  return {profile, status, login, logout, previewCode, redeem, ackGift, useGift, signupStatus, signupCode, signup, passwordCode, phone, buildReport, memoryOwner: () => readState().username};
+  return {profile, status, support, login, logout, previewCode, redeem, ackGift, useGift, signupStatus, signupCode, signup, passwordCode, phone, buildReport, memoryOwner: () => readState().username};
 }
 
 // 实时画面一秒要好几帧，App 每次截图都新写一个文件：读完马上删，不然会一直占硬盘。
@@ -386,7 +439,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
   const service = createOfficialService({config: api.runtime.config, setup, stateDir, base, phoneOptions: dist ? {issueToken} : {}, ...options});
   const latestUsage = registerPhoneMeter(api, stateDir, service.memoryOwner);
   for (const [name, scope, run] of [
-    ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout], ['official.redeem', 'operator.admin', service.redeem],
+    ['official.status', 'operator.read', service.status], ['official.support', 'operator.read', service.support], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout], ['official.redeem', 'operator.admin', service.redeem],
     ['official.previewCode', 'operator.admin', service.previewCode],
     ['official.ackGift', 'operator.admin', service.ackGift], ['official.useGift', 'operator.admin', service.useGift],
     ['official.signupStatus', 'operator.read', service.signupStatus], ['official.signupCode', 'operator.admin', service.signupCode], ['official.signup', 'operator.admin', service.signup], ['official.passwordCode', 'operator.admin', service.passwordCode],
