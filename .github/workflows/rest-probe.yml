@@ -4,7 +4,7 @@ name: redraw temporary probe
 on:
   push:
     branches:
-      - duet/rest-probe
+      - duet/rest-probe2
 
 permissions:
   contents: read
@@ -18,9 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {ui: fix-weak, run: "52919778449", load: "130,300,1", minutes: "20", tally: ""}
-          - {ui: fix-weak, run: "52919778449", load: "40,300,1", minutes: "14", tally: ""}
-          - {ui: fix-weak, run: "52919778449", load: "40,300,1", minutes: "11", tally: "1"}
+          - {ui: read, run: "52930575980", load: "130,300,1", minutes: "20", tally: ""}
+          - {ui: read, run: "52930575980", load: "40,300,1", minutes: "11", tally: "1"}
     env:
       PYTHONUTF8: "1"
       LOAD: ${{ matrix.load }}
