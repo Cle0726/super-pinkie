@@ -1,10 +1,10 @@
-name: memory temporary probe
+name: step temporary probe
 
 # 临时分支：同一个装好的碧琪，只换界面文件，量改前改后。只读，不发布任何东西。
 on:
   push:
     branches:
-      - duet/mem-probe
+      - duet/step-probe
 
 permissions:
   contents: read
@@ -18,10 +18,11 @@ jobs:
       fail-fast: false
       matrix:
         ui: [main, fix, main-weak, fix-weak]
+        again: [1, 2]
     env:
       PYTHONUTF8: "1"
-      LOAD: "130,300,1"
-      MINUTES: "16"
+      LOAD: "120,300,1"
+      MINUTES: "34"
       MODE_NAME: project
       VARIANT: ${{ matrix.ui }}
       UI_RUN: "52919778449"
@@ -53,6 +54,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mem-${{ matrix.ui }}
+          name: step-${{ matrix.ui }}-${{ matrix.again }}
           path: out
           retention-days: 7

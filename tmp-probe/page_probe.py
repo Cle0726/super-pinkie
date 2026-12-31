@@ -284,17 +284,19 @@ def main():
                 page.wait_for_timeout(5000)
                 passed = (time.monotonic() - begun) / 60
                 done = f'"done":{ROUNDS},' in (out / "model.log").read_text(encoding="utf-8", errors="replace")
-                if passed >= minute + 1 or done:
-                    minute += 1
+                text = (out / "model.log").read_text(encoding="utf-8", errors="replace")
+                turns = max([int(v) for v in __import__("re").findall(r'"done":(\d+),', text)] or [0])
+                if turns >= 10 * (minute + 1) or done:
+                    minute = turns // 10
                     dom = view.cdp.send("Memory.getDOMCounters")
                     heap = view.cdp.send("Runtime.getHeapUsage")
-                    say("MINUTE", json.dumps({"v": label, "min": round(passed, 1), **sampler.brief(), "heap": round(heap["usedSize"] / MB), "nodes": dom["nodes"], "listeners": dom["jsEventListeners"], "documents": dom["documents"],
+                    say("MINUTE", json.dumps({"v": label, "turns": turns, "min": round(passed, 1), **sampler.brief(), "heap": round(heap["usedSize"] / MB), "nodes": dom["nodes"], "listeners": dom["jsEventListeners"], "documents": dom["documents"],
                                                "added": page.evaluate("() => window.__probeAdded"), "steps": page.evaluate("() => [...document.querySelectorAll('.pinkie-process__meta')].at(-1)?.textContent"),
                                                "thoughts": page.evaluate("() => document.querySelectorAll('.pinkie-thinking').length"), "rows": page.evaluate("() => document.querySelectorAll('.pinkie-process__rows > *').length")}, ensure_ascii=False))
-                    if minute in (3, 8) or done:
+                    if done:
                         view.layer_report(f"task-{minute}min")
                         mp.memory_dump(browser, sampler, label, f"task-{minute}min")
-                    if minute in (2, 5):
+                    if minute in (4, 9):
                         view.shot(f"task-{minute}min")
             view.shot("task-end")
             view.layer_report("task-end")
