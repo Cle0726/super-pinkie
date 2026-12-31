@@ -17,11 +17,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ["2.5.57", "2.5.60", "2.5.61"]
+        include:
+          - {version: "2.5.57", mode: project, variant: base}
+          - {version: "2.5.61", mode: project, variant: base}
+          - {version: "2.5.61", mode: chat, variant: base}
+          - {version: "2.5.61", mode: project, variant: nofilter}
+          - {version: "2.5.61", mode: project, variant: nowebgl}
+          - {version: "2.5.61", mode: project, variant: noimages}
     env:
       PYTHONUTF8: "1"
-      LOAD: "8,3000,20"
-      IDLE: "150"
+      LOAD: "60,300,2"
+      MINUTES: "6"
+      MODE_NAME: ${{ matrix.mode }}
+      VARIANT: ${{ matrix.variant }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -47,10 +55,10 @@ jobs:
           ls app | head; ls app/* -d | head
       - name: Measure
         shell: bash
-        run: python repo/tmp-probe/mem_probe.py "${{ matrix.version }}" app work
+        run: python repo/tmp-probe/page_probe.py "${{ matrix.version }}" app work
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mem-${{ matrix.version }}
+          name: mem-${{ matrix.version }}-${{ matrix.mode }}-${{ matrix.variant }}
           path: out
           retention-days: 7

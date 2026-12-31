@@ -162,6 +162,7 @@ def memory_dump(browser, sampler, label, name):
         for _ in range(100):
             if finished:
                 break
+            time.sleep(0.01)
             browser.contexts[0].pages[0].wait_for_timeout(200)
         cdp.detach()
         for event in events:
@@ -191,12 +192,40 @@ def memory_dump(browser, sampler, label, name):
         say("DUMPERR", label, name, repr(error)[:300])
 
 
-def configure(profile, node_env):
+# 逐个关掉可疑的东西：页面脚本之前装上，再刷新一次页面。
+CSS = lambda text: "(() => { const put = () => { const s = document.createElement('style'); s.textContent = %s; (document.head || document.documentElement).append(s); }; if (document.documentElement) put(); else addEventListener('DOMContentLoaded', put); })();" % json.dumps(text)
+VARIANTS = {
+    "nowebgl": ["const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return /webgl/i.test(k) ? null : g.call(this, k, ...a); };"],
+    "nofilter": [CSS("*,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;filter:none!important}")],
+    "nolayers": [CSS("*,*::before,*::after{will-change:auto!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;filter:none!important;animation:none!important;transition:none!important}")],
+}
+BLOCKED = {"noimages": ["*.png*", "*.webp*", "*.jpg*", "*.mp4*"]}
+
+
+def apply_variant(page, variant):
+    if variant in ("", "base"):
+        return
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Page.enable")
+    cdp.send("Network.enable")
+    cdp.send("Network.setBypassServiceWorker", {"bypass": True})
+    for part in variant.split("+"):
+        for source in VARIANTS.get(part, []):
+            cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": source})
+        if part in BLOCKED:
+            cdp.send("Network.setBlockedURLs", {"urls": BLOCKED[part]})
+    page.reload(wait_until="commit", timeout=60000)
+    say("VARIANT", variant)
+    wait_js(page, "() => !!window.__laolaoSidebar && !!document.querySelector('.laolao-mode-switcher')", 120)
+    time.sleep(12)
+
+
+def configure(profile, node_env, window=200000):
     path = profile / "home/.openclaw/openclaw.json"
     cfg = json.loads(path.read_text(encoding="utf-8"))
     cfg.setdefault("models", {}).setdefault("providers", {})["fake"] = {
         "baseUrl": f"http://127.0.0.1:{MODEL_PORT}/v1", "apiKey": "none", "api": "openai-completions",
-        "models": [{"id": "m", "name": "m", "contextWindow": 200000, "maxTokens": 4096}]}
+        "models": [{"id": "m", "name": "m", "contextWindow": window, "maxTokens": 4096}]}
     agents = cfg.setdefault("agents", {})
     agents.setdefault("defaults", {})["model"] = {"primary": "fake/m"}
     for agent in agents.get("list", []):
@@ -226,6 +255,9 @@ def shot(page, out, name):
 
 def main():
     label, folder, work = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]).resolve()
+    variant = os.environ.get("VARIANT", "base")
+    if variant != "base":
+        label = f"{label}-{variant}"
     out = Path("out") / label
     out.mkdir(parents=True, exist_ok=True)
     exe = smoke.find_exe(str(folder))
@@ -260,6 +292,7 @@ def main():
             wait_js(page, "() => !!window.__laolaoSidebar && !!document.querySelector('.laolao-mode-switcher')", 180)
             time.sleep(12)
             clear_dialogs(page)
+            apply_variant(page, variant)
             sampler.phase = "1-startup"
             time.sleep(20)
             sampler.report(label, "1-startup")
