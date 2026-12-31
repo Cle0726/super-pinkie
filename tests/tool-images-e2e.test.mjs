@@ -249,7 +249,7 @@ test(`命令下方显示完整图片，点图放大、点标题展开步骤（${
     const title = el.querySelector('b').getBoundingClientRect();
     return [...el.querySelectorAll('.pinkie-tool-thumb img')].map(img => {
       const rect = img.getBoundingClientRect();
-      return rect.width > 80 && rect.width <= 84 && rect.height === 56 &&
+      return rect.width === 60 && rect.height === 40 &&
         rect.top >= title.bottom && rect.left >= bounds.left &&
         rect.right <= bounds.right + 1 && getComputedStyle(img).objectFit === 'contain';
     });
@@ -273,5 +273,5 @@ test(`命令下方显示完整图片，点图放大、点标题展开步骤（${
   await pics.first().waitFor({state: 'visible'});
   assert.equal(await pics.count(), 1);
   const single = await pics.first().boundingBox();
-  assert.ok(single.width <= 112 && single.height === 72, '单图也保持小尺寸，点击才放大');
+  assert.ok(single.width === 72 && single.height === 48, '单图也保持小尺寸，点击才放大');
 });
