@@ -18,7 +18,7 @@ test("laolao-companion releases pinkie-burst canvas, caps Windows ambient DPR to
   assert.match(src, /const release = \(\) => \{[\s\S]*?canvas\.width = 0; canvas\.height = 0; canvas\.remove\(\)/);
   assert.match(src, /setTimeout\(release, 4000\)/);
   assert.match(src, /if \(parts\.length\) raf = requestAnimationFrame\(tick\); else release\(\);/);
-  assert.match(src, /soft \|\| isWinWebView\(\) \? 1 : Math\.min\(1\.5/);
+  assert.match(src, /window\.chrome\?\.webview !== "undefined" \|\| document\.documentElement\.dataset\?\.pinkiePlatform === "windows"\)\s*\?\s*Math\.min\(1, canvasRatio\(1\.5\)\)/);
   assert.match(src, /if \(!want\) \{ stop\(\);[\s\S]*?canvas\.width = 0; canvas\.height = 0/);
 });
 

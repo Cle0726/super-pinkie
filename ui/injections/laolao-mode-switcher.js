@@ -385,7 +385,7 @@
     if (preloading || document.documentElement.getAttribute('data-laolao-mode') === 'metre'
       || document.documentElement.hasAttribute('data-laolao-splash-metre')) return;
     preloading = true;
-    // Windows WebView2: skip eager 5-mode WebGL + 6MB PNG warm-up (~200MB); hover/click loads on demand.
+    // Windows WebView2: skip eager 5-mode GPU + 6MB PNG warm-up (~200MB); hover/click loads on demand.
     if (typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows") return;
     const decorated = modes.filter((mode) => !mode.plain);
     decorated.forEach((mode) => window.PinkieModeTransitionFx?.warm?.(mode.id));
