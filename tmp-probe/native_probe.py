@@ -44,10 +44,9 @@ def debug_id(dll):
     return None, None
 
 
-def profile(page, name, dll, store):
-    cdp = page.context.new_cdp_session(page)
-    data = cdp.send("Memory.getAllTimeSamplingProfile")["profile"]
-    cdp.detach()
+def profile(cdp, name, dll, store):
+    data = cdp.send("Memory.getSamplingProfile")["profile"]
+    say("MODULES", name, len(data["samples"]), json.dumps([m["name"].rsplit("\\", 1)[-1] for m in data["modules"]])[:300])
     base = next((m for m in data["modules"] if m["name"].lower().endswith("chrome.dll")), None)
     total = sum(s["total"] for s in data["samples"])
     say("SAMPLES", name, len(data["samples"]), f"{total / MB:.0f} MB", json.dumps(base))
@@ -119,7 +118,7 @@ def main():
         age = getattr(info, "Age", 1)
         say("DLL", str(dll), guid, age)
         flags = [f for f in pp.GPU]
-        chromium = playwright.chromium.launch(headless=False, args=[*flags, "--sampling-heap-profiler=32768", "--window-size=1020,740"])
+        chromium = playwright.chromium.launch(headless=False, args=[*flags, "--window-size=1020,740"])
         context = chromium.new_context(viewport={"width": 1265, "height": 763}, device_scale_factor=1.65, locale="zh-CN", service_workers="block")
         context.add_init_script(pp.PLATFORM)
         page = context.new_page()
@@ -130,6 +129,10 @@ def main():
         net.on("Network.responseReceived", lambda e: seen.__setitem__(e["requestId"], (e["type"], e["response"]["url"], e["response"].get("fromDiskCache"))))
         net.on("Network.loadingFinished", lambda e: sizes.__setitem__(e["requestId"], e["encodedDataLength"]))
         store = {}
+        # 先落到同一个地址的小文件上，在这个进程里开采样，再打开碧琪的页面。
+        page.goto(smoke.GATEWAY + "favicon.svg", wait_until="commit", timeout=60000)
+        sampling = context.new_cdp_session(page)
+        sampling.send("Memory.startSampling", {"samplingInterval": 65536})
         page.goto(smoke.GATEWAY + "chat", wait_until="commit", timeout=120000)
         wait_js(page, "() => !!window.__laolaoSidebar && !!document.querySelector('.laolao-mode-switcher')", 180)
         page.wait_for_timeout(25000)
@@ -142,14 +145,14 @@ def main():
         say("NET", json.dumps({k: round(v / MB, 1) for k, v in kinds.items()}), "images", len(images), f"{sum(s for s, _ in images) / MB:.1f} MB")
         for size, url in sorted(images, reverse=True)[:70]:
             say(f"    {size / 1024:7.0f}K  {url}")
-        profile(page, "home", dll, store)
+        profile(sampling, "home", dll, store)
         page.goto(smoke.GATEWAY + "chat?session=" + pp.KEY, wait_until="commit", timeout=120000)
         wait_js(page, "() => document.querySelectorAll('.chat-thread .chat-group').length > 4", 90)
         page.wait_for_timeout(20000)
         gc = context.new_cdp_session(page)
         gc.send("HeapProfiler.collectGarbage")
         page.wait_for_timeout(3000)
-        profile(page, "open-chat", dll, store)
+        profile(sampling, "open-chat", dll, store)
         chromium.close()
         smoke.kill_app(package)
     symbols = work / "sym"
