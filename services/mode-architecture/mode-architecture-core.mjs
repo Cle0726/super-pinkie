@@ -379,12 +379,14 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
         blocks.push('\n手机记忆暂不可用。不要读取或写入其他模式的记忆，也不要声称已经保存。\n');
       }
     } else if (injectWorkspaceMarkdown && this.memory) {
+      // 绑着项目文件夹才有「指令」可写。
+      const folder = Boolean(this.projectSettings?.rules(sessionKey));
       try {
         this.memory.captureExplicit({...ctx, mode}, event.prompt || '');
         const recalled = this.memory.retrieve({...ctx, mode}, event.prompt || '', {limit: 8, maxCharacters: 6000});
-        turnContext.push(renderRetrievedMemory(recalled), correctionNote(event.prompt));
+        turnContext.push(renderRetrievedMemory(recalled), correctionNote(event.prompt, {folder}));
       } catch {}
-      blocks.push('\n' + memorySystemRules(mode, {auto: Boolean(this.autoMemory?.enabled())}) + '\n');
+      blocks.push('\n' + memorySystemRules(mode, {auto: Boolean(this.autoMemory?.enabled()), folder}) + '\n');
     }
     this.rememberUserPrompt(sessionKey, event.prompt || '');
     const currentState = this.getRun(this.resolveParent(sessionKey));
@@ -423,7 +425,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       if (about?.rules) { blocks.push('\n' + about.rules + '\n'); turnContext.push(about.card, about.hint); }
     } catch {}
     // 平常说的话也会记：先排进队，这一轮答完再由轻量模型提炼（memory-auto.mjs），不占这次回答。
-    if (realTurn && !phoneTurn) this.autoMemory?.note({mode, sessionKey, prompt: request, messages: event.messages, trigger: ctx.trigger});
+    if (realTurn && !phoneTurn) { this.autoMemory?.note({mode, sessionKey, prompt: request, messages: event.messages, trigger: ctx.trigger}); turnContext.push(this.autoMemory?.notice?.(sessionKey, request) || ''); }
     if (creative.hint) turnContext.push(creative.hint);
     const tier = requestedTier;
     if (tier && sessionKey) {
