@@ -15,7 +15,7 @@ function kernel(clock = () => 0) {
   const used = (label, key) => [...sessions.values()].some(row => row.label === label && row.key !== key);
   const rpc = async (method, p) => {
     if (method === 'sessions.list') return {sessions: [...sessions.values()].filter(row => Boolean(row.archived) === (p.archived === true))};
-    if (method === 'sessions.create') { if (used(p.label)) throw new Error('label already in use: x'); sessions.set(p.key, {key: p.key, label: p.label, updatedAt: clock()}); return {key: p.key}; }
+    if (method === 'sessions.create') { if (p.label && used(p.label)) throw new Error('label already in use: x'); sessions.set(p.key, {key: p.key, label: p.label, updatedAt: clock()}); return {key: p.key}; }
     if (method === 'sessions.patch') { if (p.label && used(p.label, p.key)) throw new Error('label already in use: x'); Object.assign(sessions.get(p.key), p.label ? {label: p.label} : {}, 'archived' in p ? {archived: p.archived} : {}); return {}; }
     if (method === 'pinkie.session.rename') { if (used(p.title, p.key)) throw new Error('label already in use: x'); Object.assign(sessions.get(p.key), {label: p.title}); named.push(p.title); return {}; }
     if (method === 'chat.send') { sent.push(p); return {}; }
@@ -28,6 +28,21 @@ function rig(t) {
   const make = () => createRooms({file, rpc: (...args) => k.rpc(...args), waiting: async () => asks, now: () => at});
   return {...k, k, asks, file, make, rooms: make(), skip: ms => { at += ms; }};
 }
+
+test('fresh phone rooms leave the label unset until the conversation has a topic', async t => {
+  const r = rig(t);
+  const first = await r.rooms.create({autoTitle: true});
+  const second = await r.rooms.create({autoTitle: true});
+  assert.notEqual(first.room.key, second.room.key);
+  assert.equal(first.room.title, '新对话');
+  assert.equal(r.sessions.get(first.room.key).label, undefined);
+  assert.deepEqual(r.named, []);
+  r.sessions.get(first.room.key).label = '旅行计划';
+  assert.equal((await r.make().list()).rooms.find(item => item.key === first.room.key).title, '旅行计划');
+  await r.rooms.change({key: first.room.key, action: 'rename', title: '港赛'});
+  assert.deepEqual(r.named, ['港赛']);
+  await assert.rejects(r.rooms.create({autoTitle: 'true'}), /起个名字/);
+});
 
 test('rooms: one per name even when asked twice at once; a name used by another chat is explained', async t => {
   const r = rig(t), [one, two] = await Promise.all([r.rooms.create({title: ' 港赛 ', about: '比赛投稿'}), r.rooms.create({title: '港赛'})]);
