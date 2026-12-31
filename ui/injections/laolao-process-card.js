@@ -387,13 +387,13 @@
       preserveSlot(slot, () => {
         const tops = owned.map(box => box.querySelector(".pinkie-thinking__body")).map(body => [body, body?.scrollTop]);
         stale.forEach(box => box.remove());
-        for (const [target, id] of moves) {
-          const box = boxes.get(id) || createBox(slot, id);
-          boxes.set(id, box);
-          target.append(box);
-        }
-        // Keep bursts that share a place in order.
-        for (const [target, index] of placements) target.append(boxes.get(epKey(key, index)));
+        for (const [, id] of moves) if (!boxes.has(id)) boxes.set(id, createBox(slot, id));
+        // Bursts that share a place keep their order. A place that is already right stays untouched: putting
+        // its boxes back replays their entrance and has every watcher read them again, more on every step.
+        const places = new Map();
+        for (const [target, index] of placements) places.set(target, [...(places.get(target) || []), boxes.get(epKey(key, index))]);
+        const settled = (target, list) => { const shown = [...target.children].slice(-list.length); return list.every((box, at) => shown[at] === box); };
+        for (const [target, list] of places) if (!settled(target, list)) target.append(...list);
         for (const [body, top] of tops) if (top) body.scrollTop = top; // re-appending a box rewinds it to its first line
       });
     }
