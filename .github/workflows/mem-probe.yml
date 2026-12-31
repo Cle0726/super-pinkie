@@ -1,6 +1,6 @@
 name: memory temporary probe
 
-# 临时分支：几个版本装好后在 Windows 测试机上量各进程内存。只读，不发布任何东西。
+# 临时分支：同一个装好的碧琪，只换界面文件，量改前改后。只读，不发布任何东西。
 on:
   push:
     branches:
@@ -13,23 +13,19 @@ permissions:
 jobs:
   measure:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {version: "2.5.57", mode: project, variant: base}
-          - {version: "2.5.61", mode: project, variant: base}
-          - {version: "2.5.61", mode: chat, variant: base}
-          - {version: "2.5.61", mode: project, variant: nofilter}
-          - {version: "2.5.61", mode: project, variant: nowebgl}
-          - {version: "2.5.61", mode: project, variant: noimages}
+        ui: [main, fix, main-weak, fix-weak]
     env:
       PYTHONUTF8: "1"
-      LOAD: "60,300,2"
-      MINUTES: "6"
-      MODE_NAME: ${{ matrix.mode }}
-      VARIANT: ${{ matrix.variant }}
+      LOAD: "130,300,1"
+      MINUTES: "16"
+      MODE_NAME: project
+      VARIANT: ${{ matrix.ui }}
+      UI_RUN: "52919778449"
+      UI_DIR: ui
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,27 +34,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Fetch the packaged app
+      - name: Fetch the packaged app and the new page files
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          V: ${{ matrix.version }}
         run: |
           python -m pip install --disable-pip-version-check -q psutil pywin32 pillow playwright
-          if [ "$V" = "2.5.61" ]; then
-            gh api repos/Cle0726/super-pinkie/actions/artifacts/18302234582/zip > app.zip
-          else
-            curl -sSfL -o app.zip "https://github.com/Cle0726/super-pinkie/releases/download/v$V/super-pinkie-windows-$V-portable.zip"
-          fi
+          id=$(gh api "repos/Cle0726/cle-core/actions/runs/$UI_RUN/artifacts" --jq '.artifacts[]|select(.name=="ui-${{ matrix.ui }}")|.id')
+          gh api repos/Cle0726/cle-core/actions/artifacts/$id/zip > ui.zip
+          7z x -y -bso0 -oui ui.zip
+          ls ui; ls ui/assets | wc -l
+          gh api repos/Cle0726/super-pinkie/actions/artifacts/18302234582/zip > app.zip
           7z x -y -bso0 -oapp app.zip
-          rm app.zip
-          ls app | head; ls app/* -d | head
+          rm app.zip ui.zip
       - name: Measure
         shell: bash
-        run: python repo/tmp-probe/page_probe.py "${{ matrix.version }}" app work
+        run: python repo/tmp-probe/page_probe.py "2.5.61" app work
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mem-${{ matrix.version }}-${{ matrix.mode }}-${{ matrix.variant }}
+          name: mem-${{ matrix.ui }}
           path: out
           retention-days: 7

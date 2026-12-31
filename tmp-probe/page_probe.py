@@ -33,6 +33,38 @@ PLATFORM = r"""(() => { const put = () => document.documentElement && document.d
 try { const listeners = []; const w = {postMessage() {}, addEventListener(t, f) { listeners.push(f); }, removeEventListener() {}}; if (!window.chrome) window.chrome = {}; if (!window.chrome.webview) Object.defineProperty(window.chrome, 'webview', {value: w, configurable: true}); } catch {} })();"""
 
 
+COUNT = r"""() => { window.__probeAdded = 0; const box = document.querySelector('.chat-thread'); new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) window.__probeAdded += 1 + (n.nodeType === 1 ? n.querySelectorAll('*').length : 0); }).observe(box, {childList: true, subtree: true}); }"""
+
+
+def serve_ui(page, folder):
+    """用 cle-core 新编出来的界面文件顶掉包里的，页面其余部分不动。"""
+    import re
+    ui = Path(folder)
+    html = (ui / "index.html").read_text(encoding="utf-8")
+    entry = {kind: re.search(rf'assets/(index-[^"]+\.{kind})', html).group(1) for kind in ("js", "css")}
+    import urllib.request
+    old_html = urllib.request.urlopen(smoke.GATEWAY + "chat", timeout=60).read().decode("utf-8", "replace")
+    old = {kind: (re.search(rf'assets/(index-[^"?]+\.{kind})', old_html) or [None, None])[1] for kind in ("js", "css")}
+    say("UI", json.dumps({"new": entry, "old": old}))
+    hits = defaultdict(int)
+
+    def handle(route):
+        name = route.request.url.split("?")[0].rsplit("/", 1)[-1]
+        for kind in ("js", "css"):
+            if name == old[kind]:
+                name = entry[kind]
+        file = ui / "assets" / name
+        if not file.is_file():
+            hits["old"] += 1
+            return route.continue_()
+        hits["new"] += 1
+        kind = {"js": "text/javascript", "css": "text/css", "woff2": "font/woff2", "wasm": "application/wasm", "json": "application/json"}.get(file.suffix[1:], "application/octet-stream")
+        route.fulfill(status=200, headers={"content-type": kind, "cache-control": "max-age=3600"}, body=file.read_bytes())
+
+    page.route("**/assets/**", handle)
+    return hits
+
+
 class EdgeSampler(mp.Sampler):
     def role(self, p):
         if p.pid in self.names:
@@ -208,6 +240,11 @@ def main():
                 view.cdp.send("Network.enable")
                 view.cdp.send("Network.setBypassServiceWorker", {"bypass": True})
                 view.cdp.send("Network.setBlockedURLs", {"urls": mp.BLOCKED[part]})
+        hits = {}
+        if os.environ.get("UI_DIR"):
+            view.cdp.send("Network.enable")
+            view.cdp.send("Network.setBypassServiceWorker", {"bypass": True})
+            hits = serve_ui(page, os.environ["UI_DIR"])
         sampler = EdgeSampler(process.pid, package, profile)
         try:
             gpu = browser.new_browser_cdp_session().send("SystemInfo.getInfo")["gpu"]
@@ -238,6 +275,8 @@ def main():
             view.shot("open-chat")
             sent = page.evaluate(mp.RPC, ["chat.send", {"sessionKey": KEY, "message": "帮我跑测试", "deliver": False, "idempotencyKey": f"probe-{time.time()}"}])
             say("SENT", json.dumps(sent, ensure_ascii=False)[:200])
+            say("UIHITS", json.dumps(dict(hits)))
+            page.evaluate(COUNT)
             begun = time.monotonic()
             minute = 0
             done = False
@@ -249,10 +288,14 @@ def main():
                     minute += 1
                     dom = view.cdp.send("Memory.getDOMCounters")
                     heap = view.cdp.send("Runtime.getHeapUsage")
-                    say("MINUTE", json.dumps({"v": label, "min": round(passed, 1), **sampler.brief(), "heap": round(heap["usedSize"] / MB), "nodes": dom["nodes"], "listeners": dom["jsEventListeners"], "documents": dom["documents"]}))
-                    if minute == 3 or done:
+                    say("MINUTE", json.dumps({"v": label, "min": round(passed, 1), **sampler.brief(), "heap": round(heap["usedSize"] / MB), "nodes": dom["nodes"], "listeners": dom["jsEventListeners"], "documents": dom["documents"],
+                                               "added": page.evaluate("() => window.__probeAdded"), "steps": page.evaluate("() => [...document.querySelectorAll('.pinkie-process__meta')].at(-1)?.textContent"),
+                                               "thoughts": page.evaluate("() => document.querySelectorAll('.pinkie-thinking').length"), "rows": page.evaluate("() => document.querySelectorAll('.pinkie-process__rows > *').length")}, ensure_ascii=False))
+                    if minute in (3, 8) or done:
                         view.layer_report(f"task-{minute}min")
                         mp.memory_dump(browser, sampler, label, f"task-{minute}min")
+                    if minute in (2, 5):
+                        view.shot(f"task-{minute}min")
             view.shot("task-end")
             view.layer_report("task-end")
             mp.page_facts(page, label, "task-end")

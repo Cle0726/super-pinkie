@@ -225,7 +225,7 @@ def configure(profile, node_env, window=200000):
     cfg = json.loads(path.read_text(encoding="utf-8"))
     cfg.setdefault("models", {}).setdefault("providers", {})["fake"] = {
         "baseUrl": f"http://127.0.0.1:{MODEL_PORT}/v1", "apiKey": "none", "api": "openai-completions",
-        "models": [{"id": "m", "name": "m", "contextWindow": window, "maxTokens": 4096}]}
+        "models": [{"id": "m", "name": "m", "reasoning": True, "contextWindow": window, "maxTokens": 4096}]}
     agents = cfg.setdefault("agents", {})
     agents.setdefault("defaults", {})["model"] = {"primary": "fake/m"}
     for agent in agents.get("list", []):

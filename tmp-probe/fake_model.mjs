@@ -18,7 +18,8 @@ http.createServer(async (req, res) => {
   res.writeHead(200, {'Content-Type': 'text/event-stream'});
   res.write(piece({role: 'assistant', content: ''}));
   if (at >= 0) {
-    for (let i = 0; i < 30; i += 1) { res.write(piece({content: i % 10 === 9 ? `第 ${done + 1} 轮，\`module-${i}\` 这块先看一下。\n\n` : `正在看第 ${i} 处改动，`})); await wait(60); }
+    for (let i = 0; i < 12; i += 1) { res.write(piece({reasoning_content: `我想先确认第 ${done + 1} 轮的第 ${i} 个用例为什么慢，我再决定要不要改。`})); await wait(40); }
+    for (let i = 0; i < 20; i += 1) { res.write(piece({content: i % 10 === 9 ? `我在第 ${done + 1} 轮把 \`module-${i}\` 这块先看一下。\n\n` : `我正在看第 ${i} 处改动，`})); await wait(60); }
     if (done < rounds) {
       const command = `node "${script}" ${lines} ${seconds} ${done + 1}`;
       res.write(piece({tool_calls: [{index: 0, id: `call_${Date.now()}`, type: 'function', function: {name: 'exec', arguments: JSON.stringify({command, yieldMs: 110000, timeout: 180})}}]}));
