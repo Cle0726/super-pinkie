@@ -70,6 +70,9 @@ test('phone reaches the gateway through the computer: text, binary, order and cl
   await r.computer(pc);
   const a = await r.phone(ph, pc.id), b = await r.phone(ph, pc.id);
   await until(() => a.inbox[0] === 'hello' && b.inbox[0] === 'hello');
+  const health = (await r.api('GET', '/health')).body;
+  assert.equal(health.phones, 2);
+  assert.equal(health.phoneDevices, 1);
   for (let i = 0; i < 50; i++) a.send(`a${i} 你好`);
   const blob = Buffer.alloc(3 * 1024 * 1024, 7); b.send(blob);
   await until(() => a.inbox.length === 51 && b.inbox.length === 2, 'echo');
@@ -78,6 +81,10 @@ test('phone reaches the gateway through the computer: text, binary, order and cl
   a.send('bye');
   assert.deepEqual(await a.closed, {code: 4321, reason: 'gateway says bye'});
   b.send('still here'); await until(() => b.inbox.at(-1) === 'still here');
+  assert.equal((await r.api('GET', '/health')).body.phoneDevices, 1);
+  const second = await r.device('ios');
+  await r.phone(second, pc.id);
+  assert.equal((await r.api('GET', '/health')).body.phoneDevices, 2);
 });
 
 test('the gateway always sees a forwarded client, never a local one', async t => {
