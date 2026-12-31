@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 96" fill="none" stroke="#66233a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="azure" x2=".8" y2="1">
+      <stop stop-color="#eff7f5"/><stop offset=".56" stop-color="#a3ccdb"/><stop offset="1" stop-color="#4e7c99"/>
+    </linearGradient>
+    <linearGradient id="honey" x2=".72" y2="1">
+      <stop stop-color="#fff6d2"/><stop offset=".62" stop-color="#edbc68"/><stop offset="1" stop-color="#bc7542"/>
+    </linearGradient>
+    <g id="balloon">
+      <path d="M0 20C-7 20-17 8-17-4A17 17 0 0 1 17-4C17 8 8 20 0 20Z"/>
+      <path fill="#73203c" d="m0 19-2.5 4h5Z" stroke-width="1.3"/>
+      <path d="M-11-3Q-10-12-4-14" stroke="#fffcf0" stroke-width="3"/>
+      <path d="M10-10C15-4 9 10 4 13M6-3Q6 8 1 13" fill="none" stroke-width="1.5" opacity=".73"/>
+    </g>
+  </defs>
+  <path d="M24 61C25 68 36 68 44 77L44 44M64 61C63 68 52 68 44 77M44 77C43 87 36 92 31 92M44 77Q49 90 56 89"/>
+  <use href="#balloon" fill="url(#azure)" transform="translate(21 42) rotate(-23) scale(.94)"/>
+  <use href="#balloon" fill="url(#azure)" transform="translate(67 42) rotate(23) scale(.94)"/>
+  <use href="#balloon" fill="url(#honey)" transform="translate(44 24)"/>
+  <path d="M44 77C19 60 23 89 44 77C67 61 67 89 44 77Z" stroke-width="3.3"/>
+</svg>

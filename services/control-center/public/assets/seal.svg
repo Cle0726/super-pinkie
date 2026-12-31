@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 144">
+  <defs>
+    <linearGradient id="rim" x2=".5" y2="1">
+      <stop stop-color="#72192a"/><stop offset=".23" stop-color="#d7515d"/><stop offset=".55" stop-color="#8c2137"/>
+      <stop offset=".88" stop-color="#5b1222"/><stop offset="1" stop-color="#b7364e"/>
+    </linearGradient>
+    <radialGradient id="wax" cx=".36" cy=".22" r=".9">
+      <stop stop-color="#c64653"/><stop offset=".6" stop-color="#982436"/><stop offset="1" stop-color="#651426"/>
+    </radialGradient>
+    <path id="edge" d="M72 7C85 7 88 1 100 9S109 19 119 23S138 42 136 54Q135 63 141 74C142 87 133 92 131 104Q127 117 115 120C101 124 105 136 88 135Q74 133 63 139C49 141 47 132 34 130Q20 128 18 114C18 103 3 102 5 87Q11 72 5 61C1 48 10 45 12 35Q14 22 31 19C41 18 41 4 55 6Z"/>
+    <path id="relief" d="M72 69C64 68 57 57 57 47C57 24 87 24 87 47C87 57 80 68 72 69ZM72 69V96M58 80C49 85 31 70 34 57Q37 47 48 51M48 51Q61 55 61 71Q61 78 58 80L72 96M86 80C95 85 113 70 110 57Q107 47 96 51Q83 55 83 71Q83 78 86 80L72 96M72 96C51 79 49 107 72 96C93 79 95 107 72 96Q69 109 60 110M72 96Q75 108 84 110"/>
+  </defs>
+  <use href="#edge" fill="#430c1f" y="3"/>
+  <use href="#edge" fill="url(#rim)" stroke="#741b2f"/>
+  <circle cx="72" cy="71" r="55" fill="#621121" stroke="#ef7377" stroke-width="1.7"/>
+  <circle cx="72" cy="73" r="51.5" fill="url(#wax)" stroke="#5c0c23" stroke-width="2.4"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="72" cy="72" r="47" stroke="#ed8c7f" stroke-width="2" stroke-dasharray=".5 4.4"/>
+    <use href="#relief" y="2" stroke="#5d1021" stroke-width="4.5"/>
+    <use href="#relief" stroke="#eea27f" stroke-width="2.6"/>
+    <path d="M64 49Q63 42 70 38M40 62Q40 56 44 56M91 70Q91 62 96 59" stroke="#f3bea0" stroke-width="2.3"/>
+    <path d="M8 56Q8 51 14 45M25 24L32 22M59 9Q76 13 82 9M128 104Q123 117 116 116M50 134L60 136" stroke="#ea7875" stroke-width="2"/>
+  </g>
+</svg>
