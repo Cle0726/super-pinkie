@@ -1,10 +1,10 @@
-name: selector temporary probe
+name: redraw temporary probe
 
 # 临时分支：同一个装好的碧琪，只换界面文件，量改前改后。只读，不发布任何东西。
 on:
   push:
     branches:
-      - duet/sel-probe
+      - duet/who-probe
 
 permissions:
   contents: read
@@ -17,12 +17,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ui: [main, fix-weak]
+        ui: [fix, fix-weak]
     env:
       PYTHONUTF8: "1"
       LOAD: "130,300,1"
-      MINUTES: "5"
-      TALLY: "1"
+      MINUTES: "9"
+
       MODE_NAME: project
       VARIANT: ${{ matrix.ui }}
       UI_RUN: "52919778449"
@@ -54,6 +54,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: sel-${{ matrix.ui }}
+          name: who-${{ matrix.ui }}
           path: out
           retention-days: 7

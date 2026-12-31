@@ -48,7 +48,10 @@ TALLY = r"""(() => {
     if (reset) { raw.clear(); calls = 0; } return out; };
 })();"""
 
-COUNT = r"""() => { window.__probeAdded = 0; const box = document.querySelector('.chat-thread'); new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) window.__probeAdded += 1 + (n.nodeType === 1 ? n.querySelectorAll('*').length : 0); }).observe(box, {childList: true, subtree: true}); }"""
+COUNT = r"""() => { window.__probeAdded = 0; const who = window.__probeWho = new Map(); const box = document.querySelector('.chat-thread');
+  const name = n => !n ? '' : n.nodeType === 1 ? n.tagName.toLowerCase() + (typeof n.className === 'string' && n.className ? '.' + n.className.trim().split(/\s+/).slice(0, 2).join('.') : '') : '#text';
+  new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) { const size = 1 + (n.nodeType === 1 ? n.querySelectorAll('*').length : 0); window.__probeAdded += size; const k = name(m.target.parentElement) + ' > ' + name(m.target) + ' + ' + name(n); const x = who.get(k) || [0, 0]; x[0] += 1; x[1] += size; who.set(k, x); } }).observe(box, {childList: true, subtree: true});
+  window.__who = () => { const out = [...who].sort((a, b) => b[1][1] - a[1][1]).slice(0, 16).map(([k, v]) => [v[1], v[0], k.slice(0, 200)]); who.clear(); return out; }; }"""
 
 
 def serve_ui(page, folder):
@@ -315,6 +318,9 @@ def main():
                             for kind in ("byDistinct", "byCalls"):
                                 for x in tally[kind]:
                                     say(f"    {kind} calls={x['calls']} distinct={x['distinct']}  {x['k']}  @ {(x['at'] or '')[:230]}")
+                    if minute in (1, 3, 5, 7, 9):
+                        for size, times, key in page.evaluate("() => window.__who()"):
+                            say(f"    WHO {minute}min nodes={size} times={times}  {key}")
                     if minute in (3, 8) or done:
                         view.layer_report(f"task-{minute}min")
                         mp.memory_dump(browser, sampler, label, f"task-{minute}min")
