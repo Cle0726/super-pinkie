@@ -58,6 +58,7 @@ export class ProjectSettings {
       const text = String(params.instructions ?? '');
       if ([...text].length > MAX_INSTRUCTIONS) throw new Error(`项目说明最多 ${MAX_INSTRUCTIONS} 字`);
       own.instructions = text;
+      if (typeof params.previous === 'string') own.previousInstructions = params.previous;
     }
     if ('pinned' in params) {
       if (!Array.isArray(params.pinned)) throw new Error('常看资料要是一组文件');
@@ -76,6 +77,19 @@ export class ProjectSettings {
     all[folder] = own;
     writeSessionJson(this.file, {projects: all});
     return {ok: true};
+  }
+  // 碧琪按用户的话写「指令」（clekk_memory 的 rules_add / rules_write）。只认这段对话绑定的文件夹；整份替换前留一份旧的。
+  write(sessionKey, {action, text} = {}) {
+    const binding = this.bindings()[sessionKey], body = String(text || '').trim();
+    if (!binding?.root) throw new Error('这段对话还没有绑定项目文件夹，指令没有地方放；先让用户给项目选一个文件夹');
+    if (/:(?:subagent|pinkie-child):/.test(sessionKey)) throw new Error('子会话不能改项目说明');
+    if (!body) throw new Error('内容不能为空');
+    const old = this.get({folder: binding.root}).instructions;
+    const bare = line => line.replace(/^[-*]\s*/, '').trim();
+    if (action === 'rules_add' && old.split('\n').some(line => bare(line) === bare(body))) return {ok: true, instructions: old, unchanged: true};
+    const next = action === 'rules_write' ? body : `${old.trim()}${old.trim() ? '\n' : ''}- ${bare(body)}`;
+    this.set({folder: binding.root, name: binding.name, instructions: next, previous: old});
+    return {ok: true, instructions: next};
   }
   // Files to choose 常看资料 from: a bounded walk of the project folder.
   files(params = {}) {
