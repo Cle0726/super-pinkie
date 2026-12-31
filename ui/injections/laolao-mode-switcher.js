@@ -385,9 +385,8 @@
     if (preloading || document.documentElement.getAttribute('data-laolao-mode') === 'metre'
       || document.documentElement.hasAttribute('data-laolao-splash-metre')) return;
     preloading = true;
-    // All assets are local. Pre-decode them during the first idle window so a
-    // later mode switch does not wait behind a 3.6s timer plus four serial
-    // image groups. Promise deduplication in PinkieMotion keeps this cheap.
+    // Windows WebView2: skip eager 5-mode WebGL + 6MB PNG warm-up (~200MB); hover/click loads on demand.
+    if (typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows") return;
     const decorated = modes.filter((mode) => !mode.plain);
     decorated.forEach((mode) => window.PinkieModeTransitionFx?.warm?.(mode.id));
     await Promise.all(decorated.map(mode => motion.preload(mode.transition)));

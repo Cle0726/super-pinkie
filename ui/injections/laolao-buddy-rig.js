@@ -26,7 +26,7 @@
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const cx = cv.getContext("2d", {willReadFrequently: true});
     cx.drawImage(img, 0, 0);
-    const px = cx.getImageData(0, 0, W, H).data;
+    const px = cx.getImageData(0, 0, W, H).data; cv.width = 0; cv.height = 0;
     const at = (x, y) => (y * W + x) * 4;
     const lum = (i) => .299 * px[i] + .587 * px[i + 1] + .114 * px[i + 2];
     const isIris = (i) => px[i + 3] > 200 && px[i + 2] > 140 && px[i + 2] - px[i] > 45 && px[i + 1] > 95 && px[i + 1] - px[i] > 15;
@@ -152,10 +152,9 @@
   };
 
   const prepare = (src) => {
-    if (!cache.has(src)) cache.set(src, loadImage(src).then((img) => ({img, ...analyse(img)})));
+    if (!cache.has(src)) { if (cache.size >= 6) cache.delete(cache.keys().next().value); cache.set(src, loadImage(src).then((img) => ({img, ...analyse(img)}))); }
     return cache.get(src);
   };
-  /* 空闲时把这个模式的几张表情图先算好，一次一张，隔开一点，换表情时就不会卡那一下 */
   const warmQueue = [];
   let warming = false;
   const warmNext = () => {
@@ -168,6 +167,7 @@
     }, 350);
   };
   const warm = (srcs) => {
+    if (typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows") return;
     for (const src of srcs) if (!cache.has(src) && !warmQueue.includes(src)) warmQueue.push(src);
     if (!warming) warmNext();
   };
