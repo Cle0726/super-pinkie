@@ -27,7 +27,39 @@ test('读图和命令结果按调用保存预览，忽略失败、普通输出�
     {op: 'open', ok: true, path: other},
   ]}}), [file]);
   assert.deepEqual(record('exec', {command: 'echo ' + other}, {content: [{type: 'text', text: other}]}), []);
+  assert.deepEqual(record('exec', {command: 'make'}, {details: {status: 'failed', aggregated: 'MEDIA: ' + other}}, 'failed-exec'), []);
+  assert.deepEqual(record('exec', {command: 'make'}, {content: [{type: 'text', text: 'MEDIA:\n' + other}]}, 'empty-media'), []);
+  const cwd = path.join(dir, 'build');
+  fs.mkdirSync(cwd);
+  fs.copyFileSync(path.join(dir, file), path.join(cwd, '结果.png'));
+  assert.deepEqual(record('bash', {command: 'make preview'}, {
+    details: {cwd, aggregated: 'MEDIA: 结果.png'},
+  }), ['结果.png']);
   assert.deepEqual(record('exec_command', {cmd: 'make preview'}, {
     content: [{type: 'text', text: 'MEDIA: "' + file + '"'}],
   }), [file]);
+});
+
+test('项目、命令和工作区有同名图片时，只显示实际读到的文件', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-image-roots-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const projectRoot = path.join(dir, 'project');
+  fs.mkdirSync(projectRoot);
+  const file = '截图.png';
+  const actual = path.join(projectRoot, file);
+  for (const dest of [actual, path.join(dir, file)]) fs.copyFileSync(new URL('../ui/assets/favicon-32.png', import.meta.url), dest);
+  const store = new ToolTraceStore({root: path.join(dir, 'traces')});
+  const ctx = {sessionKey: 'agent:project:preview'};
+  for (const [toolCallId, toolName, params, details] of [
+    ['project', 'workbench_read', {action: 'read', path: file}, {kind: 'image', path: file, projectRoot}],
+    ['single', 'image', {image: file}, {image: actual}],
+    ['many', 'image', {images: [file]}, {images: [{image: actual}]}],
+    ['command', 'exec', {command: 'make preview'}, {cwd: projectRoot, aggregated: 'MEDIA: ' + file}],
+  ]) {
+    const call = store.afterTool({toolCallId, toolName, params, result: {details}}, ctx, [dir]);
+    assert.deepEqual(call.images.map(img => img.path), [fs.realpathSync.native(actual)], toolCallId);
+  }
+  const rejected = store.afterTool({toolCallId: 'error', toolName: 'image', params: {image: file},
+    result: {details: {error: 'unsupported_image_reference', image: file}}}, ctx, [dir]);
+  assert.equal(rejected, null);
 });

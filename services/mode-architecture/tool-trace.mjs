@@ -18,6 +18,7 @@ const MAX_CALLS = 400;          // 每个会话最多记这么多次调用（够
 const MAX_IMAGES = 24;          // 一次调用最多记这么多张
 const ROUTE = '/pinkie-tool-image/';
 const WRITE_TOOLS = new Set(['write']);
+const READ_TOOLS = new Set(['read', 'workbench_read', 'read_file', 'open_file', 'view_image', 'image_view']);
 const EXEC_TOOLS = new Set(['exec', 'bash', 'exec_command']);
 const SESSION = /^agent:[a-z0-9_-]+:/i;
 
@@ -60,19 +61,41 @@ export function imageCandidates(name, params = {}, result = undefined) {
   const add = value => { if (typeof value === 'string' && value.trim()) out.push(value.trim()); };
   const tool = String(name || '').toLowerCase();
   const p = params && typeof params === 'object' ? params : {};
-  if (tool === 'read' || tool === 'workbench_read') for (const key of ['path', 'file_path', 'filePath', 'file']) add(p[key]);
-  if (tool === 'image') { add(p.image); if (Array.isArray(p.images)) p.images.forEach(add); }
   const r = result && typeof result === 'object' ? result : null;
   const details = r?.details && typeof r.details === 'object' ? r.details : null;
+  if (EXEC_TOOLS.has(tool) && (details?.status === 'failed' || details?.status === 'running')) return [];
+  // 工作台返回的 path 相对当前项目（项目外为绝对路径），原参数可能相对另一个工作区。
+  if (tool === 'workbench_read' && details?.path && details.projectRoot) {
+    if (details.kind !== 'image' || typeof details.path !== 'string' || typeof details.projectRoot !== 'string' || !path.isAbsolute(details.projectRoot)) return [];
+    return IMAGE_EXT.test(details.path) ? [path.resolve(details.projectRoot, details.path)] : [];
+  }
+  if (READ_TOOLS.has(tool)) for (const key of ['path', 'file_path', 'filePath', 'file']) add(p[key]);
+  if (tool === 'image') {
+    // 优先使用内核实际加载的路径，避免从另一个目录取到同名文件。
+    if (details?.error) return [];
+    add(details?.image);
+    if (Array.isArray(details?.images)) for (const item of details.images) add(item?.image);
+    if (!out.length) {
+      add(p.image);
+      if (Array.isArray(p.images)) p.images.forEach(add);
+    }
+  }
   if (details) {
     add(details.path);
     if (details.media && typeof details.media === 'object') { add(details.media.mediaUrl); add(details.media.path); }
     if (Array.isArray(details.paths)) details.paths.forEach(add);
+    if (tool === 'computer_flow' && Array.isArray(details.results)) {
+      for (const step of details.results) if (step?.op === 'screenshot' && step.ok === true) add(step.path);
+    }
   }
   const texts = [];
   if (typeof result === 'string') texts.push(result);
   if (Array.isArray(r?.content)) for (const block of r.content) if (block?.type === 'text' && typeof block.text === 'string') texts.push(block.text);
-  for (const text of texts) for (const m of text.matchAll(/^\s*MEDIA:\s*(.+?)\s*$/gm)) add(m[1]);
+  // 命令只认显式 MEDIA 行，不从命令参数或普通日志猜图片路径。
+  if (EXEC_TOOLS.has(tool) && typeof details?.aggregated === 'string') texts.push(details.aggregated);
+  for (const text of texts) {
+    for (const m of text.matchAll(/^[ \t]*MEDIA:[ \t]*(.+)$/gm)) add(m[1].trim().replace(/^(["'])(.*)\1$/, '$2'));
+  }
   return [...new Set(out)].filter(v => IMAGE_EXT.test(v.replace(/[?#].*$/, '')));
 }
 
@@ -147,9 +170,10 @@ export class ToolTraceStore {
     }
     if (!failed) {
       const images = [];
-      for (const candidate of imageCandidates(event.toolName || event.name, params, event.result)) {
+      const cwd = EXEC_TOOLS.has(tool) ? event.result?.details?.cwd : undefined;
+      for (const candidate of imageCandidates(tool, params, event.result)) {
         if (images.length >= MAX_IMAGES) break;
-        const file = resolveToolPath(candidate, [params.cwd, params.workdir, ...bases], {stateDir: this.stateDir});
+        const file = resolveToolPath(candidate, [cwd, params.cwd, params.workdir, ...bases], {stateDir: this.stateDir});
         if (!file) continue;
         let real = '';
         try { real = fs.realpathSync.native(file); } catch { continue; }
