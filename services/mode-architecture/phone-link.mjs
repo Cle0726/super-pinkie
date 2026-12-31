@@ -218,8 +218,9 @@ export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = glob
       // 离线期间被下线的话，连接只会被拒绝，看不出原因，要另外问一次。
       if (!opened && await isRevoked().catch(() => false)) return stopped || end('removed');
       if (stopped) return;
-      // 最长隔 15 秒：手机那边最多隔 8 秒就试，电脑隔久了服务器好了手机还得干等。
-      const delay = Math.min(maxDelayMs, minDelayMs * 2 ** Math.min(attempt++, 10));
+      // 短暂停机时先让电脑尽快登记，避免手机连回后仍等不到电脑。长时间故障仍退避到原上限。
+      const cap = attempt < 10 ? Math.min(maxDelayMs, Math.max(minDelayMs, 4000)) : maxDelayMs;
+      const delay = Math.min(cap, minDelayMs * 2 ** Math.min(attempt++, 10));
       timer = setTimeout(connect, delay / 2 + random() * delay / 2);
       timer.unref?.();
     }
