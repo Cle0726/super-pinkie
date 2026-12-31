@@ -23,8 +23,8 @@ HERE = Path(__file__).resolve().parent
 
 def symbol_file(module, uuid, folder):
     """chrome.dll 的公开符号（Chromium 官方符号服务器）。"""
-    target = folder / "chrome.dll.pdb"
-    url = f"https://chromium-browser-symsrv.commondatastorage.googleapis.com/chrome.dll.pdb/{uuid}/chrome.dll.pdb"
+    target = folder / module
+    url = f"https://chromium-browser-symsrv.commondatastorage.googleapis.com/{module}/{uuid}/{module}"
     say("PDB", url)
     subprocess.run(["curl", "-sSfL", "-o", str(target), url], check=True)
     head = target.open("rb").read(4)
@@ -47,7 +47,7 @@ def debug_id(dll):
 def profile(cdp, name, dll, store):
     data = cdp.send("Memory.getSamplingProfile")["profile"]
     say("MODULES", name, len(data["samples"]), json.dumps([m["name"].rsplit("\\", 1)[-1] for m in data["modules"]])[:300])
-    base = next((m for m in data["modules"] if m["name"].lower().endswith("chrome.dll")), None)
+    base = max((m for m in data["modules"] if re.search(r"chrome(_renderer)?\.dll", m["name"].lower())), key=lambda m: int(m["size"]))
     total = sum(s["total"] for s in data["samples"])
     say("SAMPLES", name, len(data["samples"]), f"{total / MB:.0f} MB", json.dumps(base))
     lo = int(base["baseAddress"], 16)
@@ -113,7 +113,8 @@ def main():
         for handle in smoke.app_windows(process.pid):
             win32gui.ShowWindow(handle, 6)
         chrome = Path(playwright.chromium.executable_path)
-        dll = next(chrome.parent.rglob("chrome.dll"))
+        say("DLLS", json.dumps({p.name: round(p.stat().st_size / MB) for p in chrome.parent.rglob("*.dll")}))
+        dll = next(iter(chrome.parent.rglob("chrome_renderer.dll")), None) or next(chrome.parent.rglob("chrome.dll"))
         guid, info = debug_id(dll)
         age = getattr(info, "Age", 1)
         say("DLL", str(dll), guid, age)
@@ -157,8 +158,8 @@ def main():
         smoke.kill_app(package)
     symbols = work / "sym"
     symbols.mkdir(exist_ok=True)
-    pdb = symbol_file("chrome.dll", f"{guid}{age:x}", symbols)
-    target = dll.parent / "chrome.dll.pdb"
+    pdb = symbol_file(dll.name + ".pdb", f"{guid}{age:x}", symbols)
+    target = dll.parent / (dll.name + ".pdb")
     if not target.exists():
         os.replace(pdb, target)
     symbolizer = next((str(p) for p in [Path(r"C:\Program Files\LLVM\bin\llvm-symbolizer.exe")] if p.exists()), "llvm-symbolizer")
