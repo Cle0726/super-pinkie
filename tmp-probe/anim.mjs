@@ -11,14 +11,15 @@ window.go=(m)=>{gen++;const g=gen;cancelAnimationFrame(id);clearTimeout(tm);b.st
 };window.count=()=>n</script>`;
 writeFileSync(join(dir,'p.html'),html);
 const p=spawn(exe,['--headless=new','--remote-debugging-port=9333','--user-data-dir='+join(dir,'u'),'--no-first-run','--window-size=1265,763',...flags,'file:///'+join(dir,'p.html').replaceAll('\\','/')],{stdio:'ignore'});
+const say=m=>console.log('STEP '+m+' '+Date.now()); setTimeout(()=>{say('gave up');process.exit(2)},100000);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)); let t; for(let i=0;i<60&&!t;i++){await sleep(500);try{t=(await(await fetch('http://127.0.0.1:9333/json')).json()).find(q=>q.type==='page'&&q.url.includes('p.html'))}catch{}}
-const ws=new WebSocket(t.webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);let k=0;const w=new Map(),ev=[];let done;ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){w.get(m.id)?.(m.result)}else if(m.method==='Tracing.dataCollected')ev.push(...m.params.value);else if(m.method==='Tracing.tracingComplete')done?.()};
-const send=(method,params={})=>new Promise(r=>{w.set(++k,r);ws.send(JSON.stringify({id:k,method,params}))});await send('Performance.enable');
+say('page '+t?.url);const ws=new WebSocket(t.webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);let k=0;const w=new Map(),ev=[];let done;ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){w.get(m.id)?.(m.result)}else if(m.method==='Tracing.dataCollected')ev.push(...m.params.value);else if(m.method==='Tracing.tracingComplete')done?.()};
+const send=(method,params={})=>new Promise(r=>{w.set(++k,r);ws.send(JSON.stringify({id:k,method,params}))});say('open');await send('Performance.enable');
 const M=async()=>Object.fromEntries((await send('Performance.getMetrics')).metrics.map(q=>[q.name,q.value]));
 for(const m of [['none'],['text','linear'],['text','steps(96)'],['text','steps(64)'],['raf',30],['timer',30],['raf',15],['timer',15],['timer',8]]){
  await send('Runtime.evaluate',{expression:`go(${JSON.stringify(m)})`});await sleep(600);ev.length=0;
  await send('Tracing.start',{transferMode:'ReportEvents',traceConfig:{includedCategories:['devtools.timeline','disabled-by-default-devtools.timeline','disabled-by-default-devtools.timeline.frame']}});
- const a=await M();await sleep(4000);const b=await M();const cnt=(await send('Runtime.evaluate',{expression:'count()'})).result.value;const fin=new Promise(r=>done=r);await send('Tracing.end');await fin;
+ const a=await M();await sleep(4000);const b=await M();const cnt=(await send('Runtime.evaluate',{expression:'count()'})).result.value;const fin=new Promise(r=>done=r);await send('Tracing.end');await Promise.race([fin,sleep(8000)]);
  const c={};for(const e of ev)c[e.name]=(c[e.name]||0)+(e.ph==='E'?0:1);
  console.log('ANIM '+JSON.stringify({m:m.join(' '),perSec:{style:+((b.RecalcStyleCount-a.RecalcStyleCount)/4).toFixed(1),task_ms:+((b.TaskDuration-a.TaskDuration)*250).toFixed(1),mainFrame:(c.BeginMainThreadFrame||0)/4,paint:(c.Paint||0)/4,draw:(c.DrawFrame||0)/4,raf:(c.FireAnimationFrame||0)/4},painted:cnt}));
 }

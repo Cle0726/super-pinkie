@@ -12,13 +12,17 @@ permissions:
 jobs:
   anim:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7
         with: {persist-credentials: false}
       - name: 60 Hz
         shell: bash
+        timeout-minutes: 3
+        if: always()
         run: node tmp-probe/anim.mjs "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
       - name: No frame limit
         shell: bash
+        timeout-minutes: 3
+        if: always()
         run: node tmp-probe/anim.mjs "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --disable-frame-rate-limit --disable-gpu-vsync
