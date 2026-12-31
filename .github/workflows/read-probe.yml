@@ -1,0 +1,38 @@
+name: read temporary results
+
+# 临时分支：把前一次测量的内存时间线打印出来。只读。
+on:
+  push:
+    branches:
+      - duet/read-probe
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52924461713/artifacts?per_page=50" --jq '.artifacts[]|[.id,.name]|@tsv' > list
+          while IFS=$'\t' read id name; do gh api repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip > a.zip; mkdir -p $name; unzip -qo a.zip -d $name; done < list
+          ls -R step-main-1 | head -20
+          python3 - <<'PY'
+          import json, glob
+          for f in sorted(glob.glob('step-*/**/samples.json', recursive=True)):
+              rows = json.load(open(f)); t0 = rows[0].get('t', 0); out = []; last = -99
+              for r in rows:
+                  m = (r.get('t', 0) - t0) / 60
+                  if m - last < 1: continue
+                  last = m; g = {}
+                  for role, private, *_ in r['procs'].values():
+                      k = 'R' if role == 'edge renderer' else 'G' if role.startswith('edge gpu') else 'N' if role.startswith('node gateway') else None
+                      if k: g[k] = g.get(k, 0) + private
+                  out.append(f"{m:.0f}:{g.get('R',0):.0f}/{g.get('G',0):.0f}/{g.get('N',0):.0f}")
+              print('TIME', f, ' '.join(out))
+          PY
