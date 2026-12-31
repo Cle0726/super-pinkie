@@ -1,10 +1,10 @@
-name: memory temporary probe
+name: mode art temporary probe
 
 # 临时分支：同一个装好的碧琪，只换界面文件，量改前改后。只读，不发布任何东西。
 on:
   push:
     branches:
-      - duet/mem-probe
+      - duet/art-probe
 
 permissions:
   contents: read
@@ -13,18 +13,18 @@ permissions:
 jobs:
   measure:
     runs-on: windows-latest
-    timeout-minutes: 55
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        ui: [main, fix, main-weak, fix-weak]
+        ui: [main, art, art-current, all]
     env:
       PYTHONUTF8: "1"
       LOAD: "130,300,1"
       MINUTES: "16"
       MODE_NAME: project
       VARIANT: ${{ matrix.ui }}
-      UI_RUN: "52919778449"
+      UI_RUN: "52921882017"
       UI_DIR: ui
     steps:
       - uses: actions/checkout@v7
@@ -49,10 +49,10 @@ jobs:
           rm app.zip ui.zip
       - name: Measure
         shell: bash
-        run: python repo/tmp-probe/page_probe.py "2.5.61" app work
+        run: python repo/tmp-probe/art_probe.py "2.5.61" app work
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mem-${{ matrix.ui }}
+          name: art-${{ matrix.ui }}
           path: out
           retention-days: 7
