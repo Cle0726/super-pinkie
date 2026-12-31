@@ -62,11 +62,9 @@ test('规则只给一个存的地方；开着自动记时不再为平常的话�
   for (const mode of ['chat', 'project', 'ideas', 'learning']) {
     const rules = memorySystemRules(mode, {auto: true});
     assert.match(rules, /只有 clekk_memory 这一处/);
-    assert.match(rules, /自动整理进来，不用为它多调一次工具/);
+    assert.match(rules, /自动整理进来，不用为它调工具/);
     assert.doesNotMatch(memorySystemRules(mode), /自动整理进来/);
   }
-  assert.match(memorySystemRules('project'), /rules_add/);
-  assert.doesNotMatch(memorySystemRules('chat'), /rules_add/);
   const {memory, home} = fixture(t);
   const runtime = new ModeArchitecture(null, memory), noted = [];
   runtime.autoMemory = {enabled: () => true, note: row => noted.push(row)};

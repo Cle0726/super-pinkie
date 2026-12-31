@@ -14,11 +14,20 @@ const clip = (value, limit) => [...String(value ?? '')].slice(0, limit).join('')
 const inside = (root, target) => target === root || target.startsWith(root + path.sep);
 const real = dir => { try { return fs.realpathSync(dir); } catch { return ''; } };
 
-export function projectPrompt(name, instructions, pinned = []) {
+// 「指令」里一行一条：前面的短横线不算内容。
+const bare = line => String(line ?? '').replace(/^\s*[-*]\s*/, '').trim();
+const fold = line => bare(line).normalize('NFKC').toLocaleLowerCase().replace(/[\s，。,.、；;！!]+/gu, '');
+const linesOf = text => String(text || '').split('\n').map(bare).filter(Boolean);
+const holds = (list, line) => list.some(item => fold(item) === fold(line));
+export const RULE_LIMITS = Object.freeze({text: 160, mine: 30, dropped: 40});
+
+export function projectPrompt(name, instructions, pinned = [], mine = []) {
   const body = String(instructions || '').trim();
   const files = pinned.filter(Boolean);
   if (!body && !files.length) return '';
-  const lines = [`【项目说明：${name || '这个项目'}】`, '这是用户为这个项目写的长期说明，在这个项目的每个会话里都适用：', body || '（没有写说明）'];
+  const lines = [`【项目说明：${name || '这个项目'}】`, mine.length
+    ? '这个项目的长期说明，用户写的和碧琪按用户的话记的都在这里，每个会话都适用；前后说法不一样时以靠后的为准：'
+    : '这是用户为这个项目写的长期说明，在这个项目的每个会话里都适用：', body || '（没有写说明）'];
   if (files.length) lines.push('【常看资料】（只是路径，需要时再去读）', ...files.map(file => `- ${file}`));
   lines.push('【项目说明结束】');
   return lines.join('\n');
@@ -57,6 +66,9 @@ export class ProjectSettings {
     if ('instructions' in params) {
       const text = String(params.instructions ?? '');
       if ([...text].length > MAX_INSTRUCTIONS) throw new Error(`项目说明最多 ${MAX_INSTRUCTIONS} 字`);
+      // 用户在界面里删掉、改掉了碧琪记的那几行：记住，她自己整理时不再加回来。
+      if (!params.mine) own.dropped = [...(own.dropped || []), ...(own.mine || []).filter(line => !holds(linesOf(text), line))].slice(-RULE_LIMITS.dropped);
+      own.mine = (params.mine || own.mine || []).filter(line => holds(linesOf(text), line)).slice(-RULE_LIMITS.mine);
       own.instructions = text;
       if (typeof params.previous === 'string') own.previousInstructions = params.previous;
     }
@@ -78,18 +90,43 @@ export class ProjectSettings {
     writeSessionJson(this.file, {projects: all});
     return {ok: true};
   }
-  // 碧琪按用户的话写「指令」（clekk_memory 的 rules_add / rules_write）。只认这段对话绑定的文件夹；整份替换前留一份旧的。
-  write(sessionKey, {action, text} = {}) {
-    const binding = this.bindings()[sessionKey], body = String(text || '').trim();
-    if (!binding?.root) throw new Error('这段对话还没有绑定项目文件夹，指令没有地方放；先让用户给项目选一个文件夹');
+  /** 这段对话绑着的项目「指令」：每一行，和是不是碧琪写的。没绑文件夹回 null。 */
+  rules(sessionKey) {
+    const binding = this.bindings()[sessionKey];
+    if (!binding?.root) return null;
+    const folder = this.folderFor({folder: binding.root}), own = this.load()[folder] || {};
+    return {folder, name: own.name || binding.name || '', text: own.instructions || '',
+      lines: linesOf(own.instructions).map(text => ({text, mine: holds(own.mine || [], text)})), dropped: own.dropped || []};
+  }
+  // 碧琪写「指令」（clekk_memory 的 rules_add / rules_write，和答完以后自动整理的）。只写这段对话绑定的文件夹，每次留一份旧的。
+  // quiet：自动整理。只能换、删自己写过的行；用户删掉过的不加回来。
+  write(sessionKey, {action = 'rules_add', text = '', old = '', quiet = false} = {}) {
+    const now = this.rules(sessionKey), body = String(text || '').trim();
+    if (!now) throw new Error('这段对话还没有绑定项目文件夹，指令没有地方放；先存进记忆，用户要用指令就让他给项目选一个文件夹');
     if (/:(?:subagent|pinkie-child):/.test(sessionKey)) throw new Error('子会话不能改项目说明');
     if (!body) throw new Error('内容不能为空');
-    const old = this.get({folder: binding.root}).instructions;
-    const bare = line => line.replace(/^[-*]\s*/, '').trim();
-    if (action === 'rules_add' && old.split('\n').some(line => bare(line) === bare(body))) return {ok: true, instructions: old, unchanged: true};
-    const next = action === 'rules_write' ? body : `${old.trim()}${old.trim() ? '\n' : ''}- ${bare(body)}`;
-    this.set({folder: binding.root, name: binding.name, instructions: next, previous: old});
-    return {ok: true, instructions: next};
+    const mine = now.lines.filter(line => line.mine).map(line => line.text), save = (instructions, own) => {
+      this.set({folder: now.folder, name: now.name, instructions, previous: now.text, mine: own});
+      return {ok: true, instructions};
+    };
+    if (action === 'rules_write') return save(body, linesOf(body));
+    const line = bare(body.replace(/\s*\n\s*/g, '；'));
+    if ([...line].length > RULE_LIMITS.text && quiet) return {ok: true, unchanged: true, instructions: now.text};
+    const target = old && now.lines.find(item => fold(item.text) === fold(old) && (item.mine || !quiet));
+    if (old && !target && !quiet) throw new Error('指令里没有 old 这一行，照上面【项目说明】里的原文给');
+    const same = now.lines.find(item => fold(item.text) === fold(line));
+    if ((same && !target) || (quiet && (holds(now.dropped, line) || (!target && mine.length >= RULE_LIMITS.mine)))) return {ok: true, instructions: now.text, unchanged: true};
+    const raw = now.text.trim().split('\n'), at = target ? raw.findIndex(item => bare(item) === target.text) : -1;
+    if (at >= 0) raw.splice(at, 1, ...(same ? [] : [`- ${line}`]));
+    return save((at >= 0 ? raw : [...raw, `- ${line}`]).join('\n').trim(), [...mine.filter(item => item !== target?.text), line]);
+  }
+  /** 自动整理删掉自己写过、用户说不要了的一行。 */
+  dropRule(sessionKey, text) {
+    const now = this.rules(sessionKey), target = now?.lines.find(item => item.mine && fold(item.text) === fold(text));
+    if (!target) return false;
+    const raw = now.text.split('\n'); raw.splice(raw.findIndex(item => bare(item) === target.text), 1);
+    this.set({folder: now.folder, name: now.name, instructions: raw.join('\n').trim(), previous: now.text, mine: now.lines.filter(item => item.mine && item !== target).map(item => item.text)});
+    return true;
   }
   // Files to choose 常看资料 from: a bounded walk of the project folder.
   files(params = {}) {
@@ -124,7 +161,7 @@ export class ProjectSettings {
     if (!binding?.root) return '';
     const own = this.load()[binding.root] || this.load()[real(binding.root)];
     if (!own) return '';
-    return projectPrompt(own.name || binding.name, own.instructions, Array.isArray(own.pinned) ? own.pinned : []);
+    return projectPrompt(own.name || binding.name, own.instructions, Array.isArray(own.pinned) ? own.pinned : [], own.mine || []);
   }
 }
 
