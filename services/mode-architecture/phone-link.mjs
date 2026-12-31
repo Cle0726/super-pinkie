@@ -112,6 +112,8 @@ export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = glob
 
   function openPhone(channel, info) {
     if (phones.size >= MAX_PHONES || phones.has(channel)) return send(channel, CLOSE, JSON.stringify({code: 4003, reason: 'too many phones'}));
+    // 已收到服务端的有效开通帧，不必等 30 秒后的心跳才确认上一次故障已结束。
+    attempt = 0;
     const ip = /^[0-9a-fA-F:.]{2,45}$/.test(String(info.ip || '')) ? String(info.ip) : '0.0.0.0';
     const phone = {ws: null, queue: [], queued: 0, admitted: false, device: String(info.device || ''), ip, e2e: null};
     phones.set(channel, phone);

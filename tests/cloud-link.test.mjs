@@ -190,6 +190,31 @@ test('computer retries short outages within four seconds, then backs off to fift
   assert.equal(Math.max(...waits), 15_000);
 });
 
+test('a working phone channel resets desktop backoff before the first heartbeat', async t => {
+  const waits = [], real = globalThis.setTimeout;
+  t.after(() => { globalThis.setTimeout = real; });
+  let host, resume;
+  class Socket extends EventTarget {
+    constructor(url) { super(); if (url === 'ws://host') host = this; }
+    close() {}
+  }
+  globalThis.setTimeout = (run, ms) => { waits.push(ms); resume = run; return {unref() {}}; };
+  const link = startPhoneLink({url: 'ws://host', linkToken: 'x', gatewayUrl: 'ws://gateway', WebSocketImpl: Socket, identity: {}, random: () => 1});
+  t.after(() => link.stop());
+  const disconnect = () => host.dispatchEvent(Object.assign(new Event('close'), {code: 1006}));
+  for (let i = 0; i < 11; i++) {
+    host.dispatchEvent(new Event('open'));
+    disconnect();
+    resume();
+  }
+  assert.equal(waits.at(-1), 15_000);
+  host.dispatchEvent(new Event('open'));
+  host.dispatchEvent(new MessageEvent('message', {data: encode(1, OPEN, JSON.stringify({device: 'phone'}))}));
+  assert.equal(link.phones, 1);
+  disconnect();
+  assert.equal(waits.at(-1), 1000);
+});
+
 test('a silent dead line is noticed and reconnected', async t => {
   const silent = new WebSocketServer({port: 0, host: '127.0.0.1'}); let connections = 0;
   silent.on('connection', () => { connections++; });
