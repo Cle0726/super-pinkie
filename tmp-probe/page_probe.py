@@ -80,6 +80,14 @@ def serve_ui(page, folder):
         route.fulfill(status=200, headers={"content-type": kind, "cache-control": "max-age=3600"}, body=file.read_bytes())
 
     page.route("**/assets/**", handle)
+    if os.environ.get("NEW_CARD") == "1":
+        body = (Path(__file__).parent / "new-process-card.js").read_bytes()
+
+        def card(route):
+            hits["card"] += 1
+            route.fulfill(status=200, headers={"content-type": "text/javascript"}, body=body)
+
+        page.route("**/laolao-process-card.js*", card)
     return hits
 
 
@@ -174,6 +182,20 @@ class Page:
             say("SHOT", self.label, name, base64.b64encode(out.getvalue()).decode())
         except Exception as error:
             say("SHOTERR", name, repr(error)[:160])
+
+
+def profile_page(cdp, page, minute):
+    cdp.send("Profiler.enable")
+    cdp.send("Profiler.start")
+    page.wait_for_timeout(5000)
+    got = cdp.send("Profiler.stop")["profile"]
+    nodes = {n["id"]: n for n in got["nodes"]}
+    cost = defaultdict(float)
+    for node, delta in zip(got["samples"], got["timeDeltas"]):
+        f = nodes[node]["callFrame"]
+        cost[f"{f['functionName'] or '?'} @ {f['url'].rsplit('/', 1)[-1][:40]}:{f['lineNumber'] + 1}:{f['columnNumber']}"] += delta / 1000
+    for k, v in sorted(cost.items(), key=lambda kv: -kv[1])[:18]:
+        say(f"    PROF {minute}min {v:7.0f} ms  {k}")
 
 
 def seed_mode(profile):
@@ -308,7 +330,10 @@ def main():
                     minute += 1
                     dom = view.cdp.send("Memory.getDOMCounters")
                     heap = view.cdp.send("Runtime.getHeapUsage")
-                    say("MINUTE", json.dumps({"v": label, "min": round(passed, 1), **sampler.brief(), "heap": round(heap["usedSize"] / MB), "nodes": dom["nodes"], "listeners": dom["jsEventListeners"], "documents": dom["documents"],
+                    view.cdp.send("Performance.enable")
+                    m = {x["name"]: x["value"] for x in view.cdp.send("Performance.getMetrics")["metrics"]}
+                    turns = max([int(v) for v in __import__("re").findall(r'"done":(\d+),', (out / "model.log").read_text(encoding="utf-8", errors="replace"))] or [0])
+                    say("MINUTE", json.dumps({"v": label, "turns": turns, "task_s": round(m["TaskDuration"], 1), "script_s": round(m["ScriptDuration"], 1), "layouts": m["LayoutCount"], "styles": m["RecalcStyleCount"], "min": round(passed, 1), **sampler.brief(), "heap": round(heap["usedSize"] / MB), "nodes": dom["nodes"], "listeners": dom["jsEventListeners"], "documents": dom["documents"],
                                                "added": page.evaluate("() => window.__probeAdded"), "steps": page.evaluate("() => [...document.querySelectorAll('.pinkie-process__meta')].at(-1)?.textContent"),
                                                "thoughts": page.evaluate("() => document.querySelectorAll('.pinkie-thinking').length"), "rows": page.evaluate("() => document.querySelectorAll('.pinkie-process__rows > *').length")}, ensure_ascii=False))
                     if os.environ.get("TALLY"):
@@ -318,13 +343,15 @@ def main():
                             for kind in ("byDistinct", "byCalls"):
                                 for x in tally[kind]:
                                     say(f"    {kind} calls={x['calls']} distinct={x['distinct']}  {x['k']}  @ {(x['at'] or '')[:230]}")
-                    if minute in (1, 3, 5, 7, 9):
+                    if minute % 2:
                         for size, times, key in page.evaluate("() => window.__who()"):
                             say(f"    WHO {minute}min nodes={size} times={times}  {key}")
-                    if minute in (3, 8) or done:
+                    if minute in (6, 9, 13):
                         view.layer_report(f"task-{minute}min")
                         mp.memory_dump(browser, sampler, label, f"task-{minute}min")
-                    if minute in (2, 5):
+                    if minute in (5, 11):
+                        profile_page(view.cdp, page, minute)
+                    if minute in (6, 10):
                         view.shot(f"task-{minute}min")
             view.shot("task-end")
             view.layer_report("task-end")

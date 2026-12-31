@@ -4,7 +4,7 @@ name: redraw temporary probe
 on:
   push:
     branches:
-      - duet/who-probe
+      - duet/rest-probe
 
 permissions:
   contents: read
@@ -17,11 +17,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ui: [fix, fix-weak]
+        include:
+          - {ui: main, card: "0"}
+          - {ui: fix-weak, card: "0"}
+          - {ui: fix-weak, card: "1"}
     env:
       PYTHONUTF8: "1"
       LOAD: "130,300,1"
-      MINUTES: "9"
+      MINUTES: "15"
+      NEW_CARD: ${{ matrix.card }}
 
       MODE_NAME: project
       VARIANT: ${{ matrix.ui }}
@@ -54,6 +58,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: who-${{ matrix.ui }}
+          name: rest-${{ matrix.ui }}-${{ matrix.card }}
           path: out
           retention-days: 7
