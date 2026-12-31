@@ -1,7 +1,7 @@
 // 子聊天：主对话只有一个，下面一件事开一个子聊天，各有各的上下文；主对话能新开、派话、问进展。
 //
 //   pinkie.rooms.list    {archived?: true}                                          最近有动静的在前
-//   pinkie.rooms.create  {title, about?}                                            同名没归档的直接用原来那个
+//   pinkie.rooms.create  {title, about?} | {autoTitle: true}                        只在指定名字时复用同名未归档会话
 //   pinkie.rooms.change  {key, action: rename|archive|restore|remove|read, title?}  remove 只清这里的记录，删会话由手机走内核
 //
 // 子聊天就是手机原来的「新对话」（agent:main:pinkie-phone-<uuid>），名字、归档都以内核的会话为准，
@@ -64,20 +64,22 @@ export function createRooms({file, rpc, waiting = async () => [], now = Date.now
   }
 
   let making = Promise.resolve();
-  // 排队建：连点两下、模型同时开两个同名的，只会有一个。
+  // 排队建：同名请求只开一个。自动起名时每次都开新会话，不按占位名合并。
   const create = params => { const next = making.then(() => make(params)); making = next.catch(() => {}); return next; };
   async function make(params = {}) {
     const title = text(params.title, MAX_TITLE + 1);
-    if (!title) throw plain('给子聊天起个名字。');
+    // 「新对话」只是占位，不能写成用户指定的名字，否则首轮回复后 SessionTitles 会跳过它。
+    const automatic = !title && params.autoTitle === true;
+    if (!title && !automatic) throw plain('给子聊天起个名字。');
     if (Array.from(title).length > MAX_TITLE) throw plain(`名字最多 ${MAX_TITLE} 个字。`);
-    const same = (await list()).rooms.find(room => room.title === title);
+    const same = !automatic && (await list()).rooms.find(room => room.title === title);
     if (same) return {room: same, existed: true};
     const key = `${AGENT}pinkie-phone-${uuid()}`;
-    try { await rpc('sessions.create', {agentId: 'main', key, label: title}); }
+    try { await rpc('sessions.create', {agentId: 'main', key, ...(automatic ? {} : {label: title})}); }
     catch (error) { throw taken(error) ? plain('这个名字已经有别的对话在用，换一个。') : error; }
     // 登记成用户起的名：自动起标题把不足 4 个字的名字当没起名，「港赛」会被第一句话盖掉。
-    await rpc('pinkie.session.rename', {key, title}).catch(() => {});
-    note(key, {title, about: text(params.about, 200), updatedAt: now()});
+    if (!automatic) await rpc('pinkie.session.rename', {key, title}).catch(() => {});
+    note(key, {title: title || '新对话', about: text(params.about, 200), updatedAt: now()});
     return {room: show(key, null, read()[key], new Set(), false), existed: false};
   }
 
@@ -156,7 +158,7 @@ export function createRoomTool(rooms) {
     async execute(id, params = {}) {
       try {
         const {action} = params;
-        const out = action === 'list' ? await rooms.list() : action === 'open' ? await rooms.create(params) : action === 'send' ? await rooms.send({...params, id})
+        const out = action === 'list' ? await rooms.list() : action === 'open' ? await rooms.create({title: params.title, about: params.about}) : action === 'send' ? await rooms.send({...params, id})
           : action === 'read' ? await rooms.reply(params.key) : (() => { throw plain('action 不对'); })();
         const linked = room => ({...room, link: link(room)});
         const shown = out.rooms ? {rooms: out.rooms.slice(0, 50).map(linked)} : {...out, room: linked(out.room)};
