@@ -11,7 +11,7 @@
   const maxCards = () => tuned("process.maxCards", MAX_CARDS);
   const maxText = () => tuned("process.maxText", MAX_TEXT);
   const isWinWebView = () => typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows";
-  const confettiRatio = () => window.PinkieTuning ? window.PinkieTuning.pixelRatio(isWinWebView() ? 1 : Infinity) : (isWinWebView() ? 1 : devicePixelRatio);
+  const confettiRatio = () => isWinWebView() ? 1 : (window.PinkieTuning ? window.PinkieTuning.pixelRatio(Infinity) : devicePixelRatio);
   const STICKER = (state) => `/laolao-pinkie-status-${state}.png`;
   const PHRASE = {
     thinking: "碧琪在动小脑瓜…", working: "碧琪在抛气球干活…", writing: "碧琪在比划着回你…",

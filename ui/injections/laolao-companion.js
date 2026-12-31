@@ -1114,7 +1114,7 @@
       w = r.width; h = r.height; canvas.width = Math.round(w * d); canvas.height = Math.round(h * d);
       if (!canvas.width || !canvas.height) { layer = null; parts = []; return; }
       ctx.setTransform(d, 0, 0, d, 0, 0);
-      seed(); bakeLayer(d);
+      seed(); bakeLayer(d); if (!raf && canvas.classList.contains("is-on")) { if (timer) { typeof clearTimeout === "function" && clearTimeout(timer); timer = 0; } last = performance.now(); raf = requestAnimationFrame(draw); }
     };
     const scheduleNext = (delayMs) => { if (!canvas || !ctx || raf || timer) return; timer = setTimeout(() => { timer = 0; if (canvas && ctx && !raf) raf = requestAnimationFrame(draw); }, Math.max(1, Math.round(delayMs))); };
     const draw = (now) => {

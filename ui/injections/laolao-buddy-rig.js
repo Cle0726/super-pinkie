@@ -388,15 +388,11 @@ void main() {
       const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
       if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; this.kick(); }
     }
-    stopScheduled() { if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; } if (this.frameTimer) { clearTimeout(this.frameTimer); this.frameTimer = 0; } }
+    stopScheduled() { if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; } if (this.frameTimer) { typeof clearTimeout === "function" && clearTimeout(this.frameTimer); this.frameTimer = 0; } }
     canAnimate() { return !this.dead && !this.paused && !document.hidden && !document.documentElement?.hasAttribute("data-pinkie-minimized") && !window.__pinkieRest?.rest && Boolean(this.front); }
-    kick() {
-      if (this.dead || this.paused || document.hidden || document.documentElement?.hasAttribute("data-pinkie-minimized") || window.__pinkieRest?.rest) return;
-      const hadTimer = this.frameTimer !== 0; if (this.frameTimer) { clearTimeout(this.frameTimer); this.frameTimer = 0; }
-      if (!this.raf) { if (!hadTimer) this.last = 0; this.raf = requestAnimationFrame((t) => this.frame(t)); }
-    }
+    kick() { if (!this.raf && !this.dead && !this.paused && !document.hidden && !document.documentElement?.hasAttribute("data-pinkie-minimized") && !window.__pinkieRest?.rest) { this.last = 0; if (this.frameTimer) { typeof clearTimeout === "function" && clearTimeout(this.frameTimer); this.frameTimer = 0; } this.raf = requestAnimationFrame((t) => this.frame(t)); } }
     pause(on) { this.paused = Boolean(on); if (this.paused) this.stopScheduled(); else this.kick(); }
-    frame(now) { this.raf = 0; if (this.dead || this.paused || document.hidden || !this.front) return; if (!this.canAnimate()) return;
+    frame(now) { this.raf = 0; if (this.dead || this.paused || document.hidden || !this.front) return; if (window.__pinkieRest?.rest || document.documentElement?.hasAttribute("data-pinkie-minimized")) return;
       const dt = this.last ? Math.min(.05, (now - this.last) / 1000) : 1 / 60;
       this.last = now; this.t += dt;
       const s = this.s, m = MOODS[this.mood] || MOODS.rest;
