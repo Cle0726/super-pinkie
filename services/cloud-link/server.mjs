@@ -80,18 +80,37 @@ export function createRelay({base, fetchImpl = globalThis.fetch, now = Date.now}
     if (response.status >= 500) throw down();
     return {ok: response.ok && json !== null && json.success !== false, data: json?.data};
   }
+  // A cold start reads several account endpoints at once. Share only identical
+  // credentials, and never hold a failed lookup beyond its in-flight lifetime.
+  const pending = new Map();
   async function identify(token) {
     const key = sha256(token), hit = cache.get(key);
     if (hit && hit.until > now()) return hit.user;
     cache.delete(key);
-    const {ok, data} = await request(token, '/api/user/self');
-    if (!ok || !Number.isSafeInteger(data?.id) || data.id <= 0 || data.status !== 1) throw new HttpError(401, 'UNAUTHORIZED', '登录已失效，请重新登录。');
-    const user = {id: data.id, username: String(data.username || '')};
-    if (cache.size > 5000) cache.clear();
-    cache.set(key, {user, until: now() + AUTH_CACHE_MS});
-    return user;
+    const current = pending.get(key);
+    if (current) return current;
+    const lookup = request(token, '/api/user/self').then(({ok, data}) => {
+      if (!ok || !Number.isSafeInteger(data?.id) || data.id <= 0 || data.status !== 1) throw new HttpError(401, 'UNAUTHORIZED', '登录已失效，请重新登录。');
+      const user = {id: data.id, username: String(data.username || '')};
+      if (pending.get(key) === lookup) {
+        if (cache.size > 5000) cache.clear();
+        cache.set(key, {user, until: now() + AUTH_CACHE_MS});
+      }
+      return user;
+    });
+    if (pending.size < 5000) pending.set(key, lookup);
+    try {
+      return await lookup;
+    } finally {
+      if (pending.get(key) === lookup) pending.delete(key);
+    }
   }
-  const forget = userId => { for (const [key, hit] of cache) if (hit.user.id === userId) cache.delete(key); };
+  function forget(userId) {
+    for (const [key, hit] of cache) if (hit.user.id === userId) cache.delete(key);
+    // Until the relay replies we do not know the owner. Detach unfinished
+    // reads so new callers cannot join them or inherit their cached results.
+    pending.clear();
+  }
   return {request, identify, forget};
 }
 
