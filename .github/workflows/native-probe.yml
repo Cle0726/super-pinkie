@@ -1,0 +1,36 @@
+name: native memory temporary probe
+
+# 临时分支：界面进程的原生内存是谁分配的。只读。
+on:
+  push:
+    branches:
+      - duet/native-probe
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+      MODE_NAME: project
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: repo, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Fetch the packaged app
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install --disable-pip-version-check -q psutil pywin32 pillow playwright pefile
+          python -m playwright install chromium
+          gh api repos/Cle0726/super-pinkie/actions/artifacts/18302234582/zip > app.zip
+          7z x -y -bso0 -oapp app.zip && rm app.zip
+      - name: Measure
+        shell: bash
+        run: python repo/tmp-probe/native_probe.py app work
