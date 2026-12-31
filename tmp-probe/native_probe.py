@@ -146,7 +146,7 @@ def main():
         say("NET", json.dumps({k: round(v / MB, 1) for k, v in kinds.items()}), "images", len(images), f"{sum(s for s, _ in images) / MB:.1f} MB")
         for size, url in sorted(images, reverse=True)[:70]:
             say(f"    {size / 1024:7.0f}K  {url}")
-        profile(sampling, "home", dll, store)
+        uuid = profile(sampling, "home", dll, store)["uuid"]
         page.goto(smoke.GATEWAY + "chat?session=" + pp.KEY, wait_until="commit", timeout=120000)
         wait_js(page, "() => document.querySelectorAll('.chat-thread .chat-group').length > 4", 90)
         page.wait_for_timeout(20000)
@@ -158,7 +158,7 @@ def main():
         smoke.kill_app(package)
     symbols = work / "sym"
     symbols.mkdir(exist_ok=True)
-    pdb = symbol_file(dll.name + ".pdb", f"{guid}{age:x}", symbols)
+    pdb = symbol_file(dll.name + ".pdb", uuid, symbols)
     target = dll.parent / (dll.name + ".pdb")
     if not target.exists():
         os.replace(pdb, target)
