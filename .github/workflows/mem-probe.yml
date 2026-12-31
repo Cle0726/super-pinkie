@@ -1,0 +1,56 @@
+name: memory temporary probe
+
+# 临时分支：几个版本装好后在 Windows 测试机上量各进程内存。只读，不发布任何东西。
+on:
+  push:
+    branches:
+      - duet/mem-probe
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["2.5.57", "2.5.60", "2.5.61"]
+    env:
+      PYTHONUTF8: "1"
+      LOAD: "8,3000,20"
+      IDLE: "150"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch the packaged app
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ matrix.version }}
+        run: |
+          python -m pip install --disable-pip-version-check -q psutil pywin32 pillow playwright
+          if [ "$V" = "2.5.61" ]; then
+            gh api repos/Cle0726/super-pinkie/actions/artifacts/18302234582/zip > app.zip
+          else
+            curl -sSfL -o app.zip "https://github.com/Cle0726/super-pinkie/releases/download/v$V/super-pinkie-windows-$V-portable.zip"
+          fi
+          7z x -y -bso0 -oapp app.zip
+          rm app.zip
+          ls app | head; ls app/* -d | head
+      - name: Measure
+        shell: bash
+        run: python repo/tmp-probe/mem_probe.py "${{ matrix.version }}" app work
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mem-${{ matrix.version }}
+          path: out
+          retention-days: 7
