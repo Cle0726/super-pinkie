@@ -10,12 +10,13 @@ import {enrichModelsListPayload, resolveModelSpec} from './model-catalog-meta.mj
 import {createRouterMetrics} from './router-metrics.mjs';
 import {
   createRouterHealth,
-  KNOWN_VISION_BLIND,
-  KNOWN_TOOL_BLIND,
-  KNOWN_NO_DEVELOPER_ROLE,
   requestHasTools,
   requestHasDeveloperRole,
   sanitizeRequestBody,
+  looksLikeErrorPayload,
+  inspectSseLines,
+  writeSseErrorFrame,
+  writeJsonAsSse,
 } from './router-health.mjs';
 
 export {requestHasTools, requestHasDeveloperRole, sanitizeRequestBody};
@@ -572,118 +573,6 @@ function forwardHeaders(reqHeaders) {
   return out;
 }
 
-// 上游网页桥（如 Gemini Web）偶发把后端报错文案当成正常 HTTP 200 正文吐出，识别后按假 200 故障无缝降级
-const CANNED_UPSTREAM_ERROR_RE = /^\s*(?:I encountered an error doing what you asked\.?\s*(?:Could you try again\??)?|Something went wrong(?: and I couldn't|[\s,!.]+please try again)[^.\n]*\.?|There was an error generating a response\.?|An error occurred while generating[^.\n]*\.?|I'?m sorry,?\s*I encountered an error[^.\n]*\.?)\s*$/i;
-
-function isCannedUpstreamErrorText(text) {
-  const s = String(text || '').trim();
-  return s.length > 0 && s.length <= 240 && CANNED_UPSTREAM_ERROR_RE.test(s);
-}
-
-function looksLikeErrorPayload(text) {
-  const s = String(text || '').trim();
-  if (!s) return false;
-  if (s.startsWith('{')) {
-    try {
-      const j = JSON.parse(s);
-      if (j?.error) return true;
-      const msgContent = j?.choices?.[0]?.message?.content;
-      if (typeof msgContent === 'string' && isCannedUpstreamErrorText(msgContent)) return true;
-    } catch {}
-  }
-  if (/^event:\s*error\b/m.test(s)) return true;
-  let sseContent = '';
-  let sawSseData = false;
-  for (const line of s.split(/\r?\n/)) {
-    if (!line.startsWith('data:')) continue;
-    const payload = line.slice(5).trim();
-    if (!payload || payload === '[DONE]' || !payload.startsWith('{')) continue;
-    sawSseData = true;
-    try {
-      const j = JSON.parse(payload);
-      if (j?.error && !j?.choices && !j?.content) return true;
-      if (j?.type === 'error' || j?.type === 'response.failed') return true;
-      const d = j?.choices?.[0]?.delta?.content;
-      if (typeof d === 'string') sseContent += d;
-    } catch {}
-  }
-  if (sawSseData && isCannedUpstreamErrorText(sseContent)) return true;
-  return false;
-}
-
-// 检查已收到的完整 SSE 行中是否包含「实质内容」（含思考内容 reasoning_content/thinking、正文 content、工具调用等）。
-// 仅 role 占位帧（如 {"choices":[{"delta":{"role":"assistant"}}]}）或注释心跳（: ping）不算实质输出，
-// 从而保留思考能力的同时，拦截「只发 role 就卡死/空结束」的假 200 流，使路由器能无缝降级。
-function inspectSseLines(lines) {
-  let hasSubstantive = false;
-  let hasError = false;
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!line || line.startsWith(':')) continue;
-    if (/^event:\s*error\b/i.test(line)) { hasError = true; break; }
-    if (!line.startsWith('data:')) continue;
-    const payload = line.slice(5).trim();
-    if (!payload || payload === '[DONE]') continue;
-    if (!payload.startsWith('{')) {
-      hasSubstantive = true;
-      continue;
-    }
-    let j;
-    try { j = JSON.parse(payload); } catch { continue; }
-    if ((j?.error && !j?.choices && !j?.content) || j?.type === 'error' || j?.type === 'response.failed') {
-      hasError = true;
-      break;
-    }
-    if (Array.isArray(j?.choices)) {
-      for (const ch of j.choices) {
-        const d = ch?.delta || ch?.message || {};
-        const hasStr = v => typeof v === 'string' && v.length > 0;
-        const hasArr = v => Array.isArray(v) && v.length > 0;
-        if (hasStr(d.content) || hasArr(d.content) || hasStr(d.reasoning_content) || hasStr(d.reasoning) ||
-            hasStr(d.thinking) || hasStr(d.refusal) || hasArr(d.tool_calls) || Boolean(d.function_call) ||
-            hasStr(ch?.text)) {
-          hasSubstantive = true;
-          break;
-        }
-      }
-      continue;
-    }
-    if (typeof j?.type === 'string') {
-      if (j.type === 'content_block_delta') {
-        const d = j.delta || {};
-        if ((typeof d.text === 'string' && d.text.length > 0) ||
-            (typeof d.thinking === 'string' && d.thinking.length > 0) ||
-            (typeof d.partial_json === 'string' && d.partial_json.length > 0)) {
-          hasSubstantive = true;
-        }
-        continue;
-      }
-      if (j.type === 'content_block_start') {
-        const blk = j.content_block || {};
-        if (blk.type === 'tool_use' || (typeof blk.text === 'string' && blk.text.length > 0) ||
-            (typeof blk.thinking === 'string' && blk.thinking.length > 0)) {
-          hasSubstantive = true;
-        }
-        continue;
-      }
-      if (/\.delta$/i.test(j.type)) {
-        if ((typeof j.delta === 'string' && j.delta.length > 0) ||
-            (j.delta && typeof j.delta === 'object' && Object.keys(j.delta).length > 0)) {
-          hasSubstantive = true;
-        }
-        continue;
-      }
-      if (j.type === 'response.completed' && Array.isArray(j.response?.output) && j.response.output.length > 0) {
-        hasSubstantive = true;
-        continue;
-      }
-      continue;
-    }
-    hasSubstantive = true;
-  }
-  return {hasSubstantive, hasError};
-}
-
 function applyModelPrompt(pathname, bodyObj, promptRule) {
   if (!promptRule?.text || pathname === '/v1/images/generations') return {body: bodyObj, applied: false};
   const promptText = promptRule.text;
@@ -750,6 +639,7 @@ export function createModelRouter({
   maxCooldownMs = 300_000,
   idleStreamTimeoutMs = 50_000,
   keepaliveMs = 8_000,
+  earlySseKeepaliveMs = 8_000,
   maxAttempts = 16,
   totalDeadlineMs = 420_000,
   streamDeadlineMs = 120_000,
@@ -1142,6 +1032,56 @@ export function createModelRouter({
     let upstreamFails = 0;
     let lastFail = null;
 
+    // 针对 EdgeOne 免费版 ~15s 回源首包超时（524）：流式请求若等待超过 earlySseKeepaliveMs（默认 8s）仍未首字返回，
+    // 提前下发 200 text/event-stream 头 + `: ping\n\n` 心跳保活（前 8s 内所有 401/403/404 鉴权错误与 95% 快模均已正常返回）；
+    // 在任何 data 帧下发前仍可无缝完成多跳故障转移，彻底杜绝 EdgeOne 16s 断连 524 与 Nginx 499。
+    let earlySseStarted = false;
+    let earlySseTimer = null;
+    let waitPingTimer = null;
+    const stopEarlyKeepalive = () => {
+      if (earlySseTimer) { clearTimeout(earlySseTimer); earlySseTimer = null; }
+      if (waitPingTimer) { clearInterval(waitPingTimer); waitPingTimer = null; }
+    };
+    if (isStream && !isImagePath && earlySseKeepaliveMs > 0) {
+      earlySseTimer = setTimeout(() => {
+        earlySseTimer = null;
+        if (earlySseStarted || res.headersSent || res.destroyed || res.writableEnded) return;
+        earlySseStarted = true;
+        try {
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-store, no-transform',
+            'Access-Control-Allow-Origin': '*',
+            Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no',
+            'X-Pinkie-Requested-Model': safeHeaderVal(requestedModel),
+            'X-Pinkie-Early-Keepalive': '1',
+          });
+          res.write(': ping\n\n');
+          const pingEvery = keepaliveMs > 0 ? Math.min(keepaliveMs, 6_000) : 6_000;
+          waitPingTimer = setInterval(() => {
+            if (!res.writableEnded && !res.destroyed) { try { res.write(': ping\n\n'); } catch {} }
+          }, pingEvery);
+        } catch {}
+      }, earlySseKeepaliveMs);
+    }
+
+    const sendErrorResponse = (status, contentType, bodyText, fallbackMsg = '') => {
+      stopEarlyKeepalive();
+      if (res.writableEnded || res.destroyed) return;
+      if (earlySseStarted || res.headersSent) {
+        writeSseErrorFrame(res, pathname, parseErrorJson(bodyText), fallbackMsg);
+        if (!res.writableEnded) res.end();
+        return;
+      }
+      res.writeHead(status, {
+        'Content-Type': contentType || 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Pinkie-Requested-Model': safeHeaderVal(requestedModel),
+      });
+      res.end(bodyText || JSON.stringify({error: {message: fallbackMsg || `模型 ${requestedModel} 及其备用路由均暂不可用。`, type: 'router_exhausted'}}));
+    };
+
     try {
       for (let i = 0; i < ordered.length; i++) {
         if (res.destroyed || res.writableEnded) return;
@@ -1220,9 +1160,11 @@ export function createModelRouter({
             ...(attempt.modelPromptApplied ? {'X-Pinkie-Model-Prompt': '1'} : {}),
           };
           if (attempt.stream) {
+            stopEarlyKeepalive();
+            respHeaders['Cache-Control'] = 'no-cache, no-store, no-transform';
             respHeaders.Connection = 'keep-alive';
             respHeaders['X-Accel-Buffering'] = 'no';
-            res.writeHead(attempt.status, respHeaders);
+            if (!earlySseStarted && !res.headersSent) res.writeHead(attempt.status, respHeaders);
             for (const b of attempt.buffered) res.write(b);
             if (attempt.streamEof) {
               metrics.recordSuccess({path: pathname, requestedModel, servedModel: candidate, failover: didFailover, status: attempt.status, latencyMs: now() - reqStart, attempts: triedChain.length, upstreamFails, tokenScope: scope, chain: triedChain, reason: didFailover ? foReason : ''});
@@ -1287,9 +1229,15 @@ export function createModelRouter({
             }
             return;
           }
+          stopEarlyKeepalive();
           metrics.recordSuccess({path: pathname, requestedModel, servedModel: candidate, failover: didFailover, status: attempt.status, latencyMs: now() - reqStart, attempts: triedChain.length, upstreamFails, tokenScope: scope, chain: triedChain, reason: didFailover ? foReason : ''});
-          res.writeHead(attempt.status, respHeaders);
-          res.end(attempt.body);
+          if (earlySseStarted || res.headersSent) {
+            writeJsonAsSse(res, attempt.body, now);
+            if (!res.writableEnded) res.end();
+          } else {
+            res.writeHead(attempt.status, respHeaders);
+            res.end(attempt.body);
+          }
           return;
         }
 
@@ -1298,8 +1246,7 @@ export function createModelRouter({
         // 用户令牌无效或用户自身额度用尽：无论在哪一跳都立即终止，绝不继续探测
         if (attempt.fatalAuth) {
           metrics.recordFailure({path: pathname, requestedModel, servedModel: candidate, status: attempt.status, latencyMs: now() - reqStart, attempts: triedChain.length, upstreamFails, tokenScope: scope, chain: triedChain, reason: attempt.reason, bodyText: attempt.body});
-          res.writeHead(attempt.status, {'Content-Type': attempt.contentType, 'Cache-Control': 'no-store'});
-          res.end(attempt.body);
+          sendErrorResponse(attempt.status, attempt.contentType, attempt.body);
           return;
         }
         // 主模型上下文超长：仅当后续存在严格更大窗口备模时救场（不记主模型冷却）；否则原样返回 400
@@ -1308,8 +1255,7 @@ export function createModelRouter({
           const hasLarger = ordered.slice(i + 1).some(m => (resolveModelSpec(m)?.contextWindow || 0) >= Math.max(minRequiredCtx, primaryCtx + 1));
           if (isPrimary && !hasLarger) {
             metrics.recordFailure({path: pathname, requestedModel, servedModel: candidate, status: attempt.status, latencyMs: now() - reqStart, attempts: triedChain.length, upstreamFails, tokenScope: scope, chain: triedChain, reason: attempt.reason, bodyText: attempt.body});
-            res.writeHead(attempt.status, {'Content-Type': attempt.contentType, 'Cache-Control': 'no-store'});
-            res.end(attempt.body);
+            sendErrorResponse(attempt.status, attempt.contentType, attempt.body);
             return;
           }
           continue;
@@ -1339,8 +1285,7 @@ export function createModelRouter({
         // 主模型返回用户鉴权/分组无权/真实参数错：原样返回，绝不越权兜底
         if (isPrimary && !attempt.retryable) {
           metrics.recordFailure({path: pathname, requestedModel, servedModel: candidate, status: attempt.status, latencyMs: now() - reqStart, attempts: triedChain.length, upstreamFails, tokenScope: scope, chain: triedChain, reason: attempt.reason, bodyText: attempt.body});
-          res.writeHead(attempt.status, {'Content-Type': attempt.contentType, 'Cache-Control': 'no-store'});
-          res.end(attempt.body);
+          sendErrorResponse(attempt.status, attempt.contentType, attempt.body);
           return;
         }
         // 兜底候选因当前套餐无权被跳过（403/404）：缓存 5 分钟免重复撞，不计入重试额度也不记全局冷却
@@ -1354,17 +1299,13 @@ export function createModelRouter({
         }
       }
     } finally {
+      stopEarlyKeepalive();
       if (heldHalfOpenProbe) health.releaseHalfOpenProbe(effectiveModel);
     }
 
     metrics.recordFailure({path: pathname, requestedModel, status: lastFail?.status || 504, latencyMs: now() - reqStart, attempts: Math.max(1, triedChain.length), upstreamFails, tokenScope: scope, chain: triedChain, reason: lastFail?.reason || '模型及备用路由均暂不可用', bodyText: lastFail?.body || ''});
     try { log(`[model-router] exhausted requested=${requestedModel} attempts=${activeAttempts} last=${lastFail?.status || 504} reason=${lastFail?.reason || 'exhausted'} chain=${triedChain.join('->')}`); } catch {}
-    res.writeHead(lastFail?.status || 504, {
-      'Content-Type': lastFail?.contentType || 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'X-Pinkie-Requested-Model': safeHeaderVal(requestedModel),
-    });
-    res.end(lastFail?.body || JSON.stringify({error: {message: `模型 ${requestedModel} 及其备用路由均暂不可用。`, type: 'router_exhausted'}}));
+    sendErrorResponse(lastFail?.status || 504, lastFail?.contentType, lastFail?.body, `模型 ${requestedModel} 及其备用路由均暂不可用。`);
   }
 
   function listState() {

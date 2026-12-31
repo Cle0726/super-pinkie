@@ -105,6 +105,158 @@ export function sanitizeRequestBody(pathname, bodyObj, {normalizeDeveloper = fal
   return out;
 }
 
+// 上游网页桥（如 Gemini Web）偶发把后端报错文案当成正常 HTTP 200 正文吐出，识别后按假 200 故障无缝降级
+const CANNED_UPSTREAM_ERROR_RE = /^\s*(?:I encountered an error doing what you asked\.?\s*(?:Could you try again\??)?|Something went wrong(?: and I couldn't|[\s,!.]+please try again)[^.\n]*\.?|There was an error generating a response\.?|An error occurred while generating[^.\n]*\.?|I'?m sorry,?\s*I encountered an error[^.\n]*\.?)\s*$/i;
+
+export function isCannedUpstreamErrorText(text) {
+  const s = String(text || '').trim();
+  return s.length > 0 && s.length <= 240 && CANNED_UPSTREAM_ERROR_RE.test(s);
+}
+
+export function looksLikeErrorPayload(text) {
+  const s = String(text || '').trim();
+  if (!s) return false;
+  if (s.startsWith('{')) {
+    try {
+      const j = JSON.parse(s);
+      if (j?.error) return true;
+      const msgContent = j?.choices?.[0]?.message?.content;
+      if (typeof msgContent === 'string' && isCannedUpstreamErrorText(msgContent)) return true;
+    } catch {}
+  }
+  if (/^event:\s*error\b/m.test(s)) return true;
+  let sseContent = '';
+  let sawSseData = false;
+  for (const line of s.split(/\r?\n/)) {
+    if (!line.startsWith('data:')) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === '[DONE]' || !payload.startsWith('{')) continue;
+    sawSseData = true;
+    try {
+      const j = JSON.parse(payload);
+      if (j?.error && !j?.choices && !j?.content) return true;
+      if (j?.type === 'error' || j?.type === 'response.failed') return true;
+      const d = j?.choices?.[0]?.delta?.content;
+      if (typeof d === 'string') sseContent += d;
+    } catch {}
+  }
+  if (sawSseData && isCannedUpstreamErrorText(sseContent)) return true;
+  return false;
+}
+
+// 检查已收到的完整 SSE 行中是否包含「实质内容」（思考/正文/工具调用）；纯 role 占位帧或心跳不算实质输出
+export function inspectSseLines(lines) {
+  let hasSubstantive = false;
+  let hasError = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.startsWith(':')) continue;
+    if (/^event:\s*error\b/i.test(line)) { hasError = true; break; }
+    if (!line.startsWith('data:')) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === '[DONE]') continue;
+    if (!payload.startsWith('{')) { hasSubstantive = true; continue; }
+    let j;
+    try { j = JSON.parse(payload); } catch { continue; }
+    if ((j?.error && !j?.choices && !j?.content) || j?.type === 'error' || j?.type === 'response.failed') {
+      hasError = true;
+      break;
+    }
+    if (Array.isArray(j?.choices)) {
+      for (const ch of j.choices) {
+        const d = ch?.delta || ch?.message || {};
+        const hasStr = v => typeof v === 'string' && v.length > 0;
+        const hasArr = v => Array.isArray(v) && v.length > 0;
+        if (hasStr(d.content) || hasArr(d.content) || hasStr(d.reasoning_content) || hasStr(d.reasoning) ||
+            hasStr(d.thinking) || hasStr(d.refusal) || hasArr(d.tool_calls) || Boolean(d.function_call) ||
+            hasStr(ch?.text)) {
+          hasSubstantive = true;
+          break;
+        }
+      }
+      continue;
+    }
+    if (typeof j?.type === 'string') {
+      if (j.type === 'content_block_delta') {
+        const d = j.delta || {};
+        if ((typeof d.text === 'string' && d.text.length > 0) ||
+            (typeof d.thinking === 'string' && d.thinking.length > 0) ||
+            (typeof d.partial_json === 'string' && d.partial_json.length > 0)) {
+          hasSubstantive = true;
+        }
+        continue;
+      }
+      if (j.type === 'content_block_start') {
+        const blk = j.content_block || {};
+        if (blk.type === 'tool_use' || (typeof blk.text === 'string' && blk.text.length > 0) ||
+            (typeof blk.thinking === 'string' && blk.thinking.length > 0)) {
+          hasSubstantive = true;
+        }
+        continue;
+      }
+      if (/\.delta$/i.test(j.type)) {
+        if ((typeof j.delta === 'string' && j.delta.length > 0) ||
+            (j.delta && typeof j.delta === 'object' && Object.keys(j.delta).length > 0)) {
+          hasSubstantive = true;
+        }
+        continue;
+      }
+      if (j.type === 'response.completed' && Array.isArray(j.response?.output) && j.response.output.length > 0) {
+        hasSubstantive = true;
+        continue;
+      }
+      continue;
+    }
+    hasSubstantive = true;
+  }
+  return {hasSubstantive, hasError};
+}
+
+export function writeSseErrorFrame(res, pathname, errObj, fallbackMsg) {
+  if (res.writableEnded || res.destroyed) return;
+  const err = errObj || {message: fallbackMsg || '模型及备用路由均暂不可用，请重试。', type: 'router_exhausted'};
+  try {
+    if (pathname === '/v1/messages') {
+      res.write(`event: error\ndata: ${JSON.stringify({type: 'error', error: err})}\n\n`);
+    } else if (pathname === '/v1/responses') {
+      res.write(`event: response.failed\ndata: ${JSON.stringify({type: 'response.failed', response: {status: 'failed', error: err}})}\n\n`);
+    } else {
+      res.write(`data: ${JSON.stringify({error: err})}\n\ndata: [DONE]\n\n`);
+    }
+  } catch {}
+}
+
+export function writeJsonAsSse(res, buf, now = Date.now) {
+  if (res.writableEnded || res.destroyed) return;
+  try {
+    const j = JSON.parse(buf.toString('utf8'));
+    const msg = j?.choices?.[0]?.message;
+    if (msg) {
+      const chunk = {
+        id: j.id || `chatcmpl-${now()}`,
+        object: 'chat.completion.chunk',
+        created: j.created || Math.floor(now() / 1000),
+        model: j.model || '',
+        choices: [{
+          index: 0,
+          delta: {
+            role: msg.role || 'assistant',
+            ...(msg.content !== undefined ? {content: msg.content} : {}),
+            ...(msg.tool_calls ? {tool_calls: msg.tool_calls} : {}),
+          },
+          finish_reason: j.choices[0].finish_reason || 'stop',
+        }],
+        ...(j.usage ? {usage: j.usage} : {}),
+      };
+      res.write(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
+      return;
+    }
+    res.write(`data: ${JSON.stringify(j)}\n\ndata: [DONE]\n\n`);
+  } catch {
+    res.write('data: [DONE]\n\n');
+  }
+}
+
 export function createRouterHealth({
   now = Date.now,
   maxCooldownMs = 300_000,

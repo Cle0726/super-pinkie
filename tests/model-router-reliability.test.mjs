@@ -440,3 +440,91 @@ test('model-router reliability: EWMA slow fallback is automatically deprioritize
     await new Promise(r => mockUpstream.close(r));
   }
 });
+
+test('model-router reliability: early SSE keepalive prevents CDN 15s 524 timeout while preserving failover and SSE error framing', async () => {
+  const mockUpstream = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (body.model === 'slow-primary') {
+      // 模拟超过 earlySseKeepaliveMs 后正常返回 SSE
+      await new Promise(r => setTimeout(r, 140));
+      res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8'});
+      res.end('data: {"choices":[{"delta":{"content":"SLOW_PRIMARY_OK"}}]}\n\ndata: [DONE]\n\n');
+      return;
+    }
+    if (body.model === 'slow-fail-primary') {
+      // 模拟超过 earlySseKeepaliveMs 后失败 503，由备模在已开启的 SSE 流上无缝接管
+      await new Promise(r => setTimeout(r, 120));
+      res.writeHead(503, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {message: 'upstream busy'}}));
+      return;
+    }
+    if (body.model === 'fast-backup') {
+      res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8'});
+      res.end('data: {"choices":[{"delta":{"content":"SEAMLESS_SSE_BACKUP"}}]}\n\ndata: [DONE]\n\n');
+      return;
+    }
+    // 全部耗尽场景
+    await new Promise(r => setTimeout(r, 120));
+    res.writeHead(503, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({error: {message: 'all down'}}));
+  });
+  await new Promise(r => mockUpstream.listen(0, '127.0.0.1', r));
+  const upPort = mockUpstream.address().port;
+
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  const router = createModelRouter({
+    db,
+    relayBase: `http://127.0.0.1:${upPort}`,
+    earlySseKeepaliveMs: 50,
+    keepaliveMs: 40,
+  });
+  router.saveRule({model: 'slow-primary', timeoutMs: 2000, cooldownMs: 30_000, fallbacks: ['fast-backup']});
+  router.saveRule({model: 'slow-fail-primary', timeoutMs: 2000, cooldownMs: 30_000, fallbacks: ['fast-backup']});
+  router.saveRule({model: 'slow-all-down', timeoutMs: 2000, cooldownMs: 30_000, fallbacks: []});
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter: router});
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const port = app.server.address().port;
+
+  try {
+    // 1. 慢主模超过 50ms -> 提前发 200 SSE + `: ping\n\n` 保活，随后无缝续传主模正文
+    const r1 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-u1', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'slow-primary', stream: true, messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(r1.status, 200);
+    assert.equal(r1.headers.get('x-pinkie-early-keepalive'), '1');
+    const txt1 = await r1.text();
+    assert.match(txt1, /: ping\n\n/);
+    assert.match(txt1, /SLOW_PRIMARY_OK/);
+
+    // 2. 慢主模超过 50ms 后 503 -> 同一条已保活的 SSE 流上无缝切换备模输出正文，绝不 524
+    const r2 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-u1', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'slow-fail-primary', stream: true, messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(r2.status, 200);
+    assert.equal(r2.headers.get('x-pinkie-early-keepalive'), '1');
+    const txt2 = await r2.text();
+    assert.match(txt2, /: ping\n\n/);
+    assert.match(txt2, /SEAMLESS_SSE_BACKUP/);
+
+    // 3. 提前保活后所有候选耗尽 -> 正确输出 SSE error 帧 + [DONE]，绝不挂死
+    const r3 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-u1', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'slow-all-down', stream: true, messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(r3.status, 200);
+    const txt3 = await r3.text();
+    assert.match(txt3, /"error"/);
+    assert.match(txt3, /\[DONE\]/);
+  } finally {
+    await app.close();
+    await new Promise(r => mockUpstream.close(r));
+  }
+});
