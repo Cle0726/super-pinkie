@@ -66,7 +66,14 @@ def main():
             wait_js(page, "() => !!window.__laolaoSidebar && !!document.querySelector('.laolao-mode-switcher')", 180)
             time.sleep(45)
             say("GW2", label, "idle", private())
-            page.evaluate(mp.RPC, ["chat.send", {"sessionKey": LONG_KEY, "message": "帮我跑测试", "deliver": False, "idempotencyKey": f"probe-{time.time()}"}])
+            key = f"probe-{time.time()}"
+            for attempt in range(8):  # 首次打开会自己跳一次页面
+                try:
+                    say("SENT", str(page.evaluate(mp.RPC, ["chat.send", {"sessionKey": LONG_KEY, "message": "帮我跑测试", "deliver": False, "idempotencyKey": key}]))[:160])
+                    break
+                except Exception as error:
+                    say("RETRY", attempt, page.url, repr(error)[:120])
+                    time.sleep(5)
             begun, peak = time.monotonic(), 0
             while time.monotonic() - begun < 600:
                 time.sleep(1)
@@ -74,8 +81,9 @@ def main():
                 if f'"done":{ROUNDS},' in (work / "model.log").read_text(encoding="utf-8", errors="replace"):
                     break
             say("GW2", label, "task", round(time.monotonic() - begun), "s peak", peak, "end", private())
-            time.sleep(60)
-            say("GW2", label, "after60s", private())
+            for wait in (15, 30, 60, 120):
+                time.sleep(wait if wait == 15 else wait / 2)
+                say("GW2", label, f"after{wait}s", private())
             (logs / "gc").touch()
             time.sleep(8)
             say("GW2", label, "afterGC", private())

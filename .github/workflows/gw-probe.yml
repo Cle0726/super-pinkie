@@ -21,7 +21,6 @@ jobs:
           - {label: now, flags: "--stack-size=8192 --max-old-space-size=768"}
           - {label: semi8-old512, flags: "--stack-size=8192 --max-old-space-size=512 --max-semi-space-size=8"}
           - {label: semi16, flags: "--stack-size=8192 --max-old-space-size=768 --max-semi-space-size=16"}
-          - {label: size, flags: "--stack-size=8192 --max-old-space-size=768 --max-semi-space-size=16 --optimize-for-size"}
     env:
       PYTHONUTF8: "1"
       LOAD: "60,600,1"
