@@ -165,3 +165,30 @@ test('pictures made through web_gpt count as a real result, not a missing file c
   ], '两张图已经生成并保存好了，我用 file 核对过尺寸是 941×1672。');
   assert.equal(result, undefined, result?.reason);
 });
+
+test('web generation requires a saved file of the requested kind, not a claim in page text', t => {
+  const {root, turn} = harness(t, {agent:'metre'});
+  const file = path.join(root, 'result.mp4');
+  fs.writeFileSync(file, 'fixture');
+  const check = details => turn('帮我生成一段视频，放进这个文件夹', [
+    {name:'web_gpt',params:{action:'ask',provider:'gemini',output:'video'},
+      result:{content:[{type:'text',text:'{"generatedFileSaved":true}'}],details}},
+    {name:'exec',params:{command:'file '+file},result:'video/mp4'},
+  ],'视频已经生成并保存好了，我用 file 核对过。');
+  for (const details of [
+    {ok:true,generatedFileSaved:false,media:[file]},
+    {ok:true,generatedFileSaved:true,media:[file+'.png']},
+    {ok:true,generatedFileSaved:true,media:[file+'.missing.mp4']},
+  ]) assert.match(check(details)?.reason || '', /没有主机确认/);
+  assert.equal(check({ok:true,generatedFileSaved:true,media:[file]}),undefined);
+});
+
+test('only applied board changes count, with a separate read-back for verification', t => {
+  const {turn} = harness(t, {agent:'metre'});
+  const check = changed => turn('帮我在白板生成一张导图', [
+    {name:'pinkie_whiteboard',params:{action:'mindmap'},result:{details:{ok:true,rev:2,changed,removed:[]}}},
+    {name:'pinkie_whiteboard',params:{action:'read'},result:{details:{ok:true,rev:2,items:changed}}},
+  ],'导图已经生成并保存好了，我检查过结果。');
+  assert.match(check([])?.reason || '', /没有任何真实执行工具记录/);
+  assert.equal(check([{id:'note001',rev:2}]),undefined);
+});

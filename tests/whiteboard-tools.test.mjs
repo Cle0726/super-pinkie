@@ -11,16 +11,92 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'whiteboard-tool-'));
 const setup = () => { const store = new WhiteboardStore(tmp()); return {store, tool: new WhiteboardTool(store)}; };
 const userNote = (store, id, extra = {}) => store.apply(KEY, [{op: 'put', baseRev: 0, item: {id, kind: 'note', x: 0, y: 0, w: 160, h: 120, text: '用户写的', ...extra}}], 'user').applied[0];
 
-test('前提：只有想法模式的会话拿得到这个工具', () => {
+test('前提：想法 / 学习 / 项目 / Metre 模式的会话都拿得到这个工具', () => {
   const tool = setup().tool;
-  assert.equal(whiteboardTool(tool, {sessionKey: KEY}).name, TOOL_NAME);
-  for (const key of ['agent:main:main', 'agent:metre:main', 'agent:learning:main', 'agent:project:main', '']) {
+  for (const key of [KEY, 'agent:learning:main', 'agent:project:main', 'agent:metre:main']) {
+    assert.equal(whiteboardTool(tool, {sessionKey: key}).name, TOOL_NAME, key);
+  }
+  for (const key of ['agent:main:main', 'agent:unrestricted:main', '']) {
     assert.equal(whiteboardTool(tool, {sessionKey: key}), null, key);
   }
   assert.throws(() => tool.run('agent:main:main', {action: 'read'}), /不能开白板/);
   const names = [];
   registerWhiteboardTool({registerTool: (fn, opts) => names.push(opts.name)}, {root: tmp()});
   assert.deepEqual(names, [TOOL_NAME]);
+});
+
+test('碧琪画图形与自由笔迹（draw）：自动排到用户内容右侧并支持颜色与标注', () => {
+  const {store, tool} = setup();
+  userNote(store, 'u00001', {x: 0, y: 0, w: 200, h: 120});
+  const drawn = tool.run('agent:learning:main', {
+    action: 'draw',
+    shapes: [
+      {type: 'circle', cx: 60, cy: 60, r: 50, color: 'sky', label: '太阳'},
+      {type: 'arrow', x1: 120, y1: 60, x2: 220, y2: 60, color: '#e0508f'},
+      {type: 'round_rect', x: 230, y: 10, w: 180, h: 100, color: 'mint', label: '目标节点'},
+      {type: 'star', cx: 480, cy: 60, r: 36, color: 'sun'},
+    ],
+    strokes: [
+      {points: [[0, 150], [60, 170], [120, 150]], width: 3, color: 'rose'},
+    ],
+  });
+  assert.equal(drawn.ok, true);
+  const inks = drawn.changed.filter(it => it.kind === 'ink');
+  const notes = drawn.changed.filter(it => it.kind === 'note');
+  // arrow produces 2 strokes (shaft + head), plus circle, round_rect, star, and 1 freehand stroke = 6 inks
+  assert.equal(inks.length, 6);
+  assert.equal(store.get("agent:learning:main").items.filter(it => it.straight).length, 5);
+  assert.equal(notes.length, 2);
+  assert.ok(drawn.changed.every(it => it.by === 'pinkie'));
+  assert.ok(inks.some(it => it.color === 'sky') && inks.some(it => it.color === '#e0508f'));
+  assert.ok(notes.some(it => it.text === '目标节点') && notes.some(it => it.text === '太阳'));
+  // Empty learning board started at x=40; verify relative offset when board already has items:
+  const onThinking = tool.run(KEY, {
+    action: 'draw',
+    shapes: [{type: 'rect', x: 0, y: 0, w: 100, h: 80, color: 'mint'}],
+  });
+  assert.ok(onThinking.changed[0].x >= 200);
+});
+
+test('碧琪一键画思维导图（mindmap）：支持横向树与左右对称布局，节点不重叠且自动连线', () => {
+  const {store, tool} = setup();
+  userNote(store, 'u00001', {x: 0, y: 0, w: 160, h: 100});
+  const mm = tool.run(KEY, {
+    action: 'mindmap',
+    root: '英语B级复习',
+    layout: 'radial',
+    box_label: '复习总览',
+    branches: [
+      {text: '听力', children: [{text: '短对话'}, {text: '短文填空'}]},
+      {text: '阅读', label: '重点', children: [{text: '细节题'}, {text: '词义猜测'}]},
+      {text: '写作', children: [{text: '应用文模板'}]},
+      {text: '翻译', children: [{text: '高频句型'}]},
+    ],
+  });
+  assert.equal(mm.ok, true);
+  assert.match(mm.done, /英语B级复习/);
+  const notes = mm.changed.filter(it => it.kind === 'note');
+  const links = mm.changed.filter(it => it.kind === 'link');
+  const boxes = mm.changed.filter(it => it.kind === 'box');
+  assert.equal(notes.length, 11); // 1 root + 4 branches + 6 leaves
+  assert.equal(links.length, 10);
+  assert.equal(boxes.length, 1);
+  assert.equal(boxes[0].label, '复习总览');
+  assert.ok(links.some(l => l.label === '重点'));
+  // Every pair of mindmap notes must not overlap
+  for (let i = 0; i < notes.length; i++) {
+    for (let j = i + 1; j < notes.length; j++) {
+      const a = notes[i], b = notes[j];
+      const overlap = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+      assert.equal(overlap, false, `overlap between ${a.text} and ${b.text}`);
+    }
+  }
+  // Radial layout places branches on BOTH sides of root
+  const rootNote = notes.find(n => n.text === '英语B级复习');
+  assert.ok(notes.some(n => n.x + n.w < rootNote.x), 'radial layout has left-side branches');
+  assert.ok(notes.some(n => n.x > rootNote.x + rootNote.w), 'radial layout has right-side branches');
+  // Does not overlap user's existing note at x=0..160
+  assert.ok(boxes[0].x >= 160);
 });
 
 test('碧琪加便签、收组、连线：都记成 pinkie，新便签不压住用户的', () => {
