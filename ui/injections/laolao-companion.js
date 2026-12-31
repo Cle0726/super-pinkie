@@ -1119,7 +1119,7 @@
     const scheduleNext = (delayMs) => { if (!canvas || !ctx || raf || timer) return; timer = setTimeout(() => { timer = 0; if (canvas && ctx && !raf) raf = requestAnimationFrame(draw); }, Math.max(1, Math.round(delayMs))); };
     const draw = (now) => {
       raf = 0; if (!canvas || !ctx) return;
-      const fps = Math.max(1, Math.min(12, tuned("effects.ambientFps", 12)));
+      const fps = Math.max(1, Math.min(12, tuned("effects.ambientFps", 30)));
       if (!canvas.width || !canvas.height) { scheduleNext(250); return; }
       const imm = window.__pinkieImmersion, ptr = imm?.pointer && now - imm.pointer.t < 1500 ? imm.pointer : null;
       // 你打字、碧琪干活时，氛围跟着稍微快一点；停下来又慢慢回到原样
@@ -1173,7 +1173,7 @@
       ctx.globalAlpha = 1;
       scheduleNext(1000 / fps - Math.max(0, performance.now() - now));
     };
-    const stop = () => { cancelAnimationFrame(raf); raf = 0; if (timer) { clearTimeout(timer); timer = 0; } };
+    const stop = () => { cancelAnimationFrame(raf); raf = 0; if (timer) { typeof clearTimeout === "function" && clearTimeout(timer); timer = 0; } };
     const sync = () => {
       const card = document.querySelector(".card.chat");
       const want = prefs.ambient && !reduced() && !document.documentElement.hasAttribute("data-pinkie-lite-mode") && !document.hidden && card && document.documentElement.getAttribute("data-laolao-mode") !== "metre" && !document.documentElement.hasAttribute("data-laolao-mode-pending") && !document.getElementById("laolao-splash");

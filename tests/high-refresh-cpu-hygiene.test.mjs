@@ -26,7 +26,7 @@ test("laolao-companion keeps ambient canvas visible at 12 fps via setTimeout -> 
   const idx = src.indexOf("const ambient = (() => {");
   assert.ok(idx > 0);
   const body = src.slice(idx);
-  assert.match(body, /Math\.max\(1,\s*Math\.min\(12,\s*tuned\("effects\.ambientFps",\s*12\)\)\)/);
+  assert.match(body, /Math\.max\(1,\s*Math\.min\(12,\s*tuned\("effects\.ambientFps",\s*30\)\)\)/);
   assert.match(body, /timer = setTimeout\([\s\S]*?raf = requestAnimationFrame\(draw\)/);
   assert.match(body, /const stop = \(\) => \{[\s\S]*?cancelAnimationFrame\(raf\)[\s\S]*?clearTimeout\(timer\)/);
 });
