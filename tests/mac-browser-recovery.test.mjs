@@ -207,6 +207,8 @@ import WebKit
 async function runClient() {
   const server = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html');
+    if(req.url==='/course') return res.writeHead(302,{Location:'/login'}).end();
+    if(req.url==='/login') return res.end('<title>Sign in</title>');
     if(req.url.startsWith('/fast/')){
       res.end('<title>Lookup</title><label>Term<input id="term"></label><button onclick="note.innerText=term.value">Lookup</button><p id="note"></p>');
       return;
@@ -288,6 +290,17 @@ async function runClient() {
     // independent real pages take the entire fast path, including the wait.
     const servers=new AppBrowserServers({environment:{...process.env,PINKIE_BROWSER_DESK:'1'},memoryFile:''});
     try {
+      // Same sequence as resuming an unrestricted chat while a different task is open.
+      const resumed=createAppBrowserTool({sessionKey:'agent:unrestricted:fixture'},{servers});
+      assert.deepEqual((await resumed.execute('resume',{action:'status'})).details.tabs,[]);
+      const login=await resumed.execute('login',{action:'open',url:new URL('/course',url).href,focus:true,waitUntil:'load'});
+      assert.equal(login.details.background,true);
+      assert.ok(login.details.tabId);
+      assert.equal(login.details.url,new URL('/login',url).href);
+      assert.equal((await requestAppBrowser('status')).result.url,url);
+      assert.equal((await requestAppBrowser('status',a)).result.activeTabId,other.result.tabId);
+      assert.equal((await resumed.execute('cross',{action:'snapshot',tabId:other.result.tabId})).isError,true);
+      assert.equal((await resumed.execute('close',{action:'close',tabId:login.details.tabId})).isError,false);
       const fast=createAppBrowserTool({sessionKey:'agent:learning:fixture'},{servers});
       const reply=await fast.execute('parallel',{
         action:'fast',pages:['one','two'].map(id=>({url:new URL('/fast/'+id,url).href})),
