@@ -56,7 +56,7 @@ import {cleanReplyText, sanitizeAssistantMessage} from './reply-hygiene.mjs';
 import {APP_GUIDE_RULES} from './app-guide.mjs';
 import {registerModelSync} from './model-sync.mjs';
 import {registerOfficialGeneration} from './official-generation.mjs';
-import {createModelCapabilityTool, registerModelSetup} from './model-setup.mjs'; import {officialBase, registerOfficialService} from './official-service.mjs'; import {registerAboutYou} from './about-you-sync.mjs'; import {registerTrust} from './trust.mjs';
+import {createModelCapabilityTool, registerModelSetup} from './model-setup.mjs'; import {officialBase, registerOfficialService} from './official-service.mjs'; import {registerAboutYou} from './about-you-sync.mjs'; import {registerAutoMemory} from './memory-auto.mjs'; import {metreDrawer, registerMemoryGateway} from './memory-gateway.mjs'; import {registerTrust} from './trust.mjs';
 import {transfers} from './file-transfer.mjs';
 import {registerAppBrowserLifecycle} from './app-browser.mjs';
 import {createFileDelivery} from './file-delivery.mjs';
@@ -429,19 +429,19 @@ function memoryToolResult(value, isError = false) {
   };
 }
 
-function createLongTermMemoryTool(memory, context = {}, getPhoneMemory = null, resolveParent = null, aboutYou = () => null) {
+function createLongTermMemoryTool(memory, context = {}, getPhoneMemory = null, resolveParent = null, aboutYou = () => null, projectSettings = () => null, autoMemory = () => null) {
   const mode = modeForContext(context);
   const toolContext = {...context, mode};
   return {
     name: 'clekk_memory',
     label: '独立长期记忆',
-    description: '管理当前模式、当前项目的独立长期记忆（手机端会话自动指向手机独立记忆库，不与其他模式串库）。remember 带 id 是改写那一条（改、并都用它），不带 id 是新存一条；forget 删掉过时、错了或已并掉的。存之前先 search 有没有同类的旧记录。remember/forget 只能由主会话执行；子代理仅可 search/list。不同模式使用不同物理记忆库，不会串库。about_remember / about_forget / about_list 管另一张跨模式、跨电脑的记忆小卡片：about=name 称呼、tone 语气、habit 做事习惯、dontask 这类事别再问；只记用户亲口说的。',
+    description: '管理当前模式、当前项目的独立长期记忆（手机端会话自动指向手机独立记忆库，不与其他模式串库）。remember 带 id 是改写那一条（改、并都用它），不带 id 是新存一条；forget 删掉过时、错了或已并掉的。存之前先 search 有没有同类的旧记录。remember/forget 只能由主会话执行；子代理仅可 search/list。不同模式使用不同物理记忆库，不会串库。about_remember / about_forget / about_list 管另一张跨模式、跨电脑的记忆小卡片：about=name 称呼、tone 语气、habit 做事习惯、dontask 这类事别再问；只记用户亲口说的。rules_add / rules_write 写当前项目文件夹的「指令」（项目说明，这个文件夹的每段对话都会照着做）：以后每次都要照做的，不等用户开口就用 rules_add 写一条，带 old（旧那一行原文）是换掉它；rules_write 用 text 整份替换，用户开口才用。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
-        action: {type: 'string', enum: ['remember', 'forget', 'search', 'list', 'about_remember', 'about_forget', 'about_list']},
+        action: {type: 'string', enum: ['remember', 'forget', 'search', 'list', 'about_remember', 'about_forget', 'about_list', 'rules_add', 'rules_write']},
         about: {type: 'string', enum: ['name', 'tone', 'habit', 'dontask']},
-        id: {type: 'string'},
+        id: {type: 'string'}, old: {type: 'string'},
         key: {type: 'string'},
         kind: {type: 'string', enum: ['identity', 'preference', 'feedback', 'decision', 'fact', 'reference']},
         text: {type: 'string'},
@@ -459,20 +459,25 @@ function createLongTermMemoryTool(memory, context = {}, getPhoneMemory = null, r
           if (!about) throw new Error('记忆小卡片暂时不可用');
           return memoryToolResult(about.tool(params.action, params, toolContext));
         }
-        const phoneMemory = typeof getPhoneMemory === 'function' ? getPhoneMemory() : null;
         const sessionKey = String(context.sessionKey || '');
+        if (String(params.action).startsWith('rules_')) {
+          const done = projectSettings().write(sessionKey, params);
+          if (!done.unchanged) autoMemory()?.ruled({...toolContext, sessionKey}, params.text);
+          return memoryToolResult(done);
+        }
+        const phoneMemory = typeof getPhoneMemory === 'function' ? getPhoneMemory() : null;
         if (isPhoneTurn(sessionKey, {resolveParent})) {
           if (!phoneMemory) throw new Error('手机记忆暂不可用');
           if (params.action === 'remember') return memoryToolResult(phoneMemory.remember({...params, source: 'agent-tool'}, {sessionKey}));
           if (params.action === 'forget') return memoryToolResult(phoneMemory.forget(params, {sessionKey}));
-          if (params.action === 'search') return memoryToolResult(phoneMemory.retrieve(params.query || '', {limit: 12}));
+          if (params.action === 'search') return memoryToolResult(phoneMemory.retrieve(params.query || '', {limit: 12, relatedOnly: true}));
           if (params.action === 'list') return memoryToolResult(phoneMemory.list({query: params.query || '', limit: 200}));
           throw new Error('未知记忆操作');
         }
         if (!mode) throw new Error('当前会话不属于 C.le. 主模式');
         if (params.action === 'remember') return memoryToolResult(memory.remember(toolContext, {...params, source: 'agent-tool'}));
         if (params.action === 'forget') return memoryToolResult(memory.forget(toolContext, params));
-        if (params.action === 'search') return memoryToolResult(memory.retrieve(toolContext, params.query || '', {limit: 12}));
+        if (params.action === 'search') return memoryToolResult(memory.retrieve(toolContext, params.query || '', {limit: 12, relatedOnly: true}));
         if (params.action === 'list') return memoryToolResult(memory.list(toolContext, {limit: 200}));
         throw new Error('未知记忆操作');
       } catch (error) {
@@ -624,7 +629,7 @@ export default {
       },
     }) : api;
     toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createDeliveryGuardTool(cleKk, ctx), {name: DELIVERY_GUARD_TOOL});
-    toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createLongTermMemoryTool(memory, ctx, () => officialService?.phoneMemory || null, key => architecture?.resolveParent(key) || key, () => architecture.aboutYou), {name: 'clekk_memory'});
+    toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createLongTermMemoryTool(memory, ctx, () => officialService?.phoneMemory || null, key => architecture?.resolveParent(key) || key, () => architecture.aboutYou, () => architecture.projectSettings, () => architecture.autoMemory), {name: 'clekk_memory'});
     toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createCuaComputerTool(ctx), {name: 'computer'});
     // 操控软件的现成动作：一次连做多步、按名字点控件、跑通的流程存在这台电脑上重放。Mac 和 Windows 都有。
     toolApi.registerTool?.(ctx => (!isMetreTurnLocked(null, ctx) && ['darwin', 'win32'].includes(process.platform) ? createDeskTool(ctx) : null), {name: 'computer_flow'});
@@ -697,7 +702,7 @@ export default {
     const sessionManager = registerSessionManage(toolApi, {root: path.join(pinkieStateRoot(), 'sessions'), titles: sessionTitles, lineage: sessionLineage,
       stateRoot: pinkieStateRoot(), bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json')});
     sessionManager.onCard = threadRuntime.sessionCard; threadRuntime.setSessionCards(key => sessionManager.cards(key).cards); // 会话确认卡片接入线程待办
-    registerMetreMemory(toolApi, {root: path.join(pinkieStateRoot(), 'metre-memory'), stateRoot: pinkieStateRoot(),
+    const metreMemory = registerMetreMemory(toolApi, {root: path.join(pinkieStateRoot(), 'metre-memory'), stateRoot: pinkieStateRoot(),
       bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json'),
       childrenRunning: async key => (await sessionLineage.list(key)).children.some(child => child.status === '运行中')});
     // Metre「先出方案」（第五批 I4）：按会话开关；开着时先写方案、批了再动手。
@@ -707,6 +712,7 @@ export default {
     // Metre 批 6（PLAN 2.13 后端）：Metre 是当前模式、别的模式没在跑时，心跳、学习提醒、学习资料的排队轮询都停；渠道看设置。
     registerHomeLines(toolApi, {config: pluginConfig, memory, health: modelHealth, lock: getActiveMetreLock, file: path.join(pinkieStateRoot(), 'home-lines.json')});
     architecture.aboutYou = registerAboutYou(toolApi, {config: pluginConfig, memory, health: modelHealth, base: officialBase()});
+    architecture.autoMemory = registerAutoMemory(toolApi, {config: pluginConfig, memory, about: () => architecture.aboutYou, project: () => architecture.projectSettings, health: modelHealth, file: path.join(pinkieStateRoot(), 'memory-auto.json')});
     const quietMode = registerQuietMode(toolApi, {root: pinkieStateRoot(), nudge: prompt => Boolean(nudgeKindFromPrompt(prompt))});
     quietMode.register('learning-materials', {pause: () => globalThis.__pinkieMaterialsJobs?.pause?.(), resume: () => globalThis.__pinkieMaterialsJobs?.resume?.()});
     // 状态词「创建」和读图小框（PLAN 2.8、2.9）：写入前查路径、记下工具读过的图片
@@ -714,7 +720,7 @@ export default {
     const artifacts = registerArtifacts(toolApi, {phoneAllowed: () => officialService?.phone?.screenAllowed(), root: path.join(pinkieStateRoot(), 'artifacts'), bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json')});
     // 作品装成桌面独立应用（PR①）：拷副本、记清单；入口和窗口归原生端。
     registerDesktopApps(toolApi, {root: path.join(pinkieStateRoot(), 'apps'), artifacts});
-    registerProjectSettings(toolApi, {root: path.join(pinkieStateRoot(), 'projects'), bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json')});
+    architecture.projectSettings = registerProjectSettings(toolApi, {root: path.join(pinkieStateRoot(), 'projects'), bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json')});
     registerWebGptActivityGateway(toolApi, webGptActivity);
     registerWebGptConnectionGateway(toolApi, webGptConnection);
     // 思考等级的 Max / Ultra：答完之后的交付验收（见 reasoning.mjs 顶部的实测说明）。
@@ -781,47 +787,8 @@ export default {
         respond(false, undefined, {code: 'INVALID_REQUEST', message: error.message});
       }
     }, {scope: 'operator.read'});
-    api.registerGatewayMethod('pinkie.memory.list', ({params, respond}) => {
-      try {
-        const sessionKey = String(params?.sessionKey || '');
-        metreLock.assertSessionAllowed(sessionKey);
-        const ctx = memory.contextForSession(sessionKey);
-        respond(true, memory.list(ctx, {query: params?.query || '', limit: params?.limit || 200}));
-      } catch (error) {
-        respond(false, undefined, {code: 'INVALID_REQUEST', message: error.message});
-      }
-    }, {scope: 'operator.admin'});
-    api.registerGatewayMethod('pinkie.memory.remember', ({params, respond}) => {
-      try {
-        const sessionKey = String(params?.sessionKey || '');
-        metreLock.assertSessionAllowed(sessionKey);
-        const ctx = memory.contextForSession(sessionKey);
-        respond(true, memory.remember(ctx, {...params, source: 'memory-ui'}));
-      } catch (error) {
-        respond(false, undefined, {code: 'INVALID_REQUEST', message: error.message});
-      }
-    }, {scope: 'operator.admin'});
-    api.registerGatewayMethod('pinkie.memory.forget', ({params, respond}) => {
-      try {
-        const sessionKey = String(params?.sessionKey || '');
-        metreLock.assertSessionAllowed(sessionKey);
-        const ctx = memory.contextForSession(sessionKey);
-        respond(true, memory.forget(ctx, params || {}));
-      } catch (error) {
-        respond(false, undefined, {code: 'INVALID_REQUEST', message: error.message});
-      }
-    }, {scope: 'operator.admin'});
-    api.registerGatewayMethod('pinkie.memory.clear', ({params, respond}) => {
-      try {
-        if (params?.confirm !== 'CLEAR_CURRENT_MEMORY') throw new Error('缺少清空确认');
-        const sessionKey = String(params?.sessionKey || '');
-        metreLock.assertSessionAllowed(sessionKey);
-        const ctx = memory.contextForSession(sessionKey);
-        respond(true, memory.clear(ctx));
-      } catch (error) {
-        respond(false, undefined, {code: 'INVALID_REQUEST', message: error.message});
-      }
-    }, {scope: 'operator.admin'});
+    registerMemoryGateway(api, {memory, lock: metreLock, auto: () => architecture.autoMemory,
+      metre: metreDrawer(metreMemory, key => metreMemory.keyFor(boundProjectRoot(key, {stateRoot: pinkieStateRoot()}))), metreFolder: key => boundProjectRoot(key, {stateRoot: pinkieStateRoot()})});
     api.registerGatewayMethod('pinkie.deepThink.arm', async ({params, respond}) => {
       try {
         const sessionKey = String(params?.sessionKey || '');

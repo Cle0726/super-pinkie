@@ -234,19 +234,24 @@ export function createPhoneMemory({file, owner, now = Date.now, guardEnabled} = 
     const queryTerms = terms(query);
     const current = now();
     const available = doc.records.filter(item => item && item.deletedAt == null);
-    const ranked = available
+    const scored = available
       .map(record => ({record, score: relevance(record, queryTerms, current)}))
-      .filter(entry => entry.record.pinned || entry.record.kind === 'identity' || entry.score >= 4)
       .sort((a, b) => b.score - a.score || Number(b.record.updatedAt || 0) - Number(a.record.updatedAt || 0));
+    const related = entry => entry.record.pinned || entry.record.kind === 'identity' || entry.score >= 4;
     const limit = Math.max(1, Math.min(12, Number(options.limit) || 8));
     const maxCharacters = Math.max(800, Math.min(12_000, Number(options.maxCharacters) || 6000));
     const selected = [];
     let characters = 0;
-    for (const entry of ranked) {
-      if (selected.length >= limit || characters + entry.record.text.length > maxCharacters) continue;
-      selected.push({...entry.record, score: Number(entry.score.toFixed(2))});
-      characters += entry.record.text.length;
-    }
+    const take = (entries, budget) => {
+      for (const entry of entries) {
+        if (selected.length >= limit || characters + entry.record.text.length > budget) continue;
+        selected.push({...entry.record, score: Number(entry.score.toFixed(2))});
+        characters += entry.record.text.length;
+      }
+    };
+    take(scored.filter(related), maxCharacters);
+    // 和电脑端一样：偏好和这句话字面对不上也带一份，另有字数上限。用户自己搜的时候只给对得上的。
+    if (options.relatedOnly !== true) take(scored.filter(entry => !related(entry) && MERGE_KINDS.has(entry.record.kind)), Math.min(maxCharacters, characters + 400));
     return {scope: 'phone', records: selected};
   }
 
