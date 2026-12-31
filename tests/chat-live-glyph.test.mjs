@@ -95,7 +95,8 @@ test('command rows fade in place and the last command stops glowing as soon as e
       rows.append(group);
       stage.scan();
     }
-    stage.handleGatewayEvent({event:'agent',payload:{stream:'tool',data:{phase:'start',name:'exec',toolCallId:'run-1',args:{command:'pwd'}}}});
+    // Keep the active call distinct from the folded rows so .cle-run stays visible under single-line intent summary.
+    stage.handleGatewayEvent({event:'agent',payload:{stream:'tool',data:{phase:'start',name:'exec',toolCallId:'run-live',args:{command:'pwd'}}}});
     stage.scan();
     // Sample the first frame here: a second Playwright round trip can outlast
     // the 260ms animation, which now removes data-bump on animationend.
@@ -111,7 +112,7 @@ test('command rows fade in place and the last command stops glowing as soon as e
   assert.equal(await run.evaluate(btn=>btn.parentNode.getAnimations({subtree:true}).some(a=>a.effect.getKeyframes().some(k=>k.transform))),false);
   await page.evaluate(()=>{
     const stage=window.Pinkie.cleStage.controller;
-    stage.handleGatewayEvent({event:'agent',payload:{stream:'tool',data:{phase:'result',name:'exec',toolCallId:'run-1'}}});
+    stage.handleGatewayEvent({event:'agent',payload:{stream:'tool',data:{phase:'result',name:'exec',toolCallId:'run-live'}}});
     stage.handleGatewayEvent({event:'agent',payload:{stream:'assistant',data:{phase:'update'}}});
     stage.scan();
   });
