@@ -119,8 +119,8 @@
         // Gateway response is rejected by CORS and the splash waits forever.
         await fetch(`http://127.0.0.1:${gatewayPort}/`, { cache: "no-store", mode: "no-cors", signal: controller.signal });
         clearTimeout(timer);
-        // The gateway root is the upstream control-console overview. CLE Kk
-        // always enters through the themed chat route after the movie.
+        // Release the splash video decoder before navigating to Control UI.
+        try { scene.pause(); scene.removeAttribute("src"); scene.querySelectorAll("source").forEach(s => s.remove()); scene.load(); } catch (_) {}
         location.replace(`http://127.0.0.1:${gatewayPort}/chat`);
         return;
       } catch (_) {

@@ -170,7 +170,8 @@ test('GSAP tickers sleep on load and classic-shell / companion guard no-op DOM a
   assert.doesNotMatch(companionSrc, /void buddy\.offsetWidth/);
 
   const rigSrc = read('ui/injections/laolao-buddy-rig.js');
-  assert.match(rigSrc, /this\.visTimer\s*=\s*setTimeout/);
+  assert.match(rigSrc, /this\.frameTimer\s*=\s*setTimeout/);
+  assert.doesNotMatch(rigSrc, /checkVisibility/);
   assert.doesNotMatch(rigSrc, /if \(this\.hiddenNow\) \{ this\.last = now; this\.raf = requestAnimationFrame/);
 
   const procSrc = read('ui/injections/laolao-process-card.js');

@@ -284,6 +284,48 @@ test('a new burst does not rewind the previous one to its first line', () => {
   assert.equal(body.scrollTop, 205);
 });
 
+test('a new thought leaves the boxes already on the card where they are', () => {
+  // A long job has a thought between most steps. Putting every earlier box back on each new one
+  // replayed their entrance and made the page read the whole card again, more on every step.
+  const h = harness();
+  const tail = h.card.querySelector('[data-pinkie-thinking-tail]');
+  const addStep = count => {
+    if (count > 1) { const slot = tail.ownerDocument.createElement('div'); slot.dataset.pinkieThinking = key; slot.dataset.pinkieThinkingSeg = String(count - 1); h.rows.append(slot); }
+    const row = tail.ownerDocument.createElement('div'); row.className = 'native-work-row'; h.rows.append(row);
+    tail.dataset.pinkieThinkingSeg = String(count); h.card.dataset.pinkieRowCount = String(count);
+    h.render();
+  };
+  h.send('lifecycle', {phase: 'start'});
+  let put = 0;
+  for (let step = 1; step <= 20; step += 1) {
+    if (step === 20) for (const slot of h.card.querySelectorAll('[data-pinkie-thinking]')) {
+      const append = slot.append.bind(slot);
+      slot.append = (...nodes) => { put += nodes.length; return append(...nodes); };
+    }
+    h.send('thinking', {delta: `第 ${step} 段`});
+    h.send('tool', {phase: 'start', name: 'read'});
+    addStep(step);
+    h.send('tool', {phase: 'result', name: 'read'});
+  }
+  assert.equal(h.card.querySelectorAll('.pinkie-thinking').length, 20);
+  assert.ok(put <= 4, `only the new box is placed, not all 20 (placed ${put})`);
+  assert.deepEqual(h.textAt(7), ['第 8 段']);
+});
+
+test('bursts that share a place still come out in order', () => {
+  const h = harness();
+  h.setRows(1);
+  h.send('lifecycle', {phase: 'start'});
+  h.send('tool', {phase: 'start', name: 'read'});
+  h.send('thinking', {delta: '甲'});
+  h.send('assistant', {delta: '说一句'});
+  h.send('thinking', {delta: '乙'});
+  h.send('assistant', {delta: '再说一句'});
+  h.send('thinking', {delta: '丙'});
+  const seen = h.card.querySelectorAll('.pinkie-thinking__text').map(node => node.textContent);
+  assert.deepEqual(seen, ['甲', '乙', '丙']);
+});
+
 test('history starts folded and the reader can open and close it', () => {
   const h = harness({[key]: {text: '做完的完整思考', ms: 2300, count: 1, at: 1}});
   h.setRows(2);

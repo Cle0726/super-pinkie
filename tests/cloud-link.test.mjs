@@ -70,6 +70,9 @@ test('phone reaches the gateway through the computer: text, binary, order and cl
   await r.computer(pc);
   const a = await r.phone(ph, pc.id), b = await r.phone(ph, pc.id);
   await until(() => a.inbox[0] === 'hello' && b.inbox[0] === 'hello');
+  const health = (await r.api('GET', '/health')).body;
+  assert.equal(health.phones, 2);
+  assert.equal(health.phoneDevices, 1);
   for (let i = 0; i < 50; i++) a.send(`a${i} 你好`);
   const blob = Buffer.alloc(3 * 1024 * 1024, 7); b.send(blob);
   await until(() => a.inbox.length === 51 && b.inbox.length === 2, 'echo');
@@ -78,6 +81,10 @@ test('phone reaches the gateway through the computer: text, binary, order and cl
   a.send('bye');
   assert.deepEqual(await a.closed, {code: 4321, reason: 'gateway says bye'});
   b.send('still here'); await until(() => b.inbox.at(-1) === 'still here');
+  assert.equal((await r.api('GET', '/health')).body.phoneDevices, 1);
+  const second = await r.device('ios');
+  await r.phone(second, pc.id);
+  assert.equal((await r.api('GET', '/health')).body.phoneDevices, 2);
 });
 
 test('the gateway always sees a forwarded client, never a local one', async t => {
@@ -178,7 +185,7 @@ test('the computer reconnects by itself and a newer connection replaces the old 
   await until(async () => !(await r.api('GET', '/devices')).body.devices[0].online);
 });
 
-test('however long the service is away, the computer tries again within 15 seconds', async t => {
+test('computer retries short outages within four seconds, then backs off to fifteen', async t => {
   const waits = [], real = globalThis.setTimeout;
   t.after(() => { globalThis.setTimeout = real; });
   // 每次都连不上；等待时间只记下来，不真等。
@@ -186,7 +193,33 @@ test('however long the service is away, the computer tries again within 15 secon
   const enough = new Promise(resolve => { globalThis.setTimeout = (run, ms) => { waits.push(ms); if (waits.length < 12) queueMicrotask(run); else resolve(); return {unref() {}}; }; });
   const l = startPhoneLink({url: 'ws://x', linkToken: 'x', gatewayUrl: 'ws://x', WebSocketImpl: Refused, identity: {}, random: () => 1});
   await enough; l.stop();
-  assert.equal(waits[0], 1000); assert.equal(Math.max(...waits), 15_000);
+  assert.deepEqual(waits.slice(0, 10), [1000, 2000, ...Array(8).fill(4000)]);
+  assert.equal(Math.max(...waits), 15_000);
+});
+
+test('a working phone channel resets desktop backoff before the first heartbeat', async t => {
+  const waits = [], real = globalThis.setTimeout;
+  t.after(() => { globalThis.setTimeout = real; });
+  let host, resume;
+  class Socket extends EventTarget {
+    constructor(url) { super(); if (url === 'ws://host') host = this; }
+    close() {}
+  }
+  globalThis.setTimeout = (run, ms) => { waits.push(ms); resume = run; return {unref() {}}; };
+  const link = startPhoneLink({url: 'ws://host', linkToken: 'x', gatewayUrl: 'ws://gateway', WebSocketImpl: Socket, identity: {}, random: () => 1});
+  t.after(() => link.stop());
+  const disconnect = () => host.dispatchEvent(Object.assign(new Event('close'), {code: 1006}));
+  for (let i = 0; i < 11; i++) {
+    host.dispatchEvent(new Event('open'));
+    disconnect();
+    resume();
+  }
+  assert.equal(waits.at(-1), 15_000);
+  host.dispatchEvent(new Event('open'));
+  host.dispatchEvent(new MessageEvent('message', {data: encode(1, OPEN, JSON.stringify({device: 'phone'}))}));
+  assert.equal(link.phones, 1);
+  disconnect();
+  assert.equal(waits.at(-1), 1000);
 });
 
 test('a silent dead line is noticed and reconnected', async t => {
@@ -261,4 +294,38 @@ test('joining is refused when switched off, broken, or asked for too often', asy
   let given = 0; await r.computer(pc, {admit: isPhoneConnect, join: async () => ({token: `t${given += 1}`})});
   const codes = []; for (let i = 0; i < 11; i += 1) { const ws = await r.phone(ph, pc.id); ws.send(JOIN); codes.push((await ws.closed).code); }
   assert.deepEqual([codes.filter(code => code === 1000).length, codes.at(-1), given], [10, 4029, 10]);
+});
+
+test('concurrent account reads share one lookup per token without sharing users', async () => {
+  let calls = 0;
+  const relay = createRelay({base: 'http://test.invalid', fetchImpl: async (_, {headers}) => {
+    calls++;
+    const id = headers.Authorization === 'Bearer ' + TOKENS.alice ? 1 : 2;
+    return Response.json({success: true, data: {id, status: 1}});
+  }});
+  const rows = await Promise.all(Array.from({length: 16}, (_, i) => relay.identify(i % 2 ? TOKENS.alice : TOKENS.bob)));
+  assert.deepEqual(rows.map(r => r.id), Array.from({length: 16}, (_, i) => i % 2 ? 1 : 2));
+  assert.equal(calls, 2);
+  relay.forget(1);
+  await Promise.all([relay.identify(TOKENS.alice), relay.identify(TOKENS.bob)]);
+  assert.equal(calls, 3);
+});
+
+test('a failed lookup is retriable and an invalidated lookup cannot repopulate the cache', async () => {
+  let calls = 0;
+  const relay = createRelay({base: 'http://test.invalid', fetchImpl: async () => {
+    if (++calls === 1) throw new Error('temporary outage');
+    return Response.json({success: true, data: {id: 1, username: 'version' + calls, status: 1}});
+  }});
+  const lookup = () => relay.identify(TOKENS.alice);
+  const failed = await Promise.allSettled([lookup(), lookup()]);
+  assert.ok(failed.every(r => r.status === 'rejected'));
+  assert.equal(calls, 1);
+  const old = lookup();
+  relay.forget(1);
+  const current = lookup();
+  await old;
+  assert.equal((await current).username, 'version3');
+  assert.equal((await lookup()).username, 'version3');
+  assert.equal(calls, 3);
 });

@@ -383,7 +383,7 @@ html[data-pinkie-night]:not(#_pinkie-model-surface):not(#_pinkie-model-surface-o
   background-clip: text;
   -webkit-text-fill-color: transparent;
   filter: drop-shadow(0 0 3px color-mix(in srgb, var(--pinkie-night-glow) 38%, transparent));
-  animation: var(--pinkie-night-type-motion, pinkie-night-letterflow var(--pinkie-night-text-speed) linear infinite);
+  animation: var(--pinkie-night-type-motion, pinkie-night-letterflow var(--pinkie-night-text-speed) steps(96) infinite);
 }
 html[data-pinkie-night]:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pinkie-model-night) .chat-controls__model[data-pinkie-picker-view="effort"] [data-pinkie-picker-surface] {
   background: radial-gradient(ellipse at 96% 0%, color-mix(in srgb, var(--pinkie-night-a) 12%, transparent), transparent 64%), linear-gradient(155deg, #14182b, #0d1120) !important;
