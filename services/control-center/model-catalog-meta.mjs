@@ -177,7 +177,20 @@ const EXACT_MODEL_SPECS = Object.freeze({
   'cue-agent': {contextWindow: 200_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'hark-agent': {contextWindow: 200_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
 
-  // ── 128K 及以下轻量与开源模型（按 OVH / Cloudflare / OmniRoute 实测校准） ──
+  // ── 128K 及以下轻量与开源模型（按 OVH / Cloudflare / OmniRoute / Adaption / Sydear / NovAI 实测校准） ──
+  'gemma-4-31b-it': {contextWindow: 262_144, maxOutputTokens: 65_536},
+  'gemma-4-26b-a4b-it': {contextWindow: 262_144, maxOutputTokens: 65_536},
+  'qwen4-35b-a3b': {contextWindow: 262_144, maxOutputTokens: 65_536, efforts: HIGH_ONLY},
+  'nemotron-SEA-LION-v4.8-120b-a12b': {contextWindow: 262_144, maxOutputTokens: 65_536, efforts: HIGH_ONLY},
+  'qwen-SEA-LION-v5-397b-a17b-plus': {contextWindow: 262_144, maxOutputTokens: 65_536, efforts: HIGH_ONLY},
+  'qwen3.5-9b-abliterated:free': {contextWindow: 131_072, maxOutputTokens: 32_000},
+  'glm-4.6v-flash': {contextWindow: 128_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'glm-4.1v-thinking-flash': {contextWindow: 128_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'qwen-plus': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
+  'doubao-seed-evolving': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'step-5-preview': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
+  'mimo-v2.6-pro': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
+  'qwen3-coder-flash': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'llama-3.3-70b': {contextWindow: 131_072, maxOutputTokens: 32_000},
   '@cf/meta/llama-3.3-70b-instruct-fp8-fast': {contextWindow: 24_000, maxOutputTokens: 16_000},
   'gpt-oss-120b': {contextWindow: 131_072, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
@@ -265,13 +278,114 @@ export function resolveModelSpec(id) {
   return null;
 }
 
+// /v1/models 固定展示排序：旗舰对话模型 → 国产主力与快模 → 免费精选与开源 → Dot 专线 → Cloudflare/实验模型 → 生图/视频/音乐多模态。
+// 避免 New-API Go map 随机遍历导致每次 /v1/models 顺序乱跳，或把生图/冷门小模型顶到最前面。
+const CURATED_MODEL_ORDER = Object.freeze([
+  // 1. 顶级旗舰（Claude / GPT / Gemini）
+  'claude-opus-5-5', 'claude-sonnet-5-5',
+  'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6.1-terra',
+  'gpt-6-sol', 'gpt-6-astra', 'gpt-6-luna', 'gpt-5.6-luna', 'codex-auto-review',
+  'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-helium',
+  'gemini-4-argon', 'gemini-4-argon-thinking',
+  'gemini-web-neon', 'gemini-web-hydrogen', 'gemini-web-helium', 'gemini-web-argon',
+  'gemini-3.8-flash', 'gemini-3.8-flash-thinking',
+  'gemini-3.7-flash', 'gemini-3.7-flash-thinking',
+  'gemini-3.6-flash', 'gemini-3.6-flash-thinking',
+  'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite-thinking', 'gemini-3-flash-preview',
+
+  // 2. 国产主力旗舰与高速日常模型（Qwen / DeepSeek / GLM / Kimi / MiniMax / 混元 / 阶跃 / 讯飞 / 灵 / 小米）
+  'qwen4-max', 'pro', 'qwen3.8-max', 'qwen3.8-max-preview', 'qwen3-coder-plus', 'qwen3.5-397b',
+  'qwen3.8-flash', 'qwen3.7-flash', 'flash', 'qwen3.8-flash-next', 'qwen4-35b-a3b', 'qwen-plus',
+  'qwen3-coder-flash', 'qwen3-coder-30b', 'qwen3-32b', 'qwen3-vl-30b', 'qwen3.5-9b',
+  'deepseek-v4-pro', 'deepseek-v4.1-flash', 'deepseek-v4-flash', 'deepseek-flash',
+  'deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash-batch',
+  'deepseek-v4.1-flash-free', 'deepseek-v4-flash-0731',
+  'glm-5.4', 'glm-5.3', 'glm-5.3-flash', 'glm-5.2', 'glm-4.7-flash', 'glm-4.5-flash',
+  'glm-5.3-flash-lite', 'glm-5.3-flash-uncensored', 'glm-4.7-flash:free', 'glm-4.6v-flash:free',
+  'glm-4.5-flash:free', 'glm-4.6v-flash', 'glm-4.1v-thinking-flash',
+  'kimi-k3.1-pro', 'kimi-k3', 'kimi-k3-1', 'kimi-k3.2-flash', 'kimi-k2.8-preview', 'kimi-k2.7', 'kimi-k2.6',
+  'minimax-m4', 'minimax-m3.1-flash', 'minimax-m3', 'minimax-m2.7',
+  'hy4', 'hy4-flash', 'hy4.1-flash',
+  'step-5', 'step-5-preview', 'spark-x2.6', 'ling-3.1-flash', 'mimo-v2.6-pro', 'mimo-v2.6-flash',
+
+  // 3. 精选免费与开源强模
+  'muse-ember-1.1', 'subq-savant-1.5', 'mistral-medium', 'arka-1.2-max', 'nex-n2.6',
+  'agnes-3.0-flash', 'agnes-2.5-flash',
+  'gemma-4-31b-it', 'gemma-4-26b-a4b-it', 'gemma-4-26b',
+  'gpt-oss-120b', 'gpt-oss-20b', 'gpt-oss-20b:free',
+  'llama-3.3-70b', 'qwen2.5-vl-72b',
+  'nemotron-3.5-super-vl', 'nemotron-3.5-lightning', 'nemotron-3-nano-reasoning',
+  'nemotron-3-nano-30b', 'nemotron-3-omni-30b',
+  'nemotron-SEA-LION-v4.8-120b-a12b', 'qwen-SEA-LION-v5-397b-a17b-plus',
+  'auto', 'auto-fast', 'auto-reasoning', 'auto-code', 'auto-lite',
+
+  // 4. Dot 专线镜像
+  'dot-gpt-6.3-astra', 'dot-gpt-6.2-sol', 'dot-gpt-6.2-astra', 'dot-gpt-6.1-sol', 'dot-gpt-6.1-terra',
+  'dot-gpt-6-sol', 'dot-gpt-6-astra', 'dot-gpt-6-luna', 'dot-gpt-5.6-luna', 'dot-agent',
+
+  // 5. Cloudflare / Omni / 特色与小众免费模型
+  '@cf/zai-org/glm-4.7-flash', '@cf/openai/gpt-oss-120b', '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  'omni-best-free', 'omni-cohere',
+  'mistral-small-3.2', 'solar-mini-4.5', 'typhoon-v2.5-30b-a3b-instruct',
+  'raon-1-mini', 'plugsky-lite', 'lfm-3-1.7b', 'laguna-xs-2.1',
+  'officina-deepseek-v4-1-flash-1214-uncensored', 'officina-qwen4-35b-a3b-uncensored',
+  'qwen3.5-9b-abliterated:free', 'olala-mini', 'olala-summarise', 'olala-translate',
+  'beam-contributor', 'glyph-cluster', 'particle-1', 'openai', 'openai-fast',
+  'qwen2.5-1.5b-instruct', 'doubao-seed-evolving', '豆包', 'agent_brain',
+
+  // 6. 生图 / 视频 / 音乐多模态专用模型（统一收尾）
+  'gemini-nano-banana-3', 'gemini-3.1-flash-image',
+  'gpt-image-2.6', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst',
+  'gpt-image-2.5', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst',
+  'gpt-image-2', 'gpt-image-1.5', 'gpt-image-1', 'dall-e-3', 'dot-gpt-image-2',
+  'flux', 'gemini-image',
+  'grok-imagine-image-2.0', 'grok-imagine-image-quality', 'grok-imagine-image',
+  'flow-nano-banana-3', 'flow-gemini-3.1-flash-image', 'flow-gemini-3.1-flash-lite-image',
+  'flow-gemini-3.0-pro-image', 'flow-gemini-flow-svg', 'flow-gemini-flow-layers', 'flow-gemini-flow-segments',
+  'flow-veo-3.1-lite', 'flow-omni-1.2-flash', 'flow-omni-1.2-flash-extend',
+  'grok-imagine-video-1.5', 'grok-imagine-video-1.5-lite', 'grok-imagine-video-1.5-preview', 'grok-imagine-video',
+  'gemini-video', 'gemini-music', 'gemini-canvas', 'lyria-4', 'lyria-3-pro',
+]);
+
+const CURATED_MODEL_RANK = new Map(CURATED_MODEL_ORDER.map((id, idx) => [id.toLowerCase(), idx]));
+const MODEL_ID_COLLATOR = new Intl.Collator('en', {numeric: true, sensitivity: 'base'});
+
+function modelSortTuple(id) {
+  const raw = String(id || '').trim();
+  const lower = raw.toLowerCase();
+  const exactRank = CURATED_MODEL_RANK.get(lower);
+  if (exactRank !== undefined) {
+    const isMedia = NON_CHAT_MEDIA_RE.test(lower) || lower === 'gemini-music' || lower === 'gemini-canvas';
+    return [isMedia ? 8 : 0, exactRank, lower];
+  }
+  if (NON_CHAT_MEDIA_RE.test(lower) || lower === 'gemini-music' || lower === 'gemini-canvas') return [9, 0, lower];
+  if (/^claude-/.test(lower)) return [1, 0, lower];
+  if (/^gpt-|^codex/.test(lower)) return [1, 1, lower];
+  if (/^gemini-/.test(lower)) return [1, 2, lower];
+  if (/^(?:qwen|deepseek|glm|kimi|minimax|hy4|step-|spark-|ling-|mimo-)/.test(lower)) return [2, 0, lower];
+  if (/^dot-/.test(lower)) return [4, 0, lower];
+  if (/^@cf\/|^omni-|^officina-|^olala-/.test(lower)) return [6, 0, lower];
+  return [5, 0, lower];
+}
+
+export function sortModelsList(models) {
+  if (!Array.isArray(models) || models.length <= 1) return models;
+  return [...models].sort((a, b) => {
+    const ta = modelSortTuple(a?.id);
+    const tb = modelSortTuple(b?.id);
+    if (ta[0] !== tb[0]) return ta[0] - tb[0];
+    if (ta[1] !== tb[1]) return ta[1] - tb[1];
+    return MODEL_ID_COLLATOR.compare(ta[2], tb[2]);
+  });
+}
+
 function positiveInt(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 100_000_000 ? value : 0;
 }
 
 export function enrichModelsListPayload(payload) {
   if (!payload || !Array.isArray(payload.data)) return payload;
-  const data = payload.data.map(row => {
+  const data = sortModelsList(payload.data.map(row => {
     if (!row || typeof row !== 'object' || typeof row.id !== 'string') return row;
     const rawId = row.id.trim();
     if (!rawId || NON_CHAT_MEDIA_RE.test(rawId.toLowerCase())) return row;
@@ -306,6 +420,6 @@ export function enrichModelsListPayload(payload) {
       input_modalities: nextModalities,
       ...(spec.efforts && !Array.isArray(row.supported_reasoning_efforts) ? {supported_reasoning_efforts: [...spec.efforts]} : {}),
     };
-  });
+  }));
   return {...payload, data};
 }

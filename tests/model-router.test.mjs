@@ -1408,3 +1408,29 @@ test('model catalog meta: 豆包 and agent_brain always carry explicit context_w
   assert.equal(byId.get('agent_brain').context_window, 128_000);
   assert.equal(byId.get('agent_brain').max_output_tokens, 32_000);
 });
+
+test('model catalog meta: enrichModelsListPayload deterministically sorts flagships first and media models last', async () => {
+  const {enrichModelsListPayload} = await import('../services/control-center/model-catalog-meta.mjs');
+  const shuffled = [
+    'beam-contributor', 'dot-gpt-image-2', 'hy4-flash', 'flux', 'claude-opus-5-5',
+    'gpt-6.3-astra', 'qwen4-max', 'deepseek-v4.1-flash', 'gemini-4-neon',
+    'dot-gpt-6.2-sol', '@cf/zai-org/glm-4.7-flash', 'gpt-6.2-sol', 'claude-sonnet-5-5',
+    'flow-veo-3.1-lite', 'gemini-nano-banana-3',
+  ].map(id => ({id, object: 'model'}));
+  const out1 = enrichModelsListPayload({object: 'list', data: shuffled}).data.map(m => m.id);
+  const out2 = enrichModelsListPayload({object: 'list', data: [...shuffled].reverse()}).data.map(m => m.id);
+  assert.deepEqual(out1, out2, 'sorting must be deterministic regardless of upstream map order');
+  assert.deepEqual(out1.slice(0, 6), [
+    'claude-opus-5-5',
+    'claude-sonnet-5-5',
+    'gpt-6.3-astra',
+    'gpt-6.2-sol',
+    'gemini-4-neon',
+    'qwen4-max',
+  ]);
+  assert.ok(out1.indexOf('deepseek-v4.1-flash') < out1.indexOf('dot-gpt-6.2-sol'));
+  assert.ok(out1.indexOf('dot-gpt-6.2-sol') < out1.indexOf('@cf/zai-org/glm-4.7-flash'));
+  assert.ok(out1.indexOf('@cf/zai-org/glm-4.7-flash') < out1.indexOf('beam-contributor'));
+  assert.ok(out1.indexOf('beam-contributor') < out1.indexOf('gemini-nano-banana-3'));
+  assert.ok(out1.indexOf('gemini-nano-banana-3') < out1.indexOf('flow-veo-3.1-lite'));
+});

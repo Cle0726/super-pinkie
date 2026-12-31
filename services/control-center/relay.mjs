@@ -350,7 +350,9 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
     };
   };
   const rawChannels = () => pages('/api/channel/');
-  const channels = async () => (await rawChannels()).map(channelView);
+  const channels = async () => (await rawChannels())
+    .map(channelView)
+    .sort((a, b) => Number(b.enabled) - Number(a.enabled) || b.priority - a.priority || a.id - b.id);
   async function rawChannel(id) {
     const raw = (await rawChannels()).find(row => row.id === id);
     if (!raw) throw missing('线路');
