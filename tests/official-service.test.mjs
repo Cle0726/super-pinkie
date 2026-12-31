@@ -243,7 +243,7 @@ test('gateway methods use the right scopes and hide unexpected error text', asyn
   const h = harness(relay());
   registerOfficialService({runtime: {config: h.config, state: {resolveStateDir: () => h.stateDir}}, registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts})},
     {...h.setup, list() { throw new Error(`boom ${KEY}`); }}, {fetchImpl: relay().fetchImpl});
-  assert.deepEqual([...methods].filter(([name]) => !name.startsWith('pinkie.live.')).map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.official.redeem', 'operator.admin'], ['pinkie.official.previewCode', 'operator.admin'], ['pinkie.official.ackGift', 'operator.admin'], ['pinkie.official.useGift', 'operator.admin'], ['pinkie.official.signupStatus', 'operator.read'], ['pinkie.official.signupCode', 'operator.admin'], ['pinkie.official.signup', 'operator.admin'], ['pinkie.official.passwordCode', 'operator.admin'], ['pinkie.official.profile', 'operator.read'], ['pinkie.official.profile.save', 'operator.approvals'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
+  assert.deepEqual([...methods].filter(([name]) => !name.startsWith('pinkie.live.')).map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.support', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.official.redeem', 'operator.admin'], ['pinkie.official.previewCode', 'operator.admin'], ['pinkie.official.ackGift', 'operator.admin'], ['pinkie.official.useGift', 'operator.admin'], ['pinkie.official.signupStatus', 'operator.read'], ['pinkie.official.signupCode', 'operator.admin'], ['pinkie.official.signup', 'operator.admin'], ['pinkie.official.passwordCode', 'operator.admin'], ['pinkie.official.profile', 'operator.read'], ['pinkie.official.profile.save', 'operator.approvals'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
   let reply; await methods.get('pinkie.official.login').fn({params: {username: 'studio01', password: PASSWORD}, respond: (...args) => { reply = args; }});
   assert.equal(reply[0], false); assert.equal(reply[2].message, '操作没有完成，请稍后再试。');
 });
@@ -402,4 +402,46 @@ test('failed model read during replacement preserves the original registration',
   await assert.rejects(login(), /模型/);
   assert.deepEqual(server.calls.filter(c=>c.route.startsWith('DELETE ')).map(c=>c.route), ['DELETE /pinkie/v1/devices/dev2']);
   assert.equal(h.service.phone.status().deviceId, 'dev1');
+});
+
+test('one in-flight account read per session; support is fetched separately', async () => {
+  const qr='data:image/png;base64,QUJDRA==';
+  const server=relay({...withDevices(),
+    'GET /pinkie/v1/membership':()=>({body:{plan:'free',plans:[],support_available:true}}),
+    'GET /pinkie/v1/support':()=>({body:{enabled:true,methods:[{name:'sample',qr,note:'private'}]}}),
+  });
+  const {service}=harness(server);
+  await service.login({username:'studio01',password:PASSWORD});
+  server.calls.length=0;
+  const [a]=await Promise.all([service.status(),service.status(),service.status()]);
+  assert.equal(server.calls.length,2);
+  assert.equal(server.calls.find(c=>c.route.endsWith('/membership')).headers['X-Pinkie-Summary'],'1');
+  assert.equal(a.membership.supportAvailable,true);
+  assert.deepEqual(await service.support(),[{name:'sample',qr}]);
+  await service.status();
+  assert.equal(server.calls.filter(c=>c.route.endsWith('/membership')).length,2);
+});
+
+test('NO_PLAN, unavailable, restored and revoked membership stay distinct from points', async () => {
+  let status=403;
+  const server=relay({...withDevices(), 'GET /pinkie/v1/membership':()=>({status,body:status===200 ?
+    {plan:'pro',name:'Pro',plans:[]} : {error:{code:status===403?'NO_PLAN':'OTHER'}}})});
+  const {service}=harness(server);
+  const initial=await service.login({username:'studio01',password:PASSWORD});
+  assert.equal(initial.membershipState,'noPlan');
+  assert.equal(initial.points,null);
+  status=200;
+  assert.equal((await service.status()).membership.plan,'pro');
+  status=503;
+  const bad=await service.status();
+  assert.equal(bad.membershipState,'unavailable');
+  assert.match(bad.message,/Pro/);
+  assert.equal(bad.points,null);
+  assert.equal(bad.membership,null);
+  status=401;
+  const revoked=await service.status();
+  assert.equal(revoked.deviceRemoved,true);
+  assert.doesNotMatch(revoked.message,/Pro/);
+  status=503;
+  assert.doesNotMatch((await service.status()).message,/Pro/);
 });
