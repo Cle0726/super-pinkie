@@ -63,3 +63,30 @@ test('项目、命令和工作区有同名图片时，只显示实际读到的�
     result: {details: {error: 'unsupported_image_reference', image: file}}}, ctx, [dir]);
   assert.equal(rejected, null);
 });
+
+test('同一会话重复读图复用地址，刷新只查一次文件，修改或切换会话后换地址', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-image-reuse-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const store = new ToolTraceStore({root: path.join(dir, 'traces')});
+  const file = path.join(dir, '预览.png');
+  fs.copyFileSync(new URL('../ui/assets/favicon-32.png', import.meta.url), file);
+  const key = 'agent:project:preview';
+  function read(toolCallId, sessionKey = key) {
+    store.afterTool({toolName: 'read', toolCallId, params: {path: file}}, {sessionKey});
+  }
+  for (let i = 0; i < 20; i++) read('img' + i);
+  const real = fs.realpathSync.native(file);
+  const stat = t.mock.method(fs, 'statSync');
+  const images = Object.values(store.list(key).calls).map(call => call.images[0]);
+  assert.equal(images.length, 20);
+  assert.equal(new Set(images.map(img => img.url)).size, 1);
+  assert.equal(stat.mock.calls.filter(call => call.arguments[0] === real).length, 1);
+  stat.mock.restore();
+  read('other', 'agent:project:other');
+  assert.notEqual(store.list('agent:project:other').calls.other.images[0].url, images[0].url);
+  fs.copyFileSync(new URL('../ui/assets/laolao-mode-thinking-sm.png', import.meta.url), file);
+  read('new');
+  assert.notEqual(store.list(key).calls.new.images[0].url, images[0].url);
+  fs.unlinkSync(file);
+  assert.equal(store.list(key).calls.new.images[0].exists, false);
+});

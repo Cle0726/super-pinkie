@@ -15,6 +15,7 @@ export const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|bmp|avif)$/i;
 const MIME = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif'};
 const MAX_BYTES = 32 * 1024 * 1024;
 const MAX_CALLS = 400;          // 每个会话最多记这么多次调用（够一段很长的工作）
+const MAX_RECENT_IMAGES = 128; // 只复用近期图片的地址，不在服务里缓存图片内容
 const MAX_IMAGES = 24;          // 一次调用最多记这么多张
 const ROUTE = '/pinkie-tool-image/';
 const WRITE_TOOLS = new Set(['write']);
@@ -92,8 +93,9 @@ export function imageCandidates(name, params = {}, result = undefined) {
   if (typeof result === 'string') texts.push(result);
   if (Array.isArray(r?.content)) for (const block of r.content) if (block?.type === 'text' && typeof block.text === 'string') texts.push(block.text);
   // 命令只认显式 MEDIA 行，不从命令参数或普通日志猜图片路径。
-  if (EXEC_TOOLS.has(tool) && typeof details?.aggregated === 'string') texts.push(details.aggregated);
+  if (EXEC_TOOLS.has(tool) && typeof details?.aggregated === 'string' && !texts.includes(details.aggregated)) texts.push(details.aggregated);
   for (const text of texts) {
+    if (!text.includes('MEDIA:')) continue;
     for (const m of text.matchAll(/^[ \t]*MEDIA:[ \t]*(.+)$/gm)) add(m[1].trim().replace(/^(["'])(.*)\1$/, '$2'));
   }
   return [...new Set(out)].filter(v => IMAGE_EXT.test(v.replace(/[?#].*$/, '')));
@@ -104,6 +106,7 @@ export class ToolTraceStore {
     this.root = root;
     this.now = now;
     this.stateDir = stateDir;
+    this.recentImages = new Map();
     this.cache = new Map();     // sessionId → {sessionKey, calls}
     this.pending = new Map();   // toolCallId → {sessionKey, created, path}
   }
@@ -151,6 +154,21 @@ export class ToolTraceStore {
     return record;
   }
 
+  // 同一会话反复查看未改动的图片时，浏览器可复用已加载的资源。
+  imageRecord(sessionKey, file, stat) {
+    const key = sessionKey + '\0' + file;
+    const version = [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
+    const previous = this.recentImages.get(key);
+    if (previous?.version === version) return previous.record;
+    const record = {
+      id: randomBytes(8).toString('hex'), key: randomBytes(16).toString('hex'),
+      path: file, name: displayName(file), size: stat.size,
+    };
+    this.recentImages.set(key, {version, record});
+    if (this.recentImages.size > MAX_RECENT_IMAGES) this.recentImages.delete(this.recentImages.keys().next().value);
+    return record;
+  }
+
   /** after_tool_call：这次调用读到 / 产出的图片。写入失败的不算「创建了」。 */
   afterTool(event = {}, ctx = {}, bases = []) {
     const callId = callIdOf(event, ctx);
@@ -181,7 +199,7 @@ export class ToolTraceStore {
         try { stat = fs.statSync(real); } catch { continue; }
         if (!stat.isFile() || stat.size > MAX_BYTES || !IMAGE_EXT.test(real)) continue;
         if (images.some(img => img.path === real)) continue;
-        images.push({id: randomBytes(8).toString('hex'), key: randomBytes(16).toString('hex'), path: real, name: displayName(real), size: stat.size});
+        images.push(this.imageRecord(sessionKey, real, stat));
       }
       if (images.length) patch.images = images;
     }
@@ -207,6 +225,15 @@ export class ToolTraceStore {
     const data = this.load(id);
     const calls = {};
     if (!data || data.sessionKey !== key) return {calls};
+    // 只在本次列表请求内去重，下次刷新仍能看到文件已删除。
+    const checked = new Map();
+    const exists = file => {
+      if (checked.has(file)) return checked.get(file);
+      let present = false;
+      try { present = fs.statSync(file, {throwIfNoEntry: false})?.isFile() === true; } catch {}
+      checked.set(file, present);
+      return present;
+    };
     for (const [callId, call] of Object.entries(data.calls)) {
       const out = {};
       if (typeof call.created === 'boolean') out.created = call.created;
@@ -216,7 +243,7 @@ export class ToolTraceStore {
         out.images = call.images.map(img => ({
           name: img.name,
           url: ROUTE + id + '/' + img.id + '?key=' + img.key,
-          exists: (() => { try { return fs.statSync(img.path).isFile(); } catch { return false; } })(),
+          exists: exists(img.path),
         }));
       }
       calls[callId] = out;
