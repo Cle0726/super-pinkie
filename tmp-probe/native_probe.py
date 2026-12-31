@@ -26,7 +26,10 @@ def symbol_file(module, uuid, folder):
     target = folder / module
     url = f"https://chromium-browser-symsrv.commondatastorage.googleapis.com/{module}/{uuid}/{module}"
     say("PDB", url)
-    subprocess.run(["curl", "-sSfL", "-o", str(target), url], check=True)
+    if subprocess.run(["curl", "-sSfL", "-o", str(target), url]).returncode:  # 官方符号常常只放压缩过的那份
+        packed = folder / (module[:-1] + "_")
+        subprocess.run(["curl", "-sSfL", "-o", str(packed), url[:-1] + "_"], check=True)
+        subprocess.run([r"C:\Windows\System32\expand.exe", str(packed), str(target)], check=True, stdout=subprocess.DEVNULL)
     head = target.open("rb").read(4)
     say("PDBSIZE", target.stat().st_size, head)
     return target
@@ -154,6 +157,15 @@ def main():
         gc.send("HeapProfiler.collectGarbage")
         page.wait_for_timeout(3000)
         profile(sampling, "open-chat", dll, store)
+        node = smoke.runtime_dir(exe) / "bin/node.exe"
+        log = work / "model.log"
+        model = subprocess.Popen([str(node), str(HERE / "fake_model.mjs"), str(mp.MODEL_PORT), str(HERE / "fake_tests.mjs"), "60", "300", "1"], stdout=log.open("w", encoding="utf-8"), stderr=subprocess.STDOUT)
+        say("SENT", str(page.evaluate(mp.RPC, ["chat.send", {"sessionKey": pp.KEY, "message": "帮我跑测试", "deliver": False, "idempotencyKey": f"probe-{time.time()}"}]))[:120])
+        page.wait_for_timeout(170000)
+        gc.send("HeapProfiler.collectGarbage")
+        page.wait_for_timeout(2000)
+        profile(sampling, "task-3min", dll, store)
+        model.kill()
         chromium.close()
         smoke.kill_app(package)
     symbols = work / "sym"
