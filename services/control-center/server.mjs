@@ -990,7 +990,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const freeRouter = env.FREE_ROUTER_KEY ? createFreeRouterClient({base: env.FREE_ROUTER_BASE || 'http://10.88.0.1:8322', key: env.FREE_ROUTER_KEY, adminKey: env.FREE_ROUTER_ADMIN_KEY || env.FREE_ROUTER_KEY}) : null;
   const mediaProxyKey = String(env.MEDIA_PROXY_KEY || '').trim();
   const media = mediaProxyKey ? createMediaBridge({coreBase, corePassword: env.CORE_PASSWORD || '', cpaKey: env.CORE_API_KEY || ''}) : null;
-  const modelRouter = createModelRouter({db, relayBase: base});
+  const modelRouter = createModelRouter({db, relayBase: base, relay});
   const mailBridgeToken = String(env.MAIL_BRIDGE_TOKEN || '').trim();
   const mailBridge = mailBridgeToken ? createPinkieMailBridge({
     db, secret: env.MAIL_BRIDGE_SECRET || token, bridgeToken: mailBridgeToken,

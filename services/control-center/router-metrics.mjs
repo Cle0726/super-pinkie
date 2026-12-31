@@ -51,6 +51,11 @@ export function summarizeFailureReason({status = 0, reason = '', bodyText = ''} 
   if (/insufficient_user_quota|用户额度|余额不足|remain_quota/i.test(combined)) return '用户额度不足';
   if (/context_length_exceeded|context length|too many tokens|maximum context|上下文|超出.*长度/i.test(combined)) return '上下文超长';
   if (/not configured for group|no permission|无权|not allowed/i.test(combined)) return '当前档位无权使用该模型';
+  if (/primary_cooldown/i.test(combined)) return '主模型冷却中（已秒切备模）';
+  if (/vision_unsupported/i.test(combined)) return '原模型不支持看图（已自动切可看图模型）';
+  if (/tool_unsupported|tools_unsupported|does not support tool|node count exceeded|too many tools/i.test(combined)) return '上游不支持工具或工具数超限（已自动切备模）';
+  if (/developer_role|role must be one of/i.test(combined)) return '上游不兼容 developer 角色（已自动转为 system）';
+  if (/upstream_compat/i.test(combined)) return '上游参数不兼容（已自动切备模）';
   if (/idle_timeout|回答中途断线|stream_error/i.test(combined)) return '流式回答中途断线';
   if (/首字超时|响应超时|timeout|timed out|deadline/i.test(combined) || status === 504) return '上游响应超时';
   if (/429|rate.?limit|cooling|too many requests|限流/i.test(combined) || status === 429) return '上游限流（429）';
