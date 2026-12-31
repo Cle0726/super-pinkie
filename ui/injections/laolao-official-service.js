@@ -212,6 +212,9 @@
     const points = Number.isFinite(data.points) ? `剩余 ${data.points.toLocaleString("en-US")} 积分` : "";
     el("div", "pinkie-model-setup__provider-meta", copy, [`${data.modelCount || 0} 个模型`, points].filter(Boolean).join(" · "));
     const actions = el("div", "pinkie-model-setup__provider-actions", head);
+    if (data.devicePending || data.deviceRemoved) {
+      btn("重新登录连接手机", B, actions, openLogin);
+    }
     btn("刷新", `${B} ${B}--small`, actions, () => run("正在刷新…", refresh));
     btn("退出登录", `${B} ${B}--small`, actions, () => run("正在退出…", async () => {
       state.data = await call("logout", {}, 30000);
@@ -276,6 +279,7 @@
     const name = info.name || "已登录", initial = (Array.from(name.trim())[0] || "").toUpperCase(), member = info.member;
     const view = {name, initial, line: trouble, tone: ""};
     if (trouble) return view;
+    if (state.data?.devicePending || state.data?.deviceRemoved) return {...view, line: "手机未连接，请重新登录", tone: "warn"};
     if (info.expired) return {...view, line: "请重新登录", tone: "warn"};
     if (!member) return {...view, line: label};
     if (member.usedPercent >= 100) return {...view, line: usageText(member), tone: "danger"};
@@ -349,6 +353,7 @@
         const link = Object.assign(document.createElement("a"), {href: "https://api.cle0726.cv/cloud/", target: "_blank", rel: "noopener noreferrer"});
         document.body.appendChild(link); link.click(); link.remove();
       })));
+      if (state.data?.devicePending || state.data?.deviceRemoved) items.push(row("login", "重新登录连接手机", leave(openLogin)));
       if (member) items.push(row("plans", member.plan === "max" ? "查看档位" : "升级套餐", leave(openPlans)));
     } else if (info) items.push(row("login", "登录", leave(openLogin)));
     items.push(row("settings", "设置", leave(openSettings)));
