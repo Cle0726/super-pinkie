@@ -58,7 +58,8 @@ const own = () => ({
 test('login exchanges the password for a key, wires the models and ends the web session', async () => {
   const server = relay(); const h = harness(server);
   const result = await h.service.login({username: ' studio01 ', password: PASSWORD});
-  assert.deepEqual({...result}, {loggedIn: true, username: 'studio01', displayName: 'studio01', modelCount: 3, isDefault: true, points: 999, membership: null, expired: false, message: ''});
+  assert.match(result.message, /手机连接/);
+  assert.deepEqual({...result}, {devicePending: true, loggedIn: true, username: 'studio01', displayName: 'studio01', modelCount: 3, isDefault: true, points: 999, membership: null, expired: false, message: result.message});
   const provider = h.cfg.models.providers.official;
   assert.equal(provider.baseUrl, `${OFFICIAL_BASE}/v1`); assert.equal(provider.apiKey, KEY);
   assert.equal(h.cfg.agents.defaults.model.primary, 'official/deepseek-v4.1-flash');
@@ -371,4 +372,34 @@ test('gift gateway: own link only, legacy 404, confirmed gift id and verified ze
   const result = await service.useGift({id: gift.id});
   assert.deepEqual([result.resetApplied, result.giftId, result.membership.gifts], [true, gift.id, []]);
   assert.ok(server.calls.filter(c => c.route.includes('/gifts/')).every(c => c.headers['X-Pinkie-Link'] === 'link-token'));
+});
+
+test('registration outage keeps chat, reports phone unavailable and recovers on explicit sign-in', async () => {
+  let down = true;
+  const devices = withDevices(), server = relay({...devices,
+    'POST /pinkie/v1/devices': () => down ? {status: 503} : devices['POST /pinkie/v1/devices'](),
+  });
+  const h = harness(server), login = () => h.service.login({username:'studio01',password:PASSWORD});
+  const fallback = await login();
+  assert.ok(fallback.loggedIn && fallback.devicePending);
+  assert.match(fallback.message, /手机/);
+  assert.equal(h.service.phone.status().available, false);
+  assert.ok((await h.make().status()).devicePending);
+  down = false;
+  assert.equal((await login()).devicePending, undefined);
+  assert.equal(h.service.phone.status().available, true);
+  down = true;
+  await assert.rejects(login(), /登记/);
+  assert.equal(h.service.phone.status().deviceId, 'dev1');
+  assert.ok(!server.calls.some(c => c.route === 'DELETE /pinkie/v1/devices/dev1'));
+});
+
+test('failed model read during replacement preserves the original registration', async () => {
+  let bad = false;
+  const server = relay({...withDevices(), 'GET /v1/models': () => bad ? {status:503} : {body:{data:[{id:'hy4-flash'}]}}});
+  const h = harness(server), login = () => h.service.login({username:'studio01',password:PASSWORD});
+  await login(); bad = true;
+  await assert.rejects(login(), /模型/);
+  assert.deepEqual(server.calls.filter(c=>c.route.startsWith('DELETE ')).map(c=>c.route), ['DELETE /pinkie/v1/devices/dev2']);
+  assert.equal(h.service.phone.status().deviceId, 'dev1');
 });

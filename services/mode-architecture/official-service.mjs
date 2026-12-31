@@ -94,8 +94,6 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
 
   // 一台电脑一把密钥，可以单独下线。连接服务不可用时退回共用密钥，登录和聊天不受影响。
   async function registerDevice(auth) {
-    const previous = readState().deviceId;
-    if (previous) await request(`/pinkie/v1/devices/${encodeURIComponent(previous)}`, {...auth, method: 'DELETE'}).catch(() => {});
     const platform = {win32: 'windows', darwin: 'macos'}[process.platform] || 'linux';
     const res = await request('/pinkie/v1/devices', {...auth, method: 'POST', body: {name: os.hostname(), platform}}).catch(() => null);
     if (res?.status === 409) throw fail(res.json?.error?.message || '登记的设备太多了，请先下线不用的。');
@@ -255,17 +253,29 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     if (data.require_2fa) throw fail('这个账号开了两步验证，暂时不能在碧琪里登录。');
     if (!data.access_token || !data.user?.id) throw fail('官方服务返回的内容不完整，请稍后再试。');
     const auth = {token: data.access_token, headers: {'New-Api-User': String(data.user.id)}};
-    let key, rows, device;
+    const previous = readState();
+    const retire = id => request('/pinkie/v1/devices/' + encodeURIComponent(id),
+      {...auth, method: 'DELETE', timeoutMs: 5000}).catch(() => {});
+    let device;
     try {
       device = await registerDevice(auth);
-      key = device?.key || await obtainKey(auth);
-      rows = await listModels(key);
+      if (!device && previous.linkToken) throw fail('新设备登记未完成，已保留原来的登录。请稍后重试。');
+      const key = device?.key || await obtainKey(auth);
+      const rows = await listModels(key);
+      if (!rows.length) throw fail('这个账号还没有可用的模型，请联系管理员。');
+      await saveModels(key, rows);
+      writeState({username: String(data.user.username || username), displayName: String(data.user.display_name || '').trim().slice(0, 40),
+        ...(device ? {deviceId: device.deviceId, linkToken: device.linkToken} : {devicePending: true}),
+        ...(previous.phoneLink === false ? {phoneLink: false} : {}), ...(previous.phoneScreen === false ? {phoneScreen: false} : {})});
+    } catch (error) {
+      if (device && device.deviceId !== previous.deviceId) await retire(device.deviceId);
+      throw error;
     } finally {
+      if (device && previous.deviceId && previous.deviceId !== device.deviceId && readState().deviceId === device.deviceId) {
+        await retire(previous.deviceId);
+      }
       await request('/api/user/auth/logout', {...auth, method: 'POST', body: {}, timeoutMs: 5000}).catch(() => {});
     }
-    if (!rows.length) throw fail('这个账号还没有可用的模型，请联系管理员。');
-    await saveModels(key, rows);
-    writeState({username: String(data.user.username || username), displayName: String(data.user.display_name || '').trim().slice(0, 40), ...(device ? {deviceId: device.deviceId, linkToken: device.linkToken} : {}), ...(readState().phoneLink === false ? {phoneLink: false} : {}), ...(readState().phoneScreen === false ? {phoneScreen: false} : {})});
     phone.sync();
     void buildReport.send();
     return status();
@@ -315,6 +325,10 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
       else out.message = '暂时读不到积分。';
     } catch { out.message = '暂时读不到积分。'; }
     out.membership = await member;
+    if (readState().devicePending) {
+      out.devicePending = true;
+      out.message = [out.message, '已登录，手机连接和会员查询尚未完成。请重新登录以登记设备。'].filter(Boolean).join(' ');
+    }
     if (out.membership && 'needInvite' in out.membership) { out.message = out.membership.needInvite; out.membership = null; out.points = null; return out; }
     // 有会员就按每周用量算，不再说积分。
     if (out.membership) { out.points = null; out.message = ''; }
