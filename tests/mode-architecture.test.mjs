@@ -140,7 +140,7 @@ test('compaction handoff rejects tampering and only resumes the explicit native 
 test('tool progress rules and learn-while-doing apply independently in all five modes',t=>{
   const completionClaim=/(?:100%|全部|完整|真正|真实|已经|已|成功).{0,24}(?:完成|交付|提交|生成|下载|发布|执行|修复|处理)|(?:完成|交付|提交|生成|下载|发布|执行|修复|处理).{0,16}(?:完毕|成功|完成)/i;
   const deliveryClaim=/(?:搞定|处理好了|弄好了|做完了|做成了|已按要求|可以用了|没问题了|已经可以|一切就绪|顺利交付|已落实|已修好|已修复)/i;
-  const progressExample='先跑一遍测试，看看报错在哪。';
+  const progressExample='运行测试定位报错';
   assert.equal(completionClaim.test(progressExample)||deliveryClaim.test(progressExample),false);
   for(const [agentId,mode] of [['main','chat'],['project','project'],['thinking','ideas'],['learning','learning'],['unrestricted','none']]){
     const root=workspace(t,mode);

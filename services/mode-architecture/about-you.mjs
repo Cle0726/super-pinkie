@@ -27,6 +27,10 @@ const fold = value => clean(value).normalize('NFKC').toLocaleLowerCase().replace
 export function rejectReason(text) {
   if (!text) return '内容是空的';
   if (text.length > LIMITS.text) return `太长了，整理成 ${LIMITS.text} 字以内的一句话`;
+  return sensitiveReason(text);
+}
+/** 只看内容，不看长短：自动记进各模式长期记忆的也按这一套（memory-auto.mjs）。 */
+export function sensitiveReason(text) {
   if (SECRET.test(text)) return '像是密码或密钥';
   if (CONTACT.test(text)) return '带着联系方式或地址';
   if (PRIVATE.test(text)) return '健康和钱这类私事不记进这张卡片';

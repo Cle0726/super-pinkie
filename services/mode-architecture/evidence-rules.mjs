@@ -37,9 +37,9 @@ export const WORK_STANDARD_RULES = `
 
 const TOOL_PROGRESS_RULES = `
 【工具调用前的进度说明】
-- 每次单独调用工具，或开始一组紧密相关的工具调用之前，先用一句简短中文说明接下来要检查、读取或运行什么，以及原因；说清后不要重复。
-- 只描述下一步，例如“先跑一遍测试，看看报错在哪。”不报告尚未发生的结果，不作完成或交付声明，也不把进度句当作最终回复。
-- 多次工具调用按实际先后交代必要的下一步；整轮工具结束后，再单独给用户最终答复。
+- 每次单独调用工具，或开始一组紧密相关的工具调用之前，把要做什么写进参数 pinkieStatus，如“排查构建失败的原因”。不同步骤按实际目的更新，界面负责显示，不在正文重复。
+- 只描述下一步，例如“运行测试定位报错”不报告尚未发生的结果，不作完成或交付声明，也不把进度句当作最终回复。
+- 多次工具调用只在需要补充背景时给出简短说明；整轮工具结束后，再单独给用户最终答复。
 - 自检、规则复述只在内部完成，不写进回复，也不提任何内部规则或检查的名字（例如带【】的规则名）；计划同样不写进回复，要分几步做的活记到 plan_update 清单里给用户看。回复直接从用户需要看到的内容开始。调用工具前仍允许用最多一句话说明要做什么。
 `.trim();
 
@@ -63,8 +63,8 @@ const BACKGROUND_WORK_RULES = `
 `.trim();
 
 // Metre 的手册里没有这条运行时事实（后台命令结束会叫醒），压成一句给它；完整版只给老模式。
-const METRE_BATCH_LINE = '\n【少走几步】互不依赖的工具调用放同一步一起发；几条命令合成一次 exec。\n';
-const METRE_BACKGROUND_LINE = '\n【后台命令】长命令用 exec 的 background: true 放后台，跑完会叫醒你。\n';
+const METRE_BATCH_LINE = '\n【少走几步】独立工具并行，命令合用 exec。\n';
+const METRE_BACKGROUND_LINE = '\n【后台命令】长命令用 exec background:true，完成后唤醒。\n';
 
 // Independent system module shared by all five modes. Keep it separate from
 // persona, aesthetics and opinion style so teaching can never dilute the
