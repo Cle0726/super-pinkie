@@ -4,7 +4,7 @@ name: step temporary probe
 on:
   push:
     branches:
-      - duet/step-probe
+      - duet/card-probe
 
 permissions:
   contents: read
@@ -17,14 +17,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ui: [main, fix, main-weak, fix-weak]
+        card: ["0", "1"]
         again: [1, 2]
     env:
       PYTHONUTF8: "1"
-      LOAD: "120,300,1"
-      MINUTES: "34"
+      LOAD: "80,300,1"
+      NEW_CARD: ${{ matrix.card }}
+      MINUTES: "22"
       MODE_NAME: project
-      VARIANT: ${{ matrix.ui }}
+      VARIANT: fix-weak
       UI_RUN: "52919778449"
       UI_DIR: ui
     steps:
@@ -41,7 +42,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python -m pip install --disable-pip-version-check -q psutil pywin32 pillow playwright
-          id=$(gh api "repos/Cle0726/cle-core/actions/runs/$UI_RUN/artifacts" --jq '.artifacts[]|select(.name=="ui-${{ matrix.ui }}")|.id')
+          id=$(gh api "repos/Cle0726/cle-core/actions/runs/$UI_RUN/artifacts" --jq '.artifacts[]|select(.name=="ui-fix-weak")|.id')
           gh api repos/Cle0726/cle-core/actions/artifacts/$id/zip > ui.zip
           7z x -y -bso0 -oui ui.zip
           ls ui; ls ui/assets | wc -l
@@ -54,6 +55,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: step-${{ matrix.ui }}-${{ matrix.again }}
+          name: card-${{ matrix.card }}-${{ matrix.again }}
           path: out
           retention-days: 7

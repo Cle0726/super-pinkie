@@ -62,6 +62,14 @@ def serve_ui(page, folder):
         route.fulfill(status=200, headers={"content-type": kind, "cache-control": "max-age=3600"}, body=file.read_bytes())
 
     page.route("**/assets/**", handle)
+    if os.environ.get("NEW_CARD") == "1":
+        body = (Path(__file__).parent / "new-process-card.js").read_bytes()
+
+        def card(route):
+            hits["card"] += 1
+            route.fulfill(status=200, headers={"content-type": "text/javascript"}, body=body)
+
+        page.route("**/laolao-process-card.js*", card)
     return hits
 
 
@@ -290,7 +298,9 @@ def main():
                     minute = turns // 10
                     dom = view.cdp.send("Memory.getDOMCounters")
                     heap = view.cdp.send("Runtime.getHeapUsage")
-                    say("MINUTE", json.dumps({"v": label, "turns": turns, "min": round(passed, 1), **sampler.brief(), "heap": round(heap["usedSize"] / MB), "nodes": dom["nodes"], "listeners": dom["jsEventListeners"], "documents": dom["documents"],
+                    view.cdp.send("Performance.enable")
+                    m = {x["name"]: x["value"] for x in view.cdp.send("Performance.getMetrics")["metrics"]}
+                    say("MINUTE", json.dumps({"task_s": round(m["TaskDuration"], 1), "layouts": m["LayoutCount"], "styles": m["RecalcStyleCount"], "script_s": round(m["ScriptDuration"], 1), "v": label, "turns": turns, "min": round(passed, 1), **sampler.brief(), "heap": round(heap["usedSize"] / MB), "nodes": dom["nodes"], "listeners": dom["jsEventListeners"], "documents": dom["documents"],
                                                "added": page.evaluate("() => window.__probeAdded"), "steps": page.evaluate("() => [...document.querySelectorAll('.pinkie-process__meta')].at(-1)?.textContent"),
                                                "thoughts": page.evaluate("() => document.querySelectorAll('.pinkie-thinking').length"), "rows": page.evaluate("() => document.querySelectorAll('.pinkie-process__rows > *').length")}, ensure_ascii=False))
                     if done:
