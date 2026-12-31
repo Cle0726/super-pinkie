@@ -58,16 +58,16 @@ html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run::after {
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[aria-expanded="true"]::after { transform: rotate(90deg); }
 /* 收起时把图片放在命令下方。展开后只在各自步骤下显示，避免同一张图出现两次。 */
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[aria-expanded="true"] > .pinkie-tool-thumbs { display: none; }
-html:not(#p1):not(#p2):not(#p3) .pinkie-process :is(.cle-run, .chat-tool-msg-summary):has(> .pinkie-tool-thumbs img) { flex-wrap: wrap; }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process :is(.cle-run, .chat-tool-msg-summary):has(> .pinkie-tool-thumbs img) { flex-wrap: wrap; row-gap: 4px; }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-current-step][aria-expanded="false"]:has(> .pinkie-tool-thumbs img) { display: flex; }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process :is(.cle-run, .chat-tool-msg-summary) > .pinkie-tool-thumbs:has(img) {
   order: 1; flex: 0 0 calc(100% - 20px); margin: 0 0 4px 20px; flex-wrap: wrap; gap: 6px; overflow: visible;
 }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process :is(.cle-run, .chat-tool-msg-summary) .pinkie-tool-thumb:has(img) {
-  width: min(288px, 100%); height: 168px; min-width: 0; border-radius: 9px; background: var(--tr-out); box-shadow: inset 0 0 0 1px var(--tr-out-line);
+  width: min(112px, 100%); height: 72px; min-width: 0; border-radius: 6px; background: var(--tr-out); box-shadow: inset 0 0 0 1px var(--tr-out-line);
 }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .pinkie-tool-thumbs:has(.pinkie-tool-thumb ~ .pinkie-tool-thumb) .pinkie-tool-thumb:has(img) {
-  width: min(144px, calc(50% - 3px)); height: 104px;
+  width: min(84px, calc(50% - 3px)); height: 56px;
 }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .pinkie-tool-thumb img { object-fit: contain; }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .pinkie-tool-thumb:hover { box-shadow: inset 0 0 0 1px var(--tr-read); }
