@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {createInterface} from 'node:readline';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {AppBrowserServers,createAppBrowserTool} from '../services/mode-architecture/app-browser.mjs';
+import {AppBrowserServers,browserViewFields,createAppBrowserTool} from '../services/mode-architecture/app-browser.mjs';
 
 const source=fileURLToPath(new URL('../desktop/macos/pinkie/Sources/',import.meta.url));
 function temp(t) {
@@ -40,10 +40,28 @@ test('desktop session identity and focus come from the gateway, and a batch stay
   await b.execute('2',{action:'tab',op:'list',deskOwner:calls[0].deskOwner});
   assert.notEqual(calls.at(-1).deskOwner,calls[0].deskOwner);
   assert.equal((await tool('').execute('0',{action:'status'})).isError,true);
-  const legacy=tool('agent:unrestricted:test');
-  assert.equal(legacy.parameters.properties.engine,undefined);
-  await legacy.execute('3',{action:'status',deskOwner:'injected'});
-  assert.equal(calls.at(-1).deskOwner,undefined);
+});
+
+for (const systemBrowser of [false,true]) test(`${systemBrowser?'Windows':'Mac'} routes every mode through its own desk, including unrestricted login redirects`,async t=>{
+  const {tool,servers,calls}=desk(t);
+  servers.systemBrowser=systemBrowser;
+  const owners=new Set();
+  for (const mode of ['main','learning','project','thinking','metre','unrestricted']) {
+    const sessionKey='agent:'+mode+':test';
+    const browser=tool(sessionKey);
+    assert.ok(browser.parameters.properties.engine.enum.includes(systemBrowser?'webview2':'webkit'));
+    await browser.execute('1',{action:'status',deskOwner:'injected'});
+    const status=calls.at(-1);
+    assert.equal(status.deskMode,mode);
+    assert.match(status.deskOwner,/^[a-f0-9]{64}$/);
+    owners.add(status.deskOwner);
+    const opened=await browser.execute('2',{action:'open',url:'https://i.chaoxing.com/',deskOwner:'injected',focus:true});
+    assert.equal(opened.isError,false);
+    assert.equal(calls.at(-1).deskOwner,status.deskOwner);
+    assert.equal(calls.at(-1).focus,false);
+    assert.equal(browserViewFields(sessionKey,opened.details.tabId,servers.environment).deskOwner,status.deskOwner);
+  }
+  assert.equal(owners.size,6);
 });
 test('independent sessions can work concurrently, overlapping writes within one batch are rejected', async t=>{
   const {tool,servers}=desk(t);

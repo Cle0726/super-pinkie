@@ -29,10 +29,9 @@ const browserBatches = new WeakMap();
 // Installed together with the desktop launcher. The gateway owns identity, never model arguments.
 function desktopRoute(ctx, servers) {
   const session = ctx.sessionKey || ctx.sessionId;
-  if (!session || servers.environment?.PINKIE_BROWSER_DESK !== '1'
-      || /^agent:unrestricted:/i.test(session)) return null;
+  if (!session || servers.environment?.PINKIE_BROWSER_DESK !== '1') return null;
   return {deskOwner:createHash('sha256').update(session).digest('hex'),
-    deskMode:/^agent:(main|project|learning|thinking|metre):/i.exec(session)?.[1] || 'task'};
+    deskMode:/^agent:(main|project|learning|thinking|metre|unrestricted):/i.exec(session)?.[1] || 'task'};
 }
 // A phone viewer shares the existing App browser transport. Never race
 // a screenshot against an agent command: a busy host may refuse a write.
@@ -1077,7 +1076,8 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
   const windowsInput=servers.systemBrowser && pcDuetEnabled() && !!desktopRoute(activeContext,servers);
   const gestures=windowsInput?virtualFields:pcDuetEnabled()?{holdMs:holdSchema}:{};
   const windowsGuide=windowsInput?'独立输入用 type、press、scroll 加 input=native。press 可加 modifiers:["Ctrl"] 和 key=a。drag 可加 via:[{x,y,ms,pause}]、modifiers，HTML 拖放传 dragText。用 snapshot 或 screenshot 核对。':'';
-  const desk = !!desktopRoute(activeContext, servers) || (!sessionOwner(activeContext) && servers.environment?.PINKIE_BROWSER_DESK === '1');
+  // A desk-capable host must never fall through to the shared panel based on chat mode.
+  const desk = servers.environment?.PINKIE_BROWSER_DESK === '1';
   return {
     name: 'app_browser',
     label: 'App 浏览器',
