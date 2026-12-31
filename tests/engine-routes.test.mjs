@@ -210,13 +210,14 @@ test('Antigravity loadSession failure is recorded interrupted, with a human-read
 test('command execution events update one UI item and append output deltas', () => {
   let route = {status: 'running', items: [], pending: [], turnId: 't'};
   route = projectAdapterEvent(route, {kind: 'turn_item.updated', turnId: 't', status: 'running',
-    item: {id: 'cmd', type: 'commandExecution', command: 'npm test'}});
+    item: {id: 'cmd', type: 'commandExecution', command: 'npm test', pinkieStatus: '验证构建脚本'}});
   route = projectAdapterEvent(route, {kind: 'command_output.delta', turnId: 't', itemId: 'cmd', delta: 'ok'});
   route = projectAdapterEvent(route, {kind: 'turn_item.updated', turnId: 't', status: 'completed',
     item: {id: 'cmd', type: 'commandExecution', command: 'npm test', exitCode: 0}});
   assert.equal(route.items.length, 1);
   assert.equal(route.items[0].kind, 'command');
   assert.equal(route.items[0].command, 'npm test');
+  assert.equal(route.items[0].pinkieStatus, '验证构建脚本');
   assert.equal(route.items[0].output, 'ok');
   assert.equal(route.items[0].status, 'completed');
 });

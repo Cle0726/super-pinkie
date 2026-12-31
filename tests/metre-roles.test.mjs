@@ -1117,10 +1117,14 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
   }
   // 打计划（12-28）：改了几句互相打架的做事规矩，四个对话模式前面多一段清单规矩。
   const reworded = [
+    ['【少走几步】互不依赖的工具调用放同一步一起发；几条命令合成一次 exec。', '【少走几步】独立工具并行，命令合用 exec。'],
+    ['【后台命令】长命令用 exec 的 background: true 放后台，跑完会叫醒你。', '【后台命令】长命令用 exec background:true，完成后唤醒。'],
+    ['先用一句简短中文说明接下来要检查、读取或运行什么，以及原因；说清后不要重复。', '把要做什么写进参数 pinkieStatus，如“排查构建失败的原因”。不同步骤按实际目的更新，界面负责显示，不在正文重复。'],
+    ['多次工具调用按实际先后交代必要的下一步；', '多次工具调用只在需要补充背景时给出简短说明；'],
     ['回复附截图并给出网页路径，HTML', '回复附截图，并把网页写成 [名称](/绝对路径) 链接交付；HTML'],
     ['MEDIA: 行不要放进代码块。', 'MEDIA: 行不要放进代码块。作品库只收这样交付的文件，读过、顺手改过、只提到路径的都不算。'],
     ['三步以上的长任务先调用 plan_update', '要动手做几步的活先调用 plan_update'],
-    ['例如“我先检查消息排序，看看说明文字和工具记录有没有被合并。”', '例如“先跑一遍测试，看看报错在哪。”'],
+    ['例如“我先检查消息排序，看看说明文字和工具记录有没有被合并。”', '例如“运行测试定位报错”'],
     ['- 计划、自检、规则复述只在内部完成，不写进回复，也不提任何内部规则或检查的名字（例如带【】的规则名）；', '- 自检、规则复述只在内部完成，不写进回复，也不提任何内部规则或检查的名字（例如带【】的规则名）；计划同样不写进回复，要分几步做的活记到 plan_update 清单里给用户看。'],
     ['或缺少一个关键偏好、问了能明显少返工时', '或缺少一个关键偏好、猜错了要大返工时'],
     ['能从项目、记录或常识自己判断的事不要问；', '能从项目、记录或常识自己判断的事不要问；风格、范围、小细节能按合理默认值先做出第一版的，先做出来给对方改，不在开工前问。'],
@@ -1144,6 +1148,7 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
       text = text.replace('- 用户明确要求“记住”时，', start => correctionRule + start);
       const collaboration = '\n想法、学习、项目、Metre 可缩放白板，用 pinkie_whiteboard 先 read 再 draw 或 mindmap。Mac 网页协作须经同意，web_gpt provider=chatgpt|gemini|doubao|deepseek。options 查模型和思考等级，ask 选 web_model、thinking，GPT 和 Gemini 生图视频加 output=image|video，验文件。\n';
       text = text.replace('\n【全局交付真实性门禁】', collaboration + '\n【全局交付真实性门禁】');
+      text = text.replace(/\n【(?:工具调用前的进度说明|少走几步)】/, marker => '\n各工具用pinkieStatus写本步目的。\n' + marker);
       const longer = text.length - sample.text.length;
       Object.assign(sample, {pluginChars: sample.pluginChars + longer, total: sample.total + longer, sha256: sha(text), text});
     }

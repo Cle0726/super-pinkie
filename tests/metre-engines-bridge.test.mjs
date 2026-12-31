@@ -563,3 +563,12 @@ test('quota: no usage data at all is reported as unknown, not guessed, and unpar
   assert.equal(mixed.state, 'ok');
   assert.equal(mixed.text, '已用 42%');
 });
+
+test('engine forwards tool intent without replacing command input', () => {
+  const cmd = toItem({type: 'command_execution', input: 'git diff', pinkieStatus: '检查网页协作改动'});
+  assert.equal(cmd.pinkieStatus, '检查网页协作改动');
+  assert.equal(cmd.command, 'git diff');
+  const tool = toItem({type: 'dynamic_tool', toolName: 'custom', input: {pinkieStatus: '核对资料'}});
+  assert.equal(tool.pinkieStatus, '核对资料');
+  assert.equal(toItem({type: 'reasoning', pinkieStatus: '忽略'}).pinkieStatus, undefined);
+});

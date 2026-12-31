@@ -121,6 +121,8 @@ export function projectAdapterEvent(route, event) {
           exitCode: Number.isInteger(item.exitCode) ? item.exitCode : previous.exitCode ?? null,
           status: event.status || previous.status || ''}
         : {...previous, id, kind: 'tool', name: String(item.name || previous.name || 'Tool').slice(0, 200), status: event.status || ''};
+      const purpose = item.pinkieStatus ?? item.input?.pinkieStatus;
+      if (typeof purpose === 'string' && purpose.length <= 120) projected.pinkieStatus = purpose;
       if (index < 0) next.items.push(projected); else next.items[index] = projected;
     }
   } else if (event.kind === 'command_output.delta' && typeof event.delta === 'string') {
