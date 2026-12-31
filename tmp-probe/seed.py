@@ -94,14 +94,19 @@ def app_page(playwright, env, deadline=180):
     browser = None
     while time.monotonic() - started < deadline:
         try:
-            browser = browser or playwright.chromium.connect_over_cdp(env["PINKIE_SMOKE_WEBVIEW_CDP"], timeout=5000)
+            browser = playwright.chromium.connect_over_cdp(env["PINKIE_SMOKE_WEBVIEW_CDP"], timeout=8000)
             for context in browser.contexts:
                 for page in context.pages:
-                    if page.url.startswith(smoke.GATEWAY):
+                    if str(page.evaluate("location.href")).startswith(smoke.GATEWAY):
                         return browser, page
         except Exception:
             browser = None
-        time.sleep(0.3)
+        if browser:
+            try:
+                browser.close()
+            except Exception:
+                pass
+        time.sleep(1)
     raise RuntimeError("app window never showed the chat page")
 
 
