@@ -1110,7 +1110,7 @@
       const soft = ["learning", "thinking", "unrestricted"].includes(currentMode);
       // 「渲染清晰度」：标准 keeps exactly this rule; 低 is 1×; 原生 is the screen's own density.
       const pick = window.PinkieTuning?.get("render.pixelRatio", "standard") || "standard";
-      const d = pick === "standard" ? (soft || isWinWebView() ? 1 : Math.min(1.5, devicePixelRatio || 1)) : canvasRatio(1.5);
+      const d = (typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows") ? Math.min(1, canvasRatio(1.5)) : (pick === "standard" ? (soft ? 1 : Math.min(1.5, devicePixelRatio || 1)) : canvasRatio(1.5));
       w = r.width; h = r.height; canvas.width = Math.round(w * d); canvas.height = Math.round(h * d);
       if (!canvas.width || !canvas.height) { layer = null; parts = []; return; }
       ctx.setTransform(d, 0, 0, d, 0, 0);
