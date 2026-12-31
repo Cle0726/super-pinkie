@@ -384,7 +384,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
         const recalled = this.memory.retrieve({...ctx, mode}, event.prompt || '', {limit: 8, maxCharacters: 6000});
         turnContext.push(renderRetrievedMemory(recalled), correctionNote(event.prompt));
       } catch {}
-      blocks.push('\n' + memorySystemRules(mode) + '\n');
+      blocks.push('\n' + memorySystemRules(mode, {auto: Boolean(this.autoMemory?.enabled())}) + '\n');
     }
     this.rememberUserPrompt(sessionKey, event.prompt || '');
     const currentState = this.getRun(this.resolveParent(sessionKey));
@@ -422,6 +422,8 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       const about = this.aboutYou?.turn({mode, sessionKey, prompt: realTurn ? request : '', messages: event.messages});
       if (about?.rules) { blocks.push('\n' + about.rules + '\n'); turnContext.push(about.card, about.hint); }
     } catch {}
+    // 平常说的话也会记：先排进队，这一轮答完再由轻量模型提炼（memory-auto.mjs），不占这次回答。
+    if (realTurn && !phoneTurn) this.autoMemory?.note({mode, sessionKey, prompt: request, messages: event.messages, trigger: ctx.trigger});
     if (creative.hint) turnContext.push(creative.hint);
     const tier = requestedTier;
     if (tier && sessionKey) {
@@ -519,11 +521,10 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     if (injectWorkspaceMarkdown && !phoneTurn) blocks.push(`
 【模式记忆运行规则：${mode}】
 - 只读写当前 workspace 下的 persona/ 与 memory/；不得读取其他三个模式的对应目录。
-- 用户明确说“记住”时按长期记忆引擎的规则办，不另写 memory/feedback/ 文件；普通信息先判重、判价值，不值得就不写。
-- 闲置沉淀写 memory/episodic/YYYY-MM-DD.md；稳定事实覆盖更新 memory/identity.md，不能堆互相矛盾的版本。
+- 用户的偏好、纠正和稳定事实都按长期记忆引擎的规则存，不另写 memory/feedback/、memory/episodic/ 或 memory/identity.md。
 - 当前任务状态只写 ${checkpointShown || '当前会话专属检查点'}；绝不能读写别的会话检查点；结束即清空或归档。审议草稿只进 memory/context/deliberation/。
 - INDEX.md 硬上限 25KB/200 行；接近上限先合并同类项，把细节移到 semantic/feedback/reference。
-- 上下文接近自动压缩阈值时，先把必要的稳定事实和用户纠正写盘；压缩后以本轮磁盘重载内容为准。
+- 上下文接近自动压缩阈值时，先把还没存的稳定事实和用户纠正存进长期记忆；压缩后以本轮重载内容为准。
 `.trim());
     const parentState = this.getRun(sessionKey);
     if (parentState?.active && parentState.parentSessionKey === sessionKey) {

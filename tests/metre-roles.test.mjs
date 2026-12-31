@@ -24,6 +24,7 @@ import {registerMetreMemory} from '../services/mode-architecture/metre-memory.mj
 import modeArchitecturePlugin, {CompletionIntegrityGuard, modeForContext} from '../services/mode-architecture/index.mjs';
 import crypto from 'node:crypto';
 import {REPLY_SHAPE} from '../services/mode-architecture/rich-runtime.mjs';
+import {memorySystemRules} from '../services/mode-architecture/memory.mjs';
 import {collect, collectBaseline, portableBaselineSample, verifyBaseline} from '../tools/metre/inject-inventory.mjs';
 
 const METRE = 'agent:metre:dashboard:boss';
@@ -1134,6 +1135,12 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
   assert.equal(sha(REPLY_SHAPE), '7730b8faabfa3e27068d8235bfb8c3ff5adf3aa78ce3b0f35771c3a6745a8bdc', 'REPLY_SHAPE changed: compare real replies again, then update this digest');
   // 12-29：长期记忆规则加一条「纠正过的事也要记、回答前先看」。只在有这段规则的样本里出现。
   const correctionRule = '- 用户纠正过的事也要记：以后还用得上的，当轮存一句改正后的结论。回答前先看上面的长期记忆，用得上就直接照着做，不等用户再说一遍；这一轮没带出来、但用户像是说过的，先 search 再回答。\n';
+  assert.equal(sha(['chat', 'project', 'ideas', 'learning'].map(name => memorySystemRules(name, {auto: true})).join('\n')), '1f9c9729a0063c73b0ab54e14cb9da678489c65b3831c9af55baea0855dbac49', 'memorySystemRules changed: compare real conversations again, then update this digest');
+  const memoryLines = [
+    ['- 用户明确说“记住”时按长期记忆引擎的规则办，不另写 memory/feedback/ 文件；普通信息先判重、判价值，不值得就不写。\n- 闲置沉淀写 memory/episodic/YYYY-MM-DD.md；稳定事实覆盖更新 memory/identity.md，不能堆互相矛盾的版本。',
+      '- 用户的偏好、纠正和稳定事实都按长期记忆引擎的规则存，不另写 memory/feedback/、memory/episodic/ 或 memory/identity.md。'],
+    ['先把必要的稳定事实和用户纠正写盘；压缩后以本轮磁盘重载内容为准。', '先把还没存的稳定事实和用户纠正存进长期记忆；压缩后以本轮重载内容为准。'],
+  ];
   const richEnd = /先读来源、核对关键结论，交付带来源的报告。(?:\n无限模式只用组件展示结果[^\n]*)?/;
   for (const [mode, entry] of [...Object.entries(expected.modes), ['metre', expected.metre]].filter(pair => pair[1])) {
     for (const sample of entry.samples) {
@@ -1142,6 +1149,9 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
       if (['main', 'project', 'thinking', 'learning'].includes(mode)) text = text.replace('聊天已支持富回复', `${planBlock}\n聊天已支持富回复`);
       text = text.replace(richEnd, end => entry === expected.metre ? end : end + REPLY_SHAPE);
       text = text.replace('- 用户明确要求“记住”时，', start => correctionRule + start);
+      // 12-31：长期记忆只留一处（不再让她另写 memory/ 里的文件），平常的话由 memory-auto 记，规则整段重写。
+      text = text.replace(/【独立长期记忆引擎：(\w+)】[\s\S]*?任何现有工具权限。/, (_, name) => memorySystemRules(name, {auto: true}));
+      for (const [from, to] of memoryLines) text = text.replace(from, to);
       const collaboration = '\n想法、学习、项目、Metre 可缩放白板，用 pinkie_whiteboard 先 read 再 draw 或 mindmap。Mac 网页协作须经同意，web_gpt provider=chatgpt|gemini|doubao|deepseek。options 查模型和思考等级，ask 选 web_model、thinking，GPT 和 Gemini 生图视频加 output=image|video，验文件。\n';
       text = text.replace('\n【全局交付真实性门禁】', collaboration + '\n【全局交付真实性门禁】');
       const longer = text.length - sample.text.length;
