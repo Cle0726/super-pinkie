@@ -17,7 +17,7 @@ const between = (from, to) => {
 };
 
 function harness({platform, busy, rate} = {}) {
-  let nextFrame, paints = 0;
+  let nextFrame, nextTimer, nextDelay = 0, paints = 0, nowMs = 1000;
   const observers = [];
   let rectCalls = 0;
   let latestCanvas = null;
@@ -47,10 +47,11 @@ function harness({platform, busy, rate} = {}) {
   const context = {
     Math, Number, String, Array, Map, Error,
     devicePixelRatio: 1,
-    performance: {now: () => 1000},
+    performance: {now: () => nowMs},
     requestAnimationFrame: fn => { nextFrame = fn; return 1; },
-    cancelAnimationFrame: () => {},
-    setTimeout: () => 0,
+    cancelAnimationFrame: () => { nextFrame = null; },
+    setTimeout: (fn, ms) => { nextTimer = fn; nextDelay = ms; return 1; },
+    clearTimeout: () => { nextTimer = null; },
     // 和浏览器一样：disconnect() 之后不再回调。
     ResizeObserver: class {
       constructor(cb) { this.cb = cb; this.targets = new Set(); observers.push(this); }
@@ -80,7 +81,10 @@ function harness({platform, busy, rate} = {}) {
   return {
     ambient,
     live,
-    paintAt(t) { nextFrame(t); return paints; },
+    paintAt(t) { nowMs = t; const fn = nextFrame; nextFrame = null; if (fn) fn(t); return paints; },
+    runTimer() { const fn = nextTimer; nextTimer = null; if (fn) fn(); },
+    get nextDelay() { return nextDelay; },
+    get hasFrame() { return Boolean(nextFrame); },
     get card() { return card; },
     // 聊天卡片重渲染把画布摘掉了
     detachCanvas() { latestCanvas.parentElement = null; },
@@ -90,14 +94,19 @@ function harness({platform, busy, rate} = {}) {
   };
 }
 
-test('只在 Windows 输出时降低全屏氛围刷新率，保留更低的自选帧率', () => {
-  for (const [platform,busy,rate,expected] of [
-    ['windows',true,30,[0,1]], ['windows',true,6,[0,0]],
-    ['windows',false,30,[1,2]], ['mac',true,30,[1,2]],
+test('全屏氛围固定不超过 12 fps，保留更低的自选帧率，且改由定时器唤醒单次 rAF', () => {
+  for (const [platform, busy, rate, expectedMinDelay] of [
+    ['windows', true, 30, 80], ['windows', true, 6, 160],
+    ['windows', false, 30, 80], ['mac', true, 30, 80],
   ]) {
-    const h = harness({platform,busy,rate});
+    const h = harness({platform, busy, rate});
     h.ambient.sync();
-    assert.deepEqual([h.paintAt(1040),h.paintAt(1090)],expected);
+    assert.equal(h.paintAt(1000), 1);
+    assert.equal(h.hasFrame, false, '画完一帧后不再空转预约下一次 rAF');
+    assert.ok(h.nextDelay >= expectedMinDelay, `rate=${rate} delay=${h.nextDelay} >= ${expectedMinDelay}`);
+    h.runTimer();
+    assert.equal(h.hasFrame, true, '定时器到期后唤醒单次 rAF');
+    assert.equal(h.paintAt(1000 + h.nextDelay), 2);
   }
 });
 

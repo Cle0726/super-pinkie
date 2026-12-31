@@ -242,7 +242,8 @@ class WindowsDesktopSplitRuntimeTest(unittest.TestCase):
             args,
             [
                 "--stack-size=8192",
-                "--max-old-space-size=256",
+                "--max-old-space-size=192",
+                "--max-semi-space-size=8",
                 str(entry),
                 "node",
                 "run",
@@ -282,6 +283,45 @@ class WindowsDesktopSplitRuntimeTest(unittest.TestCase):
         finally:
             control.close()
 
+    def test_desktop_control_node_skips_legacy_spawn_when_cua_driver_bundled(self):
+        install = self.root / "install-cua"
+        node_bin = install / "runtime" / "bin" / "node.exe"
+        entry = install / "runtime" / "node_modules" / "openclaw" / "openclaw.mjs"
+        cua_dir = entry.parent / "node_modules" / "@trycua" / "cua-driver"
+        node_bin.parent.mkdir(parents=True)
+        cua_dir.mkdir(parents=True)
+        node_bin.write_bytes(b"")
+        entry.write_text("// stub\n", encoding="utf-8")
+
+        runtime = desktop.BundledRuntime(install)
+        control = desktop.DesktopControlNode(runtime)
+        popen_calls = []
+
+        def fake_popen(cmd, **kwargs):
+            popen_calls.append(cmd)
+            return _FakePopenProcess()
+
+        try:
+            with (
+                mock.patch.dict(os.environ, {}, clear=False),
+                mock.patch.object(desktop.subprocess, "Popen", side_effect=fake_popen),
+                mock.patch.object(desktop, "bind_to_app_lifetime"),
+            ):
+                os.environ.pop("PINKIE_ENABLE_LEGACY_DESKTOP_NODE", None)
+                self.assertFalse(control.start())
+                self.assertEqual(popen_calls, [])
+                self.assertEqual(control.last_error, "")
+
+            with (
+                mock.patch.dict(os.environ, {"PINKIE_ENABLE_LEGACY_DESKTOP_NODE": "1"}, clear=False),
+                mock.patch.object(desktop.subprocess, "Popen", side_effect=fake_popen),
+                mock.patch.object(desktop, "bind_to_app_lifetime"),
+            ):
+                self.assertTrue(control.start())
+                self.assertEqual(len(popen_calls), 1)
+        finally:
+            control.close()
+
     def test_gateway_supervisor_passes_stack_size_and_heap_cap_flags(self):
         install = self.root / "install-gw"
         node_bin = install / "runtime" / "bin" / "node.exe"
@@ -311,12 +351,18 @@ class WindowsDesktopSplitRuntimeTest(unittest.TestCase):
             mock.patch.object(desktop.subprocess, "Popen", side_effect=fake_popen),
         ):
             supervisor.start()
-        self.assertEqual(spawned["cmd"][:4], [str(node_bin), "--stack-size=8192", "--max-old-space-size=768", str(entry)])
+        self.assertEqual(
+            spawned["cmd"][:5],
+            [str(node_bin), "--stack-size=8192", "--max-old-space-size=768", "--max-semi-space-size=16", str(entry)],
+        )
 
         ran = {}
         with mock.patch.object(desktop.subprocess, "run", side_effect=lambda cmd, **kw: ran.setdefault("cmd", cmd) or subprocess.CompletedProcess(cmd, 0, b"{}", b"")):
             supervisor._node_command("config", "validate", "--json")
-        self.assertEqual(ran["cmd"][:4], [str(node_bin), "--stack-size=8192", "--max-old-space-size=512", str(entry)])
+        self.assertEqual(
+            ran["cmd"][:5],
+            [str(node_bin), "--stack-size=8192", "--max-old-space-size=384", "--max-semi-space-size=8", str(entry)],
+        )
 
     def test_dock_window_before_show_calls_native_glass_and_corners_without_error(self):
         fake_dock = _FakeDockWindow()

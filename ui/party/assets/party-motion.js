@@ -47,15 +47,15 @@
   }
   function preload(source) {
     if (!images.has(source)) {
-      const image = new root.Image();
+      let image = new root.Image();
       image.decoding = 'async';
       const pending = new Promise(resolve => {
         let done = false;
-        const finish = ok => { if (done) return; done = true; root.clearTimeout(timer); if (!ok) images.delete(source); resolve(ok); };
+        const finish = ok => { if (done) return; done = true; root.clearTimeout(timer); if (image) { image.onload = image.onerror = null; image = null; } if (!ok) images.delete(source); resolve(ok); };
         const timer = root.setTimeout(() => finish(false), 10000);
         image.onload = () => {
-          if (image.decode) image.decode().then(() => finish(true), () => finish(image.naturalWidth > 0));
-          else finish(image.naturalWidth > 0);
+          const img = image; if (!img) return finish(false);
+          if (img.decode) img.decode().then(() => finish(true), () => finish(img.naturalWidth > 0)); else finish(img.naturalWidth > 0);
         };
         image.onerror = () => finish(false);
         image.src = source;

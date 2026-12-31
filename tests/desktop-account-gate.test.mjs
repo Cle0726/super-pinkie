@@ -601,3 +601,21 @@ test('unread gifts wait for login/feedback, dismiss once and stay usable in the 
   assert.equal(body.children[0].getAttribute('aria-label'), '本周额度已满血回满');
   buttons.get('知道了')();
 });
+
+test('summary mode defers QR loading until expanded and reuses the current sheet', async () => {
+  const {win, document} = loadGate({});
+  let calls = 0;
+  win.Pinkie.official = {support: async () => { calls++; return [{name:'sample', qr:'data:image/png;base64,QUJDRA=='}]; }};
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT,'ui/injections/laolao-plans-support.js'),'utf8'),{window:win});
+  const sheet = document.createElement('div');
+  const el = (tag,cls,parent) => { const node = document.createElement(tag);node.className=cls;parent.appendChild(node);return node; };
+  win.Pinkie.plansSupport(sheet, [], el, true);
+  const [button,detail]=sheet.firstElementChild.children;
+  assert.equal(calls,0);
+  button.dispatchEvent({type:'click'});
+  await new Promise(r=>setImmediate(r));
+  assert.equal(detail.firstElementChild.firstElementChild.firstElementChild.tagName,'IMG');
+  button.dispatchEvent({type:'click'});
+  button.dispatchEvent({type:'click'});
+  assert.equal(calls,1);
+});

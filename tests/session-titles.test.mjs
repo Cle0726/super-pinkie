@@ -122,6 +122,18 @@ function fixture(t, titleModel = async () => '流式输出消失') {
   return {root, titles, store, rpcCalls, logs, add};
 }
 
+test('a phone room follows the first meaningful turn and a subsequent manual name wins', async t => {
+  const room = 'agent:main:pinkie-phone-11111111-2222-3333-4444-555555555555';
+  const f = fixture(t, async words => words.includes('旅行计划') ? '杭州旅行计划' : '');
+  f.add(room, undefined, [['user', '你好'], ['user', '帮我做一个杭州旅行计划'], ['assistant', '我们先看西湖。']]);
+  await f.titles.ensure(room);
+  assert.equal(f.store[room].label, '杭州旅行计划');
+  assert.equal(f.titles.record(room).source, 'auto');
+  await f.titles.rename(room, '春游', 'user');
+  await f.titles.ensure(room);
+  assert.equal(f.store[room].label, '春游');
+});
+
 test('reads from the beginning and recognizes old titles in the first twelve user messages', async t => {
   const f = fixture(t);
   const first = '这个项目文件有什么办法可以在Mac练习吗？';

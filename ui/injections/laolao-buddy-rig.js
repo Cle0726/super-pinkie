@@ -26,7 +26,7 @@
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const cx = cv.getContext("2d", {willReadFrequently: true});
     cx.drawImage(img, 0, 0);
-    const px = cx.getImageData(0, 0, W, H).data;
+    const px = cx.getImageData(0, 0, W, H).data; cv.width = 0; cv.height = 0;
     const at = (x, y) => (y * W + x) * 4;
     const lum = (i) => .299 * px[i] + .587 * px[i + 1] + .114 * px[i + 2];
     const isIris = (i) => px[i + 3] > 200 && px[i + 2] > 140 && px[i + 2] - px[i] > 45 && px[i + 1] > 95 && px[i + 1] - px[i] > 15;
@@ -152,10 +152,9 @@
   };
 
   const prepare = (src) => {
-    if (!cache.has(src)) cache.set(src, loadImage(src).then((img) => ({img, ...analyse(img)})));
+    if (!cache.has(src)) { if (cache.size >= 6) cache.delete(cache.keys().next().value); cache.set(src, loadImage(src).then((img) => ({img, ...analyse(img)}))); }
     return cache.get(src);
   };
-  /* 空闲时把这个模式的几张表情图先算好，一次一张，隔开一点，换表情时就不会卡那一下 */
   const warmQueue = [];
   let warming = false;
   const warmNext = () => {
@@ -168,6 +167,7 @@
     }, 350);
   };
   const warm = (srcs) => {
+    if (typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows") return;
     for (const src of srcs) if (!cache.has(src) && !warmQueue.includes(src)) warmQueue.push(src);
     if (!warming) warmNext();
   };
@@ -258,7 +258,7 @@ void main() {
       this.buildGrid();
       this.items = new Map();
       this.front = null; this.back = null; this.mix = 0; this.mixFrom = 0;
-      this.mood = "rest"; this.t = 0; this.last = 0; this.raf = 0;
+      this.mood = "rest"; this.t = 0; this.last = 0; this.raf = 0; this.frameTimer = 0;
       this.s = {theta: 0, vTheta: 0, hx: 0, vhx: 0, hy: 0, vhy: 0, sq: 0, vsq: 0, lift: 0, vLift: 0, hair: 0, tailPh: 0, tailKick: 0, blink: 0};
       this.target = {theta: 0, hx: 0, hy: 0};
       // 看哪儿：鼠标最优先；鼠标停了就看「正在发生的事」（碧琪在写的回复、你在打的字）；闲着时偶尔东张西望
@@ -266,12 +266,12 @@ void main() {
       this.nextFidget = performance.now() + 9000 + Math.random() * 8000;
       this.nextBlink = performance.now() + 1800;
       this.blinkAt = 0; this.double = false;
-      this.canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.dead = true; this.onDead?.(); });
+      this.canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.dead = true; this.stopScheduled(); this.onDead?.(); });
       figure.append(this.canvas);
       this.resize();
       this.ro = new ResizeObserver(() => this.resize());
       this.ro.observe(figure);
-      this.onVis = () => { if (!document.hidden) this.kick(); };
+      this.onVis = () => { if (!document.hidden && !document.documentElement?.hasAttribute("data-pinkie-minimized") && !window.__pinkieRest?.rest) this.kick(); else this.stopScheduled(); };
       document.addEventListener("visibilitychange", this.onVis);
       window.addEventListener("pinkie:rest-change", this.onVis); window.addEventListener("pinkie:window-state", this.onVis);
     }
@@ -388,17 +388,11 @@ void main() {
       const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
       if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; this.kick(); }
     }
-    kick() { if (!this.raf && !this.visTimer && !this.dead && !this.paused && !document.hidden && !document.documentElement?.hasAttribute("data-pinkie-minimized") && !window.__pinkieRest?.rest) { this.last = 0; this.raf = requestAnimationFrame((t) => this.frame(t)); } }
-    /* 转场盖住页面时先停，省下 GPU 给转场 */
-    pause(on) { this.paused = Boolean(on); if (this.paused) { cancelAnimationFrame(this.raf); this.raf = 0; if (this.visTimer) { clearTimeout(this.visTimer); this.visTimer = 0; } } else this.kick(); }
-    frame(now) {
-      this.raf = 0;
-      if (this.dead || this.paused || document.hidden || !this.front) return;
-      // 打盹（没人在看、手上也没活，见 laolao-rest.js）：停在当前姿势，醒来接着动。
-      if (window.__pinkieRest?.rest || document.documentElement?.hasAttribute("data-pinkie-minimized")) return;
-      // 被输入框的菜单挡住（她会先躲起来）时不画，改低频定时器检查，不再 60fps 空转 rAF
-      if ((this.visCheck = (this.visCheck || 0) + 1) % 20 === 0) this.hiddenNow = this.figure.checkVisibility ? !this.figure.checkVisibility({checkVisibilityCSS: true, checkOpacity: true}) : false;
-      if (this.hiddenNow) { this.last = now; if (!this.visTimer && typeof setTimeout === "function") this.visTimer = setTimeout(() => { this.visTimer = 0; this.hiddenNow = false; this.visCheck = 19; this.kick(); }, 500); return; }
+    stopScheduled() { if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; } if (this.frameTimer) { typeof clearTimeout === "function" && clearTimeout(this.frameTimer); this.frameTimer = 0; } }
+    canAnimate() { return !this.dead && !this.paused && !document.hidden && !document.documentElement?.hasAttribute("data-pinkie-minimized") && !window.__pinkieRest?.rest && Boolean(this.front); }
+    kick() { if (!this.raf && !this.dead && !this.paused && !document.hidden && !document.documentElement?.hasAttribute("data-pinkie-minimized") && !window.__pinkieRest?.rest) { this.last = 0; if (this.frameTimer) { typeof clearTimeout === "function" && clearTimeout(this.frameTimer); this.frameTimer = 0; } this.raf = requestAnimationFrame((t) => this.frame(t)); } }
+    pause(on) { this.paused = Boolean(on); if (this.paused) this.stopScheduled(); else this.kick(); }
+    frame(now) { this.raf = 0; if (this.dead || this.paused || document.hidden || !this.front) return; if (window.__pinkieRest?.rest || document.documentElement?.hasAttribute("data-pinkie-minimized")) return;
       const dt = this.last ? Math.min(.05, (now - this.last) / 1000) : 1 / 60;
       this.last = now; this.t += dt;
       const s = this.s, m = MOODS[this.mood] || MOODS.rest;
@@ -451,9 +445,11 @@ void main() {
         mix = Math.min(1, (now - this.mixFrom) / 260);
         if (mix >= 1) { this.front = this.back; this.back = null; mix = 0; }
       }
-      if (lively || mix || now - (this.lastDraw || 0) > 50) { this.draw(mix, m); this.lastDraw = now; }
-      cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame((t) => this.frame(t));
-    }
+      this.draw(mix, m); this.lastDraw = now;
+      if (!this.raf && !this.frameTimer && this.canAnimate()) {
+        const active = lively || mix > 0 || this.mood === "working" || this.mood === "happy";
+        this.frameTimer = setTimeout(() => { this.frameTimer = 0; if (!this.raf && this.canAnimate()) this.raf = requestAnimationFrame((t) => this.frame(t)); }, Math.max(1, Math.round((active ? 1000 / 60 : 50) - Math.max(0, performance.now() - now))));
+      } }
     draw(mix, m) {
       const gl = this.gl, L = this.loc, s = this.s, f = this.front, b = this.back || this.front;
       const {W, H} = f.data;
@@ -495,7 +491,7 @@ void main() {
       if (!this.shown) { this.shown = true; this.onReady?.(); }
     }
     destroy() {
-      cancelAnimationFrame(this.raf); this.raf = 0; if (this.visTimer) { clearTimeout(this.visTimer); this.visTimer = 0; } this.dead = true;
+      this.stopScheduled(); this.dead = true;
       this.ro?.disconnect(); document.removeEventListener("visibilitychange", this.onVis); window.removeEventListener("pinkie:rest-change", this.onVis); window.removeEventListener("pinkie:window-state", this.onVis);
       // 真的释放显卡上下文：只把画布拿掉，上下文要等垃圾回收，期间还占着（Metre 批 6 量到的）。
       try { this.gl?.getExtension("WEBGL_lose_context")?.loseContext(); } catch {}

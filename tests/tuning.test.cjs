@@ -61,7 +61,7 @@ test('DEFAULTS equal the constants each script used before 进阶调节, and eac
   const companion = read('ui/injections/laolao-companion.js');
   assert.equal(DEFAULTS['effects.ambientFps'], 30);
   assert.match(companion, /tuned\("effects\.ambientFps", 30\)/);
-  assert.match(companion, /fps === 30 \? now - last < 33/, '30 fps keeps the exact old frame gate');
+  assert.match(companion, /Math\.max\(1,\s*Math\.min\(12,\s*tuned\("effects\.ambientFps",\s*30\)\)\)/, 'ambient caps standard fps at 12 while keeping lower presets');
   assert.equal(DEFAULTS['effects.particles'], 1);
   for (const n of [4, 16, 7, 26, 34]) assert.match(companion, new RegExp(`density\\((?:send \\? 4 : 16|${n})\\)`));
   assert.match(companion, /pick === "standard" \? \(soft \? 1 : Math\.min\(1\.5, devicePixelRatio \|\| 1\)\)/, 'standard keeps the ambient resolution rule');
