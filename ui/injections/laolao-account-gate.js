@@ -166,7 +166,7 @@
     const top = mk("header", "pinkie-plans__top", sheet);
     const title = mk("div", "", top);
     mk("span", "pinkie-plans__badge", title, "会员");
-    mk("h2", "", title, "四种档位");
+    mk("h2", "", title, member.notice ? "使用兑换码" : "四种档位");
     const used = mk("div", "pinkie-plans__used", title);
     mk("span", "", used, [
       usageText(member),
@@ -240,7 +240,7 @@
     const status = mk("p", "pinkie-plans__status", sheet, note);
     status.setAttribute("role", "status");
     status.dataset.tone = tone; status.hidden = !note;
-    Pinkie.plansSupport?.(sheet, member.payment, mk);
+    Pinkie.plansSupport?.(sheet, member.payment, mk, member.supportAvailable);
     let redeeming = false;
     form.addEventListener("submit", (event) => {
       event.preventDefault();

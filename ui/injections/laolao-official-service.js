@@ -31,20 +31,17 @@
   };
   const call = (method, params, timeout) => request(`official.${method}`, params, timeout);
   const state = {body: null, status: null, data: null, busy: false, phone: null, phoneBox: null, briefing: null, usage: null, plans: null, redeeming: false};
-
   function setStatus(text, tone = "") {
     if (!state.status) return;
     state.status.textContent = text || "";
     state.status.dataset.tone = tone;
     state.status.hidden = !text;
   }
-
   function modelsChanged() {
     void window.__pinkieModelSetup?.refresh?.();
     void window.__pinkieModelSetup?.checkGuide?.();
     window.dispatchEvent(new CustomEvent("pinkie:models-changed"));
   }
-
   // 同一时间只做一件事；busy 时按钮全部不可点。
   async function run(busyText, work) {
     if (state.busy) return;
@@ -58,11 +55,9 @@
       for (const node of state.body.querySelectorAll("button, input")) node.disabled = false;
     }
   }
-
   // ── 登录、注册（邮箱 + 邀请码，两步）、忘记密码 ──
   const draft = {email: "", invite: "", wait: 0};
   let view = "login", signupOpen = null;
-
   function loginField(form, label, type, autocomplete, value = "") {
     const wrap = el("label", "pinkie-model-setup__field", form);
     el("span", "", wrap, label);
@@ -117,7 +112,6 @@
     if (!data.expired && !data.message) setStatus("已登录。", "success");
     modelsChanged();
   }
-
   function renderLogin() {
     if (view === "signup") return renderSignup();
     if (view === "code") return renderCode();
@@ -137,7 +131,6 @@
     const ask = (n) => void call("signupStatus").then((reply) => { signupOpen = reply.open === true; offer(); }).catch(() => row.isConnected && setTimeout(() => ask(n + 1), Math.min(30000, 3000 * 2 ** n)));
     if (signupOpen !== null) offer(); else ask(0);
   }
-
   // 发验证码。第一步和第二步的「重新发送」都走这里。
   async function sendCode(next) {
     const reply = await call("signupCode", {email: draft.email, invite: draft.invite}, 30000);
@@ -200,7 +193,6 @@
     done();
     links(node, [["返回登录", () => go("login")]]);
   }
-
   function renderAccount() {
     const data = state.data;
     const item = el("div", "pinkie-model-setup__provider", state.body);
@@ -212,6 +204,7 @@
     const points = Number.isFinite(data.points) ? `剩余 ${data.points.toLocaleString("en-US")} 积分` : "";
     el("div", "pinkie-model-setup__provider-meta", copy, [`${data.modelCount || 0} 个模型`, points].filter(Boolean).join(" · "));
     const actions = el("div", "pinkie-model-setup__provider-actions", head);
+    if (data.devicePending || data.deviceRemoved) btn("重新登录连接手机", B, actions, openLogin);
     btn("刷新", `${B} ${B}--small`, actions, () => run("正在刷新…", refresh));
     btn("退出登录", `${B} ${B}--small`, actions, () => run("正在退出…", async () => {
       state.data = await call("logout", {}, 30000);
@@ -222,19 +215,23 @@
     state.phoneBox = el("div", "pinkie-model-setup__list", state.body);
     renderPhone();
   }
-
   // ── 会员：设置里的「用量」、整页的四档、输入框上方的提醒（主流 AI 应用的样子） ──
   const dateOf = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1} 月 ${d.getDate()} 日`; };
   const membership = () => (state.data?.loggedIn && !state.data.expired && state.data.membership) || null;
-  const usageText = (member) => member.usedPercent >= 100 ? "本周用量已用完" : `本周已用 ${member.usedPercent}%`;
-
+  // 占位状态仅用于兑换界面。权限和用量仍然只看本次核实过的会员。
+  function planView() {
+    const data = state.data;
+    if (!data?.loggedIn || data.expired || !["noPlan", "unavailable"].includes(data.membershipState)) return membership();
+    return {plans: [], name: data.membershipState === "noPlan" ? "未开通" : "待刷新", notice: data.message};
+  }
+  const usageText = (member) => member.notice || (member.usedPercent >= 100 ? "本周用量已用完" : `本周已用 ${member.usedPercent}%`);
   function usageBar(parent, member) {
+    if (member.notice) return;
     const bar = el("div", "pinkie-membership__bar", parent);
     bar.setAttribute("role", "progressbar"); bar.setAttribute("aria-label", "本周用量");
     bar.setAttribute("aria-valuemin", "0"); bar.setAttribute("aria-valuemax", "100"); bar.setAttribute("aria-valuenow", String(member.usedPercent));
     el("i", "", bar).style.width = `${Math.min(100, member.usedPercent)}%`;
   }
-
   // ── 侧栏左下角的账号条，和账号菜单里账号那几行。数据一变就通知重画，不另外轮询。 ──
   function announce() { window.dispatchEvent(new CustomEvent("pinkie:account")); }
   // 还没问到状态时是 null：账号条只显示连接状态，不编账号信息。
@@ -255,7 +252,6 @@
     modelsChanged();
     if (state.body?.isConnected) render(); else renderUsage();
   }
-
   const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
   const ICONS = {
     cloud: svg('<path d="M7 18a5 5 0 0 1-.9-9.9A6.5 6.5 0 0 1 18.6 10 4 4 0 0 1 18 18H7Z"></path><path d="M9 13h6"></path>'),
@@ -267,7 +263,6 @@
     update: svg('<path d="M20 12a8 8 0 1 1-2.5-5.8M19 3v4h-4"></path>'),
     logout: svg('<path d="M10 4H5v16h5M16 8l4 4-4 4M20 12H9"></path>'),
   };
-
   // 账号条：头像（右下角是连接状态点）、名字、档位和本周用量。
   function barView(info, label, connection) {
     const trouble = connection === "online" ? "" : label;
@@ -276,7 +271,9 @@
     const name = info.name || "已登录", initial = (Array.from(name.trim())[0] || "").toUpperCase(), member = info.member;
     const view = {name, initial, line: trouble, tone: ""};
     if (trouble) return view;
+    if (state.data?.devicePending || state.data?.deviceRemoved) return {...view, line: "手机未连接，请重新登录", tone: "warn"};
     if (info.expired) return {...view, line: "请重新登录", tone: "warn"};
+    if (!member && planView()?.notice) return {...view, line: planView().name, tone: "warn"};
     if (!member) return {...view, line: label};
     if (member.usedPercent >= 100) return {...view, line: usageText(member), tone: "danger"};
     return {...view, line: `${member.name} · ${usageText(member)}`, tone: member.usedPercent >= 80 ? "warn" : ""};
@@ -344,12 +341,14 @@
         card.lastChild.dataset.tone = member.usedPercent >= 100 ? "danger" : member.usedPercent >= 80 ? "warn" : "";
         if (member.resetsAt) el("span", "", card, `${dateOf(member.resetsAt)}重置`);
       }
+      if (!member && state.data.message) el("span", "", card, state.data.message);
       items.push(card);
       if (["dev", "max"].includes(member?.plan)) items.push(row("cloud", "云端对话", leave(() => {
         const link = Object.assign(document.createElement("a"), {href: "https://api.cle0726.cv/cloud/", target: "_blank", rel: "noopener noreferrer"});
         document.body.appendChild(link); link.click(); link.remove();
       })));
-      if (member) items.push(row("plans", member.plan === "max" ? "查看档位" : "升级套餐", leave(openPlans)));
+      if (state.data?.devicePending || state.data?.deviceRemoved) items.push(row("login", "重新登录连接手机", leave(openLogin)));
+      if (planView()) items.push(row("plans", !member ? "使用兑换码" : member.plan === "max" ? "查看档位" : "升级套餐", leave(openPlans)));
     } else if (info) items.push(row("login", "登录", leave(openLogin)));
     items.push(row("settings", "设置", leave(openSettings)));
     const dark = Boolean(window.__pinkieNight?.on);
@@ -434,14 +433,14 @@
     void reset.offer();
     const card = state.usage;
     if (!card) return;
-    const member = membership();
+    const member = planView();
     card.hidden = !member;
     card.querySelector(".pinkie-membership")?.remove();
     if (!member) return;
     const box = el("div", "pinkie-membership", card);
     const head = el("div", "pinkie-membership__head", box);
     el("strong", "pinkie-membership__name", head, member.name);
-    btn("升级", `${B} ${B}--primary`, head, () => openPlans());
+    btn(member.notice ? "使用兑换码" : "升级", `${B} ${B}--primary`, head, () => openPlans());
     const line = el("div", "pinkie-membership__line", box);
     el("strong", "", line, usageText(member));
     el("span", "", line, [member.resetsAt ? `${dateOf(member.resetsAt)}重置` : "", member.expiresAt ? `${dateOf(member.expiresAt)}到期` : ""].filter(Boolean).join(" · "));
@@ -463,7 +462,7 @@
     state.opener?.focus?.({preventScroll: true});
   }
   function openPlans() {
-    if (!membership()) return;
+    if (!planView()) return;
     state.opener = document.activeElement;
     closePlans();
     loadSerif();
@@ -478,7 +477,7 @@
     layer.querySelector(".pinkie-plans__close")?.focus({preventScroll: true});
   }
   function renderPlans(note = "", tone = "", upgrade = null) {
-    const layer = state.plans, member = membership(), {redeemCode, afterRedeem, renderGifts} = reset;
+    const layer = state.plans, member = planView(), {redeemCode, afterRedeem, renderGifts} = reset;
     if (!layer) return;
     if (!member) { closePlans(); return; }
     if (typeof Pinkie.accountGate?.renderPlansSheet === "function") {
@@ -491,7 +490,7 @@
     const sheet = el("div", "pinkie-plans__sheet", null);
     const top = el("header", "pinkie-plans__top", sheet);
     const title = el("div", "", top);
-    el("span", "pinkie-plans__badge", title, "会员"); el("h2", "", title, "四种档位");
+    el("span", "pinkie-plans__badge", title, "会员"); el("h2", "", title, member.notice ? "使用兑换码" : "四种档位");
     const used = el("div", "pinkie-plans__used", title);
     el("span", "", used, [usageText(member), member.resetsAt ? `${dateOf(member.resetsAt)}重置` : "", member.expiresAt ? `${member.name} ${dateOf(member.expiresAt)}到期` : ""].filter(Boolean).join(" · "));
     usageBar(used, member);
@@ -520,7 +519,7 @@
     input.placeholder = "PINKIE-····-····"; input.setAttribute("aria-label", "兑换码");
     el("button", "", form, "兑换").type = "submit";
     const status = el("p", "pinkie-plans__status", sheet, note); status.setAttribute("role", "status"); status.dataset.tone = tone; status.hidden = !note;
-    Pinkie.plansSupport?.(sheet, member.payment, el);
+    Pinkie.plansSupport?.(sheet, member.payment, el, member.supportAvailable);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const code = input.value.trim();
@@ -559,7 +558,8 @@
       const next = await call("status").catch(() => null);
       if (next && before === state.data && !state.busy && !reset.isBusy()) {
         state.data = next;
-        renderUsage();
+        if (before?.membershipState !== next.membershipState || before?.expired !== next.expired || before?.loggedIn !== next.loggedIn) render();
+        else renderUsage();
         if (state.plans && !state.plans.querySelector("input")?.value) renderPlans();
       }
     }
@@ -666,7 +666,7 @@
     return card;
   }
 
-  Pinkie.official = Object.freeze({mount, refresh, loadSerif, syncAfterAuth});
+  Pinkie.official = Object.freeze({mount, refresh, loadSerif, syncAfterAuth, support: () => call("support")});
   Pinkie.membership = Object.freeze({current: membership, openPlans, paintBar, barClick: openAccountMenu, menuRow});
   void watchUsage();
 })();
