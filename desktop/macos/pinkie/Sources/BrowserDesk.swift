@@ -146,6 +146,10 @@ final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard engine == "webkit" else { return }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        if #available(macOS 14.0, *), owner == "web-collab-worker" {
+            // A background request still needs page layout and upload handlers.
+            config.preferences.inactiveSchedulingPolicy = .none
+        }
         config.setURLSchemeHandler(host.materialPreview, forURLScheme:"clekk-material")
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         let size = NSSize(width:1100,height:740)
@@ -222,10 +226,69 @@ final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 }
 
+// A login has no tool bridge, user scripts, previews or access to the pending
+// question. Only the system's persistent website store is shared with workers.
+private final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate {
+    private var window: NSWindow?
+    private var provider = ""
+
+    @MainActor func present(_ service: String) -> Bool {
+        guard let home = BrowserDesk.webHomes[service], let url = URL(string:home) else { return false }
+        if let window {
+            guard service == provider else { return false }
+            window.makeKeyAndOrderFront(nil)
+            return true
+        }
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        let web = WKWebView(frame:NSRect(x:0,y:0,width:850,height:660),configuration:config)
+        web.navigationDelegate = self
+        let panel = NSWindow(contentRect:web.frame,styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
+        panel.isReleasedWhenClosed = false
+        panel.isRestorable = false
+        panel.collectionBehavior = [.fullScreenAuxiliary,.moveToActiveSpace]
+        panel.delegate = self
+        panel.title = "登录 · " + (url.host ?? service) + " · 登录后关闭此窗口"
+        panel.contentView = web
+        panel.center()
+        self.window = panel
+        provider = service
+        panel.makeKeyAndOrderFront(nil)
+        web.load(URLRequest(url:url))
+        return true
+    }
+
+    func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void) {
+        let allowed = action.request.url?.scheme == "https" || action.request.url?.absoluteString == "about:blank"
+        if allowed && action.targetFrame == nil { webView.load(action.request) }
+        decisionHandler(allowed && action.targetFrame != nil ? .allow : .cancel)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        window?.title = "登录 · " + (webView.url?.host ?? provider) + " · 登录后关闭此窗口"
+    }
+
+    func windowWillClose(_ notification:Notification) {
+        if let web = window?.contentView as? WKWebView {
+            web.navigationDelegate = nil
+            web.stopLoading()
+        }
+        window?.contentView = nil
+        window = nil
+        provider = ""
+    }
+}
+
 final class BrowserDesk {
     private weak var host: AppDelegate?
     private(set) var tabs = [BrowserTask]()
     private var active = [String:String]()
+    // A separate slot, never part of the panel, its previews or the user's tabs.
+    private(set) var collabTask: BrowserTask?
+    private let collabLogin = WebCollabLogin()
+    @MainActor @discardableResult func signIn(_ service:String) -> Bool { collabLogin.present(service) }
+    private var collabLease = ""
+    private var collabExpiry: DispatchWorkItem?
     private lazy var panel = BrowserPanel(desk:self)
     let chromium = BrowserChromium()
     private let sharedInput: Bool
@@ -289,6 +352,7 @@ final class BrowserDesk {
         openLink(url)
     }
     func stop() {
+        releaseCollab()
         for tab in tabs { tab.dispose() }
         tabs.removeAll()
         active.removeAll()
@@ -473,35 +537,92 @@ final class BrowserDesk {
 extension BrowserDesk {
     static let webHomes = ["chatgpt":"https://chatgpt.com/", "gemini":"https://gemini.google.com/app",
                            "doubao":"https://www.doubao.com/chat/", "deepseek":"https://chat.deepseek.com/"]
-    private func connector(_ mode: String) -> WKWebView? {
-        tabs.first { $0.owner == "local-user" && $0.mode == mode && !$0.manual && !$0.paused && !$0.stopped }?.web
+    private func releaseCollab() {
+        collabExpiry?.cancel()
+        collabExpiry = nil
+        collabTask?.dispose()
+        collabTask = nil
+        collabLease = ""
     }
 
-    @MainActor func webCollab(_ body: DeskData, agent: Bool = false, done: @escaping DeskReply) {
+    // The gateway releases in finally. If it exits, reclaim the web view after
+    // 90 seconds without a heartbeat, even if a page is stuck generating.
+    private func renewCollab() {
+        collabExpiry?.cancel()
+        let timer = DispatchWorkItem { [weak self, weak tab = collabTask] in
+            if let tab, self?.collabTask === tab { self?.releaseCollab() }
+        }
+        collabExpiry = timer
+        DispatchQueue.main.asyncAfter(deadline:.now() + 90, execute:timer)
+    }
+
+    private func connector(_ mode: String) -> WKWebView? {
+        if let task = collabTask, task.mode == mode { return task.web }
+        return tabs.first { $0.owner == "local-user" && $0.mode == mode && !$0.manual && !$0.paused && !$0.stopped }?.web
+    }
+
+    @MainActor func webCollab(_ body: DeskData, agent: Bool = false,
+                              navigate: (WKWebView, URL) -> Void = { web, url in web.load(URLRequest(url:url)) },
+                              done: @escaping DeskReply) {
         func fail(_ message: String) { done(["error":message]) }
         guard let service = body["provider"] as? String, let home = Self.webHomes[service],
               let host = URL(string:home)?.host, let op = body["operation"] as? String else {
             return fail("未知网页协作服务")
         }
         let mode = agent ? "ask-" + service : (service == "chatgpt" ? "connector" : service)
+        let lease = body["lease"] as? String ?? ""
+        if agent {
+            guard UUID(uuidString:lease) != nil else { return fail("缺少后台任务标识") }
+            if op == "release" {
+                if lease == collabLease && collabTask?.mode == mode { releaseCollab() }
+                return done(["released":true])
+            }
+            if op != "open" {
+                guard lease == collabLease, collabTask?.mode == mode else { return fail("后台协作已结束") }
+                renewCollab()
+                if op == "login" {
+                    guard signIn(service) else { return fail("请先关闭另一个网站的登录窗口，再重试。本轮没有发送内容。") }
+                    return done(["login":true])
+                }
+            }
+        }
         if op == "open" {
             guard let url = URL(string:body["url"] as? String ?? home),
                   url.scheme == "https", url.host == host, url.port == nil, url.user == nil, url.password == nil,
                   url.query == nil, url.fragment == nil,
                   url.path.range(of:#"^/(?:c/[\w-]+|(?:u/\d+/)?app(?:/[\w-]+)?|chat(?:/[\w-]+)?|a/chat/s/[\w-]+)?/?$"#,options:.regularExpression) != nil
             else { return fail("网页对话地址无效") }
-            let existing = tabs.last { $0.owner == "local-user" && $0.mode == mode }
-            guard let tab = existing ?? personalTab(mode) else { return fail("请关闭不用的网页后再试") }
-            panel.show(selecting:tab)
+            let tab: BrowserTask
+            if agent {
+                guard let host = self.host, collabTask == nil else { return fail("另一个后台网页任务还在运行") }
+                tab = BrowserTask(owner:"web-collab-worker",mode:mode,engine:"webkit",host:host)
+                collabTask = tab
+                collabLease = lease
+                renewCollab()
+            } else {
+                let existing = tabs.last { $0.owner == "local-user" && $0.mode == mode }
+                guard let visible = existing ?? personalTab(mode) else { return fail("请关闭不用的网页后再试") }
+                tab = visible
+                panel.show(selecting:tab)
+            }
             guard let web = connector(mode) else { return fail("请先退出接管或恢复协作标签页") }
             tab.lastURL = url.absoluteString
-            web.load(URLRequest(url:url))
+            navigate(web,url)
             return done(["opened":true])
         }
         guard ["snapshot","upload","fill","send","media","output","preferences"].contains(op) else { return fail("未知网页协作操作") }
         guard let browser = connector(mode), !browser.isLoading, browser.url?.scheme == "https", browser.url?.host == host else {
-            if op == "snapshot" { return done(["ready":false, "login":connector(mode)?.url?.host == "accounts.google.com"]) }
+            if op == "snapshot" {
+                let redirected = connector(mode)?.url?.host ?? ""
+                let login = (service == "gemini" && redirected == "accounts.google.com")
+                    || (service == "chatgpt" && ["auth.openai.com","auth0.openai.com"].contains(redirected))
+                return done(["ready":false, "login":login])
+            }
             return fail("网页已切换或正在接管")
+        }
+        if agent && op == "snapshot", let path = browser.url?.path.lowercased(),
+           ["/login", "/sign_in", "/sign-in", "/auth/login", "/passport/login"].contains(path) {
+            return done(["ready":false, "login":true])
         }
         // Explicit allowlist: app-browser authentication and local session metadata must stay native.
         var request = body.filter { ["provider","operation","url","text","users","answers","files","minTiles","index","question","output","webModel","thinking"].contains($0.key) }

@@ -4,6 +4,7 @@ import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {projectContext} from './web-gpt-project-context.mjs';
+import {resetWebConversation} from './web-gpt.mjs';
 import {getActiveMetreLock} from './metre-lock.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -116,6 +117,26 @@ export class WebGptConnectionManager {
     // browser conversation pointer at the narrower Pinkie-session boundary.
     // This prevents an old unrelated chat from being silently reused.
     this.conversationFile = path.join(this.root, 'pinkie-session-conversations.json');
+    this.backgroundBySession = new Map();
+  }
+
+  // The UI owns the preference. Restoring it never touches WebKit or copies login data.
+  setBackground(sessionKey, provider) {
+    const key = assertSession(sessionKey);
+    if (key.length > 512 || !['', 'chatgpt', 'gemini', 'doubao', 'deepseek'].includes(provider)) {
+      throw new Error('网页协作设置无效');
+    }
+    this.backgroundBySession.delete(key);
+    if (provider) this.backgroundBySession.set(key, provider);
+    if (this.backgroundBySession.size > 256) this.backgroundBySession.delete(this.backgroundBySession.keys().next().value);
+    return {ok: true, provider};
+  }
+
+  withBackground(prompt, sessionKey) {
+    const provider = this.backgroundBySession.get(sessionKey);
+    if (!provider || !prompt) return prompt;
+    const note = `本会话已开启后台协作 web_gpt provider=${provider}。普通聊天自己回答，仅在任务需要时调用。只发必要的任务描述，不转发整轮对话、记忆或秘密，附件与项目资料须经用户同意，不付费。未登录时等用户登录，禁止重复发送。`;
+    return {...prompt, appendContext: [prompt.appendContext, note].filter(Boolean).join('\n\n')};
   }
 
   readConversationBindings() {
@@ -309,6 +330,7 @@ export class WebGptConnectionManager {
     const hadBinding = Boolean(bindings[sessionKey]?.workspace === workspace);
     delete bindings[sessionKey];
     this.writeConversationBindings(bindings);
+    resetWebConversation(sessionKey, 'chatgpt');
     const cleared = {ok: true, cleared: hadBinding, scope: 'current-pinkie-session'};
     return {...await this.status(sessionKey, workspace), cleared};
   }
@@ -373,6 +395,23 @@ export function registerWebGptConnectionGateway(api, manager) {
     }
   };
   api.registerGatewayMethod('pinkie.webGpt.connection.get', handle('status'), {scope: 'operator.admin'});
+  api.registerGatewayMethod('pinkie.webGpt.newChat', ({params, respond}) => {
+    try {
+      getActiveMetreLock()?.assertSessionAllowed?.(params?.sessionKey);
+      resetWebConversation(assertSession(params?.sessionKey), params?.provider);
+      respond(true, {ok:true});
+    } catch (error) {
+      respond(false, undefined, {code:'INVALID_REQUEST', message:error.message});
+    }
+  }, {scope:'operator.admin'});
+  api.registerGatewayMethod('pinkie.webGpt.background', ({params, respond}) => {
+    try {
+      getActiveMetreLock()?.assertSessionAllowed?.(params?.sessionKey);
+      respond(true, manager.setBackground(params?.sessionKey, params?.provider));
+    } catch (error) {
+      respond(false, undefined, {code: 'INVALID_REQUEST', message: error.message});
+    }
+  }, {scope: 'operator.admin'});
   api.registerGatewayMethod('pinkie.webGpt.chatStatus', async ({params, respond}) => {
     try {
       getActiveMetreLock()?.assertSessionAllowed?.(params?.sessionKey);

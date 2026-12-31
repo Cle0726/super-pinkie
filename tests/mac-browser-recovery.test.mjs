@@ -47,6 +47,33 @@ import WebKit
             chat.orderOut(nil)
         }
         let delegate = AppDelegate()
+        // Use actual WKWebViews, without navigating to a provider or a real profile.
+        let workerDesk = BrowserDesk(host:delegate)
+        let store = WKWebsiteDataStore.default()
+        precondition(store.isPersistent)
+        for provider in ["chatgpt","gemini","doubao","deepseek"] {
+            let lease = UUID().uuidString
+            func worker(_ op:String, _ id:String) -> DeskData {
+                var response:DeskData = [:]
+                workerDesk.webCollab(["provider":provider,"lease":id,"operation":op],agent:true,
+                    navigate:{ web, url in
+                        precondition(url.absoluteString == BrowserDesk.webHomes[provider])
+                        precondition(web.configuration.websiteDataStore === store)
+                        precondition(web.window?.isVisible == false)
+                    }) { response = $0 }
+                return response
+            }
+            precondition(worker("open",lease)["opened"] as? Bool == true)
+            let task = workerDesk.collabTask!
+            precondition(workerDesk.tabs.isEmpty && !app.windows.contains { $0.isVisible })
+            let stale = UUID().uuidString
+            precondition(worker("open",stale)["error"] != nil)
+            precondition(worker("snapshot",stale)["error"] != nil)
+            _ = worker("release",stale)
+            precondition(workerDesk.collabTask === task && task.web != nil)
+            _ = worker("release",lease)
+            precondition(workerDesk.collabTask == nil && task.web == nil && task.stopped)
+        }
         for shared in [false, true] {
             let browser = BrowserDesk(host:delegate, sharedInput:shared)
             func call(_ action:String) -> DeskData {
@@ -180,6 +207,13 @@ import WebKit
         }
         let monitor = Timer.scheduledTimer(withTimeInterval:0.03,repeats:true) { _ in checkInput() }
         delegate.configureBrowserControl()
+        var protected = false
+        delegate.chatGPTControlUntil = Date().addingTimeInterval(60)
+        delegate.browserControl.collaborationActive { protected = $0 }
+        precondition(protected)
+        delegate.chatGPTControlUntil = .distantPast
+        delegate.browserControl.collaborationActive { protected = $0 }
+        precondition(!protected)
         delegate.browserControl.openWorkspace = { _ in view }
         delegate.browserControl.isOpen = { true }
         let child = Process()

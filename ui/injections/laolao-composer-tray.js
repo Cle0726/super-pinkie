@@ -31,13 +31,13 @@
       state: node => ({kind: 'switch', on: node.classList.contains('is-on')})},
     {key: 'sidebyside', group: 'session', icon: ICON.sbs, name: '并排答', get hint() { return root.getAttribute('data-laolao-mode') === 'metre' ? '下一拍两个模型对着写' : '下一句用两个模型同时答'; },
       find: input => window.Pinkie?.sideBySide?.supported?.() === false ? null : input.querySelector('.pinkie-sbs-toggle'), state: node => ({kind: 'switch', on: node.getAttribute('aria-pressed') === 'true'})}, // 内核用不了时整行不出现，接好了自己回来。
-    {key: 'webgpt', group: 'session', icon: ICON.webgpt, name: '网页 GPT 协作', hint: '借你登录的网页 GPT 一起做',
+    {key: 'webgpt', group: 'session', icon: ICON.webgpt, name: '网页 GPT 协作', hint: '需要时由碧琪后台调用，不自动转发',
       find: input => input.querySelector('.laolao-web-gpt-collab'),
       state: node => ({kind: 'switch', on: node.classList.contains('is-active')}),
       more: {label: '管理', title: '管理网页 GPT 协作', run: node => node.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, cancelable: true}))}},
     ...[['gemini','Gemini'],['doubao','豆包'],['deepseek','DeepSeek']].map(([id,label]) => ({
       key: 'web'+id, group: 'session', icon: id === 'gemini' ? svg('<path d="M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2Z"/>') : ICON.webgpt,
-      name: '网页 ' + label + ' 协作', hint: id === 'gemini' ? '转发本轮文字、图片和视频' : '转发文字和图片，视频取 9 帧',
+      name: '网页 ' + label + ' 协作', hint: '需要时由碧琪后台调用，不自动转发',
       find: input => input.querySelector('[data-web-provider="'+id+'"]'),
       state: node => ({kind: 'switch', on: node.classList.contains('is-active')}),
       more: {label: '新对话', title: '新开 ' + label + ' 网页对话，保留旧记录', run: node => node.dispatchEvent(new Event('pinkie:new-chat'))},

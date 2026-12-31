@@ -58,23 +58,10 @@ extension AppDelegate {
             self.browserActivityIndicator?.isHidden = !active
             self.browserStatusLabel?.isHidden = active || self.browserStatusLabel?.stringValue.isEmpty == true
         }
+        // A provider preference never owns a visible page. Only a recent
+        // foreground connector operation holds the legacy control lease.
         browserControl.collaborationActive = { [weak self] done in
-            guard let self else { done(false); return }
-            // The existing collaboration button is its stable enabled state.
-            // A recent native control lease protects a turn while modes change
-            // and that button is briefly remounted by the chat page.
-            if self.chatGPTControlUntil > Date() { done(true); return }
-            let pages = [self.webView, self.companionWebView].compactMap { $0 }
-            guard !pages.isEmpty else { done(false); return }
-            var pending = pages.count
-            var active = false
-            for page in pages {
-                page.evaluateJavaScript("Boolean(document.querySelector('.laolao-web-gpt-collab.is-active,.pinkie-web-provider.is-active'))") { value, _ in
-                    active = active || value as? Bool == true
-                    pending -= 1
-                    if pending == 0 { done(active) }
-                }
-            }
+            done((self?.chatGPTControlUntil ?? .distantPast) > Date())
         }
         if browserUserEventMonitor == nil {
             browserUserEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]) { [weak self] event in
@@ -96,6 +83,7 @@ extension AppDelegate {
                 if (request["action"] as? String)?.hasPrefix("gpt_web_") == true {
                     Task { @MainActor in
                         let worker = self.gptWebWorker ?? ChatGPTBackgroundWorker()
+                        worker.loginNeeded = { [weak self] in _ = self?.browserDesk.signIn("chatgpt") }
                         self.gptWebWorker = worker
                         worker.handle(request, completion: done)
                     }
@@ -103,6 +91,7 @@ extension AppDelegate {
                 }
                 if request["action"] as? String == "web_collab" {
                     Task { @MainActor in
+                        if request["operation"] as? String == "open" { self.gptWebWorker?.releaseIfIdle() }
                         self.browserDesk.webCollab(request, agent:true) { value in
                             done(["id":request["id"] ?? "", "ok":value["error"] == nil, "reason":value["error"] ?? "", "result":value])
                         }

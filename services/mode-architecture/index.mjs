@@ -552,6 +552,7 @@ export default {
     learning.pact = learningPact;
     const webGptActivity = new WebGptActivityStore();
     const webGptConnection = new WebGptConnectionManager();
+    sharePluginState(webGptConnection, 'webGptConnection', ['backgroundBySession']);
     architecture = new ModeArchitecture(new FileRunStore(), memory, null, learning);
     architecture.settingsGuard = settingsGuard;
     // 门禁里解析相对路径的那个工作区解析器，也优先用 API 配置，不再只读 ~/.openclaw/openclaw.json。
@@ -646,6 +647,7 @@ export default {
     toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createWebGptActivityTool(webGptActivity, ctx), {name: 'web_gpt_activity'});
     // 网页 GPT（后台）：用先生在内置浏览器登录的 ChatGPT 提问、批量出图。只有 Mac App 有隐藏页面。
     toolApi.registerTool?.(ctx => (!isMetreTurnLocked(null, ctx) && process.platform === 'darwin' ? metreWording(createWebGptTool(ctx, {
+      providerFor: key => webGptConnection.backgroundBySession.get(key),
       projectFor: sessionKey => webGptConnection.workspace(sessionKey, '', {allowUnbound: true}),
     }), ctx?.sessionKey) : null), {name: 'web_gpt'});
     // 挥洒模式不带碧琪的主动提问卡。
@@ -1092,7 +1094,7 @@ export default {
       }
       cleKk.begin(event, ctx);
       fileDelivery.noteTurn(event, ctx);
-      return architecture.prompt(event, ctx);
+      return webGptConnection.withBackground(architecture.prompt(event, ctx), rawSession);
     }, {priority: -12000});
     api.on('before_tool_call', (event, ctx) => {
       if (isMetreTurnLocked(event, ctx)) return {block: true, blockReason: LOCKED_ERROR};

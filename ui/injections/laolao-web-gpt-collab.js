@@ -3,18 +3,11 @@
 
   const BUTTON_CLASS = "laolao-web-gpt-collab";
   const PREFIX = "laolao:web-gpt-collab:";
-  let arming = null;
-  let bypassOnce = false;
-  let panel = null;
-  let activity = null;
-  let activityTimer = null;
-  let connection = null;
-  let connectionBusy = false;
-  let pendingConfirmation = null;
-  let buttonClickTimer = null;
-  let observedSessionKey = "";
-  let observedWorkspace = "";
-  let activityOffset = 0;
+  let arming = null, bypassOnce = false, buttonClickTimer = null;
+  let panel = null, pendingConfirmation = null;
+  let activity = null, activityTimer = null, activityOffset = 0;
+  let connection = null, connectionBusy = false;
+  let observedSessionKey = "", observedWorkspace = "";
   const pendingBrowserControls = new Map();
 
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -274,10 +267,8 @@
   // Sending a Chat message needs only the local project binding, never a
   // Tailscale/MCP health check. The diagnostics remain in the management panel.
   const ensureCollaborationConnection = async () => {
-    if (!sessionKey() || typeof rpc() !== "function") {
-      throw new Error("网页 GPT 协作服务还没连接好");
-    }
     const key = sessionKey();
+    if (!key || typeof rpc() !== "function") throw new Error("网页 GPT 协作服务还没连接好");
     const result = await rpc()("pinkie.webGpt.chatStatus", connectionParams(), 12_000);
     if (sessionKey() !== key) throw new Error("会话已切换，本轮已停止发送");
     connection = result;
@@ -358,7 +349,7 @@
             <div><dt>高级连接器（聊天无需）</dt><dd data-field="connector">尚未配对</dd></div>
             <div><dt>ChatGPT 账号</dt><dd data-field="account">由右侧 ChatGPT 页面显示</dd></div>
           </dl>
-          <p>聊天模式会把当前绑定项目中相关文本文件的正文只读发送给 ChatGPT，并记录实际文件路径；无需连接器配对。可附图片和视频。网页无法接收原视频时会改发 9 帧静图，不含声音。</p>
+          <p>普通消息由碧琪回答。输入「/直发 问题」才会直接发到网页。要附上当前项目的相关文本，输入「/直发 /带项目 问题」。网页无法接收原视频时会改发 9 帧静图，不含声音。</p>
           <p>另外，只要内置浏览器里登录了 ChatGPT，碧琪和 Metre 也能自己在后台向网页 GPT 提问、批量出图并下载到项目里：用的是一个看不见的页面，不占你的浏览器，关掉浏览器面板、全屏干别的也照常进行。换号只清除内置浏览器里的 ChatGPT / OpenAI 登录，不动其他网站、聊天记录、项目、权限和本机配置。</p>
           <div class="laolao-web-gpt-connection__pairing" hidden><div><span></span><code></code></div><button type="button" data-action="copy-pair">复制配对码</button></div>
           <div class="laolao-web-gpt-connection__actions">
@@ -407,7 +398,7 @@
         } catch { toast("保存设置失败，请检查本机存储"); return; }
         renderActivity();
         sync();
-        toast(next ? "本项目的新会话会自动开启网页协作；未完成配对时不会发送" : "本项目的新会话不再自动开启；已有会话的手动设置不变");
+        toast(next ? "本项目的新会话允许碧琪按需调用 GPT，不自动转发聊天" : "本项目的新会话不再自动开启；已有会话的手动设置不变");
         return;
       }
       if (action === "open-chatgpt") {
@@ -486,8 +477,25 @@
     canSwitch: () => !arming, sync: () => { sync(); if (panel && !panel.hidden) renderActivity(); },
   });
   const webEnabled = () => enabled() || web?.selection();
+  let lastPreference = "";
+  const syncBackground = async () => {
+    const key = sessionKey(), request = rpc();
+    if (!key || !browserBridge() || typeof request !== "function") return;
+    const provider = enabled() ? "chatgpt" : web?.selection() || "";
+    const signature = JSON.stringify([key, provider]);
+    if (lastPreference === signature) return;
+    const wasActive = !!lastPreference;
+    lastPreference = signature;
+    try { await request("pinkie.webGpt.background", {sessionKey:key, provider}, 8000); }
+    catch { if (lastPreference === signature && (provider || wasActive)) toast("后台协作设置未同步，请重新切换开关"); }
+  };
+  for (const event of ["pinkie:sidebar-gateway-ready","pinkie:gateway-reconnected"]) {
+    window.addEventListener(event, () => { lastPreference = ""; syncBackground(); });
+  }
+  const direct = (text) => /^\s*\/直发\s+\S/u.test(text || "");
   const sync = () => {
     const actions = $(".agent-chat__composer-actions");
+    syncBackground();
     if (actions) web?.render(actions,enabled());
     const active = enabled();
     const latest = activity?.events?.at(-1);
@@ -507,7 +515,7 @@
   const syncSession = () => {
     const next = sessionKey();
     const workspace = selectedWorkspace().trim();
-    if (next === observedSessionKey && workspace === observedWorkspace) { sync(); return; }
+    if (next === observedSessionKey && workspace === observedWorkspace) return;
     web?.cancel();
     observedSessionKey = next;
     observedWorkspace = workspace;
@@ -532,7 +540,7 @@
       else localStorage.removeItem(storageKey());
     } catch {}
     sync();
-    toast(next ? "这个会话的网页 GPT 协作已开启" : "网页 GPT 协作已关闭，恢复普通聊天");
+    toast(next ? "碧琪会按需在后台调用 GPT，不自动转发聊天" : "网页 GPT 协作已关闭，恢复普通聊天");
   };
 
   const appendActivity = async (stage, label, text, key = sessionKey()) => {
@@ -800,9 +808,14 @@
 
   const prepare = async (preview = "", isCurrent = () => true) => {
     if (!isCurrent()) return "cancelled";
-    if (web?.selection()) return web.prepare(preview || $(".agent-chat__composer-combobox textarea")?.value || "", isCurrent);
+    // Ordinary sends, including attachments and deep thinking, go straight to Pinkie.
+    // Keep legacy one-off direct conversations behind a deliberate command.
+    if (!direct(preview)) return true;
+    preview = preview.replace(/^\s*\/直发\s+/u, "");
+    if (web?.selection()) return web.prepare(preview, isCurrent);
     if (!enabled()) return true;
-    if (!preview.trim()) preview = $(".agent-chat__composer-combobox textarea")?.value || "请分析附件";
+    const shareProject = /^\/带项目\s+\S/u.test(preview);
+    if (shareProject) preview = preview.replace(/^\/带项目\s+/u, "");
     const key = sessionKey();
     const rpc = window.__laolaoSidebar?.gwRequest;
     if (!key || typeof rpc !== "function") throw new Error("网页 GPT 协作服务还没连接好");
@@ -814,7 +827,7 @@
           const useProjectConnector = await ensureCollaborationConnection();
           if (!isCurrent()) return "cancelled";
           if (sessionKey() !== key) throw new Error("会话已切换，本轮已停止发送");
-          const initialContext = await loadProjectContext(preview);
+          const initialContext = shareProject ? await loadProjectContext(preview) : null;
           const sharedPaths = new Set((initialContext?.files || []).map(file => file.path));
           await appendActivity("note", "聊天模式", sharedPaths.size
             ? `本轮将提供项目文件正文：${[...sharedPaths].join("、")}`
@@ -843,7 +856,7 @@
           for (let round = 0; round < 3; round += 1) {
             if (!isCurrent()) return "cancelled";
             const paths = parseFileRequest(reply);
-            if (!paths) break;
+            if (!shareProject || !paths) break;
             if (!connection?.workspace) throw new Error("网页请求读取项目文件，但当前会话没有绑定用户项目");
             const newPaths = paths.filter(item => !requested.has(item));
             if (!newPaths.length) throw new Error("网页重复请求同一批文件，已停止自动读取");
@@ -861,7 +874,7 @@
             if (!isCurrent()) return "cancelled";
             reply = await sendWeb(followup,followPage,{attachments:[],unchanged:()=>true});
           }
-          if (parseFileRequest(reply)) throw new Error("网页仍要求更多文件，已达到三轮只读上限；请缩小问题范围");
+          if (shareProject && parseFileRequest(reply)) throw new Error("网页仍要求更多文件，已达到三轮只读上限；请缩小问题范围");
           await appendActivity("received", "网页 GPT 返回", reply, key);
           if (!isCurrent()) return "cancelled";
           if (sessionKey() !== key) throw new Error("会话已切换，网页回复未写入别的会话");
@@ -922,11 +935,8 @@
         <path class="laolao-web-gpt-collab__spark" d="M17.2 10.2l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8Z"/>
       </svg><span>网页 GPT 协作</span>`;
     button.addEventListener("click", () => {
-      if (buttonClickTimer) clearTimeout(buttonClickTimer);
-      buttonClickTimer = setTimeout(() => {
-        buttonClickTimer = null;
-        toggle();
-      }, 230);
+      clearTimeout(buttonClickTimer);
+      buttonClickTimer = setTimeout(() => { buttonClickTimer = null; toggle(); }, 230);
     });
     button.addEventListener("dblclick", (event) => {
       event.preventDefault();
@@ -965,31 +975,23 @@
     }
   };
 
-  document.addEventListener("click", (event) => {
+  const routeDirect = event => {
     if (bypassOnce) { bypassOnce = false; return; }
-    if (!webEnabled() || web?.foreignPane(event)) return;
-    // 极致思考会先挂两种指令，再放行同一次发送；避免两个拦截器互相重放。
-    if ($(".laolao-deep-think-btn.is-selected")) return;
-    const button = realSendButton(event.target);
-    if (!button) return;
+    const click = event.type === "click", button = click && realSendButton(event.target);
+    if (click ? !button : event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    const input = button ? button.closest(".agent-chat__input")?.querySelector("textarea")
+      : event.target?.closest?.(".agent-chat__composer-combobox textarea");
+    if (!direct(input?.value) || !webEnabled() || web?.foreignPane(event) || $(".laolao-deep-think-btn.is-selected")) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    const preview = button.closest(".agent-chat__input")?.querySelector("textarea")?.value || "";
-    const prepareSend = (send, isCurrent, draft) => through(send, draft?.text ?? preview, isCurrent, draft?.input);
-    if (!window.__laolaoStartupHome?.delegateNativeSend?.(button, prepareSend)) void through(() => button.click(), preview);
-  }, true);
-  document.addEventListener("keydown", (event) => {
-    if (bypassOnce) { bypassOnce = false; return; }
-    if (!webEnabled() || web?.foreignPane(event) || $(".laolao-deep-think-btn.is-selected")) return;
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-    const input = event.target?.closest?.(".agent-chat__composer-combobox textarea");
-    if (!input || (!input.value.trim() && !input.closest(".agent-chat__input")?.querySelector(".chat-attachment-thumb"))) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    void through(() => input.dispatchEvent(new KeyboardEvent("keydown", {
-      key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, composed: true,
-    })), input.value);
-  }, true);
+    const preview = input.value;
+    const prepareSend = (send, current, draft) => through(send, draft?.text ?? preview, current, draft?.input ?? input);
+    if (button && window.__laolaoStartupHome?.delegateNativeSend?.(button, prepareSend)) return;
+    void prepareSend(() => button ? button.click() : input.dispatchEvent(new KeyboardEvent("keydown", {
+      key:"Enter", code:"Enter", keyCode:13, which:13, bubbles:true, composed:true, cancelable:true,
+    })));
+  };
+  for (const event of ["click","keydown"]) document.addEventListener(event,routeDirect,true);
 
   const style = document.createElement("style");
   style.id = "laolao-web-gpt-collab-style";
@@ -1068,17 +1070,14 @@
 `;
   document.head.appendChild(style);
 
-  let scheduled = false;
-  const schedule = () => {
-    if (scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(() => { scheduled = false; render(); });
-  };
-  window.Pinkie?.domWatch?.poll(() => { syncSession(); schedule(); }, 700);
-  window.addEventListener("popstate", () => {
-    requestAnimationFrame(syncSession);
-  });
-  window.addEventListener("laolao:sessions-changed", () => requestAnimationFrame(syncSession));
+  window.Pinkie?.domWatch?.poll(() => {
+    if (document.hidden) return;
+    syncSession();
+    const actions = $(".agent-chat__composer-actions");
+    if (actions && (!actions.querySelector("." + BUTTON_CLASS) ||
+        (browserBridge() && !actions.querySelector("[data-web-provider]")))) render();
+  }, 700);
+  for (const event of ["popstate","laolao:sessions-changed"]) window.addEventListener(event, () => requestAnimationFrame(syncSession));
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && panel && !panel.hidden) closePanel();
   });
