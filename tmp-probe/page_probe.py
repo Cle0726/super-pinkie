@@ -322,11 +322,11 @@ def main():
             begun = time.monotonic()
             minute = 0
             done = False
-            while time.monotonic() - begun < MINUTES * 60 and not done:
+            while time.monotonic() - begun < MINUTES * 60:
                 page.wait_for_timeout(5000)
                 passed = (time.monotonic() - begun) / 60
                 done = f'"done":{ROUNDS},' in (out / "model.log").read_text(encoding="utf-8", errors="replace")
-                if passed >= minute + 1 or done:
+                if passed >= minute + 1:
                     minute += 1
                     dom = view.cdp.send("Memory.getDOMCounters")
                     heap = view.cdp.send("Runtime.getHeapUsage")
@@ -339,19 +339,19 @@ def main():
                     if os.environ.get("TALLY"):
                         tally = page.evaluate("() => window.__tally(true)")
                         say("TALLY", json.dumps({"min": round(passed, 1), "calls": tally["calls"], "distinct": tally["distinct"]}))
-                        if minute in (1, 3, 5):
+                        if minute in (3, 7, 10):
                             for kind in ("byDistinct", "byCalls"):
                                 for x in tally[kind]:
                                     say(f"    {kind} calls={x['calls']} distinct={x['distinct']}  {x['k']}  @ {(x['at'] or '')[:230]}")
                     if minute % 2:
                         for size, times, key in page.evaluate("() => window.__who()"):
                             say(f"    WHO {minute}min nodes={size} times={times}  {key}")
-                    if minute in (6, 9, 13):
+                    if minute in (4, 8, 12, 18):
                         view.layer_report(f"task-{minute}min")
                         mp.memory_dump(browser, sampler, label, f"task-{minute}min")
-                    if minute in (5, 11):
+                    if minute in (2, 9, 13):
                         profile_page(view.cdp, page, minute)
-                    if minute in (6, 10):
+                    if minute in (8, 12):
                         view.shot(f"task-{minute}min")
             view.shot("task-end")
             view.layer_report("task-end")

@@ -18,18 +18,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {ui: main, card: "0"}
-          - {ui: fix-weak, card: "0"}
-          - {ui: fix-weak, card: "1"}
+          - {ui: fix-weak, run: "52919778449", load: "130,300,1", minutes: "20", tally: ""}
+          - {ui: fix-weak, run: "52919778449", load: "40,300,1", minutes: "14", tally: ""}
+          - {ui: fix-weak, run: "52919778449", load: "40,300,1", minutes: "11", tally: "1"}
     env:
       PYTHONUTF8: "1"
-      LOAD: "130,300,1"
-      MINUTES: "15"
-      NEW_CARD: ${{ matrix.card }}
-
+      LOAD: ${{ matrix.load }}
+      TALLY: ${{ matrix.tally }}
+      MINUTES: ${{ matrix.minutes }}
+      NEW_CARD: "0"
       MODE_NAME: project
       VARIANT: ${{ matrix.ui }}
-      UI_RUN: "52919778449"
+      UI_RUN: ${{ matrix.run }}
       UI_DIR: ui
     steps:
       - uses: actions/checkout@v7
@@ -58,6 +58,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rest-${{ matrix.ui }}-${{ matrix.card }}
+          name: rest-${{ strategy.job-index }}
           path: out
           retention-days: 7
