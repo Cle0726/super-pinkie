@@ -328,6 +328,14 @@ extension AppDelegate {
             return
         }
         if message.name == windowControlHandlerName,
+           message.frameInfo.isMainFrame,
+           let body = message.body as? [String: Any],
+           body["action"] as? String == "capture-viewport",
+           let reqID = body["id"] as? String, !reqID.isEmpty, reqID.count <= 64 {
+            captureViewportSnapshot(in: sourceWebView, requestID: reqID)
+            return
+        }
+        if message.name == windowControlHandlerName,
            message.webView === webView,
            let body = message.body as? [String: Any],
            body["action"] as? String == "appearance",
@@ -365,6 +373,10 @@ extension AppDelegate {
             }
             if body["action"] as? String == "reset-chatgpt-session" {
                 resetChatGPTBrowserSession()
+                return
+            }
+            if body["action"] as? String == "web-collab-control" {
+                handleWebCollab(body, sourceWebView: sourceWebView)
                 return
             }
             if body["action"] as? String == "chatgpt-control" {
@@ -641,6 +653,75 @@ extension AppDelegate {
         setBrowserStatus("页面恢复中…", loading: true)
         if let lastBrowserURL { loadBrowserURL(lastBrowserURL) }
         else { webView.reload() }
+    }
+
+    private func captureViewportSnapshot(in target: WKWebView?, requestID: String) {
+        guard let target else { return }
+        let finish: (String?) -> Void = { dataURL in
+            target.callAsyncJavaScript(
+                "window.Pinkie?.nativeCapture?.resolve?.(id, url);",
+                arguments: ["id": requestID, "url": dataURL ?? NSNull()],
+                in: nil,
+                in: .page,
+                completionHandler: nil
+            )
+        }
+        let config = WKSnapshotConfiguration()
+        config.afterScreenUpdates = true
+        target.takeSnapshot(with: config) { image, _ in
+            guard let image,
+                  let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                finish(nil)
+                return
+            }
+            let rep = NSBitmapImageRep(cgImage: cgImage)
+            guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.86]) else {
+                finish(nil)
+                return
+            }
+            finish("data:image/jpeg;base64," + jpeg.base64EncodedString())
+        }
+    }
+
+    var nativeViewportCaptureBridge: String {
+        #"""
+        (() => {
+          const bridge = window.webkit?.messageHandlers?.laolaoWindowControl;
+          if (!bridge) return;
+          const ns = (window.Pinkie = window.Pinkie || {});
+          if (ns.nativeCapture) return;
+          const pending = new Map();
+          let seq = 0;
+          ns.nativeCapture = Object.freeze({
+            viewport() {
+              const id = `cap-${++seq}`;
+              return new Promise((resolve) => {
+                const timer = setTimeout(() => {
+                  pending.delete(id);
+                  resolve(null);
+                }, 3000);
+                pending.set(id, (url) => {
+                  clearTimeout(timer);
+                  resolve(typeof url === "string" && url.startsWith("data:image/") ? url : null);
+                });
+                try {
+                  bridge.postMessage({ action: "capture-viewport", id });
+                } catch {
+                  clearTimeout(timer);
+                  pending.delete(id);
+                  resolve(null);
+                }
+              });
+            },
+            resolve(id, url) {
+              const done = pending.get(id);
+              if (!done) return;
+              pending.delete(id);
+              done(url);
+            },
+          });
+        })();
+        """#
     }
 
     var nativeWindowDragBridge: String {

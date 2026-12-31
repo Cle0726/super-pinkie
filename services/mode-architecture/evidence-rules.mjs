@@ -358,6 +358,7 @@ function compactToolEvidence(entry = {}) {
     failed: Boolean(entry.failed),
     output: String(entry.output || '').slice(0, 8_000),
     params: kept,
+    ...(entry.receipt ? {receipt:entry.receipt} : {}),
     effects: compactJson(entry.effects || []),
     at: Number(entry.at) || 0,
   };
@@ -808,6 +809,8 @@ function toolEffectKind(entry = {}) {
   // “工具返回成功”不等于文件真的变化。write/edit/apply_patch 只有前后
   // 快照发生变化才算实际效果，防止空写工具加一次假 read 绕过。
   if (/^(?:write|edit|apply_patch)$/i.test(name)) return '';
+  if (name === 'pinkie_whiteboard' && entry.receipt === 'board-change') return 'host-tool';
+  if (name === 'web_gpt' && entry.receipt === 'media-saved') return 'produced-media';
   if (MUTATING_TOOL.test(name) || name === 'pinkie_model_capability') return 'host-tool';
   // 网页 GPT 出图 / 出视频、视频生成：文件是工具自己落盘的，成功返回就是一次真实产出
   // （11-17 网页 GPT 实测：图已出、ls/file 也查过，回复后面还是被挂上「还没核实」）。
@@ -834,6 +837,7 @@ function toolIsMechanicalCheck(entry = {}) {
   const args = toolArgumentsText(entry);
   if (name === DELIVERY_GUARD_TOOL) return /"action"\s*:\s*"verify"/i.test(args)
     || hasPassVerifierReceipt(entry.output);
+  if (name === 'pinkie_whiteboard') return entry.receipt === 'board-read';
   if (name === 'pinkie_model_capability') return true;
   if (/^(?:read|view_image|open_file|inspect|validate|verify|test|check)(?:$|_)/i.test(name)) return true;
   if (entry.hostVerified === true) return true;

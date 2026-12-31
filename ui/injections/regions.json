@@ -88,7 +88,7 @@
         "laolao-composer-shot.js",
         "laolao-context-compact.js",
         "laolao-deep-think.js",
-        "laolao-web-gpt-collab.js"
+        "laolao-web-collab.js", "laolao-web-gpt-collab.js"
       ]
     },
     {
