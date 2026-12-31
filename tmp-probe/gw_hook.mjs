@@ -12,6 +12,7 @@ if (isMainThread && role && process.env.GW_LOG) {
   try { new PerformanceObserver(list => { for (const e of list.getEntries()) { gc.n += 1; gc.ms += e.duration; gc.max = Math.max(gc.max, e.duration); if (e.detail?.kind === 4) { gc.major += 1; gc.majorMs += e.duration; } } }).observe({entryTypes: ['gc']}); } catch {}
   const mb = v => Math.round(v / 1048576);
   setInterval(() => {
+    if (globalThis.gc && fs.existsSync(path.join(process.env.GW_LOG, 'gc'))) { fs.rmSync(path.join(process.env.GW_LOG, 'gc')); const t = performance.now(); globalThis.gc(); fs.appendFileSync(file + '.gc', `gc ${Math.round(performance.now() - t)}ms\n`); }
     const m = process.memoryUsage(), spaces = {};
     for (const s of v8.getHeapSpaceStatistics()) if (s.physical_space_size > 1048576) spaces[s.space_name.replace('_space', '')] = [mb(s.space_used_size), mb(s.physical_space_size)];
     const cpu = process.cpuUsage();

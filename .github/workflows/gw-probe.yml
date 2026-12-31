@@ -17,11 +17,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        extra: ["", "--max-semi-space-size=8", "--max-semi-space-size=16", "--max-semi-space-size=32"]
+        include:
+          - {label: now, flags: "--stack-size=8192 --max-old-space-size=768"}
+          - {label: semi8-old512, flags: "--stack-size=8192 --max-old-space-size=512 --max-semi-space-size=8"}
+          - {label: semi16, flags: "--stack-size=8192 --max-old-space-size=768 --max-semi-space-size=16"}
+          - {label: size, flags: "--stack-size=8192 --max-old-space-size=768 --max-semi-space-size=16 --optimize-for-size"}
     env:
       PYTHONUTF8: "1"
-      LOAD: "20,3000,4"
-      EXTRA: ${{ matrix.extra }}
+      LOAD: "60,600,1"
+      LABEL: ${{ matrix.label }}
+      FLAGS: ${{ matrix.flags }}
     steps:
       - uses: actions/checkout@v7
         with: {path: repo, persist-credentials: false}
@@ -37,4 +42,4 @@ jobs:
           7z x -y -bso0 -oapp app.zip && rm app.zip
       - name: Measure
         shell: bash
-        run: python repo/tmp-probe/gw_probe.py 2.5.61 app work
+        run: python repo/tmp-probe/gw2.py app work
