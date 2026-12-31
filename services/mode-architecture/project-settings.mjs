@@ -19,6 +19,9 @@ const bare = line => String(line ?? '').replace(/^\s*[-*]\s*/, '').trim();
 const fold = line => bare(line).normalize('NFKC').toLocaleLowerCase().replace(/[\s，。,.、；;！!]+/gu, '');
 const linesOf = text => String(text || '').split('\n').map(bare).filter(Boolean);
 const holds = (list, line) => list.some(item => fold(item) === fold(line));
+// 字面几乎一样的两行：同一条规矩换了说法，或者正好反过来（「用直角不用圆角」和「用圆角不用直角」），都该换掉旧的而不是再加一行。
+const pairs = line => new Set([...fold(line)].map((char, index, all) => char + (all[index + 1] || '')).slice(0, -1));
+const near = (a, b) => { const x = pairs(a), y = pairs(b), shared = [...x].filter(pair => y.has(pair)).length; return shared / Math.max(1, x.size + y.size - shared) >= 0.65; };
 export const RULE_LIMITS = Object.freeze({text: 160, mine: 30, dropped: 40});
 
 export function projectPrompt(name, instructions, pinned = [], mine = []) {
@@ -112,7 +115,8 @@ export class ProjectSettings {
     if (action === 'rules_write') return save(body, linesOf(body));
     const line = bare(body.replace(/\s*\n\s*/g, '；'));
     if ([...line].length > RULE_LIMITS.text && quiet) return {ok: true, unchanged: true, instructions: now.text};
-    const target = old && now.lines.find(item => fold(item.text) === fold(old) && (item.mine || !quiet));
+    const target = (old && now.lines.find(item => fold(item.text) === fold(old) && (item.mine || !quiet)))
+      || (!old && now.lines.find(item => item.mine && fold(item.text) !== fold(line) && near(item.text, line)));
     if (old && !target && !quiet) throw new Error('指令里没有 old 这一行，照上面【项目说明】里的原文给');
     const same = now.lines.find(item => fold(item.text) === fold(line));
     if ((same && !target) || (quiet && (holds(now.dropped, line) || (!target && mine.length >= RULE_LIMITS.mine)))) return {ok: true, instructions: now.text, unchanged: true};

@@ -462,7 +462,7 @@ function createLongTermMemoryTool(memory, context = {}, getPhoneMemory = null, r
         const sessionKey = String(context.sessionKey || '');
         if (String(params.action).startsWith('rules_')) {
           const done = projectSettings().write(sessionKey, params);
-          if (!done.unchanged) autoMemory()?.settle({...toolContext, sessionKey}, params.text);
+          if (!done.unchanged) autoMemory()?.ruled({...toolContext, sessionKey}, params.text);
           return memoryToolResult(done);
         }
         const phoneMemory = typeof getPhoneMemory === 'function' ? getPhoneMemory() : null;

@@ -217,7 +217,7 @@ export class AutoMemory {
       const ctx = this.memory.contextForSession(sessionKey);
       const known = this.memory.retrieve(ctx, words, {limit: this.limits.known, maxCharacters: 1500}).records;
       const now = this.rules(sessionKey), rules = (now?.lines || []).slice(-this.limits.rules).map((line, index) => ({id: `r${index + 1}`, ...line}));
-      const reply = await this.ask(queue, {said: rows, known: known.map(record => ({id: shortId(record), kind: record.kind, text: clip(record.text, 160)})),
+      const reply = await this.ask(queue, {said: rows.map(({said, before}) => ({said, before})), known: known.map(record => ({id: shortId(record), kind: record.kind, text: clip(record.text, 160)})),
         ...(now ? {rules: rules.map(line => ({id: line.id, text: clip(line.text, 160)}))} : {})}, now ? AUTO_RULES + RULE_PART : AUTO_RULES);
       // 等回应的工夫用户清空了记忆或关掉了：这份不写。
       if (this.queues.get(sessionKey) !== queue || !this.enabled()) return 0;
@@ -305,8 +305,8 @@ export class AutoMemory {
     let removed = 0;
     for (const item of (Array.isArray(reply.save) ? reply.save : []).filter(entry => entry?.kind === 'rule').slice(0, this.limits.addRules)) {
       const text = squeeze(item.text), quote = squeeze(item.quote), row = quote.length >= 2 && rows.find(entry => entry.said.includes(quote));
-      // 引不出用户原话的、原话明说只管这一次的，不写成长期的规矩。
-      if (!row || [...text].length < 4 || sensitiveReason(text) || (ONCE.test(row.said) && !ALWAYS.test(row.said))) continue;
+      // 引不出用户原话的、原话明说只管这一次的，不写成长期的规矩；主模型当轮已经写了的不重复写。
+      if (!row || row.ruled || [...text].length < 4 || sensitiveReason(text) || (ONCE.test(row.said) && !ALWAYS.test(row.said))) continue;
       try {
         if (project.write(sessionKey, {text, old: rules.find(line => line.id === item.id)?.text, quiet: true}).unchanged) continue;
         lines.push(text);
@@ -321,6 +321,13 @@ export class AutoMemory {
     this.stats.rules = (this.stats.rules || 0) + lines.length;
     this.stats.removed += removed;
     return lines.length + removed;
+  }
+
+  /** 主模型当轮用工具写了「指令」：答完以后不再为同一句写一遍。 */
+  ruled(ctx, text) {
+    const row = this.queues.get(ctx.sessionKey)?.rows.at(-1);
+    if (row) { row.ruled = true; this.persist(); }
+    this.settle(ctx, text);
   }
 
   /** 项目模式里「以后……」这句原话宿主已经当场存进记忆，整理成「指令」以后那份就不留了，免得两处各一份。 */
