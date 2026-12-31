@@ -1062,7 +1062,7 @@
 
   /* ── 氛围画布 ─────────────────────────────────────────────────────────── */
   const ambient = (() => {
-    let canvas = null, ctx = null, raf = 0, last = 0, flow = 1, w = 0, h = 0, currentMode = "", parts = [], day = false, ratio = 1, t0 = performance.now();
+    let canvas = null, ctx = null, raf = 0, timer = 0, last = 0, flow = 1, w = 0, h = 0, currentMode = "", parts = [], day = false, ratio = 1, t0 = performance.now();
     let layer = null, sizer = null;   // layer：不动的部分（学习的光束、项目的网格）只画一次，每帧贴上去；sizer：盯聊天卡片尺寸的唯一 ResizeObserver，重建画布前先断开旧的
     const rnd = (a, b) => a + Math.random() * (b - a), isDay = () => !document.documentElement.hasAttribute("data-pinkie-night");   // 白天浅底看不见夜里那套近白光点，换深一点的同色系；夜间数值不动
     /* 柔光点预先画成小贴图，每帧只贴图、调透明度，不再每个点每帧新建渐变 */
@@ -1116,14 +1116,11 @@
       ctx.setTransform(d, 0, 0, d, 0, 0);
       seed(); bakeLayer(d);
     };
+    const scheduleNext = (delayMs) => { if (!canvas || !ctx || raf || timer) return; timer = setTimeout(() => { timer = 0; if (canvas && ctx && !raf) raf = requestAnimationFrame(draw); }, Math.max(1, Math.round(delayMs))); };
     const draw = (now) => {
-      raf = requestAnimationFrame(draw);
-      // A hidden or transitioning chat card can briefly have no draw area.
-      if (!canvas.width || !canvas.height) return;
-      // While WebView2 is streaming, save the GPU for the text and live glyph, not the full-window backdrop.
-      const root = document.documentElement, busy = root.hasAttribute("data-pinkie-running") || root.hasAttribute("data-cle-live");
-      const rate = tuned("effects.ambientFps", 30), fps = busy && root.dataset?.pinkiePlatform === "windows" ? Math.min(12, rate) : rate;
-      if (fps === 30 ? now - last < 33 : now - last < 1000 / fps - 1) return;
+      raf = 0; if (!canvas || !ctx) return;
+      const fps = Math.max(1, Math.min(12, tuned("effects.ambientFps", 12)));
+      if (!canvas.width || !canvas.height) { scheduleNext(250); return; }
       const imm = window.__pinkieImmersion, ptr = imm?.pointer && now - imm.pointer.t < 1500 ? imm.pointer : null;
       // 你打字、碧琪干活时，氛围跟着稍微快一点；停下来又慢慢回到原样
       const boost = 1 + (document.documentElement.hasAttribute("data-pinkie-running") ? .7 : 0) + (imm?.energy || 0) * .9;
@@ -1174,8 +1171,9 @@
         }
       }
       ctx.globalAlpha = 1;
+      scheduleNext(1000 / fps - Math.max(0, performance.now() - now));
     };
-    const stop = () => { cancelAnimationFrame(raf); raf = 0; };
+    const stop = () => { cancelAnimationFrame(raf); raf = 0; if (timer) { clearTimeout(timer); timer = 0; } };
     const sync = () => {
       const card = document.querySelector(".card.chat");
       const want = prefs.ambient && !reduced() && !document.documentElement.hasAttribute("data-pinkie-lite-mode") && !document.hidden && card && document.documentElement.getAttribute("data-laolao-mode") !== "metre" && !document.documentElement.hasAttribute("data-laolao-mode-pending") && !document.getElementById("laolao-splash");
@@ -1185,7 +1183,7 @@
       if (!canvas || canvas.parentElement !== card) { canvas?.remove(); canvas = el("canvas", "pinkie-ambient"); ctx = canvas.getContext("2d"); card.prepend(canvas); currentMode = ""; sizer?.disconnect(); sizer = new ResizeObserver(() => canvas && resize()); sizer.observe(card); }
       if (currentMode !== mode()) { currentMode = mode(); resize(); }
       if (!canvas.classList.contains("is-on")) canvas.classList.add("is-on");
-      if (!raf) { last = performance.now(); raf = requestAnimationFrame(draw); }
+      if (!raf && !timer) { last = performance.now(); raf = requestAnimationFrame(draw); }
     };
     document.addEventListener("visibilitychange", sync);
     window.addEventListener("pinkie:rest-change", sync); window.addEventListener("pinkie:window-state", sync);
