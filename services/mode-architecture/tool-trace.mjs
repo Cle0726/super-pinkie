@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createHash, randomBytes} from 'node:crypto';
+import {createImagePreview} from './tool-image-preview.mjs';
 import {getActiveMetreLock} from './metre-lock.mjs';
 import {openclawStateDir} from './openclaw-paths.mjs';
 
@@ -113,15 +114,17 @@ export class ToolTraceStore {
 
   file(id) { return path.join(this.root, id + '.json'); }
 
+  remember(id, data) {
+    this.cache.set(id, data);
+    if (this.cache.size > 64) this.cache.delete(this.cache.keys().next().value);
+  }
+
   load(id) {
     if (this.cache.has(id)) return this.cache.get(id);
     let data = null;
     try { data = JSON.parse(fs.readFileSync(this.file(id), 'utf8')); } catch {}
     if (!data || typeof data !== 'object' || typeof data.calls !== 'object') data = null;
-    if (data) {
-      this.cache.set(id, data);
-      if (this.cache.size > 64) this.cache.delete(this.cache.keys().next().value);
-    }
+    if (data) this.remember(id, data);
     return data;
   }
 
@@ -132,7 +135,7 @@ export class ToolTraceStore {
     const tmp = this.file(id) + '.' + process.pid + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(data), {mode: 0o600});
     fs.renameSync(tmp, this.file(id));
-    this.cache.set(id, data);
+    this.remember(id, data);
   }
 
   /** before_tool_call：写入前路径存不存在。 */
@@ -213,7 +216,7 @@ export class ToolTraceStore {
     if (data.sessionKey !== sessionKey) return null;
     const call = {...(data.calls[callId] || {}), ...patch, at: this.now()};
     data.calls[callId] = call;
-    try { this.save(id, data); } catch { this.cache.set(id, data); }
+    try { this.save(id, data); } catch { this.remember(id, data); }
     return call;
   }
 
@@ -265,7 +268,11 @@ export class ToolTraceStore {
   }
 }
 
-export function serveToolImage(store, req, res) {
+const preview = createImagePreview();
+// 超限、格式不支持或缩图失败时保留点击入口，避免一批大图同时回退为原图解码。
+const previewIcon = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32" viewBox="0 0 48 32"><g fill="none" stroke="#918b9e" stroke-width="2"><rect x="5" y="3" width="38" height="26" rx="4"/><circle cx="16" cy="12" r="3"/><path d="M6 25l10-7 6 4 9-10 11 12"/></g></svg>');
+
+export async function serveToolImage(store, req, res, resize = preview) {
   const url = new URL(req.url, 'http://localhost');
   const [sessionPart = '', imageId = ''] = url.pathname.slice(ROUTE.length).split('/');
   const file = store.imageFile(sessionPart, imageId, url.searchParams.get('key'));
@@ -275,9 +282,19 @@ export function serveToolImage(store, req, res) {
   if (!file) { res.statusCode = 404; res.end(); return true; }
   if (!['GET', 'HEAD'].includes(req.method)) { res.statusCode = 405; res.end(); return true; }
   let stat;
-  try { stat = fs.statSync(file); } catch { res.statusCode = 404; res.end(); return true; }
+  try { stat = fs.lstatSync(file); } catch { res.statusCode = 404; res.end(); return true; }
   if (!stat.isFile() || stat.size > MAX_BYTES) { res.statusCode = 404; res.end(); return true; }
   res.statusCode = 200;
+  if (url.searchParams.get('preview') === '1') {
+    if (req.method === 'HEAD') { res.end(); return true; }
+    const data = await resize(file, stat);
+    if (res.destroyed) return true;
+    if (!data) res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', data ? 'image/png' : 'image/svg+xml');
+    res.setHeader('Content-Length', String((data || previewIcon).length));
+    res.end(data || previewIcon);
+    return true;
+  }
   res.setHeader('Content-Type', MIME[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream');
   res.setHeader('Content-Length', String(stat.size));
   if (req.method === 'HEAD') { res.end(); return true; }

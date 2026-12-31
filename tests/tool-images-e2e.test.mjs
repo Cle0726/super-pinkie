@@ -111,6 +111,11 @@ test(`read-image trace displays the correct image, survives restart, and stays s
     assert.equal(model.two.more, 0);
     assert.equal(model.empty.shown.length, 0);
     assert.equal(model.gone.shown[0].gone, true);
+    const requested = [];
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith('/pinkie-tool-image/')) requested.push(url);
+    });
     await page.evaluate(() => window.__pinkieToolImages.refresh());
     const traces = await page.evaluate(() => window.fixtureTraceEvents);
     assert.deepEqual(traces.map(t=>t.callId).sort(), ['read-a','read-b']);
@@ -128,16 +133,29 @@ test(`read-image trace displays the correct image, survives restart, and stays s
     assert.equal(await page.locator('#foreign-row .pinkie-tool-thumb').count(), 0, 'another split session must not borrow this session’s image, even for the same call id');
     for (const [selector, expectedFile] of [['#row0 .pinkie-tool-thumb img', imageA], ['#row1 .pinkie-tool-thumb img', imageB]]) {
       const src = await page.locator(selector).getAttribute('src');
-      const response = await page.request.get(new URL(src, page.url()).href);
+      const original = await page.locator(selector).evaluate(img => img.parentElement.dataset.src);
+      assert.ok(src === original || src === original + '&preview=1');
+      if (src !== original && process.env.OPENCLAW_ROOT) {
+        const small = await page.request.get(new URL(src, page.url()).href);
+        assert.equal(small.headers()['content-type'], 'image/png');
+        const bytes = await small.body();
+        assert.ok(Math.max(bytes.readUInt32BE(16), bytes.readUInt32BE(20)) <= 144);
+      }
+      const response = await page.request.get(new URL(original, page.url()).href);
       assert.equal(response.status(), 200);
-      assert.deepEqual(await response.body(), fs.readFileSync(expectedFile), 'thumbnail URL serves this call’s actual image bytes');
+      assert.deepEqual(await response.body(), fs.readFileSync(expectedFile), 'viewer URL serves this call’s actual image bytes');
     }
     assert.equal(await page.locator('.cle-run .pinkie-tool-thumb').count(), 2);
     await page.waitForFunction(() => [...document.querySelectorAll('#row0 .pinkie-tool-thumb img,#row1 .pinkie-tool-thumb img')].every(img => img.complete && img.naturalWidth > 0));
     const box = await page.locator('#row0 .pinkie-tool-thumb').boundingBox();
     assert.ok(box && box.width === 40 && box.height === 40, 'the actual thumbnail CSS remains visible at 40×40');
     if (process.env.PINKIE_IMAGE_UI_SHOT) await page.screenshot({path: process.env.PINKIE_IMAGE_UI_SHOT});
+    const first = await page.locator('#row0 .pinkie-tool-thumb').getAttribute('data-src');
+    if (requested.some(url => url.searchParams.has('preview'))) {
+      assert.ok(requested.every(url => url.searchParams.get('preview') === '1'), '未点击前只请求缩略图');
+    }
     await page.locator('#row0 .pinkie-tool-thumb').click();
+    assert.equal(await page.locator('#laolao-image-viewer img').getAttribute('src'), first);
     assert.equal(await page.locator('#laolao-image-viewer img').getAttribute('alt'), '第一张.png');
     await page.locator('#laolao-image-viewer button').click();
     // The old static selector assertions in material-preview, progress-ui and
@@ -233,7 +251,7 @@ test(`命令下方显示完整图片，点图放大、点标题展开步骤（${
   const images = trace.calls[toolCallId].images;
   assert.equal(images.length, 2);
   await page.route('**/pinkie-tool-image/**', route => {
-    const index = images.findIndex(img => route.request().url() === server.origin + img.url);
+    const index = images.findIndex(img => route.request().url().replace(/&preview=1$/, '') === server.origin + img.url);
     return index < 0 ? route.abort() : route.fulfill({path: files[index]});
   });
   await page.evaluate(({trace, steps}) => {

@@ -59,7 +59,7 @@ html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[aria-expanded="true"]::
 /* 收起时把图片放在命令下方。展开后只在各自步骤下显示，避免同一张图出现两次。 */
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[aria-expanded="true"] > .pinkie-tool-thumbs { display: none; }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process :is(.cle-run, .chat-tool-msg-summary):has(> .pinkie-tool-thumbs img) { flex-wrap: wrap; row-gap: 4px; }
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-current-step][aria-expanded="false"]:has(> .pinkie-tool-thumbs img) { display: flex; }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-current-step][aria-expanded]:has(> .pinkie-tool-thumbs img) { display: flex; }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process :is(.cle-run, .chat-tool-msg-summary) > .pinkie-tool-thumbs:has(img) {
   order: 1; flex: 0 0 calc(100% - 20px); margin: 0 0 4px 20px; flex-wrap: wrap; gap: 6px; overflow: visible;
 }
