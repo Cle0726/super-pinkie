@@ -27,6 +27,7 @@ import {hashForAudit, internalControlText, meaningfulChildResult, runtimeTurnTex
 import {CompactionHandoffStore, handoffRunState, handoffText, handoffToolEvidence, sessionCheckpointRelative} from './watchdog-runtime.mjs';
 import {MILESTONE_MISSING, PLAN_MISSING, SHORT_FINAL, agentFromSessionKey, assistantTextFromMessages, auditDeliberation, buildDeliberationPlan, captureVerificationEvidence, captureWorkflowFinalClaims, classifyTierTask, completedEvidence, deliberationFingerprint, deliberationProgress, deliberationRequirements, hasDeliverableAssistantReply, hasEvidenceBackedCritique, kindsOf, modeForContext, modelOverrideFor, normalizedRoleLabel, onlyMilestonesMissing, readWorkspaceFile, retryGapKind, roleForLabel, roleSpawnCap, safeWorkspace, section, tierRetryInstruction, validateJudgeSelection, verificationEvidence, visibleReplyText, workflowProgress} from './deliberation-audit.mjs';
 
+const TOOL_INTENT = '\n各工具用pinkieStatus写本步目的。\n';
 export class ModeArchitecture {
   constructor(runStore = null, memory = null, handoffStore = null, learning = null) {
     this.runStore = runStore;
@@ -311,7 +312,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       const sessionKey = ctx.sessionKey || '';
       const blocks = [
         '\n' + COMPLETION_TRUTH_RULES + '\n',
-        METRE_BACKGROUND_LINE,
+        TOOL_INTENT, METRE_BACKGROUND_LINE,
         '\n' + ROLES_BASE + '\n',
       ];
       const card = this.roleCardForSession?.(sessionKey);
@@ -350,7 +351,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     const blocks = [
       '\n想法、学习、项目、Metre 可缩放白板，用 pinkie_whiteboard 先 read 再 draw 或 mindmap。Mac 网页协作须经同意，web_gpt provider=chatgpt|gemini|doubao|deepseek。options 查模型和思考等级，ask 选 web_model、thinking，GPT 和 Gemini 生图视频加 output=image|video，验文件。\n',
       ...(!tierPrompt ? ['\n' + COMPLETION_TRUTH_RULES + '\n'] : []),
-      ...(!metre ? ['\n' + TOOL_PROGRESS_RULES + '\n'] : []),
+      TOOL_INTENT, ...(!metre ? ['\n' + TOOL_PROGRESS_RULES + '\n'] : []),
       ...(!metre ? ['\n' + TOOL_BATCH_RULES + '\n'] : [METRE_BATCH_LINE]),
       ...(!metre ? ['\n' + BACKGROUND_WORK_RULES + '\n'] : [METRE_BACKGROUND_LINE]),
       ...(mode !== 'none' && !metre ? ['\n' + WORK_STANDARD_RULES + '\n'] : []),

@@ -13,6 +13,7 @@ test('全部模式知道白板能力边界和四个网页入口，按会话调�
   for (const agentId of ['main','learning','project','thinking','unrestricted','metre']) {
     const ctx = {agentId,sessionKey:'agent:'+agentId+':fixture',workspaceDir};
     const prompt = new ModeArchitecture().prompt({prompt:'开始'},ctx).appendSystemContext;
+    assert.match(prompt,/各工具用pinkieStatus/);
     assert.match(prompt,/pinkie_whiteboard.*draw.*mindmap/);
     assert.match(prompt,/web_gpt.*chatgpt\|gemini\|doubao\|deepseek/);
     const runner = {askProvider: async args => ({reply:args.sessionKey + args.provider})};
