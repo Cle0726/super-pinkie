@@ -51,10 +51,11 @@ if "_PINKIE_DESKTOP_PART" not in globals():
 
 
 class GatewaySupervisor:
-    # Avoid entry.respawn.ts double-spawning node.exe on Windows and bound V8
-    # old-space so major GC runs before the gateway grows unbounded.
-    NODE_ARGS = ("--stack-size=8192", "--max-old-space-size=768")
-    CLI_NODE_ARGS = ("--stack-size=8192", "--max-old-space-size=512")
+    # Avoid entry.respawn.ts double-spawning node.exe on Windows, keep V8's
+    # young semi-space compact (16 MB instead of 128 MB) while preserving 768 MB
+    # old-space headroom so long multi-step sessions do not hit an OOM ceiling.
+    NODE_ARGS = ("--stack-size=8192", "--max-old-space-size=768", "--max-semi-space-size=16")
+    CLI_NODE_ARGS = ("--stack-size=8192", "--max-old-space-size=384", "--max-semi-space-size=8")
 
     def __init__(self, runtime):
         self.runtime = runtime
