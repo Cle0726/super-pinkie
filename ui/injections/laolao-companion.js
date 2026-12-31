@@ -178,10 +178,11 @@
   };
   const STATES = ["rest", "typing", "working", "happy", "sleepy"];
   const warmRig = () => window.__pinkieBuddyRig?.warm?.(STATES.map((s) => new URL(ART(mode(), s), location.href).href));
+  const isWinWebView = () => typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows";
   const preload = () => {
     const m = mode(); if (preloadedModes.has(m)) return; preloadedModes.add(m);
-    for (const s of STATES) { const i = new Image(); i.decoding = "async"; i.src = ART(m, s); }
-    warmRig();
+    if (isWinWebView()) return;
+    for (const s of STATES) { const i = new Image(); i.decoding = "async"; i.src = ART(m, s); } warmRig();
   };
 
   const mount = () => {
@@ -699,8 +700,9 @@
 
   /* ── 按模式的发送 / 完成点缀 ───────────────────────────────────────── */
   const fx = (() => {
-    let canvas, ctx, parts = [], raf = 0;
-    const fit = () => { const d = canvasRatio(2); canvas.width = innerWidth * d; canvas.height = innerHeight * d; ctx.setTransform(d, 0, 0, d, 0, 0); };
+    let canvas, ctx, parts = [], raf = 0, safety = 0;
+    const fit = () => { if (!canvas || !ctx) return; const d = canvasRatio(isWinWebView() ? 1 : 2); canvas.width = innerWidth * d; canvas.height = innerHeight * d; ctx.setTransform(d, 0, 0, d, 0, 0); };
+    const release = () => { if (raf) { cancelAnimationFrame(raf); raf = 0; } if (safety) { clearTimeout(safety); safety = 0; } parts = []; if (canvas) { removeEventListener("resize", fit); canvas.width = 0; canvas.height = 0; canvas.remove(); canvas = ctx = null; } };
     const ensure = () => { if (canvas) return; canvas = el("canvas", "pinkie-burst"); document.body.append(canvas); ctx = canvas.getContext("2d"); fit(); addEventListener("resize", fit); };
     const PALETTE = {
       chat: ["#ff8fbf", "#ffd36e", "#8fd3ff", "#c9a7ff"], project: ["#59b7b4", "#a8e0dc", "#ffd9a0", "#7fa8d6"],
@@ -711,7 +713,6 @@
     const spawn = (x, y, kind) => {
       ensure();
       const m = mode(), colors = PALETTE[m], shape = SHAPE[m];
-      // 发送只点到为止：四粒、小、飞得近；完成时多一点
       const send = kind === "send", n = density(send ? 4 : 16);
       for (let i = 0; i < n; i++) {
         const spread = send ? .7 : 1.25, ang = -Math.PI / 2 + (Math.random() - .5) * Math.PI * spread;
@@ -720,7 +721,7 @@
           c: colors[i % colors.length], s: (shape === "balloon" ? 5 + Math.random() * 3 : 2.5 + Math.random() * 2.5) * (send ? .75 : 1), life: send ? .8 : 1,
           decay: (shape === "balloon" ? .007 : .013) * (send ? 1.6 : 1), shape, ph: Math.random() * 6});
       }
-      if (!raf) raf = requestAnimationFrame(tick);
+      if (safety) clearTimeout(safety); safety = setTimeout(release, 4000); if (!raf) raf = requestAnimationFrame(tick);
     };
     const draw = (p) => {
       ctx.globalAlpha = Math.max(0, Math.min(1, p.life * 1.4));
@@ -751,8 +752,7 @@
         p.x += p.vx; p.y += p.vy; p.rot += p.vr; p.life -= p.decay; draw(p);
       }
       ctx.globalAlpha = 1;
-      raf = parts.length ? requestAnimationFrame(tick) : 0;
-      if (!raf) ctx.clearRect(0, 0, innerWidth, innerHeight);
+      if (parts.length) raf = requestAnimationFrame(tick); else release();
     };
     return {spawn};
   })();
@@ -1110,7 +1110,7 @@
       const soft = ["learning", "thinking", "unrestricted"].includes(currentMode);
       // 「渲染清晰度」：标准 keeps exactly this rule; 低 is 1×; 原生 is the screen's own density.
       const pick = window.PinkieTuning?.get("render.pixelRatio", "standard") || "standard";
-      const d = pick === "standard" ? (soft ? 1 : Math.min(1.5, devicePixelRatio || 1)) : canvasRatio(1.5);
+      const d = (typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows") ? Math.min(1, canvasRatio(1.5)) : (pick === "standard" ? (soft ? 1 : Math.min(1.5, devicePixelRatio || 1)) : canvasRatio(1.5));
       w = r.width; h = r.height; canvas.width = Math.round(w * d); canvas.height = Math.round(h * d);
       if (!canvas.width || !canvas.height) { layer = null; parts = []; return; }
       ctx.setTransform(d, 0, 0, d, 0, 0);
@@ -1179,7 +1179,7 @@
     const sync = () => {
       const card = document.querySelector(".card.chat");
       const want = prefs.ambient && !reduced() && !document.documentElement.hasAttribute("data-pinkie-lite-mode") && !document.hidden && card && document.documentElement.getAttribute("data-laolao-mode") !== "metre" && !document.documentElement.hasAttribute("data-laolao-mode-pending") && !document.getElementById("laolao-splash");
-      if (!want) { stop(); canvas?.classList.remove("is-on"); return; }
+      if (!want) { stop(); canvas?.classList.remove("is-on"); if (canvas && (canvas.width || canvas.height)) { canvas.width = 0; canvas.height = 0; currentMode = ""; } layer = null; sprites.clear(); return; }
       // 没人在看（窗口在后台、很久没动）：停在当前这一帧，不消失；回来就接着动。见 laolao-rest.js。
       if ((window.__pinkieRest?.away || document.documentElement.hasAttribute("data-pinkie-minimized")) && canvas && canvas.parentElement === card && currentMode === mode()) { stop(); return; }
       if (!canvas || canvas.parentElement !== card) { canvas?.remove(); canvas = el("canvas", "pinkie-ambient"); ctx = canvas.getContext("2d"); card.prepend(canvas); currentMode = ""; sizer?.disconnect(); sizer = new ResizeObserver(() => canvas && resize()); sizer.observe(card); }

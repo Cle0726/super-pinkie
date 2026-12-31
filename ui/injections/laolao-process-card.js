@@ -10,8 +10,9 @@
   const tuned = (key, fallback) => window.PinkieTuning ? window.PinkieTuning.num(key, fallback) : fallback;
   const maxCards = () => tuned("process.maxCards", MAX_CARDS);
   const maxText = () => tuned("process.maxText", MAX_TEXT);
-  const confettiRatio = () => window.PinkieTuning ? window.PinkieTuning.pixelRatio(Infinity) : devicePixelRatio;
-  const STICKER = (state) => `/laolao-pinkie-status-${state}.png`; // 绝对路径：在 /settings/… 下 ./ 会 404
+  const isWinWebView = () => typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows";
+  const confettiRatio = () => window.PinkieTuning ? window.PinkieTuning.pixelRatio(isWinWebView() ? 1 : Infinity) : (isWinWebView() ? 1 : devicePixelRatio);
+  const STICKER = (state) => `/laolao-pinkie-status-${state}.png`;
   const PHRASE = {
     thinking: "碧琪在动小脑瓜…", working: "碧琪在抛气球干活…", writing: "碧琪在比划着回你…",
     asking: "碧琪在等你点头…", done: "完成啦！", oops: "这一轮停下来了，做到一半的记录都留着",
@@ -669,40 +670,37 @@
   schedule();
   window.Pinkie?.domWatch?.poll(() => { if (run.startedAt || run.doneAt > Date.now() - 3200) schedule(); }, 250);
 
-  // ---------- a small confetti pop from the sticker (drawn above the text) ----------
-  let canvas = null, parts = [], raf = 0;
+  let canvas = null, fitConfetti = null, parts = [], raf = 0, confettiSafety = 0;
+  function releaseConfetti() {
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    if (confettiSafety) { clearTimeout(confettiSafety); confettiSafety = 0; }
+    if (fitConfetti) { removeEventListener("resize", fitConfetti); fitConfetti = null; }
+    parts = []; if (canvas) { canvas.width = 0; canvas.height = 0; canvas.remove(); canvas = null; }
+  }
   function burst(anchor) {
     if (reduced() || !anchor?.isConnected) return;
-    if (!canvas) {
-      canvas = el("canvas", "pinkie-confetti");
-      document.body.append(canvas);
-      const fit = () => { const d = confettiRatio(); canvas.width = innerWidth * d; canvas.height = innerHeight * d; };
-      fit(); addEventListener("resize", fit);
-    }
     const rect = anchor.getBoundingClientRect(); if (!rect.width && !rect.height) return;
+    if (!canvas) { canvas = el("canvas", "pinkie-confetti"); document.body.append(canvas); fitConfetti = () => { if (!canvas) return; const d = confettiRatio(); canvas.width = innerWidth * d; canvas.height = innerHeight * d; }; fitConfetti(); addEventListener("resize", fitConfetti); }
     const colors = ["#e94f91", "#69bdea", "#ffd84d", "#ff9cc6"];
     for (let index = 0, count = Math.max(1, Math.round(22 * tuned("effects.particles", 1))); index < count; index += 1) {
       const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.1, speed = 2 + Math.random() * 2.8;
-      parts.push({x: rect.left + rect.width * 0.6, y: rect.top + 8, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-        r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.3, w: 2.6 + Math.random() * 2.4, h: 4 + Math.random() * 3, c: colors[index % 4], life: 1});
+      parts.push({x: rect.left + rect.width * 0.6, y: rect.top + 8, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.3, w: 2.6 + Math.random() * 2.4, h: 4 + Math.random() * 3, c: colors[index % 4], life: 1});
     }
-    if (!raf) raf = requestAnimationFrame(tick);
+    if (confettiSafety) clearTimeout(confettiSafety); confettiSafety = setTimeout(releaseConfetti, 4000); if (!raf) raf = requestAnimationFrame(tick);
   }
   function tick() {
-    const ctx = canvas.getContext("2d");
-    const d = canvas.width / Math.max(1, innerWidth); ctx.setTransform(d, 0, 0, d, 0, 0);
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    if (!canvas) { raf = 0; return; }
+    const ctx = canvas.getContext("2d"), d = canvas.width / Math.max(1, innerWidth);
+    ctx.setTransform(d, 0, 0, d, 0, 0); ctx.clearRect(0, 0, innerWidth, innerHeight);
     parts = parts.filter((p) => p.life > 0);
     for (const p of parts) {
       p.vy += 0.08; p.vx *= 0.98; p.x += p.vx; p.y += p.vy; p.r += p.vr; p.life -= 0.014;
       ctx.save(); ctx.globalAlpha = Math.min(1, p.life * 1.5); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
       ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.r * 2)) + 0.8); ctx.restore();
     }
-    raf = parts.length ? requestAnimationFrame(tick) : 0;
+    if (parts.length) raf = requestAnimationFrame(tick); else releaseConfetti();
   }
-
-  // Restored kept cards need one projection pass after this script loads.
   setTimeout(rerender, 0);
-  window.addEventListener("pinkie:session-selected", () => { typing.clear(); Object.assign(run, {key: "", startedAt: 0, thinkingSince: 0, doneAt: 0, doneMs: 0, buffer: "", state: "", migrate: null}); schedule(); });
+  window.addEventListener("pinkie:session-selected", () => { typing.clear(); for (const [id, c] of processCards) if (!c.isConnected) processCards.delete(id); for (const c of dirtyCards) if (!c.isConnected) dirtyCards.delete(c); Object.assign(run, {key: "", startedAt: 0, thinkingSince: 0, doneAt: 0, doneMs: 0, buffer: "", state: "", migrate: null}); schedule(); });
   window.__laolaoProcessCard = {store, keep, run, schedule};
 })();

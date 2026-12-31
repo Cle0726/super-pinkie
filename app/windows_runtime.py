@@ -119,9 +119,9 @@ class DesktopControlNode:
 
     DISPLAY_NAME = "Super Pinkie 桌面控制"
     # Pass --stack-size=8192 directly so cle-core's entry.respawn.ts skips
-    # spawning a second wrapper node.exe on Windows (~60 MB saved), and cap
-    # V8 old-space for the lightweight node host.
-    NODE_ARGS = ("--stack-size=8192", "--max-old-space-size=256")
+    # spawning a second wrapper node.exe on Windows (~60 MB saved), and keep
+    # V8 old-space and young semi-space tight for the fallback node host.
+    NODE_ARGS = ("--stack-size=8192", "--max-old-space-size=192", "--max-semi-space-size=8")
 
     def __init__(self, runtime):
         self.runtime = runtime
@@ -137,6 +137,12 @@ class DesktopControlNode:
     def _entry(self):
         entry = self.runtime.openclaw
         return entry if entry.is_file() else None
+
+    def _bundled_cua_driver_present(self):
+        entry = self._entry()
+        if entry is None:
+            return False
+        return (entry.parent / "node_modules" / "@trycua" / "cua-driver").is_dir()
 
     @staticmethod
     def device_environment(base):
@@ -172,6 +178,14 @@ class DesktopControlNode:
         return arguments
 
     def start(self):
+        if self._bundled_cua_driver_present() and os.environ.get("PINKIE_ENABLE_LEGACY_DESKTOP_NODE") != "1":
+            # Mirror Mac's LauncherServices.swift: the in-gateway computer tool
+            # talks to the bundled @trycua/cua-driver worker directly (lazy
+            # start + idle exit), so spawning a second full openclaw.mjs node
+            # host on Windows wastes ~400+ MB doing nothing.
+            self.last_error = ""
+            append_log("computer", "desktop control skipped: bundled cua-driver handles computer actions directly")
+            return False
         arguments = self._arguments()
         if not arguments:
             self.last_error = "node runtime missing"
