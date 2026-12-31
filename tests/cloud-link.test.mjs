@@ -295,3 +295,37 @@ test('joining is refused when switched off, broken, or asked for too often', asy
   const codes = []; for (let i = 0; i < 11; i += 1) { const ws = await r.phone(ph, pc.id); ws.send(JOIN); codes.push((await ws.closed).code); }
   assert.deepEqual([codes.filter(code => code === 1000).length, codes.at(-1), given], [10, 4029, 10]);
 });
+
+test('concurrent account reads share one lookup per token without sharing users', async () => {
+  let calls = 0;
+  const relay = createRelay({base: 'http://test.invalid', fetchImpl: async (_, {headers}) => {
+    calls++;
+    const id = headers.Authorization === 'Bearer ' + TOKENS.alice ? 1 : 2;
+    return Response.json({success: true, data: {id, status: 1}});
+  }});
+  const rows = await Promise.all(Array.from({length: 16}, (_, i) => relay.identify(i % 2 ? TOKENS.alice : TOKENS.bob)));
+  assert.deepEqual(rows.map(r => r.id), Array.from({length: 16}, (_, i) => i % 2 ? 1 : 2));
+  assert.equal(calls, 2);
+  relay.forget(1);
+  await Promise.all([relay.identify(TOKENS.alice), relay.identify(TOKENS.bob)]);
+  assert.equal(calls, 3);
+});
+
+test('a failed lookup is retriable and an invalidated lookup cannot repopulate the cache', async () => {
+  let calls = 0;
+  const relay = createRelay({base: 'http://test.invalid', fetchImpl: async () => {
+    if (++calls === 1) throw new Error('temporary outage');
+    return Response.json({success: true, data: {id: 1, username: 'version' + calls, status: 1}});
+  }});
+  const lookup = () => relay.identify(TOKENS.alice);
+  const failed = await Promise.allSettled([lookup(), lookup()]);
+  assert.ok(failed.every(r => r.status === 'rejected'));
+  assert.equal(calls, 1);
+  const old = lookup();
+  relay.forget(1);
+  const current = lookup();
+  await old;
+  assert.equal((await current).username, 'version3');
+  assert.equal((await lookup()).username, 'version3');
+  assert.equal(calls, 3);
+});
