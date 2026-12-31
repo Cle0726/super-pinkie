@@ -396,7 +396,7 @@ void main() {
       if (!this.raf) { if (!hadTimer) this.last = 0; this.raf = requestAnimationFrame((t) => this.frame(t)); }
     }
     pause(on) { this.paused = Boolean(on); if (this.paused) this.stopScheduled(); else this.kick(); }
-    frame(now) { this.raf = 0; if (!this.canAnimate()) return;
+    frame(now) { this.raf = 0; if (this.dead || this.paused || document.hidden || !this.front) return; if (!this.canAnimate()) return;
       const dt = this.last ? Math.min(.05, (now - this.last) / 1000) : 1 / 60;
       this.last = now; this.t += dt;
       const s = this.s, m = MOODS[this.mood] || MOODS.rest;

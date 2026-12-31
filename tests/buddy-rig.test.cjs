@@ -48,7 +48,8 @@ test("rig never blocks: analysis is bounded around each eye and pre-warmed one i
 test("rig pauses under the mode transition and resumes even if the transition fails", () => {
   assert.match(rig, /pause\(on\) \{ this\.paused = Boolean\(on\);/);
   assert.match(companion, /laolao:mode-transition-start", \(\) => \{ rig\?\.pause\(true\); clearTimeout\(rigResume\); rigResume = setTimeout\(\(\) => rig\?\.pause\(false\), 15000\);/);
-  assert.match(rig, /checkVisibility\(\{checkVisibilityCSS: true, checkOpacity: true\}\)/);
+  assert.doesNotMatch(rig, /checkVisibility/);
+  assert.match(rig, /this\.frameTimer = setTimeout\(/);
 });
 
 test("Pinkie looks at what is happening, fidgets when idle, and reacts to scroll and waking up", () => {

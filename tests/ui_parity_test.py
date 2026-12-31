@@ -441,8 +441,8 @@ class SharedUiBundleTests(unittest.TestCase):
         source = (ROOT / 'ui/injections/laolao-companion.js').read_text()
         self.assertNotRegex(source, r'data-pinkie-lite(?![-\w])')
         self.assertIn('requestAnimationFrame(draw)', source)
-        # 30 fps by default on every machine; only 进阶调节 changes it.
-        self.assertIn('fps === 30 ? now - last < 33', source)
+        # Capped at 12 fps on every machine via setTimeout -> single rAF; lower 进阶调节 presets still apply.
+        self.assertIn('Math.max(1, Math.min(12, tuned("effects.ambientFps", 30)))', source)
         self.assertIn('tuned("effects.ambientFps", 30)', source)
         rig = (ROOT / 'ui/injections/laolao-buddy-rig.js').read_text()
         self.assertNotIn('data-pinkie-lite', rig)
