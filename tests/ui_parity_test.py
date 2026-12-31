@@ -455,6 +455,19 @@ class SharedUiBundleTests(unittest.TestCase):
         )
         self.assertNotIn("setAttribute('data-pinkie-lite'", launcher)
 
+    def test_capture_home_waits_for_target_mode_to_land_before_recording(self):
+        source = (ROOT / 'tools/ui-parity/capture.mjs').read_text(encoding='utf-8')
+        home_idx = source.index("if(view==='home'){")
+        cards_idx = source.index("if(view==='cards'){", home_idx)
+        home_block = source[home_idx:cards_idx]
+        self.assertIn("getAttribute('data-laolao-mode')===mode", home_block)
+        self.assertIn("!document.querySelector('.laolao-mode-transition')", home_block)
+        self.assertIn("!document.documentElement.hasAttribute('data-laolao-mode-pending')", home_block)
+        self.assertLess(
+            home_block.index("getAttribute('data-laolao-mode')===mode"),
+            home_block.index(".laolao-startup-home__greeting"),
+        )
+
 
 if __name__ == '__main__':
     unittest.main()
