@@ -33,6 +33,21 @@ PLATFORM = r"""(() => { const put = () => document.documentElement && document.d
 try { const listeners = []; const w = {postMessage() {}, addEventListener(t, f) { listeners.push(f); }, removeEventListener() {}}; if (!window.chrome) window.chrome = {}; if (!window.chrome.webview) Object.defineProperty(window.chrome, 'webview', {value: w, configurable: true}); } catch {} })();"""
 
 
+TALLY = r"""(() => {
+  const raw = new Map(), where = new Map();
+  let calls = 0;
+  const shape = s => String(s).replace(/"(?:[^"\\\\]|\\\\.)*"/g, '"*"').replace(/'(?:[^'\\\\]|\\\\.)*'/g, "'*'").replace(/\d{2,}/g, '#');
+  const note = s => { calls += 1; const seen = raw.get(s); if (seen === undefined) { const k = shape(s); if (!where.has(k)) where.set(k, (new Error().stack || '').split('\n').slice(3, 6).map(x => x.trim().replace(/^at /, '').replace(/https?:\/\/[^/]+/, '')).join(' < ')); } raw.set(s, (seen || 0) + 1); };
+  for (const proto of [Document.prototype, Element.prototype, DocumentFragment.prototype]) for (const name of ['querySelector', 'querySelectorAll', 'matches', 'closest']) {
+    const own = Object.getOwnPropertyDescriptor(proto, name); if (!own) continue;
+    const real = own.value; proto[name] = function (s) { note(s); return real.call(this, s); };
+  }
+  window.__tally = reset => { const by = new Map(); for (const [s, n] of raw) { const k = shape(s), x = by.get(k) || {n: 0, d: 0}; x.n += n; x.d += 1; by.set(k, x); }
+    const list = [...by].map(([k, x]) => ({k: k.slice(0, 170), calls: x.n, distinct: x.d, at: where.get(k)}));
+    const out = {calls, distinct: raw.size, byDistinct: [...list].sort((a, b) => b.distinct - a.distinct).slice(0, 14), byCalls: [...list].sort((a, b) => b.calls - a.calls).slice(0, 14)};
+    if (reset) { raw.clear(); calls = 0; } return out; };
+})();"""
+
 COUNT = r"""() => { window.__probeAdded = 0; const box = document.querySelector('.chat-thread'); new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) window.__probeAdded += 1 + (n.nodeType === 1 ? n.querySelectorAll('*').length : 0); }).observe(box, {childList: true, subtree: true}); }"""
 
 
@@ -233,6 +248,8 @@ def main():
         view.cdp.send("Emulation.setDeviceMetricsOverride", {"width": 1265, "height": 763, "deviceScaleFactor": 1.65, "mobile": False})
         view.cdp.send("Page.enable")
         view.cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": PLATFORM})
+        if os.environ.get("TALLY"):
+            view.cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": TALLY})
         for part in variant.split("+"):
             for source in mp.VARIANTS.get(part, []):
                 view.cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": source})
@@ -291,6 +308,13 @@ def main():
                     say("MINUTE", json.dumps({"v": label, "min": round(passed, 1), **sampler.brief(), "heap": round(heap["usedSize"] / MB), "nodes": dom["nodes"], "listeners": dom["jsEventListeners"], "documents": dom["documents"],
                                                "added": page.evaluate("() => window.__probeAdded"), "steps": page.evaluate("() => [...document.querySelectorAll('.pinkie-process__meta')].at(-1)?.textContent"),
                                                "thoughts": page.evaluate("() => document.querySelectorAll('.pinkie-thinking').length"), "rows": page.evaluate("() => document.querySelectorAll('.pinkie-process__rows > *').length")}, ensure_ascii=False))
+                    if os.environ.get("TALLY"):
+                        tally = page.evaluate("() => window.__tally(true)")
+                        say("TALLY", json.dumps({"min": round(passed, 1), "calls": tally["calls"], "distinct": tally["distinct"]}))
+                        if minute in (1, 3, 5):
+                            for kind in ("byDistinct", "byCalls"):
+                                for x in tally[kind]:
+                                    say(f"    {kind} calls={x['calls']} distinct={x['distinct']}  {x['k']}  @ {(x['at'] or '')[:230]}")
                     if minute in (3, 8) or done:
                         view.layer_report(f"task-{minute}min")
                         mp.memory_dump(browser, sampler, label, f"task-{minute}min")

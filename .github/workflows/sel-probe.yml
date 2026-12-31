@@ -1,10 +1,10 @@
-name: memory temporary probe
+name: selector temporary probe
 
 # 临时分支：同一个装好的碧琪，只换界面文件，量改前改后。只读，不发布任何东西。
 on:
   push:
     branches:
-      - duet/mem-probe
+      - duet/sel-probe
 
 permissions:
   contents: read
@@ -13,15 +13,16 @@ permissions:
 jobs:
   measure:
     runs-on: windows-latest
-    timeout-minutes: 55
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        ui: [main, fix, main-weak, fix-weak]
+        ui: [main, fix-weak]
     env:
       PYTHONUTF8: "1"
       LOAD: "130,300,1"
-      MINUTES: "16"
+      MINUTES: "5"
+      TALLY: "1"
       MODE_NAME: project
       VARIANT: ${{ matrix.ui }}
       UI_RUN: "52919778449"
@@ -53,6 +54,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mem-${{ matrix.ui }}
+          name: sel-${{ matrix.ui }}
           path: out
           retention-days: 7
