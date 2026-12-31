@@ -32,51 +32,70 @@ async function waitScrollSettled(page) {
   }, null, {polling: 'raf', timeout: 5000});
 }
 
-// 在页面里：截每一行的矩形，取出现最多的颜色当底色、离它最远的颜色当字，算 WCAG 对比度。
+// 在页面里：用同一张整屏截图按各行矩形裁切像素，取出现最多的颜色当底色、离它最远的颜色当字，算 WCAG 对比度。
+// 截图前后校验代码块位置未漂移，避免关闭面板或自动滚动在多次独立 clip 间把坐标挪偏一行。
 async function measureRows(page) {
   await page.evaluate(() => {
     window.__pinkieMetreBoard?.close?.();
     document.querySelector('.chat-text pre code.language-diff')?.scrollIntoView({block: 'center'});
   });
-  await waitScrollSettled(page);
-  const boxes = await page.evaluate(() => {
-    const code = document.querySelector('.chat-text pre code.language-diff');
-    if (!code) return null;
-    const out = {};
-    for (const [k, sel] of [['deletion', '.hljs-deletion'], ['addition', '.hljs-addition'], ['meta', '.hljs-meta']]) {
-      const r = code.querySelector(sel)?.getClientRects()[0];
-      if (r) out[k] = {x: r.left, y: r.top, width: Math.min(r.width, 300), height: r.height};
+  let boxes = null;
+  let buf = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await waitScrollSettled(page);
+    const snap = await page.evaluate(() => {
+      const code = document.querySelector('.chat-text pre code.language-diff');
+      if (!code) return null;
+      const out = {};
+      for (const [k, sel] of [['deletion', '.hljs-deletion'], ['addition', '.hljs-addition'], ['meta', '.hljs-meta']]) {
+        const r = code.querySelector(sel)?.getClientRects()[0];
+        if (r) out[k] = {x: r.left, y: r.top, width: Math.min(r.width, 300), height: r.height};
+      }
+      const tn = [...code.childNodes].find((n) => n.nodeType === 3 && /const a/.test(n.textContent));
+      if (tn) {
+        const rg = document.createRange();
+        const i = tn.textContent.indexOf('const a');
+        rg.setStart(tn, i); rg.setEnd(tn, i + 11);
+        const r = rg.getBoundingClientRect();
+        out.context = {x: r.left, y: r.top, width: r.width, height: r.height};
+      }
+      // 正文里的行内 code（不在 pre 里）
+      const inl = [...document.querySelectorAll('.chat-text code')].find((c) => !c.closest('pre') && /npm test/.test(c.textContent));
+      const ri = inl?.getClientRects()[0];
+      if (ri) out.inline = {x: ri.left, y: ri.top, width: ri.width, height: ri.height};
+      return {anchorTop: code.getBoundingClientRect().top, out};
+    });
+    assert.ok(snap, 'Metre 对话里没有渲染出 diff 代码块');
+    for (const [k, bx] of Object.entries(snap.out)) {
+      assert.ok(bx.width > 4 && bx.height > 4, `${k} 行没有尺寸`);
     }
-    const tn = [...code.childNodes].find((n) => n.nodeType === 3 && /const a/.test(n.textContent));
-    if (tn) {
-      const rg = document.createRange();
-      const i = tn.textContent.indexOf('const a');
-      rg.setStart(tn, i); rg.setEnd(tn, i + 11);
-      const r = rg.getBoundingClientRect();
-      out.context = {x: r.left, y: r.top, width: r.width, height: r.height};
-    }
-    // 正文里的行内 code（不在 pre 里）
-    const inl = [...document.querySelectorAll('.chat-text code')].find((c) => !c.closest('pre') && /npm test/.test(c.textContent));
-    const ri = inl?.getClientRects()[0];
-    if (ri) out.inline = {x: ri.left, y: ri.top, width: ri.width, height: ri.height};
-    return out;
-  });
-  assert.ok(boxes, 'Metre 对话里没有渲染出 diff 代码块');
-  const res = {};
-  for (const [k, bx] of Object.entries(boxes)) {
-    assert.ok(bx.width > 4 && bx.height > 4, `${k} 行没有尺寸`);
-    const buf = await page.screenshot({clip: bx});
-    res[k] = await page.evaluate(async (b64) => {
-      const img = new Image();
-      img.src = `data:image/png;base64,${b64}`;
-      await img.decode();
-      const c = document.createElement('canvas');
-      c.width = img.width; c.height = img.height;
-      const g = c.getContext('2d');
-      g.drawImage(img, 0, 0);
-      const d = g.getImageData(0, 0, c.width, c.height).data;
-      const L = (r, gg, bb) => [r, gg, bb].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
-        .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const shot = await page.screenshot();
+    const afterTop = await page.evaluate(
+      () => document.querySelector('.chat-text pre code.language-diff')?.getBoundingClientRect().top ?? null,
+    );
+    boxes = snap.out;
+    buf = shot;
+    if (afterTop !== null && Math.abs(afterTop - snap.anchorTop) <= 0.5) break;
+  }
+  return page.evaluate(async ({b64, rects}) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const sx = img.width / window.innerWidth;
+    const sy = img.height / window.innerHeight;
+    const full = document.createElement('canvas');
+    full.width = img.width; full.height = img.height;
+    const g = full.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const L = (r, gg, bb) => [r, gg, bb].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const res = {};
+    for (const [k, bx] of Object.entries(rects)) {
+      const x = Math.max(0, Math.round(bx.x * sx));
+      const y = Math.max(0, Math.round(bx.y * sy));
+      const w = Math.max(1, Math.min(full.width - x, Math.round(bx.width * sx)));
+      const h = Math.max(1, Math.min(full.height - y, Math.round(bx.height * sy)));
+      const d = g.getImageData(x, y, w, h).data;
       const cnt = new Map();
       for (let i = 0; i < d.length; i += 4) { const key = `${d[i]},${d[i + 1]},${d[i + 2]}`; cnt.set(key, (cnt.get(key) || 0) + 1); }
       const bg = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0][0].split(',').map(Number);
@@ -84,10 +103,10 @@ async function measureRows(page) {
       let ink = bg; let far = -1;
       for (const key of cnt.keys()) { const px = key.split(',').map(Number); const dl = Math.abs(L(...px) - lb); if (dl > far) { far = dl; ink = px; } }
       const li = L(...ink);
-      return {bg: `rgb(${bg})`, ink: `rgb(${ink})`, ratio: (Math.max(lb, li) + 0.05) / (Math.min(lb, li) + 0.05)};
-    }, buf.toString('base64'));
-  }
-  return res;
+      res[k] = {bg: `rgb(${bg})`, ink: `rgb(${ink})`, ratio: (Math.max(lb, li) + 0.05) / (Math.min(lb, li) + 0.05)};
+    }
+    return res;
+  }, {b64: buf.toString('base64'), rects: boxes});
 }
 
 const fmt = (res) => Object.entries(res).map(([k, v]) => `${k} ${v.ink} on ${v.bg} ${v.ratio.toFixed(2)}:1`).join('; ');
