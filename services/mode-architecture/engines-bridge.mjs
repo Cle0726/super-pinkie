@@ -239,6 +239,8 @@ export function toItem(item) {
   if (!item || typeof item !== 'object') return null;
   const base = {id: String(item.id || ''), status: String(item.status || ''), at: item.updatedAt || item.completedAt || item.startedAt || null,
     startedAt: item.startedAt || null, completedAt: item.completedAt || null};
+  const purpose = item.pinkieStatus ?? item.input?.pinkieStatus;
+  if (typeof purpose === 'string' && purpose.length <= 120 && ['command_execution', 'dynamic_tool'].includes(item.type)) base.pinkieStatus = purpose;
   switch (item.type) {
     case 'user_message': return {...base, kind: 'you', text: visibleEngineUserText(item.text)};
     case 'assistant_message': return {...base, kind: 'reply', text: String(item.text || ''), streaming: item.streaming === true};

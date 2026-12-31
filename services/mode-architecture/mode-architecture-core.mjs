@@ -27,6 +27,7 @@ import {hashForAudit, internalControlText, meaningfulChildResult, runtimeTurnTex
 import {CompactionHandoffStore, handoffRunState, handoffText, handoffToolEvidence, sessionCheckpointRelative} from './watchdog-runtime.mjs';
 import {MILESTONE_MISSING, PLAN_MISSING, SHORT_FINAL, agentFromSessionKey, assistantTextFromMessages, auditDeliberation, buildDeliberationPlan, captureVerificationEvidence, captureWorkflowFinalClaims, classifyTierTask, completedEvidence, deliberationFingerprint, deliberationProgress, deliberationRequirements, hasDeliverableAssistantReply, hasEvidenceBackedCritique, kindsOf, modeForContext, modelOverrideFor, normalizedRoleLabel, onlyMilestonesMissing, readWorkspaceFile, retryGapKind, roleForLabel, roleSpawnCap, safeWorkspace, section, tierRetryInstruction, validateJudgeSelection, verificationEvidence, visibleReplyText, workflowProgress} from './deliberation-audit.mjs';
 
+const TOOL_INTENT = '\n各工具用pinkieStatus写本步目的。\n';
 export class ModeArchitecture {
   constructor(runStore = null, memory = null, handoffStore = null, learning = null) {
     this.runStore = runStore;
@@ -311,7 +312,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       const sessionKey = ctx.sessionKey || '';
       const blocks = [
         '\n' + COMPLETION_TRUTH_RULES + '\n',
-        METRE_BACKGROUND_LINE,
+        TOOL_INTENT, METRE_BACKGROUND_LINE,
         '\n' + ROLES_BASE + '\n',
       ];
       const card = this.roleCardForSession?.(sessionKey);
@@ -350,7 +351,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     const blocks = [
       '\n想法、学习、项目、Metre 可缩放白板，用 pinkie_whiteboard 先 read 再 draw 或 mindmap。Mac 网页协作须经同意，web_gpt provider=chatgpt|gemini|doubao|deepseek。options 查模型和思考等级，ask 选 web_model、thinking，GPT 和 Gemini 生图视频加 output=image|video，验文件。\n',
       ...(!tierPrompt ? ['\n' + COMPLETION_TRUTH_RULES + '\n'] : []),
-      ...(!metre ? ['\n' + TOOL_PROGRESS_RULES + '\n'] : []),
+      TOOL_INTENT, ...(!metre ? ['\n' + TOOL_PROGRESS_RULES + '\n'] : []),
       ...(!metre ? ['\n' + TOOL_BATCH_RULES + '\n'] : [METRE_BATCH_LINE]),
       ...(!metre ? ['\n' + BACKGROUND_WORK_RULES + '\n'] : [METRE_BACKGROUND_LINE]),
       ...(mode !== 'none' && !metre ? ['\n' + WORK_STANDARD_RULES + '\n'] : []),
@@ -379,12 +380,14 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
         blocks.push('\n手机记忆暂不可用。不要读取或写入其他模式的记忆，也不要声称已经保存。\n');
       }
     } else if (injectWorkspaceMarkdown && this.memory) {
+      // 绑着项目文件夹才有「指令」可写。
+      const folder = Boolean(this.projectSettings?.rules(sessionKey));
       try {
         this.memory.captureExplicit({...ctx, mode}, event.prompt || '');
         const recalled = this.memory.retrieve({...ctx, mode}, event.prompt || '', {limit: 8, maxCharacters: 6000});
-        turnContext.push(renderRetrievedMemory(recalled), correctionNote(event.prompt));
+        turnContext.push(renderRetrievedMemory(recalled), correctionNote(event.prompt, {folder}));
       } catch {}
-      blocks.push('\n' + memorySystemRules(mode) + '\n');
+      blocks.push('\n' + memorySystemRules(mode, {auto: Boolean(this.autoMemory?.enabled()), folder}) + '\n');
     }
     this.rememberUserPrompt(sessionKey, event.prompt || '');
     const currentState = this.getRun(this.resolveParent(sessionKey));
@@ -422,6 +425,8 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       const about = this.aboutYou?.turn({mode, sessionKey, prompt: realTurn ? request : '', messages: event.messages});
       if (about?.rules) { blocks.push('\n' + about.rules + '\n'); turnContext.push(about.card, about.hint); }
     } catch {}
+    // 平常说的话也会记：先排进队，这一轮答完再由轻量模型提炼（memory-auto.mjs），不占这次回答。
+    if (realTurn && !phoneTurn) { this.autoMemory?.note({mode, sessionKey, prompt: request, messages: event.messages, trigger: ctx.trigger}); turnContext.push(this.autoMemory?.notice?.(sessionKey, request) || ''); }
     if (creative.hint) turnContext.push(creative.hint);
     const tier = requestedTier;
     if (tier && sessionKey) {
@@ -519,11 +524,10 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     if (injectWorkspaceMarkdown && !phoneTurn) blocks.push(`
 【模式记忆运行规则：${mode}】
 - 只读写当前 workspace 下的 persona/ 与 memory/；不得读取其他三个模式的对应目录。
-- 用户明确说“记住”时按长期记忆引擎的规则办，不另写 memory/feedback/ 文件；普通信息先判重、判价值，不值得就不写。
-- 闲置沉淀写 memory/episodic/YYYY-MM-DD.md；稳定事实覆盖更新 memory/identity.md，不能堆互相矛盾的版本。
+- 用户的偏好、纠正和稳定事实都按长期记忆引擎的规则存，不另写 memory/feedback/、memory/episodic/ 或 memory/identity.md。
 - 当前任务状态只写 ${checkpointShown || '当前会话专属检查点'}；绝不能读写别的会话检查点；结束即清空或归档。审议草稿只进 memory/context/deliberation/。
 - INDEX.md 硬上限 25KB/200 行；接近上限先合并同类项，把细节移到 semantic/feedback/reference。
-- 上下文接近自动压缩阈值时，先把必要的稳定事实和用户纠正写盘；压缩后以本轮磁盘重载内容为准。
+- 上下文接近自动压缩阈值时，先把还没存的稳定事实和用户纠正存进长期记忆；压缩后以本轮重载内容为准。
 `.trim());
     const parentState = this.getRun(sessionKey);
     if (parentState?.active && parentState.parentSessionKey === sessionKey) {
