@@ -186,7 +186,17 @@ export function createLinkServer({store, relay, admin = null, aboutKey = process
   const pathOf = req => new URL(req.url, 'http://local').pathname.replace(/^\/pinkie\/v1(?=\/)/, '');
   async function route(req) {
     const at = `${req.method} ${pathOf(req)}`;
-    if (at === 'GET /health') { store.db.prepare('SELECT 1').get(); return {ok: true, hosts: hosts.size}; }
+    if (at === 'GET /health') {
+      store.db.prepare('SELECT 1').get();
+      // A phone can have independent node and operator sockets. Only expose totals.
+      let phones = 0;
+      const devices = new Set();
+      for (const host of hosts.values()) {
+        phones += host.phones.size;
+        for (const ws of host.phones.values()) devices.add(ws.deviceId);
+      }
+      return {ok: true, hosts: hosts.size, phones, phoneDevices: devices.size};
+    }
     throttle(`ip:${ipOf(req)}`, perMinute * 4);
     if (at === 'GET /support') return membership ? membership.publicSupport() : {enabled: false, methods: []};
     if (at === 'DELETE /self') { const device = linkDevice(req); forgetDevice(device.user_id, device.id); return {ok: true}; }
