@@ -178,7 +178,7 @@ test('the computer reconnects by itself and a newer connection replaces the old 
   await until(async () => !(await r.api('GET', '/devices')).body.devices[0].online);
 });
 
-test('however long the service is away, the computer tries again within 15 seconds', async t => {
+test('computer retries short outages within four seconds, then backs off to fifteen', async t => {
   const waits = [], real = globalThis.setTimeout;
   t.after(() => { globalThis.setTimeout = real; });
   // 每次都连不上；等待时间只记下来，不真等。
@@ -186,7 +186,8 @@ test('however long the service is away, the computer tries again within 15 secon
   const enough = new Promise(resolve => { globalThis.setTimeout = (run, ms) => { waits.push(ms); if (waits.length < 12) queueMicrotask(run); else resolve(); return {unref() {}}; }; });
   const l = startPhoneLink({url: 'ws://x', linkToken: 'x', gatewayUrl: 'ws://x', WebSocketImpl: Refused, identity: {}, random: () => 1});
   await enough; l.stop();
-  assert.equal(waits[0], 1000); assert.equal(Math.max(...waits), 15_000);
+  assert.deepEqual(waits.slice(0, 10), [1000, 2000, ...Array(8).fill(4000)]);
+  assert.equal(Math.max(...waits), 15_000);
 });
 
 test('a silent dead line is noticed and reconnected', async t => {
