@@ -20,9 +20,9 @@ jobs:
         shell: bash
         timeout-minutes: 3
         if: always()
-        run: node tmp-probe/anim.mjs "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+        run: node tmp-probe/anim.mjs "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --force-device-scale-factor=1.65
       - name: No frame limit
         shell: bash
         timeout-minutes: 3
         if: always()
-        run: node tmp-probe/anim.mjs "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --disable-frame-rate-limit --disable-gpu-vsync
+        run: node tmp-probe/anim.mjs "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --disable-frame-rate-limit --disable-gpu-vsync --force-device-scale-factor=1.65
