@@ -203,8 +203,17 @@ try {
     if(view==='home'){
       await page.locator('.laolao-mode-switcher').first().click();
       await page.locator(`.laolao-mode-menu__option[data-mode="${captureMode}"]`).click();
+      // On-demand transition warmup on Windows WebView2 can run briefly before
+      // mounting .laolao-mode-transition; wait until the target mode has landed
+      // and the transition overlay / pending flag have cleared.
+      await page.waitForFunction(
+        (mode)=>document.documentElement.getAttribute('data-laolao-mode')===mode
+          &&!document.querySelector('.laolao-mode-transition')
+          &&!document.documentElement.hasAttribute('data-laolao-mode-pending'),
+        captureMode,
+        {timeout:35000,polling:100},
+      );
       await page.locator('.laolao-startup-home__greeting').waitFor({state:'visible'});
-      await page.waitForFunction(()=>!document.querySelector('.laolao-mode-transition')&&!document.documentElement.hasAttribute('data-laolao-mode-pending'),null,{timeout:35000,polling:100});
     }
     if(view==='cards'){
       await page.locator('.laolao-deep-think-btn').first().click();
