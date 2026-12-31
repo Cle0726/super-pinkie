@@ -431,7 +431,7 @@ export function memorySystemRules(mode, {auto = false} = {}) {
     : '';
   return `
 【独立长期记忆引擎：${mode}】
-- 长期记忆只有 clekk_memory 这一处，用户在「记忆匣」里看得到、改得了。不另写 USER.md、MEMORY.md 或 memory/ 里的文件，写在那里用户看不到；memory_search 只搜那些文件，查长期记忆用 clekk_memory 的 search。
+- 长期记忆只有 clekk_memory 这一处，用户在「记忆匣」里看得到、改得了。不另写 USER.md（称呼除外）、MEMORY.md 或 memory/ 里的文件，写在那里用户看不到；memory_search 只搜那些文件，查长期记忆用 clekk_memory 的 search。
 ${auto
     ? '- 用户平常说到的（他是谁、在忙什么、喜欢什么、嫌什么、定了什么），这一轮答完后会自动整理进来，不用为它多调一次工具。当轮自己存的只有两种：用户纠正了以后还会用到的做法；用户让你记、改或删，而上面带出的还没照做。'
     : '- 不等用户说「记住」。这一轮里听到以后还用得上的，当轮就存，存好不用汇报：他是谁、什么水平、在忙什么、用什么设备（identity）；喜欢什么、嫌什么（preference）；纠正过的做法（feedback）；项目里定下来的事（decision）；长期不变的事实和资料位置（fact、reference）。只管这一次的要求不存。'}

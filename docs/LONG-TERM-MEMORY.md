@@ -31,7 +31,7 @@
 
 重复内容按 key 或同一主题改写旧的，不重复堆积。密码、令牌、密钥、临时待办、隐藏推理、子代理争论和工具流水不写入。
 
-不再让碧琪另写 `USER.md`、`MEMORY.md`、`memory/episodic/`、`memory/identity.md`：写在那里记忆匣看不到。
+除了称呼，不再让碧琪另写 `USER.md`、`MEMORY.md`、`memory/episodic/`、`memory/identity.md`：写在那里记忆匣看不到。
 
 ## 什么时候会用
 
