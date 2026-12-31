@@ -147,6 +147,25 @@ test('项目里「以后……」那句原话：整理成指令以后，记忆�
   assert.deepEqual([f.lines(), f.kept(P)], [['按钮都用直角'], ['记住:招新在三月']]);
 });
 
+test('换了说法、正好反过来的，换掉自己那行，不越堆越多；两件不同的事各留一行', t => {
+  const f = fixture(t);
+  for (const text of ['按钮都用直角，不用圆角', '按钮都要用直角，不用圆角', '按钮都用圆角，不用直角', '标题用黑体', '正文用黑体']) f.project.write(P, {text, quiet: true});
+  assert.deepEqual(f.lines(), ['按钮都用圆角，不用直角', '标题用黑体', '正文用黑体']);
+  f.project.set({folder: f.folder, name: '官网', instructions: '标题用黑体'});
+  f.project.write(P, {text: '标题都用黑体', quiet: true});
+  assert.equal(f.lines()[0], '标题用黑体', '用户留着的那行不换');
+});
+
+test('主模型当轮已经写进指令的，答完以后不再写一遍，也不再通报', async t => {
+  const f = fixture(t, () => ({save: [{kind: 'rule', text: '弹窗一律不用，写在页面里', quote: '别动不动就弹窗'}]}));
+  f.auto.note({mode: 'project', sessionKey: P, prompt: '别动不动就弹窗，提示写在页面里就行', trigger: 'user'});
+  f.project.write(P, {action: 'rules_add', text: '提示用页内文字，不弹窗'});
+  f.auto.ruled(f.memory.contextForSession(P), '提示用页内文字，不弹窗');
+  await f.auto.ended({sessionKey: P, provider: 'relay', model: 'mini-flash'});
+  assert.deepEqual([f.asked.length, f.lines(), f.auto.notice(P, '看看')], [1, ['提示用页内文字，不弹窗'], '']);
+  assert.deepEqual(Object.keys(f.asked[0].input.said[0]), ['said']);
+});
+
 test('主模型的规矩：两处都主动写，绑了文件夹才提指令；工具加一条、换一条', t => {
   const bound = memorySystemRules('project', {auto: true, folder: true}), free = memorySystemRules('project', {auto: true});
   assert.match(bound, /记忆和指令都由你主动写，不等用户说「记住」「写进指令」/);
