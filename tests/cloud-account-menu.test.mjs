@@ -73,3 +73,11 @@ test('signed-out, expired, missing and ineligible plans have no cloud action', a
     assert.equal(opened.length, 0);
   }
 });
+
+test('no plan and outage both retain redemption entry but never confer cloud access', async () => {
+  for (const membershipState of ['noPlan','unavailable']) {
+    const {menu,items} = await openMenu({loggedIn:true, membershipState, message:'请查看'});
+    assert.equal(items.length,0);
+    assert.ok(menu.children.some(row=>row.dataset.action==='plans'));
+  }
+});
