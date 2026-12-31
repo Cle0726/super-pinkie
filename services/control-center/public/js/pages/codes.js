@@ -41,6 +41,51 @@ const signature = 'Super Pinkie · 碧琪';
 const mailStats = mail => mail?.enabled
   ? `邮件已发 ${mail.sent} · 跳过 ${mail.skipped}` + (mail.failed ? ` · 失败 ${mail.failed}` : '') : '';
 
+function giftPreviews(client) {
+  const example = h('small', { hidden: true }, '示例收信人：小马');
+  const frame = h('iframe', { class: 'gift-mail-frame', sandbox: '', title: '贺卡邮件预览', hidden: true });
+  const status = h('span', { role: 'status' });
+  const retry = h('button', { class: 'btn small', type: 'button', onclick: () => refresh() }, '重新预览');
+  const notice = h('div', { class: 'gift-mail-notice' }, status, retry);
+  const mail = h('div', { class: 'gift-mail-preview', hidden: true }, frame, notice);
+  let draft, timer, revision = 0;
+  const cancel = () => { clearTimeout(timer); revision++; };
+  function refresh(delay = 0) {
+    cancel();
+    if (mail.hidden) return;
+    const current = revision;
+    status.textContent = '正在生成邮件预览…';
+    retry.hidden = true;
+    notice.hidden = !frame.hidden;
+    timer = setTimeout(async () => {
+      try {
+        const { html } = await api.post('reset-gifts/preview-mail', { ...draft, recipientName: '小马' });
+        if (current !== revision) return;
+        if (typeof html !== 'string' || !html) throw new Error();
+        frame.srcdoc = html;
+        frame.hidden = false;
+        notice.hidden = true;
+      } catch {
+        if (current !== revision) return;
+        frame.hidden = true;
+        status.textContent = '邮件预览暂时不可用，已保留你的草稿。';
+        notice.hidden = retry.hidden = false;
+      }
+    }, delay);
+  }
+  const tabs = segmented([['client', '客户端弹窗'], ['mail', '邮件效果']], 'client', '贺卡预览', value => {
+    client.hidden = value === 'mail';
+    example.hidden = mail.hidden = !client.hidden;
+    frame.hidden = true;
+    refresh();
+  });
+  return {
+    view: h('div', { class: 'gift-previews' }, h('div', { class: 'gift-preview-head' }, tabs, example), client, mail),
+    update(fields) { draft = fields; refresh(250); },
+    cancel,
+  };
+}
+
 function composeGift(reload) {
   let scope = 'users';
   const title = h('input', { required: true, maxlength: '80', placeholder: '给这封信起个标题' });
@@ -59,13 +104,17 @@ function composeGift(reload) {
   const from = h('small'), subject = h('strong'), letter = h('p'), count = h('label', { for: 'gift-message' });
   const preview = h('div', { class: 'gift-sample' }, h('img', { src: ticket, alt: '' }),
     h('div', null, h('section', { tabindex: 0 }, from, subject, letter), h('aside', null, '本周已用', h('i', null, '85%')), h('footer', null, h('span', null, '先收进卡包'), h('b', null, '立即使用 · 恢复本周额度'))));
-  const update = () => {
-    from.textContent = '来自 ' + (sender.value.trim() || signature);
+  const previews = giftPreviews(preview);
+  const update = event => {
+    if (event && ![title, sender, message].includes(event.target)) return;
+    const author = sender.value.trim() || signature;
+    from.textContent = '来自 ' + author;
     subject.textContent = title.value.trim() || '周额度重置卡';
     letter.textContent = message.value.trim() || '这里将显示你的祝福。';
     const length = [...message.value].length;
     count.textContent = `碧琪附言 · ${length} / 600`;
     preview.classList.toggle('compact', length > 100);
+    previews.update({ title: subject.textContent, message: letter.textContent, sender: author });
   };
   const fill = h('button', { class: 'btn small', type: 'button', onclick: () => {
     title.value = greeting.title; message.value = greeting.message; update();
@@ -99,9 +148,9 @@ function composeGift(reload) {
   h('div', null, h('div', { class: 'field gift-audience' }, h('span', null, '推送对象'), scopes, plans, ids),
     h('label', { class: 'field' }, '署名', sender), h('label', { class: 'field' }, '标题', title),
     h('div', { class: 'gift-letter-head' }, count, fill), message),
-  h('div', null, preview, h('div', { class: 'gift-delivery' }, delivery, send), error));
+  h('div', null, previews.view, h('div', { class: 'gift-delivery' }, delivery, send), error));
   update();
-  const m = modal({ title: '推送重置卡（碧琪贺卡）', className: 'gift-editor', body: form });
+  const m = modal({ title: '推送重置卡（碧琪贺卡）', className: 'gift-editor', body: form, onClose: previews.cancel });
 }
 
 function giftRecords(host, alive) {

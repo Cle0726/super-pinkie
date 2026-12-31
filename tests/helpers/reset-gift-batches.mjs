@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 
 import {createMembership} from '../../services/cloud-link/membership.mjs';
 import {HttpError} from '../../services/control-center/relay.mjs';
-import {renderResetGiftMail, sendResetGiftMail} from '../../services/control-center/mail.mjs';
+import {buildMimeMessage, renderPinkieMail, renderResetGiftMail, sendResetGiftMail} from '../../services/control-center/mail.mjs';
 
 export async function testGiftBatches(t, rig, token) {
   const r = await rig(t), url = 'reset-gifts';
@@ -55,18 +56,67 @@ const url = 'reset-gifts';
 const gift = {scope: 'all', title: '给你一份小礼物', message: '你好\n又见面了！\n\n送你一张卡。', sender: '小碧琪'};
 const config = {host: 'mail.pinkie.test', port: 465, account: 'sender@pinkie.test', password: 'mail-pass'};
 
-export function testGiftMailRender() {
+export function testGiftMailRender(t) {
   const title = '<script>x</script>', message = '一 & 二\n<img onerror="x">\n\n下一段', recipientName = '<b>安</b>', sender = '—— <i>碧琪</i>';
   const {fromName, subject, text, html} = renderResetGiftMail({title, message, recipientName, sender});
   assert.deepEqual([fromName, subject], ['Super Pinkie', title]);
-  for (const part of ['#fffcf5', '4px double #c6ae89', 'cid:pinkie-seal', 'cid:pinkie-rule', 'RESET CARD · 碧琪赠礼',
-    '&lt;script&gt;x&lt;/script&gt;', '&lt;b&gt;安&lt;/b&gt;', '—— &lt;i&gt;碧琪&lt;/i&gt;']) assert.ok(html.includes(part), part);
-  assert.doesNotMatch(html, /<script|<img onerror|<b>安|<i>碧琪|额度|起点/);
+  for (const part of ['#fffcf5', '4px double #c6ae89', 'cid:pinkie-gift-vignette', 'cid:pinkie-gift-emblem', 'cid:pinkie-rule',
+    'SPECIAL LETTER · 碧琪寄来的信', '周额度重置卡 · 已放进你的卡包', '档位、到期日与自然重置时间均保持不变。',
+    '&lt;script&gt;x&lt;/script&gt;', '&lt;b&gt;安&lt;/b&gt;，见字如晤：', '—— &lt;i&gt;碧琪&lt;/i&gt;']) assert.ok(html.includes(part), part);
+  assert.doesNotMatch(html, /<script|<img onerror|<b>安|<i>碧琪|起点|新年|20\d\d年|cid:pinkie-seal/);
   assert.match(html, /一 &amp; 二<br>&lt;img onerror=&quot;x&quot;&gt;<\/p><p [^>]*>下一段<\/p>/);
   const companion = '这张重置卡已放入你的 Super Pinkie 账号卡包，打开电脑端或手机端即可查看与使用。';
   assert.ok(html.includes(companion));
-  assert.equal(text, [title, recipientName + '，你好：', message, companion, sender].join('\n\n'));
+  assert.equal(text, [title, recipientName + '，见字如晤：', message, companion, sender].join('\n\n'));
   assert.equal(renderResetGiftMail({title, message}).text, [title, message, companion, '—— Super Pinkie · 碧琪'].join('\n\n'));
+  assert.doesNotMatch(renderResetGiftMail({title, message}).html, /见字如晤/);
+  return t.test('buildMimeMessage: only referenced images, correct types and bytes', () => {
+    const build = mail => buildMimeMessage({from: config.account, to: 'ann@pinkie.test', ...mail});
+    const mime = build({subject, text, html});
+    assert.match(mime, /multipart\/related/);
+    assert.match(mime, /multipart\/alternative/);
+    for (const [type, expected] of [['plain', text], ['html', html]]) {
+      const part = mime.split(`Content-Type: text/${type}; charset=utf-8`)[1].split('\r\n\r\n')[1].split('\r\n--')[0];
+      assert.equal(Buffer.from(part, 'base64').toString(), expected);
+    }
+    const images = mime.split(/\r\n--pinkie_rel_\w+\r\n/).slice(2);
+    assert.equal(images.length, 3);
+    for (const [id, file, type] of [['rule', 'rule.png', 'png'], ['gift-vignette', 'gift-vignette.jpg', 'jpeg'], ['gift-emblem', 'gift-emblem.png', 'png']]) {
+      const part = images.find(image => image.includes(`Content-ID: <pinkie-${id}>`));
+      assert.ok(part?.startsWith(`Content-Type: image/${type}; name="${file}"\r\n`), file);
+      assert.ok(part.includes(`Content-Disposition: inline; filename="${file}"`));
+      const bytes = Buffer.from(part.split('\r\n\r\n')[1].split('\r\n--')[0], 'base64');
+      assert.deepEqual(bytes, readFileSync(new URL(`../../services/control-center/public/assets/mail-${file}`, import.meta.url)));
+    }
+    const ordinary = build(renderPinkieMail({kind: 'test'}));
+    assert.match(ordinary, /Content-ID: <pinkie-seal>/);
+    assert.doesNotMatch(ordinary, /Content-ID: <pinkie-gift-/);
+    assert.doesNotMatch(build(renderResetGiftMail({...gift, assetBaseUrl: 'assets/'})), /multipart\/related|Content-ID:/);
+  });
+}
+
+export async function testGiftMailPreview(t, rig) {
+  const send = t.mock.fn(), loadUpstream = t.mock.fn(() => config);
+  const r = await rig(t, {sendGiftMail: send, sendMail: send, mailBridge: {loadUpstream}});
+  const draft = {...gift, title: '<script>x</script>', message: '来信\r\n<img onerror="x">', sender: '<i>琪</i>', recipientName: "安'&<b>"};
+  const preview = (extra, headers) => r.call('POST', 'reset-gifts/preview-mail',
+    {...draft, sendEmail: true, assetBaseUrl: 'https://invalid.test/', ...extra}, headers);
+  assert.equal((await preview()).status, 401);
+  await r.enter();
+  const changes = () => r.db.prepare('SELECT total_changes() AS n').get().n;
+  const before = changes();
+  const members = t.mock.method(r.relay, 'members');
+  const prepare = t.mock.method(r.links, 'prepare'), exec = t.mock.method(r.links, 'exec');
+  assert.equal((await preview({}, {'X-Pinkie-Console': ''})).status, 403);
+  assert.equal((await preview({message: '啊'.repeat(601)})).status, 400);
+  const {body, status} = await preview();
+  assert.equal(status, 200);
+  assert.deepEqual(body, {html: renderResetGiftMail({...draft, assetBaseUrl: 'assets/'}).html});
+  assert.doesNotMatch(body.html, /cid:|invalid\.test|<script|<img onerror|<i>琪|<b>/);
+  assert.match(body.html, /安&#39;&amp;&lt;b&gt;，见字如晤：/);
+  for (const file of ['gift-vignette.jpg', 'gift-emblem.png', 'rule.png']) assert.ok(body.html.includes(`src="assets/mail-${file}"`));
+  assert.equal(changes(), before, 'no console writes, including audit entries');
+  for (const fn of [members, prepare, exec, send, loadUpstream]) assert.equal(fn.mock.callCount(), 0);
 }
 
 export async function testGiftMailOff(t, rig) {

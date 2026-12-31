@@ -29,7 +29,10 @@ function loadMailAssets() {
     try { return fs.readFileSync(fileURLToPath(new URL(`./public/assets/${name}`, import.meta.url))); }
     catch { return null; }
   };
-  cachedAssets = {seal: read('mail-seal.png'), rule: read('mail-rule.png')};
+  cachedAssets = {
+    seal: read('mail-seal.png'), rule: read('mail-rule.png'),
+    giftVignette: read('mail-gift-vignette.jpg'), giftEmblem: read('mail-gift-emblem.png'),
+  };
   return cachedAssets;
 }
 
@@ -218,15 +221,89 @@ export function renderPinkieMail({kind = 'generic', code = '', resetUrl = '', va
   };
 }
 
-export function renderResetGiftMail({title, message, sender = 'Super Pinkie · 碧琪', recipientName = ''}) {
+export function renderResetGiftMail({title, message, sender = 'Super Pinkie · 碧琪', recipientName = '', assetBaseUrl = ''}) {
+  const src = (name, ext = 'png') => assetBaseUrl ? escHtml(`${assetBaseUrl}mail-${name}.${ext}`) : `cid:pinkie-${name}`;
+  const greeting = recipientName ? `${recipientName}，见字如晤：` : '';
+  const letter = message.replace(/\r\n?/g, '\n');
   const companion = '这张重置卡已放入你的 Super Pinkie 账号卡包，打开电脑端或手机端即可查看与使用。';
   const signoff = sender.startsWith('——') ? sender : '—— ' + sender;
-  const letter = (recipientName ? `${recipientName}，你好：\n\n` : '') + message.replace(/\r\n?/g, '\n');
   const bodyHtml = letter.split('\n\n').map(paragraph =>
-    `<p style="margin:0 0 14px;font-family:${SONG_FONT};font-size:15px;line-height:1.9;color:#2c2321;overflow-wrap:anywhere;">${escHtml(paragraph).replace(/\n/g, '<br>')}</p>`
+    `<p style="margin:0 0 16px;font-family:${SONG_FONT};font-size:15.5px;line-height:1.95;color:#302623;overflow-wrap:anywhere;">${escHtml(paragraph).replace(/\n/g, '<br>')}</p>`
   ).join('');
-  const html = pinkieStationeryHtml({kicker: 'RESET CARD · 碧琪赠礼', heading: title, bodyHtml, companion, signoff});
-  const text = [title, letter, companion, signoff].join('\n\n');
+  const text = [title, greeting, letter, companion, signoff].filter(Boolean).join('\n\n');
+  const table = 'role="presentation" border="0" cellspacing="0" cellpadding="0"';
+  const html = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    @media only screen and (max-width:520px) {
+      .gift-stub td { display:block; width:auto; text-align:center; }
+      .gift-gap { height:12px; }
+    }
+  </style>
+</head>
+<body style="margin:0;padding:0;background:#f1eadf;color:#2c2321;font-family:${BODY_FONT};-webkit-text-size-adjust:100%;">
+  <table ${table} width="100%" bgcolor="#f1eadf" style="table-layout:fixed;background:#f1eadf;">
+    <tr><td align="center" style="padding:32px 12px 38px;">
+      <!--[if mso]><table ${table} width="580" align="center"><tr><td><![endif]-->
+      <table ${table} width="100%" align="center" bgcolor="#fffcf5" style="max-width:580px;table-layout:fixed;background:#fffcf5;border:1px solid #d7c3a5;box-shadow:0 12px 32px rgba(115,70,37,0.09),0 2px 4px rgba(115,70,37,0.06);">
+        <tr><td height="3" bgcolor="#822744" style="height:3px;background:#822744;font-size:0;line-height:3px;mso-line-height-rule:exactly;">&nbsp;</td></tr>
+        <tr><td style="padding:10px;">
+          <table ${table} width="100%" bgcolor="#fffcf5" style="table-layout:fixed;border:4px double #c6ae89;background:#fffcf5;">
+            <tr><td align="left" style="padding:30px 32px 28px;padding:30px min(5.8%,32px) 28px;font-family:${SONG_FONT};word-wrap:break-word;overflow-wrap:anywhere;">
+              <div style="text-align:center;font-family:${DISPLAY_FONT};font-size:25px;line-height:1.2;color:#2c2321;">
+                Super <em style="font-style:italic;color:#822744;">Pinkie</em>
+              </div>
+              <div style="margin:8px 0 14px;text-align:center;font-family:${BODY_FONT};font-size:11px;line-height:1.6;color:#965c3b;letter-spacing:0.18em;">
+                ◆&nbsp;&nbsp;SPECIAL LETTER · 碧琪寄来的信&nbsp;&nbsp;◆
+              </div>
+              <div align="center">
+                <img src="${src('gift-vignette', 'jpg')}" width="216" alt="" style="display:block;width:216px;max-width:100%;height:auto;margin:0 auto;border:0;">
+              </div>
+              <h1 style="margin:16px 0 0;padding-top:22px;border-top:1px solid #e8decb;font-family:${SONG_FONT};font-size:22px;line-height:1.5;font-weight:600;color:#2c2321;letter-spacing:0.04em;text-align:center;text-wrap:balance;overflow-wrap:anywhere;">${escHtml(title)}</h1>
+              <div style="width:36px;height:2px;background:#822744;margin:14px auto 22px;font-size:0;line-height:2px;mso-line-height-rule:exactly;">&nbsp;</div>
+              ${greeting ? `<p style="margin:0 0 12px;font-family:${SONG_FONT};font-size:14.5px;line-height:1.8;color:#7c523c;">${escHtml(greeting)}</p>` : ''}
+              ${bodyHtml}
+              <p style="margin:20px 0 0;text-align:right;font-family:${SONG_FONT};font-size:14px;line-height:1.7;color:#655c55;letter-spacing:0.06em;">${escHtml(signoff)}</p>
+              <div align="center" style="margin:24px auto 22px;">
+                <img src="${src('rule')}" width="136" alt="" style="display:block;width:136px;max-width:100%;height:auto;margin:0 auto;border:0;">
+              </div>
+              <table ${table} width="100%" bgcolor="#faf3e5" style="background:#faf3e5;border:1px solid #d6bf9b;border-radius:4px;">
+                <tr><td style="padding:6px;">
+                  <table ${table} width="100%" bgcolor="#fcf7ec" style="border:1px dashed #c7ad84;background:#fcf7ec;">
+                    <tr><td style="padding:18px 20px;">
+                      <table ${table} width="100%" class="gift-stub">
+                        <tr>
+                          <td width="74" align="center" valign="middle">
+                            <img src="${src('gift-emblem')}" width="74" alt="" style="display:block;width:74px;height:auto;margin:0 auto;border:0;">
+                          </td>
+                          <td width="18" class="gift-gap" style="font-size:0;line-height:0;">&nbsp;</td>
+                          <td align="left" valign="middle" style="font-family:${BODY_FONT};">
+                            <span style="display:inline-block;background:#822744;color:#fffcf5;font-size:11px;line-height:1.6;letter-spacing:0.1em;padding:3px 10px;border-radius:999px;">周额度重置卡 · 已放进你的卡包</span>
+                            <p style="margin:9px 0 5px;font-family:${SONG_FONT};font-size:14px;line-height:1.75;color:#2c2321;">${companion}</p>
+                            <p style="margin:0;font-size:12px;color:#7a6c61;line-height:1.65;">档位、到期日与自然重置时间均保持不变。</p>
+                          </td>
+                        </tr>
+                      </table>
+                    </td></tr>
+                  </table>
+                </td></tr>
+              </table>
+              <div align="center" style="margin-top:24px;">
+                <a href="https://cle0726.cv/" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 22px;border:1px solid #c9a7b0;border-radius:999px;background:#fffcf5;font-family:${BODY_FONT};font-size:13px;line-height:1.5;color:#822744;text-decoration:none;">前往 Super Pinkie 官网 →</a>
+              </div>
+            </td></tr>
+          </table>
+        </td></tr>
+      </table>
+      <!--[if mso]></td></tr></table><![endif]-->
+      <p style="margin:16px 0 0;text-align:center;font-family:${DISPLAY_FONT};font-size:12px;line-height:1.5;letter-spacing:0.12em;color:#8a7b6e;">Super Pinkie · cle0726.cv</p>
+    </td></tr>
+  </table>
+</body>
+</html>`;
   return {fromName: PINKIE_FROM_NAME, subject: title, text, html};
 }
 
@@ -318,7 +395,7 @@ export function classifyNewApiMail(rawMessage) {
   return {kind: 'generic', rawSubject, rawText: plainBody};
 }
 
-function buildMimeMessage({from, fromName = PINKIE_FROM_NAME, to, subject, text, html}) {
+export function buildMimeMessage({from, fromName = PINKIE_FROM_NAME, to, subject, text, html}) {
   const domain = String(from).split('@')[1] || 'pinkie.local';
   const cleanFromName = String(fromName || '').replace(/[\r\n<>"]/g, '').trim();
   const fromHeader = cleanFromName ? `${mimeWord(cleanFromName)} <${from}>` : `<${from}>`;
@@ -337,9 +414,12 @@ function buildMimeMessage({from, fromName = PINKIE_FROM_NAME, to, subject, text,
   }
 
   const assets = loadMailAssets();
-  const inlineImages = [];
-  if (html.includes('cid:pinkie-seal') && assets.seal) inlineImages.push({cid: 'pinkie-seal', filename: 'seal.png', data: assets.seal});
-  if (html.includes('cid:pinkie-rule') && assets.rule) inlineImages.push({cid: 'pinkie-rule', filename: 'rule.png', data: assets.rule});
+  const inlineImages = [
+    {cid: 'pinkie-seal', filename: 'seal.png', contentType: 'image/png', data: assets.seal},
+    {cid: 'pinkie-rule', filename: 'rule.png', contentType: 'image/png', data: assets.rule},
+    {cid: 'pinkie-gift-vignette', filename: 'gift-vignette.jpg', contentType: 'image/jpeg', data: assets.giftVignette},
+    {cid: 'pinkie-gift-emblem', filename: 'gift-emblem.png', contentType: 'image/png', data: assets.giftEmblem},
+  ].filter(img => img.data && html.includes(`cid:${img.cid}`));
 
   const altBoundary = `pinkie_alt_${crypto.randomBytes(10).toString('hex')}`;
   const altBlock = [
@@ -373,7 +453,7 @@ function buildMimeMessage({from, fromName = PINKIE_FROM_NAME, to, subject, text,
   for (const img of inlineImages) {
     parts.push(
       `--${relBoundary}`,
-      `Content-Type: image/png; name="${img.filename}"`,
+      `Content-Type: ${img.contentType}; name="${img.filename}"`,
       'Content-Transfer-Encoding: base64',
       `Content-ID: <${img.cid}>`,
       `Content-Disposition: inline; filename="${img.filename}"`,

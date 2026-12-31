@@ -9,7 +9,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {PLANS, mint, prepare} from '../cloud-link/membership.mjs';
 import {mintInvite, prepareInvites} from '../cloud-link/signup.mjs';
-import {MailError, sendTest, sendResetGiftMail, createPinkieMailBridge} from './mail.mjs';
+import {MailError, sendTest, renderResetGiftMail, sendResetGiftMail, createPinkieMailBridge} from './mail.mjs';
 import {HttpError, bad, createRelay} from './relay.mjs';
 import {awsPool, createPools, gptPool, workbuddyPool} from './pools.mjs';
 import {withWorkbuddy} from './workbuddy-transfer.mjs';
@@ -32,7 +32,7 @@ import {createMemberMemory} from '../cloud-link/member-memory.mjs';
 import {readRemoteTraffic} from '../cloud-link/traffic.mjs';
 
 const BASE = '/console/', SESSION_MS = 12 * 3600_000, COOKIE = 'pinkie_console';
-const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon'};
+const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon'};
 const HEADERS = {'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin',
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -143,9 +143,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     return config;
   }
 
-  async function sendGifts({body, name}) {
-    const {scope, userIds} = body;
-    if (!['all', 'plans', 'users'].includes(scope)) throw bad('请选择推送对象。');
+  function giftLetter(body) {
     const field = (input, max, label) => {
       const value = typeof input === 'string' ? input.replace(/\r\n?/g, '\n').trim() : '';
       if (!value || [...value].length > max || /[\x00-\x09\x0b-\x1f\x7f]/.test(value) || (label !== '附言' && value.includes('\n'))) {
@@ -155,6 +153,13 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     };
     const title = field(body.title, 80, '标题'), message = field(body.message, 600, '附言');
     const sender = field(body.sender || 'Super Pinkie · 碧琪', 60, '署名');
+    return {title, message, sender};
+  }
+
+  async function sendGifts({body, name}) {
+    const {scope, userIds} = body;
+    if (!['all', 'plans', 'users'].includes(scope)) throw bad('请选择推送对象。');
+    const {title, message, sender} = giftLetter(body);
     const plans = scope === 'plans' ? planList(body.plans) : null;
     if (plans && !plans.length) throw bad('请至少选择一个档位。');
     if (scope === 'users' && (!Array.isArray(userIds) || !userIds.length || userIds.some(id => !Number.isSafeInteger(id) || id < 1))) {
@@ -516,6 +521,10 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       return memberMemory.exportBundle(n, username);
     }],
     ['GET', 'reset-gifts', giftHistory],
+    ['POST', 'reset-gifts/preview-mail', ({body}) => {
+      const {html} = renderResetGiftMail({...giftLetter(body), recipientName: text(body.recipientName, 100), assetBaseUrl: 'assets/'});
+      return {html};
+    }],
     ['POST', 'reset-gifts', sendGifts],
     ['DELETE', 'reset-gifts/:id', revokeGifts],
     ['GET', 'codes', codes],

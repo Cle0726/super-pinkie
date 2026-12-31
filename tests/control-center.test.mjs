@@ -14,10 +14,11 @@ import {createCore, createPlatforms} from '../services/control-center/platforms.
 import {normalizePluginQuotaPayload} from '../services/control-center/quota.mjs';
 import {MailError, sendTest, renderPinkieMail, classifyNewApiMail, createPinkieMailBridge} from '../services/control-center/mail.mjs';
 import {createConsole} from '../services/control-center/server.mjs';
-import {testGiftBatches, testGiftMailRender, testGiftMailOff, testGiftMailBatch, testGiftNoMail, testGiftMailBridge} from './helpers/reset-gift-batches.mjs';
+import {testGiftBatches, testGiftMailRender, testGiftMailPreview, testGiftMailOff, testGiftMailBatch, testGiftNoMail, testGiftMailBridge} from './helpers/reset-gift-batches.mjs';
 
 test('gift batches: targeting, receipt counts, audit and safe recall', t => testGiftBatches(t, rig, ADMIN));
 test('renderResetGiftMail: safe stationery, line breaks and matching plain text', testGiftMailRender);
+test('POST reset-gifts/preview-mail: authenticated, escaped and read-only', t => testGiftMailPreview(t, rig));
 test('POST reset-gifts: email requires explicit boolean opt-in', t => testGiftMailOff(t, rig));
 test('POST reset-gifts: commit first, isolate mail failures, persist totals and audit', t => testGiftMailBatch(t, rig));
 test('POST reset-gifts: missing mail setup returns 409 NO_MAIL before writing cards', t => testGiftNoMail(t, rig));
@@ -131,7 +132,7 @@ async function rig(t, {pools = [], core = null, extra = [], sendMail, sendGiftMa
   const raw = (method, route, body, headers = {}) => fetch(`http://127.0.0.1:${port}/console/${route}`, {method, redirect: 'manual', headers: {'X-Pinkie-Console': '1', Cookie: jar, ...(body ? {'Content-Type': 'application/json'} : {}), ...headers}, body: body && JSON.stringify(body)});
   const call = async (method, route, body, headers) => { const res = await raw(method, `api/${route}`, body, headers), text = await res.text(); assert.doesNotMatch(text, /admin-token|sk-secret|login-token|core-pass|gate-key|up-key|tok-|mail-pass/); return {status: res.status, body: JSON.parse(text), res}; };
   const enter = async () => { const {res, status} = await call('POST', 'session', {username: 'boss', password: 'right'}); assert.equal(status, 200); const set = res.headers.get('set-cookie'); jar = set.split(';')[0]; return set; };
-  return {...fake, call, raw, enter, clock, links, logged, root};
+  return {...fake, call, raw, enter, clock, db, links, relay, logged, root};
 }
 
 test('only an administrator gets in, and the session is the console\'s own', async t => {

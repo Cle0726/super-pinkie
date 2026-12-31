@@ -729,6 +729,14 @@ dialog.sheet.gift-editor{width:min(1140px,95vw);max-width:95vw}
 .gift-audience .segmented{min-width:0;flex-wrap:wrap}
 .gift-checks:not([hidden]){display:flex;flex-wrap:wrap;gap:12px}
 .gift-checks input{width:auto;height:auto;margin-right:4px;accent-color:#822744}
+.gift-preview-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.gift-preview-head .segmented{border-radius:999px;padding:3px}
+.gift-preview-head .segmented button{border-radius:999px;padding:0 16px}
+.gift-preview-head .segmented button[aria-checked=true]{color:var(--wine)}
+.gift-preview-head small{font-size:12px;color:var(--muted)}
+.gift-mail-preview{height:clamp(320px,65dvh,1160px);background:var(--wash);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.gift-mail-frame{display:block;width:100%;height:100%;border:0;background:#f1eadf;color-scheme:light}
+.gift-mail-notice{display:grid;align-content:center;justify-items:center;gap:12px;height:100%;padding:16px;color:var(--muted)}
 .gift-sample{position:relative;aspect-ratio:3/2;background:#fbf8f1;font-family:var(--song);container-type:inline-size}
 .gift-sample img{display:block;width:100%}
 .gift-sample>div{position:absolute;inset:11% 46% 10% 7%;display:flex;flex-direction:column;justify-content:center;gap:2cqw;overflow:auto;overflow-wrap:anywhere}
