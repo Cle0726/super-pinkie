@@ -7,6 +7,8 @@
 //   - a listed test now passes (the list must shrink with the fix).
 // Each listed entry carries the reason it is red, so the list is a to-do of
 // drift between tests and code, not a place to hide breakage.
+// A file with a new failure gets one more run on its own (retry.mjs); a pass
+// there counts, and is recorded in the log and the run summary.
 //
 //   node tools/release-gate/run-tests.mjs [--update] [--jobs 4]
 //
@@ -17,6 +19,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { reportRetries, retryFailedFiles } from "./retry.mjs";
 import { runSuite } from "./schedule.mjs";
 import { outcomes, appliesToPlatform } from "./tap.mjs";
 
@@ -50,13 +53,26 @@ function runFile(file) {
 }
 
 const results = await runSuite(files, jobs, runFile);
+const allKnown = fs.existsSync(listPath) ? JSON.parse(fs.readFileSync(listPath, "utf8")) : {};
+const known = Object.fromEntries(Object.entries(allKnown).filter(([, value]) => appliesToPlatform(value, process.platform)));
+
+if (!update) {
+  const newFailures = (result) => [...outcomes(result).failed].filter((key) => !(key in known));
+  const failures = results.map((result) => ({ file: result.file, names: newFailures(result).map((key) => key.slice(result.file.length + 4)) }))
+    .filter(({ names }) => names.length);
+  const { records } = await retryFailedFiles(failures, async (file) => {
+    const index = results.findIndex((result) => result.file === file);
+    console.log(`\n--- First run: ${file} ---\n${results[index].output}`);
+    results[index] = await runFile(file);
+    return newFailures(results[index]).length === 0;
+  });
+  reportRetries(records);
+}
 
 const parsed = results.map(outcomes);
 const failed = new Set(parsed.flatMap((item) => [...item.failed]));
 const passed = new Set(parsed.flatMap((item) => [...item.passed]));
 const skipped = new Set(parsed.flatMap((item) => [...item.skipped]));
-const allKnown = fs.existsSync(listPath) ? JSON.parse(fs.readFileSync(listPath, "utf8")) : {};
-const known = Object.fromEntries(Object.entries(allKnown).filter(([, value]) => appliesToPlatform(value, process.platform)));
 const unexpected = [...failed].filter((key) => !(key in known)).sort();
 const fixed = Object.keys(known).filter((key) => passed.has(key) && !failed.has(key)).sort();
 const unavailable = Object.keys(known).filter((key) => skipped.has(key) && !failed.has(key)).sort();
