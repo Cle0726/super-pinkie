@@ -25,21 +25,35 @@ export const RICH_RULES = `聊天已支持富回复，按需使用，短答照�
 
 // 干活打不打计划以前看运气：聊天模式的手册没提清单，这里也只有富回复说明里夹着的半句。
 // 单独成段，只给看得到计划卡、又有人设手册的四个对话模式；Metre 的固定开销有上限，靠手册和工具说明。
-export const PLAN_RULES = '\n【干活先列计划】要动手做两步以上的活（改文件、做出成品、跑命令、操作电脑、查几处资料再整理），动手前先调 plan_update 列出步骤：2 到 8 步，每步写清做什么、怎样算做完。列完直接开工（当前设置要求先等用户点头时除外）。做完一项、核对过就马上标完成，下一项标进行中；计划变了就改清单；收尾前不能留着做完了却没勾的项。步骤只写进清单，不在回复里再抄一遍。聊天、回答问题、查一下就能答的不列。';
+export const PLAN_RULES = '\n【干活先列计划】要动手做两步以上的活（改文件、做出成品、跑命令、操作电脑、查几处资料再整理），动手前先调 plan_update 列出步骤：2 到 8 步，每步写清做什么、怎样算做完。列完直接开工（当前设置要求先等用户点头时除外）。做完一项、核对过就马上标完成，下一项标进行中；做的过程中和清单对不上（多出要做的事、某步走不通要换办法），或用户追加、改了要求：先用 plan_update 改清单再接着干，新事加成新步骤，走不通的改写成新办法，不用做的删掉，做完的保留。收尾前不能留着做完了却没勾的项。步骤只写进清单，不在回复里再抄一遍。聊天、回答问题、查一下就能答的不列。';
 export const planRulesFor = key => (/^agent:(?:main|thinking|project|learning):/.test(String(key)) ? PLAN_RULES + '\n' : '');
 
 export const PLAN_TOOL_DESCRIPTION = '干活用的实时清单，用户在聊天里看得到进度。'
   + '什么时候用：要动手做两步以上的活（改文件、做出成品、跑命令、操作电脑、查几处再整理），或用户一次交代了几件事——动手前先列。'
   + '不用：聊天、回答问题、一步就完的小事。'
   + '怎么写：2 到 8 步，每步一句话，写清做什么、怎样算做完；第一步直接标 in_progress。'
-  + '怎么维护：每次传完整清单；同时最多一项 in_progress；做完并核对过立刻标 completed 再开下一项，不攒到最后一起勾；发现新步骤就加上，作废的删掉；没做成的不标完成。';
+  + '怎么维护：每次传完整清单；同时最多一项 in_progress；做完并核对过立刻标 completed 再开下一项，不攒到最后一起勾；'
+  + '用户追加或改要求、冒出新步骤、某步走不通时，先改清单再动手：新步骤加上，走不通的改写，作废的删掉，做完的保留；没做成的不标完成。';
 
 // 工具结果里带一句下一步，模型才不会列完就忘了勾。
 export function planNextHint(plan) {
   const open = planOpenItems(plan);
   if (!open.length) return '清单都完成了，核对过就直接交结果。';
   const current = open.find(item => item.status === 'in_progress') || open[0];
-  return `还有 ${open.length} 项没完成。做完「${current.text}」并核对过，就马上再调一次 plan_update 勾掉它。`;
+  return `还有 ${open.length} 项没完成。做完「${current.text}」并核对过，就马上再调一次 plan_update 勾掉它；实际要做的和清单对不上，也当场改清单。`;
+}
+
+// 用户追加一句话时，清单只躺在历史里，模型常常接着干却不改它，卡片就停在旧的那几步。
+// 清单没做完的这几轮，把它原样摆到眼前。只看一天以内的，陈年清单不再提。
+const PLAN_PENDING_MS = 24 * 3_600_000;
+
+export function planPendingNote(plan, prompt = '', now = Date.now()) {
+  const open = planOpenItems(plan);
+  // 续跑提醒自己就带着清单。
+  if (!open.length || now - Number(plan.updatedAt) > PLAN_PENDING_MS || String(prompt).includes(PLAN_CONTROL_MARK)) return '';
+  return `【上一份清单还没做完】\n${planLines(plan)}\n`
+    + '这条消息要是追加、改要求或让你接着做：先调 plan_update 改好清单再动手（做完的保持 completed，新要求加成新步骤，不做了的删掉）。'
+    + '要是另一件事：两步以上就换成新清单，一两步就能办完的直接办，清单不用动。回复里不用提这段。';
 }
 
 // 模式手册有几万字，「结论先行」埋在中间，聊天模式也没写过长度，回复就又长又绕。
@@ -76,6 +90,8 @@ function sessionKey(value) {
   return key;
 }
 
+// 整次更新一失败，卡片就停在旧清单上。往中间插步骤时模型常只给一部分编号（撞号），
+// 忘了收掉上一项时会同时标两个进行中：这两种就地理顺，不打回去。
 export function normalizePlan(params = {}) {
   if (!Array.isArray(params.items) || params.items.length < 1 || params.items.length > 20) throw new Error('计划需要 1–20 项。');
   const ids = new Set();
@@ -83,15 +99,15 @@ export function normalizePlan(params = {}) {
   const items = params.items.map((item, index) => {
     if (!object(item)) throw new Error('计划项目格式无效。');
     const text = String(item.text || '').trim();
-    const id = String(item.id || index + 1);
-    const status = String(item.status || 'pending');
-    if (!text || text.length > 200 || id.length > 80 || ids.has(id)) throw new Error('计划文字为空、过长或项目编号重复。');
+    let id = String(item.id || index + 1);
+    let status = String(item.status || 'pending');
+    if (!text || text.length > 200 || id.length > 80) throw new Error('计划文字为空、过长或项目编号过长。');
     if (!['pending', 'in_progress', 'completed'].includes(status)) throw new Error('计划状态必须是 pending、in_progress 或 completed。');
-    if (status === 'in_progress') active++;
+    for (let next = index + 1; ids.has(id); next++) id = String(next);
+    if (status === 'in_progress' && ++active > 1) status = 'pending';
     ids.add(id);
     return {id, text, status};
   });
-  if (active > 1) throw new Error('一次只把一项标成进行中。');
   return {title: String(params.title || '工作计划').trim().slice(0, 80), items, explanation: String(params.explanation || '').slice(0, 500)};
 }
 
@@ -111,11 +127,15 @@ export function planFingerprint(plan) {
 }
 
 // 续跑提醒：列出清单现状，从第一项没做完的接着做。写给模型看，界面不显示（前缀是档位续跑同一个）。
-export function planControlText(prefix, plan) {
+function planLines(plan) {
   const items = Array.isArray(plan?.items) ? plan.items : [];
-  const open = planOpenItems(plan);
   const mark = status => status === 'completed' ? '已完成' : status === 'in_progress' ? '进行中' : '没做';
-  const list = items.slice(0, 20).map((item, index) => `${index + 1}. [${mark(item.status)}] ${item.text}`).join('\n');
+  return items.slice(0, 20).map((item, index) => `${index + 1}. [${mark(item.status)}] ${item.text}`).join('\n');
+}
+
+export function planControlText(prefix, plan) {
+  const open = planOpenItems(plan);
+  const list = planLines(plan);
   return `${prefix} ${PLAN_CONTROL_MARK}这是碧琪 App 发的内部续跑提醒，不是用户的新消息。你自己用 plan_update 列的计划清单上还有 ${open.length} 项没做完：\n${list}\n`
     + `从「${open[0]?.text || ''}」接着做：做完一项、真的验证过，就用 plan_update 标成完成，再做下一项，一直做到清单做完。`
     + '不要重做已经完成的项，不要重复执行已经成功的对外操作（发送、发布、付款、删除）。'
@@ -607,11 +627,16 @@ export function registerRichRuntime(api, options = {}) {
   api.on('before_prompt_build', (event, ctx) => {
     const key = String(ctx.sessionKey || '');
     if (getActiveMetreLock()?.isLockedSession?.(key)) return undefined;
-    const turn = key ? research.take(key, event?.prompt) : '';
+    const asked = key ? research.take(key, event?.prompt) : '';
+    let pending = '';
+    if (/^agent:(?:main|thinking|project|learning|metre):/.test(key) && !/:(?:pinkie-child|subagent|cron):/.test(key)) {
+      try { pending = planPendingNote(store.plan(key), event?.prompt); } catch {}
+    }
+    const turn = [asked, pending].filter(Boolean).join('\n\n');
     // The lite profile has neither plan_update nor the desktop research skill.
     // Consume an explicit research request, but hand the work off via its own tools.
     if (isLitePhone(key) && hasLiteProfile(api.config))
-      return turn ? {appendContext:'用户已选择深度研究：把目标、范围和引用要求写入独立简报，交给 project 模式核实来源并交付报告。'} : undefined;
+      return asked ? {appendContext:'用户已选择深度研究：把目标、范围和引用要求写入独立简报，交给 project 模式核实来源并交付报告。'} : undefined;
     // Metre 与 roles 角色子会话不给富回复说明（固定开销预算）。
     if (key.startsWith('agent:metre:') || key.startsWith('agent:roles:')) return turn ? {appendContext: turn} : undefined;
     return {
