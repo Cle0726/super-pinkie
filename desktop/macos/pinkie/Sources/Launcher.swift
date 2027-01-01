@@ -318,6 +318,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func applicationDidBecomeActive(_ notification: Notification) {
         clampWindowToVisibleScreen()
         notifyWebView("pinkie:app-foreground")
+        browserDesk.keepAbove(window)
+        DispatchQueue.main.async { [weak self] in
+            self?.browserDesk.keepAbove(self?.window)
+        }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === window else { return }
+        browserDesk.keepAbove(window)
+    }
+
+    func windowDidBecomeMain(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === window else { return }
+        browserDesk.keepAbove(window)
     }
 
     private func setFullScreenChrome(_ active: Bool) {
@@ -663,6 +677,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window.hasShadow = false
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.delegate = self
+        window.onOrderedFront = { [weak self] in
+            self?.browserDesk.keepAbove(self?.window)
+        }
         window.minSize = primaryMinimumSize
         window.setFrame(window.constrainFrameRect(rect, to: NSScreen.main), display: false)
         window.center()

@@ -442,6 +442,16 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
             if frame.origin != window.frame.origin { window.setFrameOrigin(frame.origin) }
         }
     }
+    /// Keeps the visible browser card above Pinkie's own main window without
+    /// stealing keyboard focus, elevating window level, or lingering over other apps.
+    func keepAbove(_ owner: NSWindow?) {
+        guard presented, let window, window.isVisible, !window.isMiniaturized,
+              let owner, owner !== window, owner.isVisible, !owner.isMiniaturized,
+              window.level == owner.level, window.parent == nil,
+              NSApp.isActive, window.isOnActiveSpace else { return }
+        if window.alphaValue < 1 { window.alphaValue = 1 }
+        window.order(.above, relativeTo: owner.windowNumber)
+    }
     func show(selecting target:BrowserTask? = nil) {
         if window == nil { build() }
         if let target, !manual, target !== selected {
@@ -454,9 +464,11 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         guard let window else { return }
         let entering = !window.isVisible
         if entering && deskMotion { window.alphaValue = 0 }
+        else if !entering && window.alphaValue < 1 { window.alphaValue = 1 }
         presented = true
         if let fullScreenOwner { followFullScreen(fullScreenOwner) }
         window.orderFront(nil)
+        if fullScreenOwner == nil { keepAbove(desk.host?.window) }
         if entering {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = deskMotion ? 0.16 : 0
@@ -589,7 +601,32 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     }
     private func switchToTab(_ tab: BrowserTask) {
         if tab === selected { return }
-        let wasPersonalManual = selected?.manual == true && selected?.owner == "local-user"
+        let keepLiveManual = selected?.manual == true && selected?.owner == "local-user"
+            && tab.owner == "local-user" && tab.busy == nil && tab.failedTarget == nil
+        if keepLiveManual, let current = selected {
+            // Swap live takeover tabs in-place without bouncing endTakeover/window size.
+            current.manual = false
+            preview.input = nil
+            preview.image = nil
+            if current.web != nil { current.park() }
+            desk.pause(current, current.panelPause(false))
+            selected = tab
+            fetching = nil
+            reviewText = nil
+            tab.manual = true
+            tab.safeRestore = nil
+            if !tab.sharedInput { desk.pause(tab, true) }
+            if let web = tab.web {
+                web.removeFromSuperview()
+                web.frame = canvas.bounds
+                canvas.addSubview(web)
+                window?.makeFirstResponder(web)
+            }
+            refresh()
+            schedule()
+            tab.record(tab.sharedInput ? "共同操作" : "本人接管")
+            return
+        }
         if let current = selected, current.manual {
             releaseTab(current, paused: false)
         }
@@ -598,11 +635,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         fetching = nil
         reviewText = nil
         refresh()
-        if wasPersonalManual && tab.owner == "local-user" && tab.busy == nil && tab.failedTarget == nil {
-            takeOver()
-        } else {
-            capture()
-        }
+        capture()
     }
     @objc private func goBack() {
         guard let tab = selected, !tab.stopped else { return }
@@ -768,6 +801,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         desk.pause(tab,paused)
         applySize(animate: !closing)
         guard !closing else { return }
+        if fullScreenOwner == nil { keepAbove(desk.host?.window) }
         capture()
         schedule()
     }

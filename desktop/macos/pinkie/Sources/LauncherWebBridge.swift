@@ -554,6 +554,11 @@ extension AppDelegate {
             payload["requestId"] = requestId
             sendMaterialPreviewResult(payload, to: sourceWebView)
 
+        case "workspace":
+            var payload = materialPreview.registerWorkspacePreview(path: path, enhancedMarkdown: true)
+            payload["requestId"] = requestId
+            sendMaterialPreviewResult(payload, to: sourceWebView)
+
         case "save":
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 guard let self else { return }

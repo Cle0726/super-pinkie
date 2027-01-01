@@ -229,7 +229,7 @@ final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
 }
 
 final class BrowserDesk {
-    private weak var host: AppDelegate?
+    private(set) weak var host: AppDelegate?
     private(set) var tabs = [BrowserTask]()
     private var active = [String:String]()
     // A separate slot, never part of the panel, its previews or the user's tabs.
@@ -272,6 +272,7 @@ final class BrowserDesk {
     }
     func show() { panel.show() }
     func followFullScreen(_ owner: NSWindow?) { panel.followFullScreen(owner) }
+    func keepAbove(_ owner: NSWindow?) { panel.keepAbove(owner) }
     func hideWorkTab() { panel.hideWorkTab() }
     private func refresh() { panel.refresh() }
 
