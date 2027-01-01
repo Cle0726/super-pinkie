@@ -21,6 +21,12 @@ test('native WebCollabLogin supports all four providers, OAuth popups, auto-clos
   }
   assert.match(loginSwift, /WKWebsiteDataStore\.default\(\)/);
   assert.match(loginSwift, /WKUIDelegate/);
+  assert.match(loginSwift, /WKHTTPCookieStoreObserver/);
+  assert.match(loginSwift, /cookiesDidChange/);
+  assert.match(loginSwift, /mediaTypesRequiringUserActionForPlayback = \.all/);
+  assert.match(loginSwift, /occlusionState\.contains\(\.visible\)/);
+  assert.match(loginSwift, /loadHTMLString\("", baseURL: nil\)/);
+  assert.doesNotMatch(loginSwift, /NSVisualEffectView/);
   assert.match(loginSwift, /createWebViewWith configuration:/);
   assert.match(loginSwift, /webViewDidClose/);
   assert.match(loginSwift, /hasSavedSession/);

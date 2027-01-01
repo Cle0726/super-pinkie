@@ -94,11 +94,19 @@ enum WebCollabProvider: String, CaseIterable {
     var signedInMarkerKey: String { "pinkie.webCollab.signedIn.\(rawValue)" }
 }
 
-/// Dedicated login window for web-collaboration providers (ChatGPT, Gemini,
-/// 豆包, DeepSeek). Supports OAuth popups, detects sign-in completion, persists
-/// cookies in `WKWebsiteDataStore.default()`, notifies the main UI, and closes
-/// automatically once sign-in finishes.
-final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+/// Lightweight, on-demand login window for web-collaboration providers
+/// (ChatGPT, Gemini, 豆包, DeepSeek).
+///
+/// Resource discipline:
+/// - Zero WebView, window, observer, or timer exists while closed.
+/// - Event-driven login detection via `WKHTTPCookieStoreObserver` + navigation
+///   delegates, with a low-frequency (3s, coalesced) fallback only when visible.
+/// - Skips DOM JS probes while hidden/occluded or when cookie-backed providers
+///   have no auth cookie yet; avoids layout-thrashing `getComputedStyle`/`innerText`.
+/// - Disables media autoplay (`mediaTypesRequiringUserActionForPlayback = .all`)
+///   and avoids GPU backdrop blur in the header strip.
+/// - Fully releases WebContent views, observers, and timers immediately on close.
+final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKHTTPCookieStoreObserver {
     var onStateChange: (@MainActor (String, String, Bool, Bool) -> Void)?
 
     private var window: NSWindow?
@@ -110,7 +118,11 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
     private var doneButton: NSButton?
     private var provider: WebCollabProvider?
     private var pollTimer: Timer?
+    private var cookieDebounce: DispatchWorkItem?
     private var autoCloseWork: DispatchWorkItem?
+    private var observingCookies = false
+    private var cookieDirty = true
+    private var cachedHasAuthCookie = false
     private var autoCloseIfAlreadySignedIn = true
     private var firstObservationDone = false
     private var sawLoggedOut = false
@@ -144,7 +156,7 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
                 NSApp.activate(ignoringOtherApps: true)
                 return true
             }
-            // Smoothly switch providers instead of refusing with an error.
+            // Smoothly switch providers instead of keeping multiple WebViews alive.
             teardownWindow(notify: false)
         }
 
@@ -157,10 +169,13 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
         self.closingForSuccess = false
         self.notifiedClose = false
         self.probeInFlight = false
+        self.cookieDirty = true
+        self.cachedHasAuthCookie = false
 
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
+        config.mediaTypesRequiringUserActionForPlayback = .all
         config.applicationNameForUserAgent = "Version/17.6 Safari/605.1.15"
 
         let web = WKWebView(frame: .zero, configuration: config)
@@ -169,13 +184,13 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
 
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 920, height: 700))
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 900, height: 680))
 
-        let bar = NSVisualEffectView(frame: .zero)
+        // Plain opaque header strip (zero GPU backdrop blur overhead).
+        let bar = NSView(frame: .zero)
         bar.translatesAutoresizingMaskIntoConstraints = false
-        bar.material = .headerView
-        bar.blendingMode = .withinWindow
-        bar.state = .active
+        bar.wantsLayer = true
+        bar.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
 
         let dot = NSView(frame: .zero)
         dot.translatesAutoresizingMaskIntoConstraints = false
@@ -272,16 +287,22 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
         self.statusLabel = label
         self.doneButton = finishBtn
 
+        if !observingCookies {
+            WKWebsiteDataStore.default().httpCookieStore.add(self)
+            observingCookies = true
+        }
+
         panel.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         web.load(URLRequest(url: target.homeURL))
-        startPolling()
+        startFallbackPolling()
         return true
     }
 
     @objc private func reloadPage(_ sender: Any?) {
         Task { @MainActor [weak self] in
             guard let self, let web = self.webView else { return }
+            self.cookieDirty = true
             if web.url == nil, let home = self.provider?.homeURL {
                 web.load(URLRequest(url: home))
             } else {
@@ -308,21 +329,34 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
         doneButton?.title = signedIn ? "关闭并保持" : "已登录，关闭并保持"
     }
 
-    @MainActor private func startPolling() {
+    // Low-frequency coalesced fallback (3s, tolerance 0.8s) for SPA transitions
+    // and localStorage-only sign-in (DeepSeek). Completely idle when occluded.
+    @MainActor private func startFallbackPolling() {
         pollTimer?.invalidate()
-        let timer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                await self?.checkLoginState()
+                await self?.checkLoginState(triggeredByTimer: true)
             }
         }
+        timer.tolerance = 0.8
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
     }
 
-    @MainActor private func checkLoginState() async {
+    @MainActor private func stopFallbackPolling() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+    }
+
+    @MainActor private func checkLoginState(triggeredByTimer: Bool = false) async {
         guard !probeInFlight, !closingForSuccess, popupWindow == nil,
               let target = provider, let web = webView, !web.isLoading,
               let currentURL = web.url, currentURL.scheme == "https" else { return }
+
+        // Never wake WebContent or run JS probes while the login window is hidden/occluded.
+        if triggeredByTimer, let panel = window, !panel.occlusionState.contains(.visible) {
+            return
+        }
 
         let host = currentURL.host?.lowercased() ?? ""
         let path = currentURL.path
@@ -340,10 +374,27 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
             return
         }
 
+        // For cookie-backed providers on a timer tick, if cookies haven't changed and
+        // no auth cookie exists yet, skip IPC + DOM JS evaluation entirely (0% CPU).
+        if triggeredByTimer && !target.usesLocalStorageToken && !cookieDirty && !cachedHasAuthCookie && firstObservationDone {
+            return
+        }
+
         probeInFlight = true
         defer { probeInFlight = false }
 
-        let hasCookie = await hasAuthCookie(for: target)
+        if cookieDirty {
+            cachedHasAuthCookie = await hasAuthCookie(for: target)
+            cookieDirty = false
+        }
+        let hasCookie = cachedHasAuthCookie
+
+        // On timer ticks for cookie-backed providers without any auth cookie yet,
+        // avoid evaluating JS in the page until an auth cookie actually arrives.
+        if triggeredByTimer && !target.usesLocalStorageToken && !hasCookie && firstObservationDone {
+            return
+        }
+
         let dom = await probePageDOM(in: web, for: target)
         guard provider == target, webView === web, !closingForSuccess else { return }
 
@@ -358,6 +409,7 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
             sawLoggedOut = true
             consecutiveSignedIn = 0
             setStatus("请登录 \(target.label) 会员账号 · 登录成功后会自动关闭并保持", signedIn: false)
+            if pollTimer == nil { startFallbackPolling() }
             return
         }
 
@@ -365,11 +417,12 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
         confirmedSignedIn = true
         UserDefaults.standard.set(true, forKey: target.signedInMarkerKey)
 
-        // If user clicked "登录账号" manually and is ALREADY signed in on initial load,
-        // keep the window open with a clear green banner so they can verify or switch
-        // membership accounts instead of slamming the window shut immediately.
+        // If user clicked "登录" manually while ALREADY signed in on initial load,
+        // keep the window open for inspection/account switching and STOP the timer
+        // so it burns zero CPU while sitting idle (re-checked via cookie/nav events).
         if !firstObservationDone && !autoCloseIfAlreadySignedIn {
             firstObservationDone = true
+            stopFallbackPolling()
             setStatus("✓ 当前已登录 \(target.label) · 可点右侧关闭保持，或直接切换会员账号", signedIn: true)
             notifyState(target: target, loggedIn: true, closed: false)
             return
@@ -377,19 +430,26 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
         firstObservationDone = true
 
         if !sawLoggedOut && !autoCloseIfAlreadySignedIn {
+            stopFallbackPolling()
             setStatus("✓ 当前已登录 \(target.label) · 可点右侧关闭保持，或直接切换会员账号", signedIn: true)
             return
         }
 
-        // Wait for 2 consecutive positive checks (~1.2–2.4s) so redirects settle before closing.
+        // Confirm once more after 1.1s so post-login OAuth redirects finish before closing.
         guard consecutiveSignedIn >= 2 else {
             setStatus("✓ 检测到 \(target.label) 已登录，正在确认会话…", signedIn: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [weak self] in
+                Task { @MainActor [weak self] in
+                    await self?.checkLoginState(triggeredByTimer: false)
+                }
+            }
             return
         }
 
         closingForSuccess = true
-        pollTimer?.invalidate()
-        pollTimer = nil
+        stopFallbackPolling()
+        cookieDebounce?.cancel()
+        cookieDebounce = nil
         _ = await flushCookies()
         setStatus("✓ \(target.label) 登录成功！已保存会员会话，即将自动关闭…", signedIn: true)
         notifyState(target: target, loggedIn: true, closed: true)
@@ -436,14 +496,25 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
         let hasLocalToken: Bool
     }
 
+    // Lightweight DOM probe: uses offsetParent/textContent instead of
+    // layout-forcing getComputedStyle/innerText across all page nodes.
     @MainActor private func probePageDOM(in web: WKWebView, for target: WebCollabProvider) async -> PageProbe {
         let script = #"""
         ((composerSel, profileSel, checkToken) => {
-          const visible = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
-          const find = (sel) => sel ? Array.from(document.querySelectorAll(sel)).some(visible) : false;
+          const shown = (el) => !!el && (el.offsetParent !== null || el.getClientRects().length > 0);
+          const find = (sel) => sel ? Array.from(document.querySelectorAll(sel)).some(shown) : false;
           const hasComposer = find(composerSel);
-          const hasLoginButton = find('[data-testid="login-button"],[data-testid="to_login_button"],a[href*="accounts.google.com/ServiceLogin"]')
-            || Array.from(document.querySelectorAll('button,a')).some((e) => visible(e) && /^(登录|登入|Log in|Sign in)$/i.test((e.innerText || '').trim()));
+          let hasLoginButton = find('[data-testid="login-button"],[data-testid="to_login_button"],a[href*="accounts.google.com/ServiceLogin"]');
+          if (!hasLoginButton) {
+            const buttons = document.querySelectorAll('header button, header a, nav button, nav a, [role="banner"] button, [role="banner"] a');
+            for (const e of buttons) {
+              const t = (e.textContent || '').trim();
+              if (t.length <= 16 && /^(登录|登入|Log in|Sign in)$/i.test(t) && shown(e)) {
+                hasLoginButton = true;
+                break;
+              }
+            }
+          }
           const hasProfile = find(profileSel);
           let hasLocalToken = false;
           if (checkToken) {
@@ -496,19 +567,26 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
             popWeb.navigationDelegate = nil
             popWeb.uiDelegate = nil
             popWeb.stopLoading()
+            popWeb.loadHTMLString("", baseURL: nil)
+            popWeb.removeFromSuperview()
         }
         popupWindow?.delegate = nil
         popupWindow?.contentView = nil
-        popupWindow?.orderOut(nil)
+        popupWindow?.close()
         popupWindow = nil
         popupWebView = nil
     }
 
     @MainActor private func teardownWindow(notify: Bool) {
-        pollTimer?.invalidate()
-        pollTimer = nil
+        stopFallbackPolling()
+        cookieDebounce?.cancel()
+        cookieDebounce = nil
         autoCloseWork?.cancel()
         autoCloseWork = nil
+        if observingCookies {
+            WKWebsiteDataStore.default().httpCookieStore.remove(self)
+            observingCookies = false
+        }
         closePopup()
 
         let activeTarget = provider
@@ -518,11 +596,14 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
             web.navigationDelegate = nil
             web.uiDelegate = nil
             web.stopLoading()
+            // Drop page DOM/GPU backing immediately so WebKit reclaims WebContent RAM.
+            web.loadHTMLString("", baseURL: nil)
+            web.removeFromSuperview()
         }
         let panel = window
         panel?.delegate = nil
         panel?.contentView = nil
-        panel?.orderOut(nil)
+        panel?.close()
 
         window = nil
         webView = nil
@@ -548,6 +629,23 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
         }
     }
 
+    // MARK: - WKHTTPCookieStoreObserver
+
+    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+        Task { @MainActor [weak self] in
+            guard let self, self.window != nil, !self.closingForSuccess else { return }
+            self.cookieDirty = true
+            self.cookieDebounce?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                Task { @MainActor [weak self] in
+                    await self?.checkLoginState(triggeredByTimer: false)
+                }
+            }
+            self.cookieDebounce = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+        }
+    }
+
     // MARK: - WKNavigationDelegate
 
     func webView(
@@ -570,13 +668,15 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
             guard let self, webView === self.webView, let target = self.provider else { return }
             let host = webView.url?.host ?? target.host
             self.window?.title = "网页协作登录 · \(target.label) · \(host)"
+            self.cookieDirty = true
         }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Task { @MainActor [weak self] in
             guard let self, webView === self.webView else { return }
-            await self.checkLoginState()
+            self.cookieDirty = true
+            await self.checkLoginState(triggeredByTimer: false)
         }
     }
 
@@ -631,7 +731,8 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
             if webView === self.popupWebView {
                 self.closePopup()
                 self.window?.makeKeyAndOrderFront(nil)
-                await self.checkLoginState()
+                self.cookieDirty = true
+                await self.checkLoginState(triggeredByTimer: false)
             } else if webView === self.webView {
                 self.teardownWindow(notify: true)
             }
@@ -646,7 +747,8 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
             if closing === self.popupWindow {
                 self.closePopup()
                 self.window?.makeKeyAndOrderFront(nil)
-                await self.checkLoginState()
+                self.cookieDirty = true
+                await self.checkLoginState(triggeredByTimer: false)
             } else if closing === self.window {
                 self.teardownWindow(notify: true)
             }
