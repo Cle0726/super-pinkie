@@ -1027,8 +1027,6 @@ def run_desktop(resource_root, prepare, update_health_token=None):
         bridge._pinkie_native().start()  # tray icon + global hotkey (N2, N3)
     except Exception as error:
         append_log("native", f"tray start failed: {type(error).__name__}")
-    if inapp_browser.manager() is not None:
-        inapp_browser.manager().owner_hwnd = bridge._native_window_handle
     if update_health_token and updater.health_reporter is not None:
         # Old replacers only wait 120 s, so this still happens before setup
         # and the cold gateway. It just no longer happens before a window exists.
