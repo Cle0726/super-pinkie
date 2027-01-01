@@ -125,7 +125,7 @@
     }, "登录");
     const username = loginField(node, "账号或邮箱", "text", "username", draft.email || state.data?.username || "");
     const password = loginField(node, "密码", "password", "current-password");
-    done();
+    done(); el("p", "pinkie-user-settings__hint", node, "碧琪记住的喜好会存在服务器，换电脑也在；「记住的你」里能关。");
     const row = links(node, [["忘记密码", () => { draft.email = username.value.includes("@") ? username.value.trim() : draft.email; go("forgot"); }]]);
     const offer = () => { if (signupOpen && row.isConnected) btn("注册", "pinkie-user-settings__text-button", row, () => go("signup")); };
     const ask = (n) => void call("signupStatus").then((reply) => { signupOpen = reply.open === true; offer(); }).catch(() => row.isConnected && setTimeout(() => ask(n + 1), Math.min(30000, 3000 * 2 ** n)));

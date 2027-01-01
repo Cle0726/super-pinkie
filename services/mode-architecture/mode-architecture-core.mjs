@@ -426,7 +426,13 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       if (about?.rules) { blocks.push('\n' + about.rules + '\n'); turnContext.push(about.card, about.hint); }
     } catch {}
     // 平常说的话也会记：先排进队，这一轮答完再由轻量模型提炼（memory-auto.mjs），不占这次回答。
-    if (realTurn && !phoneTurn) { this.autoMemory?.note({mode, sessionKey, prompt: request, messages: event.messages, trigger: ctx.trigger}); turnContext.push(this.autoMemory?.notice?.(sessionKey, request) || ''); }
+    // 做东西的喜好：看用户上一轮以后动了什么手、这是在做什么东西，把有关的几条和满意过的样子带上（taste.mjs）。
+    let taste = null;
+    if (realTurn && !metre) try {
+      taste = this.taste?.begin({mode, sessionKey, prompt: request, work: creative.prompt || request, messages: event.messages, trigger: ctx.trigger, phone: phoneTurn, background: runningBackgroundJobs(sessionKey).length > 0});
+      turnContext.push(taste?.block || '');
+    } catch {}
+    if (realTurn && !phoneTurn) { this.autoMemory?.note({mode, sessionKey, prompt: request, messages: event.messages, trigger: ctx.trigger, ...(taste ? {scene: taste.scene, occasion: taste.occasion, pick: taste.pick, did: taste.did} : {})}); turnContext.push(this.autoMemory?.notice?.(sessionKey, request) || ''); }
     if (creative.hint) turnContext.push(creative.hint);
     const tier = requestedTier;
     if (tier && sessionKey) {
@@ -484,8 +490,8 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
           // 活儿卡：这种活最要紧的几步直接放在消息旁边（小模型常常不去读打法）；项目速览：绑定的项目里真实的命令和目录。
           const card = workCardBlock(routed.kinds || [], routedPrompt, {mode, sessionKey, playbookRoot: root});
           if (card) blocks.push('\n' + card + '\n');
-          // 视觉方向：做看得见的新作品时，从方向库里按题材抽几个具体的起点，每次不同，作品不重样。
-          const direction = designDirectionBlock(routed.kinds || [], routedPrompt, {mode, sessionKey});
+          // 视觉方向：做看得见的新作品时，从方向库里按题材抽几个具体的起点，每次不同，作品不重样。有用户满意过的样子就照那个来，不再抽。
+          const direction = taste?.sample ? '' : designDirectionBlock(routed.kinds || [], routedPrompt, {mode, sessionKey});
           if (direction) blocks.push('\n' + direction + '\n');
           const brief = projectBriefBlock(sessionKey, {stateRoot: pinkieStateRoot()});
           if (brief) turnContext.push(brief);

@@ -369,7 +369,7 @@
           </section>
         </main>
         <footer class="pinkie-gate__footer">
-          <span data-slot="notice">使用同一账号即可在电脑与手机间联动，也可随时改用自己的模型服务商。</span>
+          <span data-slot="notice">同一账号可在电脑与手机间联动；碧琪记住的喜好存在服务器，换电脑也在，设置里能关。也可随时改用自己的模型服务商。</span>
           <div class="pinkie-gate__tools" data-slot="tools"></div>
         </footer>
       </div>`;

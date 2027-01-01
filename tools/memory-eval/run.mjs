@@ -1,4 +1,4 @@
-// 用真模型量「平常聊天自动记」：同一批没有「记住」「以后」的对话（tests/fixtures/memory-talks.json），看留下了什么、写到了哪。
+// 用真模型量「平常聊天自动记」（做东西的喜好在 taste.mjs）：同一批没有「记住」「以后」的对话（tests/fixtures/memory-talks.json），看留下了什么、写到了哪。
 //
 //   PINKIE_EVAL_KEY=... node tools/memory-eval/run.mjs --base https://.../v1 --model <轻量模型> [--api openai-completions]
 //

@@ -17,7 +17,7 @@
 // 这里只负责「是不是同一个人的设备」。手机能不能操作电脑，仍由电脑上的网关配对决定。
 // 转发内容不落盘、不写日志；身份只看中转站对登录令牌的回答，不采信客户端报的用户编号。
 import http from 'node:http';
-import {createAboutYou} from './about-you.mjs';
+import {MAX_ABOUT_BODY, createAboutYou} from './about-you.mjs';
 import crypto from 'node:crypto';
 import {createRequire} from 'node:module';
 import {DatabaseSync} from 'node:sqlite';
@@ -123,7 +123,7 @@ export function createLinkServer({store, relay, admin = null, aboutKey = process
   const hosts = new Map();   // 电脑编号 → {ws, userId, phones: Map<路号, ws>, next}
   const hits = new Map();
   const wss = new WebSocketServer({noServer: true, maxPayload: MAX_FRAME, perMessageDeflate: false});
-  const aboutYou = createAboutYou({db: store.db, secret: aboutKey, membership, HttpError, now});
+  const aboutYou = createAboutYou({db: store.db, secret: aboutKey, HttpError, now});
   const cloudProfile = createCloudProfile({
     db: store.db,
     HttpError,
@@ -290,7 +290,7 @@ export function createLinkServer({store, relay, admin = null, aboutKey = process
       if (!aboutYou) throw new HttpError(503, 'ABOUT_OFF', '记忆同步还没有开通。');
       const userId = req.headers['x-pinkie-link'] ? linkDevice(req).user_id : (await relay.identify(/^Bearer ([\w.~+/=-]{20,4096})$/.exec(req.headers.authorization || '')?.[1] ?? '')).id;
       throttle(`about:${userId}`, 30);
-      return req.method === 'GET' ? aboutYou.read(userId) : aboutYou.write(userId, await readBody(req));
+      return req.method === 'GET' ? aboutYou.read(userId) : aboutYou.write(userId, await readBody(req, MAX_ABOUT_BODY));
     }
     if (at === 'GET /profile' || at === 'PUT /profile' || at === 'POST /profile') {
       let userId, fallback = '';

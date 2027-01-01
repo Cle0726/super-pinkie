@@ -1,14 +1,14 @@
-/* 设置里的「记住的你」卡片：称呼、语气、习惯、别再问。能看、改、删、撤销、关掉。
+/* 设置里的「记住的你」卡片：称呼、语气、习惯、别再问，做东西的喜好和满意的样子。能看、改、删、撤销、关掉。
  * 后端：services/mode-architecture/about-you-sync.mjs（pinkie.about.*）。样式沿用设置卡片，自己的几条在 laolao-about-you.css。 */
 (() => {
   "use strict";
   const Pinkie = window.Pinkie = window.Pinkie || {};
   if (Pinkie.about) return;
   const B = "pinkie-user-settings__button";
-  const GROUPS = [["name", "称呼"], ["tone", "语气"], ["habit", "习惯"], ["dontask", "别再问"]];
+  const GROUPS = [["name", "称呼"], ["tone", "语气"], ["habit", "习惯"], ["dontask", "别再问"], ["like", "做东西的喜好"], ["sample", "满意的样子"]];
   const WHERE = {
     synced: "已同步",
-    member: "仅本机 · 需会员",
+    member: "仅本机", partly: "已同步 · 做东西的喜好仅本机",
     offline: "离线 · 待同步",
     unavailable: "同步不可用",
   };
@@ -96,11 +96,11 @@
     const row = el("li", "pinkie-about__item", list);
     if (state.editing === item.id) return editor(row, item);
     const copy = el("div", "pinkie-about__text", row);
-    el("span", "", copy, item.text);
-    if (!item.said) el("span", "pinkie-model-setup__badge", copy, "猜的");
+    el("span", "", copy, item.scene ? `${item.scene} · ${item.text}` : item.text);
+    if (!item.said) el("span", "pinkie-model-setup__badge", copy, "猜的"); else if (item.look) el("span", "pinkie-user-settings__hint", copy, item.look.slice(0, 5).join("；"));
     const actions = el("div", "pinkie-about__actions", row);
-    btn("改", actions, () => { state.editing = item.id; state.clearing = false; render(); say(""); }, `修改：${item.text}`);
-    btn("删", actions, () => act("forget", {id: item.id}, "已删掉，以后不会再自己记回来。"), `删掉：${item.text}`);
+    if (!item.look) btn("改", actions, () => { state.editing = item.id; state.clearing = false; render(); say(""); }, `修改：${item.text}`);
+    btn("删", actions, () => act("forget", {id: item.id}, item.look ? "已删掉。" : "已删掉，以后不会再自己记回来。"), `删掉：${item.text}`);
   }
 
   function render() {
@@ -121,7 +121,7 @@
 
     if (data.loggedIn) {
       const cloud = el("div", "pinkie-user-settings__row", state.body);
-      const label = "会员跨设备同步与云端整理";
+      const label = "跨设备同步与云端整理";
       el("span", "pinkie-user-settings__row-title", cloud, label);
       const control = toggle.cloneNode(true);
       control.setAttribute("aria-label", label);

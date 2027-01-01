@@ -54,7 +54,7 @@ const fail = message => Object.assign(new Error(message), {plain: true});
 export const toPoints = quota => Math.max(0, Math.floor((Number(quota) || 0) / QUOTA_PER_POINT));
 const NETWORK = '连不上官方服务，请检查网络后再试。';
 
-export function createOfficialService({config, setup, fetchImpl = globalThis.fetch, stateDir = '', base = OFFICIAL_BASE, phoneOptions = {}, buildOptions = {}}) {
+export function createOfficialService({config, setup, fetchImpl = globalThis.fetch, stateDir = '', base = OFFICIAL_BASE, phoneOptions = {}, buildOptions = {}, signedIn = () => {}}) {
   const file = stateDir ? path.join(stateDir, STATE_FILE) : '';
   const readState = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
   const writeState = data => {
@@ -300,6 +300,8 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     invalidateAccount();
     phone.sync();
     void buildReport.send();
+    // 记住的喜好马上取下来，换了电脑头一句话就用得上。
+    try { signedIn(); } catch {}
     return status();
   }
 
