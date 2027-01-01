@@ -1,15 +1,4 @@
-/* laolao-tool-rows:v7 —— 工作过程像 Claude Code 的执行记录一样分段铺开
- *
- *   › 思考了 10 秒
- *   碧琪先执行 date 命令获取当前的系统时间。            ← 碧琪的说明：照常显示，不藏
- *   ● 已运行 2 个命令  sw_vers -productVersion  ›       ← 连续的工具收成一行，点开看每一步
- *       ● 执行命令 · Exec  date
- *         ⎿ Mon Oct 12 07:46:08 PDT 2026                ← 再点某一步看它的输出
- *   碧琪读取 USER.md 的前 2 行内容。
- *   ● 已读取 1 个文件  USER.md:1–2  ›
- *   [C.le.] 正在回复 · 35 秒                            ← 状态行在最底下（laolao-cle-stage.css）
- *
- * 新步骤在原地渐显，不移动已有文字。 */
+/* 工作过程按说明、命令组、单步输出分层。新步骤原地渐显，不移动已有文字。 */
 html:not(#p1):not(#p2):not(#p3) .pinkie-process {
   --tr-read: #2f7fe0; --tr-write: #c9821a; --tr-edit: #16956f; --tr-exec: #d83f83;
   --tr-fg: #3c2833; --tr-mute: rgba(60, 40, 51, .56); --tr-hover: rgba(233, 79, 145, .06);
@@ -53,16 +42,12 @@ html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run:focus-visible { outline
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run i {
   flex: none; width: 7px; height: 7px; margin: 0 2px 0 3px; border-radius: 50%; background: var(--tr-exec);
 }
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="read"] i { background: var(--tr-read); }
-/* 搜索、看网页、查代码、浏览器：和「读」同色；出题、小互动、手账：和「写」同色 */
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="search"] i,
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="fetch"] i,
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="find"] i,
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="browse"] i { background: var(--tr-read); }
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="quiz"] i,
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="lab"] i,
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="note"] i { background: var(--tr-write); }
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="write"] i { background: var(--tr-write); }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run:is(
+  [data-kind="read"], [data-kind="search"], [data-kind="fetch"], [data-kind="find"], [data-kind="browse"]
+) i { background: var(--tr-read); }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run:is(
+  [data-kind="write"], [data-kind="quiz"], [data-kind="lab"], [data-kind="note"]
+) i { background: var(--tr-write); }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="edit"] i { background: var(--tr-edit); }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run b { flex: none; font-weight: 500; color: var(--tr-fg); opacity: .86; }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
@@ -71,6 +56,25 @@ html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run::after {
   content: "›"; flex: none; font-size: 15px; line-height: 1; color: var(--tr-mute); transition: transform .2s ease;
 }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[aria-expanded="true"]::after { transform: rotate(90deg); }
+/* 收起时把图片放在命令下方。展开后只在各自步骤下显示，避免同一张图出现两次。 */
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[aria-expanded="true"] > .pinkie-tool-thumbs { display: none; }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process :is(.cle-run, .chat-tool-msg-summary):has(> .pinkie-tool-thumbs img) { flex-wrap: wrap; row-gap: 4px; }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-current-step][aria-expanded]:has(> .pinkie-tool-thumbs img) { display: flex; }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process :is(.cle-run, .chat-tool-msg-summary) > .pinkie-tool-thumbs:has(img) {
+  order: 1; flex: 0 0 calc(100% - 20px); margin: 0 0 4px 20px; flex-wrap: wrap; gap: 6px; overflow: visible;
+}
+html:not(#p1):not(#p2):not(#p3) .pinkie-process :is(.cle-run, .chat-tool-msg-summary) .pinkie-tool-thumb:has(img) {
+  width: min(72px, 100%); height: 48px; min-width: 0; border-radius: 6px; background: var(--tr-out); box-shadow: inset 0 0 0 1px var(--tr-out-line);
+}
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .pinkie-tool-thumbs:has(.pinkie-tool-thumb ~ .pinkie-tool-thumb) .pinkie-tool-thumb:has(img) {
+  width: min(60px, calc(50% - 3px)); height: 40px;
+}
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .pinkie-tool-thumb img { object-fit: contain; }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .pinkie-tool-thumb:hover { box-shadow: inset 0 0 0 1px var(--tr-read); }
+/* “看了…” 已带文件名或问题，隐藏重复的参数，保留原始命令。 */
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="view"]:not([data-purpose]):has(> .pinkie-tool-thumbs img) > span:not(.pinkie-tool-thumbs),
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run:is([data-kind="view"], [data-kind="read"]):not([data-purpose]) .pinkie-tool-thumbs__name { display: none; }
+
 /* 命令组在步骤结束后仍可能带 data-active。只在底部确实显示执行命令时点亮。 */
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-active] i { animation: tr-breathe 1.4s ease-in-out infinite; }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="exec"] i { animation: none; }
@@ -102,16 +106,12 @@ html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary::before {
   content: "" !important; flex: none; width: 6px; height: 6px; border-radius: 50%; margin: 0 2px 0 0 !important;
   transform: none !important; background: var(--tr-exec); box-shadow: 0 0 0 3px var(--tr-dot-ring);
 }
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary[data-tool-kind="read"]::before { background: var(--tr-read); }
-/* 搜索、看网页、查代码、浏览器：和「读」同色；出题、小互动、手账：和「写」同色 */
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary[data-tool-kind="search"]::before,
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary[data-tool-kind="fetch"]::before,
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary[data-tool-kind="find"]::before,
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary[data-tool-kind="browse"]::before { background: var(--tr-read); }
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary[data-tool-kind="quiz"]::before,
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary[data-tool-kind="lab"]::before,
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary[data-tool-kind="note"]::before { background: var(--tr-write); }
-html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary[data-tool-kind="write"]::before { background: var(--tr-write); }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary:is(
+  [data-tool-kind="read"], [data-tool-kind="search"], [data-tool-kind="fetch"], [data-tool-kind="find"], [data-tool-kind="browse"]
+)::before { background: var(--tr-read); }
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary:is(
+  [data-tool-kind="write"], [data-tool-kind="quiz"], [data-tool-kind="lab"], [data-tool-kind="note"]
+)::before { background: var(--tr-write); }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary[data-tool-kind="edit"]::before { background: var(--tr-edit); }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary--error::before { background: #e5484d !important; }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .chat-tool-msg-summary__icon { display: none !important; }

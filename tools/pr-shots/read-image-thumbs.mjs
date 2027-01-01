@@ -3,7 +3,7 @@
 // 约定照 tools/pr-shots/minimal.mjs：node <脚本> --out <目录>，写 PNG + <目录>/shots.jsonl，另写 report.json。
 // 一轮里两步：read 一张工作区图片、image 工具看一张聊天附件（media://inbound/…），看完停在运行中拍，
 // 点开那一组再拍，收尾后再拍。页面是真的（real-harness + 假网关），记录和取图走真的 ToolTraceStore；
-// before 一格换成目标分支（main）的 tool-trace.mjs，其余完全相同。
+// before 一格换成目标分支（main）的 tool-trace.mjs，并配套加载当时的命令行样式。
 import {execFileSync} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -97,6 +97,10 @@ async function cell(variant, modulePath, theme) {
     window.__fakeToolTrace = traces;
   }, {meta, traces: store.list(sessionKey), dark: theme === 'night'});
   const page = await context.newPage();
+  if (variant === 'before') {
+    const css = execFileSync('git', ['show', 'origin/main:ui/injections/laolao-tool-rows.css'], {cwd: repoRoot});
+    await page.route('**/laolao-tool-rows.css*', route => route.fulfill({contentType: 'text/css', body: css}));
+  }
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(String(error)));
   await page.route('**/pinkie-tool-image/**', (route) => {
@@ -123,7 +127,14 @@ async function cell(variant, modulePath, theme) {
     await shot('running');
     const line = page.locator('.pinkie-process .cle-run').first();
     if (await line.count()) {
-      await line.click();
+      const image = line.locator('.pinkie-tool-thumb img').first();
+      if (await image.isVisible()) {
+        await image.click();
+        await page.locator('#laolao-image-viewer img').waitFor({state: 'visible'});
+        await shot('viewer');
+        await page.keyboard.press('Escape');
+      }
+      await line.locator('b').click();
       await page.waitForTimeout(2500);
       await shot('running-open');
     }

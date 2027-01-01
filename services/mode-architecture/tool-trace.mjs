@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createHash, randomBytes} from 'node:crypto';
+import {createImagePreview} from './tool-image-preview.mjs';
 import {getActiveMetreLock} from './metre-lock.mjs';
 import {openclawStateDir} from './openclaw-paths.mjs';
 
@@ -15,9 +16,11 @@ export const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|bmp|avif)$/i;
 const MIME = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif'};
 const MAX_BYTES = 32 * 1024 * 1024;
 const MAX_CALLS = 400;          // 每个会话最多记这么多次调用（够一段很长的工作）
+const MAX_RECENT_IMAGES = 128; // 只复用近期图片的地址，不在服务里缓存图片内容
 const MAX_IMAGES = 24;          // 一次调用最多记这么多张
 const ROUTE = '/pinkie-tool-image/';
 const WRITE_TOOLS = new Set(['write']);
+const READ_TOOLS = new Set(['read', 'workbench_read', 'read_file', 'open_file', 'view_image', 'image_view']);
 const EXEC_TOOLS = new Set(['exec', 'bash', 'exec_command']);
 const SESSION = /^agent:[a-z0-9_-]+:/i;
 
@@ -60,19 +63,42 @@ export function imageCandidates(name, params = {}, result = undefined) {
   const add = value => { if (typeof value === 'string' && value.trim()) out.push(value.trim()); };
   const tool = String(name || '').toLowerCase();
   const p = params && typeof params === 'object' ? params : {};
-  if (tool === 'read' || tool === 'workbench_read') for (const key of ['path', 'file_path', 'filePath', 'file']) add(p[key]);
-  if (tool === 'image') { add(p.image); if (Array.isArray(p.images)) p.images.forEach(add); }
   const r = result && typeof result === 'object' ? result : null;
   const details = r?.details && typeof r.details === 'object' ? r.details : null;
+  if (EXEC_TOOLS.has(tool) && (details?.status === 'failed' || details?.status === 'running')) return [];
+  // 工作台返回的 path 相对当前项目（项目外为绝对路径），原参数可能相对另一个工作区。
+  if (tool === 'workbench_read' && details?.path && details.projectRoot) {
+    if (details.kind !== 'image' || typeof details.path !== 'string' || typeof details.projectRoot !== 'string' || !path.isAbsolute(details.projectRoot)) return [];
+    return IMAGE_EXT.test(details.path) ? [path.resolve(details.projectRoot, details.path)] : [];
+  }
+  if (READ_TOOLS.has(tool)) for (const key of ['path', 'file_path', 'filePath', 'file']) add(p[key]);
+  if (tool === 'image') {
+    // 优先使用内核实际加载的路径，避免从另一个目录取到同名文件。
+    if (details?.error) return [];
+    add(details?.image);
+    if (Array.isArray(details?.images)) for (const item of details.images) add(item?.image);
+    if (!out.length) {
+      add(p.image);
+      if (Array.isArray(p.images)) p.images.forEach(add);
+    }
+  }
   if (details) {
     add(details.path);
     if (details.media && typeof details.media === 'object') { add(details.media.mediaUrl); add(details.media.path); }
     if (Array.isArray(details.paths)) details.paths.forEach(add);
+    if (tool === 'computer_flow' && Array.isArray(details.results)) {
+      for (const step of details.results) if (step?.op === 'screenshot' && step.ok === true) add(step.path);
+    }
   }
   const texts = [];
   if (typeof result === 'string') texts.push(result);
   if (Array.isArray(r?.content)) for (const block of r.content) if (block?.type === 'text' && typeof block.text === 'string') texts.push(block.text);
-  for (const text of texts) for (const m of text.matchAll(/^\s*MEDIA:\s*(.+?)\s*$/gm)) add(m[1]);
+  // 命令只认显式 MEDIA 行，不从命令参数或普通日志猜图片路径。
+  if (EXEC_TOOLS.has(tool) && typeof details?.aggregated === 'string' && !texts.includes(details.aggregated)) texts.push(details.aggregated);
+  for (const text of texts) {
+    if (!text.includes('MEDIA:')) continue;
+    for (const m of text.matchAll(/^[ \t]*MEDIA:[ \t]*(.+)$/gm)) add(m[1].trim().replace(/^(["'])(.*)\1$/, '$2'));
+  }
   return [...new Set(out)].filter(v => IMAGE_EXT.test(v.replace(/[?#].*$/, '')));
 }
 
@@ -81,21 +107,24 @@ export class ToolTraceStore {
     this.root = root;
     this.now = now;
     this.stateDir = stateDir;
+    this.recentImages = new Map();
     this.cache = new Map();     // sessionId → {sessionKey, calls}
     this.pending = new Map();   // toolCallId → {sessionKey, created, path}
   }
 
   file(id) { return path.join(this.root, id + '.json'); }
 
+  remember(id, data) {
+    this.cache.set(id, data);
+    if (this.cache.size > 64) this.cache.delete(this.cache.keys().next().value);
+  }
+
   load(id) {
     if (this.cache.has(id)) return this.cache.get(id);
     let data = null;
     try { data = JSON.parse(fs.readFileSync(this.file(id), 'utf8')); } catch {}
     if (!data || typeof data !== 'object' || typeof data.calls !== 'object') data = null;
-    if (data) {
-      this.cache.set(id, data);
-      if (this.cache.size > 64) this.cache.delete(this.cache.keys().next().value);
-    }
+    if (data) this.remember(id, data);
     return data;
   }
 
@@ -106,7 +135,7 @@ export class ToolTraceStore {
     const tmp = this.file(id) + '.' + process.pid + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(data), {mode: 0o600});
     fs.renameSync(tmp, this.file(id));
-    this.cache.set(id, data);
+    this.remember(id, data);
   }
 
   /** before_tool_call：写入前路径存不存在。 */
@@ -125,6 +154,21 @@ export class ToolTraceStore {
     if (this.pending.size > 256) this.pending.delete(this.pending.keys().next().value);
     // 「正在创建」要在工具跑的时候就能显示：先落盘，结果出来后再补图片
     this.merge(sessionKey, callId, {created, name: record.name});
+    return record;
+  }
+
+  // 同一会话反复查看未改动的图片时，浏览器可复用已加载的资源。
+  imageRecord(sessionKey, file, stat) {
+    const key = sessionKey + '\0' + file;
+    const version = [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
+    const previous = this.recentImages.get(key);
+    if (previous?.version === version) return previous.record;
+    const record = {
+      id: randomBytes(8).toString('hex'), key: randomBytes(16).toString('hex'),
+      path: file, name: displayName(file), size: stat.size,
+    };
+    this.recentImages.set(key, {version, record});
+    if (this.recentImages.size > MAX_RECENT_IMAGES) this.recentImages.delete(this.recentImages.keys().next().value);
     return record;
   }
 
@@ -147,9 +191,10 @@ export class ToolTraceStore {
     }
     if (!failed) {
       const images = [];
-      for (const candidate of imageCandidates(event.toolName || event.name, params, event.result)) {
+      const cwd = EXEC_TOOLS.has(tool) ? event.result?.details?.cwd : undefined;
+      for (const candidate of imageCandidates(tool, params, event.result)) {
         if (images.length >= MAX_IMAGES) break;
-        const file = resolveToolPath(candidate, [params.cwd, params.workdir, ...bases], {stateDir: this.stateDir});
+        const file = resolveToolPath(candidate, [cwd, params.cwd, params.workdir, ...bases], {stateDir: this.stateDir});
         if (!file) continue;
         let real = '';
         try { real = fs.realpathSync.native(file); } catch { continue; }
@@ -157,7 +202,7 @@ export class ToolTraceStore {
         try { stat = fs.statSync(real); } catch { continue; }
         if (!stat.isFile() || stat.size > MAX_BYTES || !IMAGE_EXT.test(real)) continue;
         if (images.some(img => img.path === real)) continue;
-        images.push({id: randomBytes(8).toString('hex'), key: randomBytes(16).toString('hex'), path: real, name: displayName(real), size: stat.size});
+        images.push(this.imageRecord(sessionKey, real, stat));
       }
       if (images.length) patch.images = images;
     }
@@ -171,7 +216,7 @@ export class ToolTraceStore {
     if (data.sessionKey !== sessionKey) return null;
     const call = {...(data.calls[callId] || {}), ...patch, at: this.now()};
     data.calls[callId] = call;
-    try { this.save(id, data); } catch { this.cache.set(id, data); }
+    try { this.save(id, data); } catch { this.remember(id, data); }
     return call;
   }
 
@@ -183,6 +228,15 @@ export class ToolTraceStore {
     const data = this.load(id);
     const calls = {};
     if (!data || data.sessionKey !== key) return {calls};
+    // 只在本次列表请求内去重，下次刷新仍能看到文件已删除。
+    const checked = new Map();
+    const exists = file => {
+      if (checked.has(file)) return checked.get(file);
+      let present = false;
+      try { present = fs.statSync(file, {throwIfNoEntry: false})?.isFile() === true; } catch {}
+      checked.set(file, present);
+      return present;
+    };
     for (const [callId, call] of Object.entries(data.calls)) {
       const out = {};
       if (typeof call.created === 'boolean') out.created = call.created;
@@ -192,7 +246,7 @@ export class ToolTraceStore {
         out.images = call.images.map(img => ({
           name: img.name,
           url: ROUTE + id + '/' + img.id + '?key=' + img.key,
-          exists: (() => { try { return fs.statSync(img.path).isFile(); } catch { return false; } })(),
+          exists: exists(img.path),
         }));
       }
       calls[callId] = out;
@@ -214,7 +268,11 @@ export class ToolTraceStore {
   }
 }
 
-export function serveToolImage(store, req, res) {
+const preview = createImagePreview();
+// 超限、格式不支持或缩图失败时保留点击入口，避免一批大图同时回退为原图解码。
+const previewIcon = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32" viewBox="0 0 48 32"><g fill="none" stroke="#918b9e" stroke-width="2"><rect x="5" y="3" width="38" height="26" rx="4"/><circle cx="16" cy="12" r="3"/><path d="M6 25l10-7 6 4 9-10 11 12"/></g></svg>');
+
+export async function serveToolImage(store, req, res, resize = preview) {
   const url = new URL(req.url, 'http://localhost');
   const [sessionPart = '', imageId = ''] = url.pathname.slice(ROUTE.length).split('/');
   const file = store.imageFile(sessionPart, imageId, url.searchParams.get('key'));
@@ -224,9 +282,19 @@ export function serveToolImage(store, req, res) {
   if (!file) { res.statusCode = 404; res.end(); return true; }
   if (!['GET', 'HEAD'].includes(req.method)) { res.statusCode = 405; res.end(); return true; }
   let stat;
-  try { stat = fs.statSync(file); } catch { res.statusCode = 404; res.end(); return true; }
+  try { stat = fs.lstatSync(file); } catch { res.statusCode = 404; res.end(); return true; }
   if (!stat.isFile() || stat.size > MAX_BYTES) { res.statusCode = 404; res.end(); return true; }
   res.statusCode = 200;
+  if (url.searchParams.get('preview') === '1') {
+    if (req.method === 'HEAD') { res.end(); return true; }
+    const data = await resize(file, stat);
+    if (res.destroyed) return true;
+    if (!data) res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', data ? 'image/png' : 'image/svg+xml');
+    res.setHeader('Content-Length', String((data || previewIcon).length));
+    res.end(data || previewIcon);
+    return true;
+  }
   res.setHeader('Content-Type', MIME[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream');
   res.setHeader('Content-Length', String(stat.size));
   if (req.method === 'HEAD') { res.end(); return true; }
