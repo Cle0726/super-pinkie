@@ -15,8 +15,9 @@ import {registerEngineRegistry} from './engines-registry.mjs';
 import {EngineTasks, registerEngineTasks} from './engines-task.mjs';
 import {Players, registerPlayers} from './engines-players.mjs';
 import {registerEngineDispatch} from './engines-dispatch.mjs';
+import {EngineUpdater, compareSemver, enrichedPath} from './engines-updater.mjs';
 
-export const T3_VERSION = '0.1.11';
+export const T3_VERSION = '0.1.18';
 export const RELEASE_BASE = 'https://github.com/pingdotgg/t3code/releases/download';
 const READY = /T3 Code server is ready/;
 const MAX_RESTARTS = 3;
@@ -232,7 +233,17 @@ export class EngineService {
   async env() {
     const url = await this.proxy();
     const proxyVars = url ? {HTTPS_PROXY: url, HTTP_PROXY: url, https_proxy: url, http_proxy: url} : {};
-    return {...process.env, ...proxyVars, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1', T3CODE_HOME: this.home};
+    const pathVar = enrichedPath(process.env, {platform: this.platform});
+    return {...process.env, ...(pathVar ? {PATH: pathVar} : {}), ...proxyVars, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1', T3CODE_HOME: this.home};
+  }
+
+  applyPreferredVersion(preferred) {
+    const ver = String(preferred || '').trim();
+    if (!ver || compareSemver(ver, this.version) <= 0) return false;
+    const candidate = path.join(this.root, 'versions', ver, this.platform === 'win32' ? 't3.exe' : 't3');
+    if (!fs.existsSync(candidate)) return false;
+    this.version = ver;
+    return true;
   }
 
   async install() {
@@ -430,11 +441,15 @@ export function registerEngines(api, {base = '', register, lineage = null, model
     fs.renameSync(prefsFile + '.tmp', prefsFile);
     return next;
   };
-  const status = () => ({...service.status(), enabled: prefs().enabled === true, providers: service.providers()});
+  const status = () => ({...service.status(), enabled: prefs().enabled === true, autoUpdate: prefs().autoUpdate !== false, providers: service.providers()});
+  service.applyPreferredVersion(prefs().preferredVersion);
   register(api, 'pinkie.engines.status', () => status());
   register(api, 'pinkie.engines.enable', async ({on} = {}) => {
     savePrefs({enabled: on === true});
-    if (on === true) await service.start(); else service.stop();
+    if (on === true) {
+      service.applyPreferredVersion(prefs().preferredVersion);
+      await service.start();
+    } else service.stop();
     return status();
   });
   register(api, 'pinkie.engines.threads', async ({folder} = {}) => {
@@ -475,13 +490,46 @@ export function registerEngines(api, {base = '', register, lineage = null, model
     shared.dispatch ||= registerEngineDispatch(api, {bridge: shared.bridge, lineage, tasks: shared.tasks, service, isEnabled: () => prefs().enabled === true});
   }
   service.isBusy = () => Boolean(shared.tasks?.busyKeys?.size || shared.bridge?.hasActiveWork?.());
+  shared.updater ||= new EngineUpdater({
+    service,
+    prefs,
+    savePrefs,
+    createService: version => new EngineService({root: service.root, version, logger: api.logger}),
+    logger: api.logger,
+  });
+  register(api, 'pinkie.engines.update', async ({force = false, checkOnly = false, autoUpdate} = {}) => {
+    if (typeof autoUpdate === 'boolean') {
+      savePrefs({autoUpdate});
+      if (!force && !checkOnly) return {ok: true, autoUpdate, state: shared.updater.readState()};
+    }
+    const result = await shared.updater.run({
+      force: force === true || checkOnly === true,
+      checkOnly: checkOnly === true,
+      onUpdated: async () => {
+        if (service.status().running && !service.isBusy?.()) {
+          await shared.bridge?.catalog?.({refresh: true}).catch(() => null);
+        }
+      },
+    });
+    return {ok: true, autoUpdate: prefs().autoUpdate !== false, ...result};
+  });
   if (!shared.booted) {
     shared.booted = true;
     // 不再随网关启动常驻 350MB 的 t3：按需启动，只在重启前仍有未交回的外部子任务时才续起。
     if (prefs().enabled === true && shared.tasks?.watched?.().length) {
       service.start().catch(error => service.log('warn', `resume autostart failed: ${error.message}`));
     }
-    process.once('exit', () => { try { service.stop(); } catch {} });
+    if (!process.env.PINKIE_DISABLE_ENGINE_AUTOUPDATE && !process.execArgv.includes('--test') && prefs().enabled === true && prefs().autoUpdate !== false) {
+      shared.updater.schedule({
+        delayMs: 30_000,
+        onUpdated: async () => {
+          if (service.status().running && !service.isBusy?.()) {
+            await shared.bridge?.catalog?.({refresh: true}).catch(() => null);
+          }
+        },
+      });
+    }
+    process.once('exit', () => { try { shared.updater?.stop(); service.stop(); } catch {} });
   }
   return service;
 }

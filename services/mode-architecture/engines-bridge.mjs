@@ -15,6 +15,7 @@ import {selectEngineRoute, EngineRoutes, AdapterRoutes} from './engine-routes.mj
 import {readProviderFiles} from './engines.mjs';
 import {CODEX_PINKIE_FOLDER, CODEX_PINKIE_INSTANCE, OPENCODE_PINKIE_INSTANCE, PINKIE_FOLDER, PINKIE_INSTANCE, PINKIE_LABEL, PinkieRelay, codexPinkieInstance, linkPinkieHistory, openCodePinkieInstance, pinkieUpstreamOf, pinkieInstance, pinkieModels, writePinkieSettings} from './engines-upstream.mjs';
 import {repairModelName} from './model-setup.mjs';
+import {cleanModelOptions, extractReasoning, quotaDetails, summarizeContext, summarizeItemAttachments, uploadAttachmentsToT3} from './engines-extras.mjs';
 // 两家各一个「碧琪模型」固定实例：不是加出来的账号，不用登录订阅，不能改名、不能删。
 const PINKIE_ROWS = new Map([[PINKIE_INSTANCE, 'claudeAgent'], [CODEX_PINKIE_INSTANCE, 'codex'], [OPENCODE_PINKIE_INSTANCE, 'opencode']]);
 export const isPinkieRow = id => PINKIE_ROWS.has(String(id || ''));
@@ -192,12 +193,21 @@ export function summarizeProviders(providers = [], {platform = process.platform,
         // 「碧琪模型」那几行只列碧琪的模型：引擎服务把这家自带的模型排在前面、实例 customModels 排在后面（标 isCustom）。
         // 11-25 真机：不筛的话 Claude Code 那一行前面是它自己的 claude-sonnet-5-5 之类，选了会不走碧琪的 top 档。
         const listed = (Array.isArray(provider.models) ? provider.models : []).filter(model => !pinkie || model?.isCustom === true);
-        const models = listed.map(model => ({
-          slug: String(model.slug || ''), name: repairModelName(String(model.name || model.slug || '')), isDefault: model.isDefault === true,
-        })).filter(model => model.slug);
+        const models = listed.map(model => {
+          const reasoning = extractReasoning(model);
+          return {
+            slug: String(model.slug || ''), name: repairModelName(String(model.name || model.slug || '')), isDefault: model.isDefault === true,
+            ...(reasoning ? {reasoning} : {}),
+          };
+        }).filter(model => model.slug);
         const limit = quota(provider.usageLimits, models);
+        const details = quotaDetails(provider.usageLimits);
         // 模型菜单里标出这几个模型这会儿额度用完了。
-        return {quota: limit, models: models.map(model => (limit.outModels.includes(model.slug) ? {...model, out: true} : model))};
+        return {
+          quota: limit,
+          ...(details ? {quotaWindows: details.windows, quotaCheckedAt: details.checkedAt, ...(details.unavailable ? {quotaUnavailable: details.unavailable} : {})} : {}),
+          models: models.map(model => (limit.outModels.includes(model.slug) ? {...model, out: true} : model)),
+        };
       })(),
     };
   // 引擎服务自带的那个空的注册表实例（没指定是哪一家）不列。
@@ -242,7 +252,10 @@ export function toItem(item) {
   const purpose = item.pinkieStatus ?? item.input?.pinkieStatus;
   if (typeof purpose === 'string' && purpose.length <= 120 && ['command_execution', 'dynamic_tool'].includes(item.type)) base.pinkieStatus = purpose;
   switch (item.type) {
-    case 'user_message': return {...base, kind: 'you', text: visibleEngineUserText(item.text)};
+    case 'user_message': {
+      const attachments = summarizeItemAttachments(item.attachments);
+      return {...base, kind: 'you', text: visibleEngineUserText(item.text), ...(attachments.length ? {attachments} : {})};
+    }
     case 'assistant_message': return {...base, kind: 'reply', text: String(item.text || ''), streaming: item.streaming === true};
     case 'reasoning': return {...base, kind: 'thinking', text: String(item.text || ''), streaming: item.streaming === true};
     // T3 自己的步骤（准备工作区之类）没有对应的引擎原生事项，只当一句旁注。
@@ -312,10 +325,13 @@ export function summarizeProjection(projection) {
   }
   const lastError = [...items].reverse().find(item => item.kind === 'error') || null;
   const turnCount = Math.max(0, ...(projection?.checkpoints || []).map(checkpoint => Number(checkpoint?.ordinalWithinScope) || 0));
+  const modelOptions = cleanModelOptions(thread.modelSelection?.options);
+  const context = summarizeContext(projection);
   return {
     thread: {
       id: String(thread.id || ''), title: brandless(thread.title || ''), engine: String(thread.modelSelection?.instanceId || thread.providerInstanceId || ''),
       engineName: engineName(thread.modelSelection?.instanceId || thread.providerInstanceId), model: String(thread.modelSelection?.model || ''),
+      ...(modelOptions ? {modelOptions} : {}),
       level: String(thread.runtimeMode || ''), plan: thread.interactionMode === 'plan', branch: thread.branch || null, worktree: thread.worktreePath || null,
       archived: Boolean(thread.archivedAt), createdAt: thread.createdAt || null, updatedAt: thread.updatedAt || projection?.updatedAt || null,
     },
@@ -325,6 +341,7 @@ export function summarizeProjection(projection) {
     runId: (active || latest)?.id ? String((active || latest).id) : null,
     runStartedAt: (active || latest)?.startedAt || (active || latest)?.requestedAt || null,
     runCompletedAt: active ? null : latest?.completedAt || null,
+    ...(context ? {context} : {}),
     items,
     pending: pending.map(item => ({requestId: item.requestId, kind: item.kind})),
     changes: [...changes.values()],
@@ -893,28 +910,35 @@ export class EngineBridge {
 
   async start(request = {}) {
     if (!request.engine || !request.model) throw new Error('\u5148\u9009\u5f15\u64ce\u548c\u6a21\u578b');
-    if (!String(request.text || '').trim()) throw new Error('\u8981\u8bf4\u7684\u8bdd\u662f\u7a7a\u7684');
+    const hasFiles = Array.isArray(request.attachments) && request.attachments.length > 0;
+    if (!String(request.text || '').trim() && !hasFiles) throw new Error('\u8981\u8bf4\u7684\u8bdd\u662f\u7a7a\u7684');
     if (driverOf(request.engine) === 'antigravity') selectEngineRoute({id: request.engine, driver: 'antigravity'}, request);
     if (isPinkieRow(request.engine)) await this.preparePinkie(request.engine);
     return this.adapters.start(request);
   }
 
-  async startLegacy({folder, engine, model, text, historyText = text, level = 'full-access', plan = false, worktree = false, title = ''} = {}) {
+  async startLegacy({folder, engine, model, modelOptions = null, text = '', historyText = text, attachments = [], level = 'full-access', plan = false, worktree = false, title = ''} = {}) {
     if (!engine || !model) throw new Error('先选引擎和模型');
-    if (!String(text || '').trim()) throw new Error('要说的话是空的');
+    const hasFiles = Array.isArray(attachments) && attachments.length > 0;
+    if (!String(text || '').trim() && !hasFiles) throw new Error('要说的话是空的');
     // 「碧琪模型」：开线程前确认转发口在跑、实例指向它（碧琪重启后转发口的端口和令牌都是新的）。
     if (driverOf(engine) === 'antigravity') selectEngineRoute({id: engine, driver: 'antigravity'}, {level, plan, worktree});
     await this.preparePinkie(engine);
     const projectId = await this.projectId(folder);
+    const opts = cleanModelOptions(modelOptions);
+    const uploaded = hasFiles
+      ? await uploadAttachmentsToT3(attachments, {call: (t, p, o) => this.call(t, p, o), baseUrl: this.service.status().url})
+      : [];
+    const titleSeed = String(title || historyText || '').split(/\r?\n/).find(line => line.trim()) || (uploaded[0]?.name || 'Metre');
     const command = {
       commandId: newId('command'), projectId,
-      title: clip(String(title || historyText).split(/\r?\n/).find(line => line.trim()) || 'Metre', 80).trim() || 'Metre',
+      title: clip(titleSeed, 80).trim() || 'Metre',
       generateTitle: !title,
-      modelSelection: {instanceId: engine, model},
+      modelSelection: {instanceId: engine, model, ...(opts ? {options: opts} : {})},
       runtimeMode: LEVEL_IDS.has(level) ? level : 'full-access',
       interactionMode: plan ? 'plan' : 'default',
       workspaceStrategy: worktree ? {type: 'worktree', baseRef: 'HEAD'} : {type: 'root'},
-      initialMessage: {text: String(text), attachments: []},
+      initialMessage: {text: String(text || ''), attachments: uploaded},
     };
     // Settings are persisted before T3's asynchronous instance-registry reconciliation.
     // Retry only its exact missing-instance error, using the same idempotency key: the
@@ -931,14 +955,18 @@ export class EngineBridge {
   }
 
   // 引擎服务的 message.dispatch 必带 createdBy / creationSource（缺了整条命令被拒，11-24 第四次真跑汇报丢在这）：
-  async send({threadId, text, mode = 'queue', from = 'user', historyText = text} = {}) {
+  async send({threadId, text = '', mode = 'queue', from = 'user', historyText = text, attachments = []} = {}) {
     if (this.routes.get(threadId)?.legacy === false) return this.adapters.send({threadId, text, mode, from, historyText});
-    if (!String(text || '').trim()) throw new Error('要说的话是空的');
+    const hasFiles = Array.isArray(attachments) && attachments.length > 0;
+    if (!String(text || '').trim() && !hasFiles) throw new Error('要说的话是空的');
     const current = await this.thread(threadId);
+    const uploaded = hasFiles
+      ? await uploadAttachmentsToT3(attachments, {call: (t, p, o) => this.call(t, p, o), baseUrl: this.service.status().url})
+      : [];
     const dispatchMode = !current.activeRunId ? {type: 'start_immediately'}
       : mode === 'steer' ? {type: 'steer_active', targetRunId: current.activeRunId} : {type: 'queue_after_active'};
     const origin = from === 'agent' ? {createdBy: 'agent', creationSource: 'mcp'} : {createdBy: 'user', creationSource: 'web'};
-    await this.dispatch({type: 'message.dispatch', threadId, messageId: newId('message'), text: String(text), attachments: [], dispatchMode, ...origin});
+    await this.dispatch({type: 'message.dispatch', threadId, messageId: newId('message'), text: String(text || ''), attachments: uploaded, dispatchMode, ...origin});
     return this.thread(threadId);
   }
 
@@ -960,11 +988,12 @@ export class EngineBridge {
     return this.thread(threadId);
   }
 
-  async configure({threadId, engine, model, level, plan} = {}) {
+  async configure({threadId, engine, model, modelOptions, level, plan} = {}) {
     if (this.routes.get(threadId)?.legacy === false) return this.adapters.configure({threadId, engine, model, level, plan});
     // 中途切到「碧琪模型」：下一轮生效，先确认转发口在跑、实例指向它。
     await this.preparePinkie(engine);
-    if (engine && model) await this.dispatch({type: 'thread.model-selection.set', threadId, modelSelection: {instanceId: engine, model}});
+    const opts = cleanModelOptions(modelOptions);
+    if (engine && model) await this.dispatch({type: 'thread.model-selection.set', threadId, modelSelection: {instanceId: engine, model, ...(opts ? {options: opts} : {})}});
     if (level && LEVEL_IDS.has(level)) await this.dispatch({type: 'thread.runtime-mode.set', threadId, runtimeMode: level});
     if (typeof plan === 'boolean') await this.dispatch({type: 'thread.interaction-mode.set', threadId, interactionMode: plan ? 'plan' : 'default'});
     return this.thread(threadId);
@@ -1010,7 +1039,7 @@ export function registerEngineBridge(api, {service, register, stateRoot = '', en
     return {...status(), ...await bridge.catalog({refresh: refresh === true})};
   });
   register(api, 'pinkie.engines.session', async ({sessionKey}) => view(needKey(sessionKey)));
-  register(api, 'pinkie.engines.choose', async ({sessionKey, engine, model, level, plan, newThread}) => {
+  register(api, 'pinkie.engines.choose', async ({sessionKey, engine, model, modelOptions, level, plan, newThread}) => {
     const key = needKey(sessionKey);
     const before = bridge.sessions.get(key) || {};
     // 「换一段新的对话」：旧对话留在引擎里，这个会话下一句话开新的。
@@ -1018,29 +1047,38 @@ export function registerEngineBridge(api, {service, register, stateRoot = '', en
     const patch = {};
     if (engine) patch.engine = String(engine);
     if (model !== undefined) patch.model = String(model || '');
+    const switchedTarget = Boolean((patch.engine && patch.engine !== before.engine) || (patch.model !== undefined && patch.model !== before.model));
+    if (modelOptions !== undefined) patch.modelOptions = cleanModelOptions(modelOptions);
+    else if (switchedTarget) patch.modelOptions = null;
     if (level && LEVEL_IDS.has(level)) patch.level = level;
     if (typeof plan === 'boolean') patch.plan = plan;
     const next = {...before, ...patch};
     if (next.threadId && next.engine !== 'metre' && service.status().running) {
       const changedModel = (patch.engine && patch.engine !== before.engine) || (patch.model && patch.model !== before.model);
-      await bridge.configure({threadId: next.threadId, ...(changedModel && next.model ? {engine: next.engine, model: next.model} : {}),
-        ...(patch.level && patch.level !== before.level ? {level: patch.level} : {}), ...(typeof plan === 'boolean' && plan !== before.plan ? {plan} : {})});
+      const changedOptions = modelOptions !== undefined && JSON.stringify(before.modelOptions || null) !== JSON.stringify(next.modelOptions || null);
+      await bridge.configure({
+        threadId: next.threadId,
+        ...((changedModel || changedOptions) && next.model ? {engine: next.engine, model: next.model, modelOptions: next.modelOptions} : {}),
+        ...(patch.level && patch.level !== before.level ? {level: patch.level} : {}),
+        ...(typeof plan === 'boolean' && plan !== before.plan ? {plan} : {}),
+      });
     }
     bridge.sessions.set(key, patch);
     return view(key);
   });
-  register(api, 'pinkie.engines.say', async ({sessionKey, text, mode, worktree}) => {
+  register(api, 'pinkie.engines.say', async ({sessionKey, text = '', mode, worktree, attachments = []}) => {
     const key = needKey(sessionKey);
     const pref = bridge.sessions.get(key) || {};
     if (pref.engine === CODEX_PINKIE_INSTANCE && !service.status().running) backupCodexShadowConflicts(path.join(bridge.homeDir, '.codex'), path.join(bridge.homeDir, CODEX_PINKIE_FOLDER));
     await ensureRunning();
     if (!pref.engine || pref.engine === 'metre') throw new Error('这个会话用的是 Metre 自己，不走外部引擎');
     const historyText = text;
-    if (bridge.decorate) text = await bridge.decorate(key, text); if (pref.threadId) { // 主脑也能派活：前面加派活说明（engines-dispatch.mjs）
-      await bridge.send({threadId: pref.threadId, text, historyText, mode: mode === 'steer' ? 'steer' : 'queue'});
+    if (bridge.decorate) text = await bridge.decorate(key, text);
+    if (pref.threadId) { // 主脑也能派活：前面加派活说明（engines-dispatch.mjs）
+      await bridge.send({threadId: pref.threadId, text, historyText, mode: mode === 'steer' ? 'steer' : 'queue', attachments});
     } else {
       const folder = bridge.folderFor(key);
-      const started = await bridge.start({folder, engine: pref.engine, model: pref.model, text, historyText, level: pref.level, plan: pref.plan === true, worktree: worktree === true});
+      const started = await bridge.start({folder, engine: pref.engine, model: pref.model, modelOptions: pref.modelOptions, text, historyText, attachments, level: pref.level, plan: pref.plan === true, worktree: worktree === true});
       bridge.sessions.set(key, {threadId: started.threadId, folder}); await bridge.afterStart?.(key, started.threadId);
     }
     bridge.afterSay?.(key); // Metre 派给引擎的活：用户在引擎台或总谱里递了话，守望重新盯着它（engines-task.mjs）

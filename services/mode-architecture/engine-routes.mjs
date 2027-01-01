@@ -64,12 +64,14 @@ export class EngineRoutes {
 
 // Select conservatively: an absent instance directory must never select the CLI default account.
 // Antigravity's login is managed by T3 per instance and has no independently usable account path.
-export function selectEngineRoute(instance, {level = 'full-access', plan = false, worktree = false, environment = process.env} = {}) {
+export function selectEngineRoute(instance, {level = 'full-access', plan = false, worktree = false, attachments = [], modelOptions = null, environment = process.env} = {}) {
   const {id, driver, saved} = instance || {};
   if (driver === 'antigravity' && (level !== 'full-access' || plan))
     throw new Error('Antigravity \u76ee\u524d\u53ea\u80fd\u5168\u653e\u624b\u8fd0\u884c\uff0c\u4f60\u9009\u7684\u9650\u5236\u5b83\u505a\u4e0d\u5230');
   const legacy = reason => ({legacy: true, reason});
   if (worktree) return legacy('worktree unsupported');
+  if (Array.isArray(attachments) && attachments.length) return legacy('attachments require T3');
+  if (modelOptions && typeof modelOptions === 'object' && Object.keys(modelOptions).length) return legacy('model options require T3');
   if (driver === 'antigravity') return legacy('instance login managed by T3');
   if (!['claudeAgent', 'codex'].includes(driver)) return legacy('unsupported driver');
   if (['claudeAgent-pinkie', 'codex-pinkie', 'opencode-pinkie'].includes(id)) return legacy('relay authentication requires T3');
