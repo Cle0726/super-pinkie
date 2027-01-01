@@ -23,7 +23,7 @@
         "laolao-motion-system.css",
         "laolao-quiet.js", "laolao-default-mode.js",
         "laolao-theme.css",
-        "laolao-classic-shell.js",
+        "laolao-classic-shell.js", "laolao-appearance.js", "laolao-appearance.css",
         "laolao-redesign.css",
         "laolao-vendor-gsap.min.js",
         "vendor/lucide/icons.js",

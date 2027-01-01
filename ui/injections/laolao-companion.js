@@ -346,7 +346,8 @@
     if (mode() === "unrestricted") item("clarify", "帮我把问题问清楚", legacyClarifyFlow);
     item("focus", focus ? "结束专注" : `专注 ${FOCUS_MINUTES} 分钟`, focus ? () => stopFocus() : startFocus);
     menu.append(el("div", "pinkie-buddy__sep"));
-    item("ambient", prefs.ambient ? "关掉氛围" : "打开氛围", () => { prefs.ambient = !prefs.ambient; savePrefs(); ambient.sync(); });
+    if (document.documentElement.hasAttribute("data-pinkie-ambience")) item("ambient", "氛围设置", () => window.Pinkie.appearance.open());
+    else item("ambient", prefs.ambient ? "关掉氛围" : "打开氛围", () => { prefs.ambient = !prefs.ambient; savePrefs(); ambient.sync(); });
     item("quote", prefs.quotes ? "不说随机一句" : "随机说一句", () => { prefs.quotes = !prefs.quotes; savePrefs(); quotes.reschedule(); if (prefs.quotes) quotes.showSoon(); else if (bubble.classList.contains("is-quote")) hideBubble(); });
     item("narrate", prefs.narrate ? "不播报进度" : "播报干活进度", () => { prefs.narrate = !prefs.narrate; savePrefs(); if (!prefs.narrate && caption.classList.contains("is-shown")) caption.classList.remove("is-shown"); });
     item("settings", "模型与参数", openSettings, "也可右键");
@@ -1082,19 +1083,18 @@
       if (m === "unrestricted") for (let i = 0; i < 3; i++) parts.push({ph: rnd(0, 6.28), sp: rnd(.05, .12), hue: [330, 270, 190][i]});
     };
     const bakeLayer = (d) => {
-      layer = null; ratio = d; day = isDay();
-      const m = currentMode;
+      layer = null; ratio = d; day = isDay(); const m = currentMode;
       if (m !== "learning" && m !== "project") return;
       layer = document.createElement("canvas");
       const pad = m === "project" ? 36 : 0;
       layer.width = Math.round((w + pad) * d); layer.height = Math.round(h * d);
       const x = layer.getContext("2d"); x.setTransform(d, 0, 0, d, 0, 0);
       if (m === "learning") {
-        const sun = day ? "250,186,84" : "255,222,170";   // 三道斜光按满透明度画好，每帧用整体透明度做呼吸
+        const sun = day ? "250,186,84" : "255,222,170", reach = w + h; // 旋转后两端都伸到画布外，宽窗里也不会看见光束的切边
         x.translate(w * .08, -h * .05); x.rotate(.52);
         for (let i = 0; i < 3; i++) {
           const bx = i * w * .16, bw = w * (.09 + i * .03), g = x.createLinearGradient(bx, 0, bx + bw, 0), a = 1 - i * .22;
-          g.addColorStop(0, `rgba(${sun},0)`); g.addColorStop(.5, `rgba(${sun},${a})`); g.addColorStop(1, `rgba(${sun},0)`); x.fillStyle = g; x.fillRect(bx, 0, bw, h * 1.6);
+          g.addColorStop(0, `rgba(${sun},0)`); g.addColorStop(.5, `rgba(${sun},${a})`); g.addColorStop(1, `rgba(${sun},0)`); x.fillStyle = g; x.fillRect(bx, -reach, bw, 2 * reach);
         }
       } else {
         const grid = 36; x.strokeStyle = day ? "rgba(42,140,134,.15)" : "rgba(63,143,146,.07)"; x.lineWidth = 1; x.beginPath();
@@ -1104,7 +1104,7 @@
       }
     };
     const resize = () => {
-      const r = canvas.parentElement?.getBoundingClientRect();
+      const r = currentMode && canvas.parentElement?.getBoundingClientRect();
       if (!r) return;
       // 柔光类（学习、想法、无限制）糊糊的，一倍分辨率看不出差别，像素少一半多；气球和网格保留高清
       const soft = ["learning", "thinking", "unrestricted"].includes(currentMode);
@@ -1176,7 +1176,7 @@
     const stop = () => { cancelAnimationFrame(raf); raf = 0; if (timer) { typeof clearTimeout === "function" && clearTimeout(timer); timer = 0; } };
     const sync = () => {
       const card = document.querySelector(".card.chat");
-      const want = prefs.ambient && !reduced() && !document.documentElement.hasAttribute("data-pinkie-lite-mode") && !document.hidden && card && document.documentElement.getAttribute("data-laolao-mode") !== "metre" && !document.documentElement.hasAttribute("data-laolao-mode-pending") && !document.getElementById("laolao-splash");
+      const want = prefs.ambient && !document.documentElement.hasAttribute("data-pinkie-ambience") && !reduced() && !document.documentElement.hasAttribute("data-pinkie-lite-mode") && !document.hidden && card && document.documentElement.getAttribute("data-laolao-mode") !== "metre" && !document.documentElement.hasAttribute("data-laolao-mode-pending") && !document.getElementById("laolao-splash");
       if (!want) { stop(); canvas?.classList.remove("is-on"); if (canvas && (canvas.width || canvas.height)) { canvas.width = 0; canvas.height = 0; currentMode = ""; } layer = null; sprites.clear(); return; }
       // 没人在看（窗口在后台、很久没动）：停在当前这一帧，不消失；回来就接着动。见 laolao-rest.js。
       if ((window.__pinkieRest?.away || document.documentElement.hasAttribute("data-pinkie-minimized")) && canvas && canvas.parentElement === card && currentMode === mode()) { stop(); return; }
