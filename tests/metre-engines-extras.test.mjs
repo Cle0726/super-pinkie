@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {EngineBridge, registerEngineBridge, summarizeProjection, summarizeProviders} from '../services/mode-architecture/engines-bridge.mjs';
-import {cleanModelOptions, extractReasoning, quotaDetails, summarizeContext, uploadAttachmentsToT3} from '../services/mode-architecture/engines-extras.mjs';
+import {buildEngineHandoffSystemNote, buildPinkieHandoffPrefix, cleanModelOptions, extractEngineHandoffMessages, extractReasoning, quotaDetails, summarizeContext, syncEngineThreadToPinkie, uploadAttachmentsToT3} from '../services/mode-architecture/engines-extras.mjs';
 import {EngineUpdater, compareSemver, extractSemver, npmPrefixForBinary} from '../services/mode-architecture/engines-updater.mjs';
 import {EngineService, T3_VERSION, registerEngines} from '../services/mode-architecture/engines.mjs';
 import {EngineBrowserBridge, registerEngineBrowser} from '../services/mode-architecture/engines-browser.mjs';
@@ -252,4 +252,125 @@ test('EngineBrowserBridge lets external engines drive Pinkie app_browser via CLI
   } finally {
     browserBridge.close();
   }
+});
+
+test('bidirectional handoff syncs Antigravity turns into Pinkie transcript and carries new Pinkie turns back without duplicates', async t => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const transcript = path.join(dir, 'learning-session.jsonl');
+  fs.writeFileSync(transcript, JSON.stringify({type: 'session', version: 3, id: 's-learn', timestamp: '2027-01-01T00:00:00.000Z', cwd: dir}) + '\n');
+
+  // Lightweight in-test SessionManager implementing open/getLeafId/getBranch/appendMessage.
+  let seq = 0;
+  const FakeSessionManager = {
+    open(file) {
+      const readAll = () => fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).map(l => JSON.parse(l));
+      return {
+        getBranch() { return readAll().filter(row => row.type !== 'session'); },
+        getLeafId() { const rows = readAll().filter(row => row.type !== 'session'); return rows.at(-1)?.id || ''; },
+        appendMessage(message) {
+          const rows = readAll().filter(row => row.type !== 'session');
+          const id = `e-${++seq}`;
+          const entry = {type: 'message', id, parentId: rows.at(-1)?.id || null, timestamp: new Date().toISOString(), message};
+          fs.appendFileSync(file, JSON.stringify(entry) + '\n');
+          return id;
+        },
+      };
+    },
+  };
+  let patchedLabel = '';
+  const sessionAccess = {
+    async entry(key) { return {key, sessionId: 's-learn', label: '新会话 3', transcript}; },
+    async sdk(name) {
+      if (name === 'agent-sessions') return {SessionManager: FakeSessionManager};
+      if (name === 'agent-harness-runtime') return {acquireSessionWriteLock: async () => ({release: async () => {}})};
+      return null;
+    },
+    async rpc(method, params) {
+      if (method === 'sessions.patch') patchedLabel = params.label || '';
+      return {ok: true};
+    },
+  };
+
+  // Fake bridge + gateway registration for agent:metre:dashboard:abc
+  const sentToEngine = [];
+  const summary = {
+    thread: {id: 'th-ant-1', title: '技能大赛方案整理', engine: 'antigravity', model: 'gemini-4-neon'},
+    status: 'done',
+    changes: [{file: '学习中心.html', additions: 10, deletions: 2}],
+    items: [
+      {id: 'u1', kind: 'you', text: '【碧琪内置浏览器】\n规则\n【碧琪内置浏览器结束】\n\n帮我整理备赛提纲', at: 1000},
+      {id: 'e1', kind: 'edit', file: '学习中心.html', additions: 10, deletions: 2, at: 1500},
+      {id: 'a1', kind: 'reply', text: '已经把备赛提纲整理好了。', at: 2000},
+    ],
+  };
+  const service = new EngineService({root: path.join(dir, 'engines')});
+  service.status = () => ({installed: true, running: true, port: 3790, version: T3_VERSION, error: '', url: 'http://127.0.0.1:3790'});
+  const handlers = new Map();
+  const bridge = registerEngineBridge(
+    {logger: {}},
+    {
+      service,
+      register: (_a, name, fn) => handlers.set(name, fn),
+      stateRoot: dir,
+      ensureRunning: async () => {},
+      isEnabled: () => true,
+      sessionAccess,
+    },
+  );
+  bridge.thread = async () => summary;
+  bridge.configure = async () => summary;
+  bridge.send = async ({text}) => { sentToEngine.push(text); return summary; };
+
+  const key = 'agent:metre:dashboard:abc';
+  bridge.sessions.set(key, {engine: 'antigravity', model: 'gemini-4-neon', threadId: 'th-ant-1', folder: dir});
+
+  // 1) Switch back to Pinkie (engine: 'metre'): Antigravity turns sync into native .jsonl transcript.
+  const switched = await handlers.get('pinkie.engines.choose')({sessionKey: key, engine: 'metre'});
+  assert.equal(switched.pref.engine, 'metre');
+  assert.equal(switched.handoff?.synced, 2);
+  assert.equal(patchedLabel, '技能大赛方案整理');
+
+  const lines = fs.readFileSync(transcript, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.equal(lines.length, 3); // header + user + assistant
+  assert.equal(lines[1].message.role, 'user');
+  assert.equal(lines[1].message.content[0].text, '帮我整理备赛提纲');
+  assert.equal(lines[2].message.role, 'assistant');
+  assert.match(lines[2].message.content[0].text, /已经把备赛提纲整理好了/);
+  assert.match(lines[2].message.content[0].text, /学习中心\.html/);
+
+  const sysNote = bridge.pinkieSystemNote(key);
+  assert.match(sysNote, /Antigravity/);
+  assert.match(sysNote, /学习中心\.html/);
+
+  // 2) Calling choose({ engine: 'metre' }) again is idempotent (0 duplicates).
+  const switchedAgain = await handlers.get('pinkie.engines.choose')({sessionKey: key, engine: 'metre'});
+  assert.equal(switchedAgain.handoff?.synced, 0);
+  assert.equal(fs.readFileSync(transcript, 'utf8').trim().split('\n').length, 3);
+
+  // 3) User chats 1 new turn with native Pinkie, then switches back to Antigravity and sends a message.
+  const sm = FakeSessionManager.open(transcript);
+  sm.appendMessage({role: 'user', content: [{type: 'text', text: '碧琪，把第3页改成口语版'}], timestamp: 3000});
+  sm.appendMessage({role: 'assistant', content: [{type: 'text', text: '好呀，我把第3页改成口语版了！'}], provider: 'official', model: 'deepseek', timestamp: 4000});
+
+  await handlers.get('pinkie.engines.choose')({sessionKey: key, engine: 'antigravity', model: 'gemini-4-neon'});
+  await handlers.get('pinkie.engines.say')({sessionKey: key, text: 'Antigravity 接着帮我把这页做成动画'});
+  assert.equal(sentToEngine.length, 1);
+  assert.match(sentToEngine[0], /【碧琪对话接力】/);
+  assert.match(sentToEngine[0], /把第3页改成口语版/);
+  assert.match(sentToEngine[0], /我把第3页改成口语版了/);
+  // Must NOT re-echo the old Antigravity turn that was synced into Pinkie!
+  assert.doesNotMatch(sentToEngine[0], /已经把备赛提纲整理好了/);
+  assert.equal(visibleEngineUserText(sentToEngine[0]), 'Antigravity 接着帮我把这页做成动画');
+
+  // 4) Next message to Antigravity does NOT re-send the already handed-off Pinkie turn.
+  await handlers.get('pinkie.engines.say')({sessionKey: key, text: '再加个过渡效果'});
+  assert.equal(sentToEngine.length, 2);
+  assert.doesNotMatch(sentToEngine[1], /【碧琪对话接力】/);
+
+  // 5) Direct helper check for extractEngineHandoffMessages + buildEngineHandoffSystemNote.
+  assert.equal(extractEngineHandoffMessages(summary, {syncedIds: ['u1', 'e1', 'a1']}).messages.length, 0);
+  assert.equal(buildEngineHandoffSystemNote({engine: 'antigravity'}), '');
+  assert.equal((await buildPinkieHandoffPrefix({sessionKey: key, sessionAccess: null})).count, 0);
+  assert.equal((await syncEngineThreadToPinkie({sessionKey: key, summary: {items: []}})).synced, 0);
 });

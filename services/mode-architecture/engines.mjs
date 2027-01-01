@@ -476,7 +476,12 @@ export function registerEngines(api, {base = '', register, lineage = null, model
   // pinkieConfig：「碧琪模型」那条路每次现读碧琪的配置（模型目录和上游钥匙），钥匙不留在引擎桥上。
   // 插件热重载会传入新的 api 注册表：桥与注册表复用单例，但网关方法必须每次重新挂到当前 api 上。
   shared.bridge = registerEngineBridge(api, {bridge: shared.bridge, service, register, stateRoot: base, isEnabled: () => prefs().enabled === true, ensureRunning,
-    pinkieConfig: () => api.runtime?.config?.current?.() || api.config || {}, health: modelHealth, threadEvents});
+    pinkieConfig: () => api.runtime?.config?.current?.() || api.config || {}, health: modelHealth, threadEvents, sessionAccess: lineage?.access || null});
+  // 从外部引擎切回碧琪/Metre 继续同一会话时，给原生模型一条精简接力说明（历史已写入会话记录）。
+  api.on?.('before_prompt_build', (_event, ctx) => {
+    const note = shared.bridge?.pinkieSystemNote?.(ctx?.sessionKey);
+    return note ? {appendSystemContext: `\n${note}\n`} : undefined;
+  }, {priority: -10850});
   // 「更多引擎」：从公开的 ACP 注册表里加别家的引擎（engines-registry.mjs），和桥注册在同一处。
   shared.registry = registerEngineRegistry(api, {registry: shared.registry, bridge: shared.bridge, register, ensureRunning, status: () => ({...service.status(), enabled: prefs().enabled === true})});
   shared.players ||= new Players(path.join(service.root, 'players.json'));

@@ -1,7 +1,13 @@
 // Metre external-engine helpers: reasoning options, context window summaries,
-// detailed per-window quotas, and T3 attachment uploads.
+// detailed per-window quotas, T3 attachment uploads, and bidirectional Metre session handoff.
+import fs from 'node:fs';
 import path from 'node:path';
+import {visibleEngineUserText} from './engine-history.mjs';
+import {isInternalMessage, messageText} from './session-titles.mjs';
 
+export const PINKIE_HANDOFF_START = '【碧琪对话接力】';
+export const PINKIE_HANDOFF_END = '【碧琪对话接力结束】';
+export const ENGINE_HANDOFF_PROVIDER = 'pinkie-engine-handoff';
 const REASONING_IDS = new Set(['thought_level', 'reasoningEffort', 'effort', 'variant', 'thinkingLevel']);
 const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const MAX_ATTACHMENTS = 10;
@@ -177,4 +183,276 @@ export async function uploadAttachmentsToT3(rawList, {call, baseUrl, fetchImpl =
     uploaded.push({type, id: attachmentId, name, mimeType, sizeBytes: buf.length});
   }
   return uploaded;
+}
+
+function parseItemTimestamp(raw, fallback) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw;
+  if (typeof raw === 'string' && raw) {
+    const ms = Date.parse(raw);
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  return fallback;
+}
+
+function formatEditBrief(item) {
+  const file = String(item?.file || '').trim();
+  if (!file) return '';
+  if (item.additions != null || item.deletions != null) {
+    return `${file} (+${Number(item.additions) || 0}/-${Number(item.deletions) || 0})`;
+  }
+  return file;
+}
+
+// Convert unsynced external-engine summary items into ordered user/assistant messages
+// suitable for appending into OpenClaw's native session transcript.
+export function extractEngineHandoffMessages(summary, {syncedIds = [], engineLabel = '', now = Date.now} = {}) {
+  const items = Array.isArray(summary?.items) ? summary.items : [];
+  const seen = new Set(Array.isArray(syncedIds) ? syncedIds.map(String) : []);
+  const messages = [];
+  const newItemIds = [];
+  let cursorTs = Number(now()) || Date.now();
+  let replyParts = [];
+  let replyIds = [];
+  let editNotes = [];
+  let editSeen = new Set();
+  let replyTs = 0;
+
+  const flushAssistant = () => {
+    const body = replyParts.join('\n\n').trim();
+    const edits = editNotes.length
+      ? `> ${engineLabel || '外部引擎'} 修改了文件：${editNotes.slice(0, 12).join('、')}${editNotes.length > 12 ? ` 等 ${editNotes.length} 个文件` : ''}`
+      : '';
+    const text = [body, edits].filter(Boolean).join('\n\n').trim();
+    if (text) {
+      messages.push({role: 'assistant', text, timestamp: replyTs || ++cursorTs, itemIds: [...replyIds]});
+      newItemIds.push(...replyIds);
+    }
+    replyParts = [];
+    replyIds = [];
+    editNotes = [];
+    editSeen = new Set();
+    replyTs = 0;
+  };
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || `idx:${i}:${item.kind || ''}`);
+    if (seen.has(id)) continue;
+    const ts = parseItemTimestamp(item.at || item.completedAt || item.startedAt, ++cursorTs);
+    if (item.kind === 'you') {
+      flushAssistant();
+      const baseText = visibleEngineUserText(item.text).trim();
+      const attNames = Array.isArray(item.attachments) ? item.attachments.map(a => a?.name).filter(Boolean) : [];
+      const text = [baseText, attNames.length ? `[附件：${attNames.join('、')}]` : ''].filter(Boolean).join('\n').trim();
+      if (text) {
+        messages.push({role: 'user', text, timestamp: ts, itemIds: [id]});
+        newItemIds.push(id);
+      }
+      continue;
+    }
+    if (item.kind === 'reply') {
+      const text = String(item.text || '').trim();
+      if (text) {
+        replyParts.push(text);
+        replyIds.push(id);
+        replyTs = ts;
+      }
+      continue;
+    }
+    if (item.kind === 'edit') {
+      const brief = formatEditBrief(item);
+      if (brief && !editSeen.has(brief)) {
+        editSeen.add(brief);
+        editNotes.push(brief);
+      }
+      replyIds.push(id);
+      if (!replyTs) replyTs = ts;
+    }
+  }
+  flushAssistant();
+  return {messages, newItemIds, allSyncedIds: [...seen, ...newItemIds]};
+}
+
+function readTranscriptBranchEntries(file, SessionManager) {
+  if (!file || !fs.existsSync(file)) return [];
+  if (SessionManager?.open) {
+    try {
+      const sm = SessionManager.open(file);
+      if (typeof sm?.getBranch === 'function') return sm.getBranch();
+    } catch {}
+  }
+  try {
+    return fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).map(line => {
+      try { return JSON.parse(line); } catch { return null; }
+    }).filter(Boolean);
+  } catch { return []; }
+}
+
+function agentIdOfSessionKey(sessionKey) {
+  const match = /^agent:([^:]+):/.exec(String(sessionKey || ''));
+  return match ? match[1] : '';
+}
+
+// Sync unsynced external-engine conversation turns directly into OpenClaw's native
+// session transcript so switching back to Pinkie/Metre keeps full chat history and context.
+export async function syncEngineThreadToPinkie({
+  sessionKey, summary, pref = {}, sessionAccess = null, engineLabel = '', cwd = '', logger = null, now = Date.now,
+} = {}) {
+  const existingIds = Array.isArray(pref?.syncedToPinkie) ? pref.syncedToPinkie : [];
+  const extracted = extractEngineHandoffMessages(summary, {syncedIds: existingIds, engineLabel, now});
+  if (!extracted.messages.length) {
+    return {synced: 0, syncedIds: existingIds, leafId: String(pref?.syncedLeafId || ''), fallbackText: ''};
+  }
+  const fallbackExcerpt = extracted.messages
+    .slice(-12)
+    .map(m => `${m.role === 'user' ? '用户' : (engineLabel || '外部引擎')}：${m.text.slice(0, 1500)}`)
+    .join('\n\n')
+    .slice(-12_000);
+  if (!sessionAccess) {
+    return {synced: 0, syncedIds: existingIds, leafId: String(pref?.syncedLeafId || ''), fallbackText: fallbackExcerpt};
+  }
+  const agentId = agentIdOfSessionKey(sessionKey);
+  let entry = await sessionAccess.entry?.(sessionKey).catch(() => null);
+  if (!entry && agentId && typeof sessionAccess.rpc === 'function') {
+    await sessionAccess.rpc('sessions.create', {key: sessionKey, agentId}).catch(() => null);
+    entry = await sessionAccess.entry?.(sessionKey).catch(() => null);
+  }
+  if (!entry?.transcript) {
+    return {synced: 0, syncedIds: existingIds, leafId: String(pref?.syncedLeafId || ''), fallbackText: fallbackExcerpt};
+  }
+  const [sessionsSdk, harnessSdk] = await Promise.all([
+    sessionAccess.sdk?.('agent-sessions').catch?.(() => null) ?? sessionAccess.sdk?.('agent-sessions'),
+    sessionAccess.sdk?.('agent-harness-runtime').catch?.(() => null) ?? sessionAccess.sdk?.('agent-harness-runtime'),
+  ]);
+  const SessionManager = sessionsSdk?.SessionManager;
+  const acquireLock = harnessSdk?.acquireSessionWriteLock;
+  if (!SessionManager?.open) {
+    return {synced: 0, syncedIds: existingIds, leafId: String(pref?.syncedLeafId || ''), fallbackText: fallbackExcerpt};
+  }
+  let lock = null;
+  if (typeof acquireLock === 'function') {
+    try { lock = await acquireLock({sessionFile: entry.transcript, timeoutMs: 2500}); }
+    catch (error) {
+      logger?.warn?.(`engines handoff lock busy for ${sessionKey}: ${error?.message || error}`);
+      return {synced: 0, syncedIds: existingIds, leafId: String(pref?.syncedLeafId || ''), fallbackText: fallbackExcerpt};
+    }
+  }
+  let leafId = String(pref?.syncedLeafId || '');
+  try {
+    fs.mkdirSync(path.dirname(entry.transcript), {recursive: true});
+    const empty = !fs.existsSync(entry.transcript) || fs.statSync(entry.transcript).size === 0;
+    if (empty) {
+      const header = {
+        type: 'session',
+        version: 3,
+        id: String(entry.sessionId || path.basename(entry.transcript, '.jsonl')),
+        timestamp: new Date(now()).toISOString(),
+        cwd: cwd || path.dirname(entry.transcript),
+      };
+      fs.writeFileSync(entry.transcript, JSON.stringify(header) + '\n', {encoding: 'utf8', mode: 0o600});
+    }
+    const sm = SessionManager.open(entry.transcript);
+    leafId = sm.getLeafId?.() || leafId;
+    const modelTag = String(summary?.thread?.model || pref?.model || engineLabel || 'external').slice(0, 120);
+    for (const msg of extracted.messages) {
+      if (msg.role === 'user') {
+        leafId = sm.appendMessage({
+          role: 'user',
+          content: [{type: 'text', text: msg.text}],
+          timestamp: msg.timestamp,
+          __openclaw: {senderIsOwner: true},
+        });
+      } else {
+        leafId = sm.appendMessage({
+          role: 'assistant',
+          content: [{type: 'text', text: msg.text}],
+          api: 'openai-completions',
+          provider: ENGINE_HANDOFF_PROVIDER,
+          model: modelTag,
+          usage: {
+            input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+            cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0},
+          },
+          stopReason: 'stop',
+          timestamp: msg.timestamp,
+        });
+      }
+    }
+  } finally {
+    await lock?.release?.().catch?.(() => {});
+  }
+  const threadTitle = String(summary?.thread?.title || '').trim();
+  const existingLabel = String(entry.label || '').trim();
+  if (threadTitle && threadTitle !== 'Metre' && (!existingLabel || /(?:新会话|New session|Untitled)/i.test(existingLabel)) && agentId && typeof sessionAccess.rpc === 'function') {
+    await sessionAccess.rpc('sessions.patch', {key: sessionKey, agentId, label: threadTitle.slice(0, 80)}).catch(() => null);
+  }
+  return {synced: extracted.messages.length, syncedIds: extracted.allSyncedIds, leafId: String(leafId || ''), fallbackText: ''};
+}
+
+// Read new native Pinkie turns written after `afterLeafId` so switching back to an
+// external engine seamlessly carries Pinkie's conversation forward without duplicating turns.
+export async function buildPinkieHandoffPrefix({sessionKey, afterLeafId = '', sessionAccess = null, maxChars = 16_000} = {}) {
+  if (!sessionAccess) return {prefix: '', leafId: String(afterLeafId || ''), count: 0};
+  const entry = await sessionAccess.entry?.(sessionKey).catch(() => null);
+  if (!entry?.transcript || !fs.existsSync(entry.transcript)) {
+    return {prefix: '', leafId: String(afterLeafId || ''), count: 0};
+  }
+  const sessionsSdk = await (sessionAccess.sdk?.('agent-sessions').catch?.(() => null) ?? sessionAccess.sdk?.('agent-sessions'));
+  const branch = readTranscriptBranchEntries(entry.transcript, sessionsSdk?.SessionManager);
+  if (!branch.length) return {prefix: '', leafId: String(afterLeafId || ''), count: 0};
+  const latestLeafId = String(branch.at(-1)?.id || afterLeafId || '');
+  let slice = branch;
+  if (afterLeafId) {
+    const idx = branch.findIndex(row => row?.id === afterLeafId);
+    if (idx >= 0) slice = branch.slice(idx + 1);
+  }
+  const turns = [];
+  for (const row of slice) {
+    if (row?.type !== 'message' || !row.message) continue;
+    const msg = row.message;
+    if (!['user', 'assistant'].includes(msg.role)) continue;
+    if (msg.provider === ENGINE_HANDOFF_PROVIDER) continue;
+    if (isInternalMessage(msg)) continue;
+    const raw = messageText(msg).trim();
+    if (!raw || /^(?:NO_REPLY|HEARTBEAT_OK)$/u.test(raw)) continue;
+    turns.push({role: msg.role, text: raw.slice(0, 3000)});
+  }
+  if (!turns.length) return {prefix: '', leafId: latestLeafId, count: 0};
+  let budget = Math.max(2000, Number(maxChars) || 16_000);
+  const kept = [];
+  for (const turn of turns.slice(-20).reverse()) {
+    const line = `${turn.role === 'user' ? '用户' : '碧琪'}：${turn.text}`;
+    if (kept.length && line.length + 2 > budget) break;
+    kept.unshift(line.length > budget ? line.slice(0, budget) + '…' : line);
+    budget -= Math.min(line.length + 2, budget);
+  }
+  const prefix = [
+    PINKIE_HANDOFF_START,
+    '以下是同一会话中，用户在交给你之前与碧琪的对话记录（仅作背景延续，请直接顺着最新消息继续）：',
+    '',
+    kept.join('\n\n'),
+    PINKIE_HANDOFF_END,
+  ].join('\n');
+  return {prefix, leafId: latestLeafId, count: kept.length};
+}
+
+// Compact system hint for Pinkie when resuming a session that previously used an external engine.
+export function buildEngineHandoffSystemNote(pref) {
+  if (!pref || pref.engine !== 'metre') return '';
+  const info = pref.handoffInfo;
+  if (!info || typeof info !== 'object') return '';
+  const parts = [];
+  const label = [info.engineName || info.engine || '外部引擎', info.model ? `（${info.model}）` : ''].join('');
+  const where = info.folder ? `，工作目录为 ${info.folder}` : '';
+  parts.push(`【外部引擎接力说明】这段会话之前由 ${label} 进行过对话${where}。`);
+  if (Array.isArray(info.files) && info.files.length) {
+    parts.push(`外部引擎此前改动过的文件：${info.files.slice(0, 12).join('、')}。`);
+  }
+  if (info.fallbackText) {
+    parts.push('以下是此前外部引擎对话摘录（请直接承接继续，不要从头重复）：\n' + info.fallbackText);
+  } else {
+    parts.push('之前的用户与外部引擎对话已同步到上方聊天历史中，请直接承接上下文与现有文件继续协助用户，不要重新从头开始。');
+  }
+  return parts.join('\n');
 }

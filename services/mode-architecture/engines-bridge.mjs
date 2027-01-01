@@ -15,7 +15,7 @@ import {selectEngineRoute, EngineRoutes, AdapterRoutes} from './engine-routes.mj
 import {readProviderFiles} from './engines.mjs';
 import {CODEX_PINKIE_FOLDER, CODEX_PINKIE_INSTANCE, OPENCODE_PINKIE_INSTANCE, PINKIE_FOLDER, PINKIE_INSTANCE, PINKIE_LABEL, PinkieRelay, codexPinkieInstance, linkPinkieHistory, openCodePinkieInstance, pinkieUpstreamOf, pinkieInstance, pinkieModels, writePinkieSettings} from './engines-upstream.mjs';
 import {repairModelName} from './model-setup.mjs';
-import {cleanModelOptions, extractReasoning, quotaDetails, summarizeContext, summarizeItemAttachments, uploadAttachmentsToT3} from './engines-extras.mjs';
+import {buildEngineHandoffSystemNote, buildPinkieHandoffPrefix, cleanModelOptions, extractReasoning, quotaDetails, summarizeContext, summarizeItemAttachments, syncEngineThreadToPinkie, uploadAttachmentsToT3} from './engines-extras.mjs';
 // 两家各一个「碧琪模型」固定实例：不是加出来的账号，不用登录订阅，不能改名、不能删。
 const PINKIE_ROWS = new Map([[PINKIE_INSTANCE, 'claudeAgent'], [CODEX_PINKIE_INSTANCE, 'codex'], [OPENCODE_PINKIE_INSTANCE, 'opencode']]);
 export const isPinkieRow = id => PINKIE_ROWS.has(String(id || ''));
@@ -1022,7 +1022,7 @@ export class EngineBridge {
 
 // isEnabled：外部引擎总开关（存在 prefs.json，engines.mjs 管）。菜单靠它判断「外部引擎没打开」，所以每个返回引擎清单的方法都要带上
 // （11-23 真界面里发现：原来只带了 service.status()，开关是开的菜单也说没打开）。
-export function registerEngineBridge(api, {bridge: existingBridge = null, service, register, stateRoot = '', ensureRunning, isEnabled = () => service.status().running, pinkieConfig = () => ({}), health = null, threadEvents}) {
+export function registerEngineBridge(api, {bridge: existingBridge = null, service, register, stateRoot = '', ensureRunning, isEnabled = () => service.status().running, pinkieConfig = () => ({}), health = null, threadEvents, sessionAccess = null}) {
   const status = () => ({...service.status(), enabled: isEnabled() === true});
   const bridge = existingBridge || new EngineBridge({service, stateRoot, logger: api.logger, pinkieConfig, health, threadEvents});
   if (existingBridge) {
@@ -1030,6 +1030,12 @@ export function registerEngineBridge(api, {bridge: existingBridge = null, servic
     bridge.pinkieConfig = pinkieConfig;
     if (health) bridge.health = health;
   }
+  if (sessionAccess) bridge.sessionAccess = sessionAccess;
+  bridge.pinkieSystemNote = sessionKey => {
+    const key = String(sessionKey || '');
+    if (!key) return '';
+    return buildEngineHandoffSystemNote(bridge.sessions.get(key));
+  };
   const needKey = sessionKey => { if (!/^agent:metre:/.test(String(sessionKey || ''))) throw new Error('引擎台只在 Metre 的会话里用'); return String(sessionKey); };
   const view = async sessionKey => {
     const pref = bridge.sessions.get(sessionKey) || {engine: 'metre'};
@@ -1048,7 +1054,7 @@ export function registerEngineBridge(api, {bridge: existingBridge = null, servic
     const key = needKey(sessionKey);
     const before = bridge.sessions.get(key) || {};
     // 「换一段新的对话」：旧对话留在引擎里，这个会话下一句话开新的。
-    if (newThread === true) { bridge.sessions.set(key, {threadId: '', previousThreadId: before.threadId || before.previousThreadId || ''}); return view(key); }
+    if (newThread === true) { bridge.sessions.set(key, {threadId: '', previousThreadId: before.threadId || before.previousThreadId || '', syncedToPinkie: [], handoffInfo: null}); return view(key); }
     const patch = {};
     if (engine) patch.engine = String(engine);
     if (model !== undefined) patch.model = String(model || '');
@@ -1058,6 +1064,51 @@ export function registerEngineBridge(api, {bridge: existingBridge = null, servic
     if (level && LEVEL_IDS.has(level)) patch.level = level;
     if (typeof plan === 'boolean') patch.plan = plan;
     const next = {...before, ...patch};
+    let handoff = null;
+    if (patch.engine === 'metre' && before.threadId) {
+      let summary = null;
+      try {
+        const isAdapter = bridge.routes.get(before.threadId)?.legacy === false;
+        if (!isAdapter && !service.status().running && isEnabled() === true) {
+          await ensureRunning().catch(() => null);
+        }
+        if (isAdapter || service.status().running) {
+          summary = await bridge.thread(before.threadId);
+        }
+      } catch (error) {
+        api.logger?.warn?.(`engines handoff read failed for ${key}: ${error?.message || error}`);
+      }
+      if (summary) {
+        const sourceEngine = (before.engine && before.engine !== 'metre') ? before.engine : (summary.thread?.engine || before.lastExternalEngine || '');
+        const sourceName = sourceEngine ? engineName(sourceEngine) : '外部引擎';
+        const synced = await syncEngineThreadToPinkie({
+          sessionKey: key,
+          summary,
+          pref: before,
+          sessionAccess: bridge.sessionAccess,
+          engineLabel: sourceName,
+          cwd: before.folder || bridge.folderFor(key),
+          logger: api.logger,
+        }).catch(error => {
+          api.logger?.warn?.(`engines handoff sync failed for ${key}: ${error?.message || error}`);
+          return {synced: 0, syncedIds: before.syncedToPinkie || [], leafId: before.syncedLeafId || '', fallbackText: ''};
+        });
+        patch.lastExternalEngine = sourceEngine;
+        patch.syncedToPinkie = synced.syncedIds;
+        if (synced.leafId) patch.syncedLeafId = synced.leafId;
+        patch.handoffInfo = {
+          engine: sourceEngine,
+          engineName: sourceName,
+          model: before.model || summary.thread?.model || '',
+          folder: before.folder || '',
+          files: (summary.changes || []).map(c => c.file).filter(Boolean).slice(0, 20),
+          syncedCount: (before.handoffInfo?.syncedCount || 0) + synced.synced,
+          ...(synced.fallbackText ? {fallbackText: synced.fallbackText} : {}),
+          at: Date.now(),
+        };
+        handoff = {synced: synced.synced, engine: sourceEngine, engineName: sourceName};
+      }
+    }
     if (next.threadId && next.engine !== 'metre' && service.status().running) {
       const changedModel = (patch.engine && patch.engine !== before.engine) || (patch.model && patch.model !== before.model);
       const changedOptions = modelOptions !== undefined && JSON.stringify(before.modelOptions || null) !== JSON.stringify(next.modelOptions || null);
@@ -1069,7 +1120,8 @@ export function registerEngineBridge(api, {bridge: existingBridge = null, servic
       });
     }
     bridge.sessions.set(key, patch);
-    return view(key);
+    const out = await view(key);
+    return handoff ? {...out, handoff} : out;
   });
   register(api, 'pinkie.engines.say', async ({sessionKey, text = '', mode, worktree, attachments = []}) => {
     const key = needKey(sessionKey);
@@ -1078,13 +1130,26 @@ export function registerEngineBridge(api, {bridge: existingBridge = null, servic
     await ensureRunning();
     if (!pref.engine || pref.engine === 'metre') throw new Error('这个会话用的是 Metre 自己，不走外部引擎');
     const historyText = text;
+    let handoffLeafId = '';
+    if (bridge.sessionAccess) {
+      const carried = await buildPinkieHandoffPrefix({
+        sessionKey: key,
+        afterLeafId: pref.syncedLeafId || '',
+        sessionAccess: bridge.sessionAccess,
+      }).catch(() => ({prefix: '', leafId: '', count: 0}));
+      if (carried.prefix) {
+        text = `${carried.prefix}\n\n${text}`;
+        handoffLeafId = carried.leafId || '';
+      }
+    }
     if (bridge.decorate) text = await bridge.decorate(key, text);
     if (pref.threadId) { // 主脑也能派活：前面加派活说明（engines-dispatch.mjs）
       await bridge.send({threadId: pref.threadId, text, historyText, mode: mode === 'steer' ? 'steer' : 'queue', attachments});
+      if (handoffLeafId) bridge.sessions.set(key, {syncedLeafId: handoffLeafId});
     } else {
       const folder = bridge.folderFor(key);
       const started = await bridge.start({folder, engine: pref.engine, model: pref.model, modelOptions: pref.modelOptions, text, historyText, attachments, level: pref.level, plan: pref.plan === true, worktree: worktree === true});
-      bridge.sessions.set(key, {threadId: started.threadId, folder}); await bridge.afterStart?.(key, started.threadId);
+      bridge.sessions.set(key, {threadId: started.threadId, folder, ...(handoffLeafId ? {syncedLeafId: handoffLeafId} : {})}); await bridge.afterStart?.(key, started.threadId);
     }
     bridge.afterSay?.(key); // Metre 派给引擎的活：用户在引擎台或总谱里递了话，守望重新盯着它（engines-task.mjs）
     return view(key);
