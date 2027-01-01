@@ -1104,9 +1104,9 @@
       }
     };
     const resize = () => {
-      const r = currentMode && canvas.parentElement?.getBoundingClientRect();
+      const r = canvas.parentElement?.getBoundingClientRect();
       if (!r) return;
-      // 柔光类（学习、想法、无限制）糊糊的，一倍分辨率看不出差别，像素少一半多；气球和网格保留高清
+      if (!currentMode) return; // 关闭氛围后，迟到的尺寸回调不能重新分配画布。下方柔光类只需一倍分辨率，气球和网格保留高清。
       const soft = ["learning", "thinking", "unrestricted"].includes(currentMode);
       // 「渲染清晰度」：标准 keeps exactly this rule; 低 is 1×; 原生 is the screen's own density.
       const pick = window.PinkieTuning?.get("render.pixelRatio", "standard") || "standard";
