@@ -16,7 +16,7 @@ const between = (from, to) => {
   return source.slice(start, end);
 };
 
-function harness({platform, busy, rate} = {}) {
+function harness({platform, busy, rate, covered} = {}) {
   let nextFrame, nextTimer, nextDelay = 0, paints = 0, nowMs = 1000;
   const observers = [];
   let rectCalls = 0;
@@ -61,7 +61,8 @@ function harness({platform, busy, rate} = {}) {
     document: {
       hidden: false,
       documentElement: root,
-      querySelector: sel => (sel === '.card.chat' ? card : null),
+      querySelector: sel => (sel === '.card.chat' ? card :
+        covered && sel === '.laolao-mode-transition--fx:not(.is-leaving)' ? {} : null),
       getElementById: () => null,
       createElement: () => makeCanvas(),
       addEventListener() {},
@@ -86,6 +87,9 @@ function harness({platform, busy, rate} = {}) {
     get nextDelay() { return nextDelay; },
     get hasFrame() { return Boolean(nextFrame); },
     get card() { return card; },
+    get rectCalls() { return rectCalls; },
+    get canvas() { return latestCanvas; },
+    setMode(next) { context.mode = () => next; },
     // 聊天卡片重渲染把画布摘掉了
     detachCanvas() { latestCanvas.parentElement = null; },
     swapCard() { const old = card; card = makeCard(); return old; },
@@ -108,6 +112,27 @@ test('全屏氛围固定不超过 12 fps，保留更低的自选帧率，且改�
     assert.equal(h.hasFrame, true, '定时器到期后唤醒单次 rAF');
     assert.equal(h.paintAt(1000 + h.nextDelay), 2);
   }
+});
+
+test('完整转场覆盖时不在改主题的同一轮强制布局，复用卡片也能恢复画布', () => {
+  const h = harness({covered: true, platform: 'windows'});
+  h.ambient.sync();
+  assert.equal(h.rectCalls, 0);
+  assert.equal(h.fireResize(), 1);
+  assert.equal(h.canvas.width, 640);
+  assert.equal(h.canvas.height, 360);
+  const observer = h.live()[0];
+  let observed = 0;
+  const observe = observer.observe.bind(observer);
+  observer.observe = target => { observed++; observe(target); };
+  h.setMode('project');
+  h.ambient.sync();
+  assert.equal(h.rectCalls, 1);
+  assert.equal(observed, 1);
+  assert.equal(h.fireResize(), 1);
+  assert.equal(h.canvas.width, 640);
+  assert.equal(h.live().length, 1);
+  assert.equal(h.paintAt(1100), 1);
 });
 
 test('画布反复被摘下重建，只留一个连着的尺寸观察器，尺寸变一次只 resize 一次', () => {

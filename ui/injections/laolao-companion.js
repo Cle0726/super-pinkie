@@ -1180,18 +1180,21 @@
       if (!want) { stop(); canvas?.classList.remove("is-on"); if (canvas && (canvas.width || canvas.height)) { canvas.width = 0; canvas.height = 0; currentMode = ""; } layer = null; sprites.clear(); return; }
       // 没人在看（窗口在后台、很久没动）：停在当前这一帧，不消失；回来就接着动。见 laolao-rest.js。
       if ((window.__pinkieRest?.away || document.documentElement.hasAttribute("data-pinkie-minimized")) && canvas && canvas.parentElement === card && currentMode === mode()) { stop(); return; }
-      if (!canvas || canvas.parentElement !== card) { canvas?.remove(); canvas = el("canvas", "pinkie-ambient"); ctx = canvas.getContext("2d"); card.prepend(canvas); currentMode = ""; sizer?.disconnect(); sizer = new ResizeObserver(() => canvas && resize()); sizer.observe(card); }
-      if (currentMode !== mode()) { currentMode = mode(); resize(); }
+      if (!canvas || canvas.parentElement !== card) { canvas?.remove(); canvas = el("canvas", "pinkie-ambient"); ctx = canvas.getContext("2d"); card.prepend(canvas); currentMode = ""; sizer ??= new ResizeObserver(() => canvas && currentMode && resize()); }
+      if (currentMode !== mode()) {
+        // 转场遮盖时等布局后的首个尺寸回调，复用卡片也重新订阅。
+        currentMode = mode(); sizer.disconnect?.(); sizer.observe(card);
+        if (document.querySelector(".laolao-mode-transition--fx:not(.is-leaving)")) canvas.width = canvas.height = 0;
+        else resize();
+      }
       if (!canvas.classList.contains("is-on")) canvas.classList.add("is-on");
       if (!raf && !timer) { last = performance.now(); raf = requestAnimationFrame(draw); }
     };
     document.addEventListener("visibilitychange", sync);
-    window.addEventListener("pinkie:rest-change", sync); window.addEventListener("pinkie:window-state", sync);
-    window.addEventListener("pinkie:tuning-change", (event) => {
-      const keys = event.detail?.keys || [];
-      if (canvas && keys.some((key) => key === "effects.particles" || key === "render.pixelRatio")) resize();
+    for (const event of ["pinkie:rest-change", "pinkie:window-state", "laolao:modechange"]) window.addEventListener(event, sync);
+    window.addEventListener("pinkie:tuning-change", ({detail}) => {
+      if (canvas && detail?.keys?.some(key => key === "effects.particles" || key === "render.pixelRatio")) resize();
     });
-    window.addEventListener("laolao:modechange", sync);
     window.addEventListener("laolao:mode-transition-start", () => { stop(); canvas?.classList.remove("is-on"); });
     window.addEventListener("laolao:mode-transition-finished", () => setTimeout(sync, 300));
     return {sync};
@@ -1203,13 +1206,10 @@
   // Metre 里小碧琪整个停下（批 6）：不跑状态循环，画布和 WebGL 上下文释放掉；离开 Metre 再建回来。
   window.__pinkieQuiet?.register("companion", {
     suspend() {
-      clearInterval(loopTimer); loopTimer = 0;
-      ambient.sync();
-      dropRig();
+      clearInterval(loopTimer); loopTimer = 0; ambient.sync(); dropRig();
     },
     resume() {
-      if (!loopTimer) loopTimer = setInterval(beat, 400);
-      beat();
+      if (!loopTimer) loopTimer = setInterval(beat, 400); beat();
     },
   });
   window.__pinkieBuddy = {get rig() { return rig; }, say: (t) => say(esc(t)), setState, explain, startFocus, stopFocus, ambient, prefs, quotes, burst: (k) => burstFrom(figure, k), onSend, toggleMenu, openSettings};
