@@ -13,6 +13,7 @@ import {
   loadCoreManifest,
   resolveCoreSelection,
   sha256File,
+  VALID_CORES,
   verifyTarballSha256,
 } from '../tools/core/manifest.mjs';
 import { buildInstallLock, envWithoutTokens, installLockedTarball } from '../tools/core/locked-install.mjs';
@@ -130,26 +131,38 @@ test('K2-1: Windows/Mac build and install scripts read core-manifest.json and Ma
   assert.match(applyMac, /tools\/core\/manifest\.mjs/);
 });
 
-function cleCoreChecksJob() {
+function ciJob(name) {
   const lines = read('.github/workflows/ci.yml').split(/\r?\n/);
-  const start = lines.findIndex((line) => /^  cle-core-checks:\s*$/.test(line));
-  assert.notEqual(start, -1, 'missing cle-core-checks job');
+  const start = lines.findIndex((line) => line.trimEnd() === `  ${name}:`);
+  assert.notEqual(start, -1, `missing ${name} job`);
   const next = lines.findIndex((line, i) => i > start && /^ {0,2}[\w-]+:/.test(line));
   return lines.slice(start, next < 0 ? undefined : next)
     .filter((line) => !line.trimStart().startsWith('#')).join('\n');
 }
+const cleCoreChecksJob = () => ciJob('cle-core-checks');
+const suiteTargets = ['tests/visual-baseline.test.mjs', 'tests/*.test.cjs', 'tests/*.test.mjs'];
 
-test('K2-7: the C.le. job runs visual and full regression suites with PINKIE_CORE=cle', () => {
-  const job = cleCoreChecksJob();
-  assert.match(job, /^      PINKIE_CORE:[ \t]+cle[ \t]*$/m);
-  assert.match(job, /tools\/core\/manifest\.mjs/);
+// 只剩 C.le. 一个内核，所以全套在 Linux 上跑一遍就够。以后要是又支持第二个内核，这条会先红，提醒把另一遍加回来。
+test('K2-7: with C.le. as the only core, portable-checks runs the full suites on it once', () => {
+  assert.deepEqual([...VALID_CORES], ['cle']);
+  assert.equal(loadCoreManifest(DEFAULT_REPO_ROOT).default, 'cle');
+  const job = ciJob('portable-checks');
+  assert.doesNotMatch(job, /PINKIE_CORE:/, 'the suites must use the product default core');
+  assert.match(job, /tools\/core\/manifest\.mjs fetch-cle[\s\S]*PINKIE_CLE_CORE_TARBALL=\$tgz/);
   const commands = job.split('\n').map((line) => line.trim().replace(/^run:\s+/, ''));
   const nodeTests = commands.filter((line) => /^node --test\s/.test(line));
-  for (const target of ['tests/visual-baseline.test.mjs', 'tests/*.test.cjs', 'tests/*.test.mjs']) {
-    assert.ok(nodeTests.some((line) => line.split(/\s+/).includes(target)), 'cle-core-checks must run ' + target);
+  for (const target of suiteTargets) {
+    assert.ok(nodeTests.some((line) => line.split(/\s+/).includes(target)), 'portable-checks must run ' + target);
   }
   assert.ok(commands.some((line) => /^python3? -m unittest discover -s tests -p ['"]\*_test\.py['"](?:\s|$)/.test(line)),
-    'cle-core-checks must run the Python regression suite');
+    'portable-checks must run the Python regression suite');
+});
+
+test('K2-7: the C.le. job checks the pinned core itself and does not repeat the suites', () => {
+  const job = cleCoreChecksJob();
+  assert.match(job, /^      PINKIE_CORE:[ \t]+cle[ \t]*$/m);
+  assert.match(job, /node tools\/core\/manifest\.mjs info --core cle/);
+  assert.doesNotMatch(job, /node --test|unittest|playwright/);
 });
 
 test('cle install lock nests every dependency and swaps in the vendored @openclaw/ai', () => {

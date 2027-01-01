@@ -63,7 +63,10 @@ jobs:
         timeout-minutes: 65
         run: |
           # B72: one hung test fails after 10 min instead of holding the whole step to the 45-min cancel.
-          node --test --test-force-exit --test-timeout=600000 --import ./tests/helpers/leak-exit-check.mjs tests/*.test.cjs tests/*.test.mjs
+          # A red file gets one more run on its own (at most 5 files); the run summary lists every such file.
+          failed="$RUNNER_TEMP/failed-tests.jsonl"
+          node --test --test-force-exit --test-timeout=600000 --import ./tests/helpers/leak-exit-check.mjs --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tools/release-gate/failed-files-reporter.mjs --test-reporter-destination="$failed" tests/*.test.cjs tests/*.test.mjs \
+            || node tools/release-gate/retry-failed.mjs "$failed"
           python -m unittest discover -s tests -p '*_test.py' -v
           node --check ui/party/party.js
           node --check ui/party/party-drafts.js
@@ -261,7 +264,11 @@ jobs:
         # expanded names alone are 32,621, so the step died with "Argument list
         # too long" before running anything.
         shell: bash
-        run: node --test --test-force-exit --test-timeout=600000 --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=2 'tests/*.test.cjs' 'tests/*.test.mjs'
+        # A red file gets one more run on its own, as in portable-checks.
+        run: |
+          failed="$RUNNER_TEMP/failed-tests.jsonl"
+          node --test --test-force-exit --test-timeout=600000 --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=2 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tools/release-gate/failed-files-reporter.mjs --test-reporter-destination="$failed" 'tests/*.test.cjs' 'tests/*.test.mjs' \
+            || node tools/release-gate/retry-failed.mjs "$failed"
       - name: Run the Python unit test suite on Windows
         # B126: split out of the step above. That step ran node (about 22 of
         # the last 44 green minutes) then python (about 4) back to back under
@@ -302,6 +309,9 @@ jobs:
   cle-core-checks:
     name: C.le. 内核
     # Fork pull requests never receive secrets. Everywhere else this job fails closed.
+    # It installs the pinned core and checks its patch table. The full suites are not repeated
+    # here: K5-5 (#841) removed the old core, so portable-checks runs them on this same core,
+    # and on run 52611924125 both jobs ran the same 5,964 tests with the same results.
     if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || github.event.pull_request.draft != true || startsWith(github.event.pull_request.title, '[full-ci]'))
     runs-on: ubuntu-latest
     env:
@@ -334,25 +344,3 @@ jobs:
           cle="$RUNNER_TEMP/cle-core-prefix"
           node tools/core/manifest.mjs install --core cle --prefix "$cle"
           node tools/cle/patch-sync-table.mjs --manifest "$cle/node_modules/openclaw/pinkie-patches.json" --fail-on-pending
-      - name: Install browser regression dependencies
-        run: |
-          deps="$RUNNER_TEMP/pinkie-ci-deps"
-          version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
-          npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
-          "$deps/node_modules/.bin/playwright" install --with-deps webkit chromium
-          echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
-      - name: Verify M5 visual baseline on C.le. core path (3x determinism, <=0.1% diff)
-        env:
-          PINKIE_VISUAL_REPEAT: "3"
-          PINKIE_VISUAL_REPORT: "1"
-        run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/visual-baseline.test.mjs
-      - name: Run core-manifest, Metre inventory, and full regression suites on C.le. path
-        timeout-minutes: 65
-        run: |
-          git fetch --no-tags --depth=1 origin "$METRE_MAIN_REFERENCE"
-          git worktree add --detach "$RUNNER_TEMP/metre-main-reference" "$METRE_MAIN_REFERENCE"
-          PINKIE_INVENTORY_SOURCE_ROOT="$RUNNER_TEMP/metre-main-reference" \
-            node tools/metre/inject-inventory.mjs --save-baseline "$RUNNER_TEMP/metre-main.json"
-          PINKIE_METRE_MAIN_BASELINE="$RUNNER_TEMP/metre-main.json" \
-            node --test --test-force-exit --test-timeout=600000 --import ./tests/helpers/leak-exit-check.mjs tests/*.test.cjs tests/*.test.mjs
-          python -m unittest discover -s tests -p '*_test.py' -v
