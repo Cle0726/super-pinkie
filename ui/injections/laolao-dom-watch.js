@@ -62,9 +62,8 @@
     }
   }
 
-  // Live-index lookup for a single plain .class(.class) / tag / #id (document order kept); anything else uses querySelectorAll.
-  const fastQuery = (s) => { const id = /^#[\w-]+$/.test(s) ? document.getElementById(s.slice(1)) : undefined; return id !== undefined ? (id ? [id] : [])
-    : Array.from(/^(?:\.[\w-]+)+$/.test(s) ? document.getElementsByClassName(s.slice(1).replace(/\./g, ' ')) : /^[a-z][a-z0-9-]*$/i.test(s) ? document.getElementsByTagName(s) : document.querySelectorAll(s)); };
+  const fastQuery = (s) => { const id = /^#[\w-]+$/.test(s) && typeof document.getElementById === 'function' ? document.getElementById(s.slice(1)) : undefined;
+    return id !== undefined ? (id ? [id] : []) : Array.from(/^(?:\.[\w-]+)+$/.test(s) && typeof document.getElementsByClassName === 'function' ? document.getElementsByClassName(s.slice(1).replace(/\./g, ' ')) : /^[a-z][a-z0-9-]*$/i.test(s) && typeof document.getElementsByTagName === 'function' ? document.getElementsByTagName(s) : document.querySelectorAll(s)); };
   function flushWatchHub() {
     watchRafScheduled = false;
     const batches = new Map(), queryCache = new Map();

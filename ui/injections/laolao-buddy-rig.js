@@ -348,7 +348,7 @@ void main() {
     getFigureRect() { if (this.figureRect?.width > 0 && this.figureRect.height > 0) return this.figureRect; const r = this.figure.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? (this.figureRect = {left: r.left, top: r.top, width: r.width, height: r.height}) : r; }
     /* 东张西望、甩甩尾巴…闲着时偶尔做个小动作，让她看起来是活的 */
     fidget(now) {
-      const s = this.s, kinds = ["tail", "shake", "glance", "blink", "hop"], kind = kinds[Math.floor(Math.random() * kinds.length)];
+      const s = this.s, kinds = ["tail", "shake", "glance", "blink", "hop"]; const kind = kinds[Math.floor(Math.random() * kinds.length)];
       if (kind === "tail") s.tailKick = 1;
       else if (kind === "shake") { s.hair = Math.min(5, s.hair + 3.5); s.vTheta += (Math.random() < .5 ? -1 : 1) * 1.3; }
       else if (kind === "glance") {

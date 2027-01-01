@@ -801,7 +801,7 @@
     lookUpUntil = Date.now() + 1500; rig.attend(r.left + r.width * .45, r.bottom - 260, 1500); rig.impulse("pulse");
   };
   let rigResume = 0;
-  window.addEventListener("laolao:mode-transition-start", () => { rig?.pause(true); clearGazeCache(); clearTimeout(rigResume); rigResume = setTimeout(() => rig?.pause(false), 15000); });
+  window.addEventListener("laolao:mode-transition-start", () => { rig?.pause(true); clearTimeout(rigResume); rigResume = setTimeout(() => rig?.pause(false), 15000); clearGazeCache(); });
   window.addEventListener("laolao:mode-transition-finished", () => { clearTimeout(rigResume); clearGazeCache(); rig?.pause(false); });
 
   /* 滚动聊天时头发跟着惯性晃 */
@@ -1191,7 +1191,7 @@
       if (!raf && !timer) { last = performance.now(); raf = requestAnimationFrame(draw); }
     };
     document.addEventListener("visibilitychange", sync);
-    for (const event of ["pinkie:rest-change", "pinkie:window-state", "laolao:modechange"]) window.addEventListener(event, sync);
+    window.addEventListener("pinkie:rest-change", sync); window.addEventListener("pinkie:window-state", sync); window.addEventListener("laolao:modechange", sync);
     window.addEventListener("pinkie:tuning-change", ({detail}) => {
       if (canvas && detail?.keys?.some(key => key === "effects.particles" || key === "render.pixelRatio")) resize();
     });

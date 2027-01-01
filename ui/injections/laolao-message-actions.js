@@ -43,34 +43,33 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { delete node.dataset.show; }, 2600);
   }
-  const activePane = () => { const panes = Array.from(document.getElementsByTagName('openclaw-chat-pane')); return panes.find(pane => pane.active === true) || panes[0] || null; };
+  const activePane = () => { const panes = Array.from(typeof document.getElementsByTagName === 'function' ? document.getElementsByTagName('openclaw-chat-pane') : document.querySelectorAll('openclaw-chat-pane')); return panes.find(pane => pane.active === true) || panes[0] || null; };
   const currentKey = (pane = activePane()) => pane
     ? new URL(location.href).searchParams.get('session') || pane.state?.sessionKey || '' : '';
   const running = pane => Boolean(pane?.state?.chatRunId || pane?.state?.chatSending || pane?.state?.chatStream);
   const readonlyKey = key => /:subagent:/i.test(key) || /:persona[:-]/i.test(key);
-  const isChannel = key => Boolean(Array.from(document.getElementsByClassName('session-row-host')).find(item => item.dataset.sessionKey === key)?.querySelector('.pinkie-session-channel'));
-  // The renderer numbers a paged window: match a DOM id by the item's own id, or by role+timestamp when that
-  // identifies one item. Indexed once per history array (length-guarded) instead of filtering on every lookup.
+  const isChannel = key => Boolean(Array.from(typeof document.getElementsByClassName === 'function' ? document.getElementsByClassName('session-row-host') : document.querySelectorAll('.session-row-host')).find(item => item.dataset.sessionKey === key)?.querySelector('.pinkie-session-channel'));
   const historyIdxCache = new WeakMap();
-  function indexHistory(history) {
-    let idx = historyIdxCache.get(history); if (idx && idx.len === history.length) return idx;
-    idx = {len: history.length, direct: new Map(), timed: new Map()};
-    const push = (m, k, v) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
-    for (const item of history) {
-      if (!item || typeof item !== 'object') continue;
-      if (typeof item.id === 'string' && item.id) push(idx.direct, 'msg:' + item.id, item);
-      if (typeof item.messageId === 'string' && item.messageId && item.messageId !== item.id) push(idx.direct, 'msg:' + item.messageId, item);
-      if (typeof item.timestamp === 'number' && !item.id && !item.messageId) push(idx.timed, `msg:${item.role || 'unknown'}:${item.timestamp}:`, item);
-    }
-    historyIdxCache.set(history, idx); return idx;
-  }
   function historyItem(messageId, history) {
     const domId = String(messageId || ''), cut = domId.lastIndexOf(':') + 1;
     if (!domId.startsWith('msg:') || !Array.isArray(history)) return null;
-    const idx = indexHistory(history);
-    const candidates = idx.direct.get(domId) || (cut > 5 && /^\d+$/.test(domId.slice(cut)) ? idx.timed.get(domId.slice(0, cut)) : null) || [];
+    const cache = typeof historyIdxCache !== 'undefined' ? historyIdxCache : null;
+    let idx = cache?.get(history);
+    if (!idx || idx.len !== history.length) {
+      idx = {len: history.length, direct: new Map(), timed: new Map()};
+      const put = (m, k, v) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
+      for (const item of history) {
+        if (!item || typeof item !== 'object') continue;
+        const d1 = typeof item.id === 'string' && item.id, d2 = typeof item.messageId === 'string' && item.messageId;
+        if (d1) put(idx.direct, 'msg:' + item.id, item);
+        if (d2 && item.messageId !== item.id) put(idx.direct, 'msg:' + item.messageId, item);
+        if (!d1 && !d2 && typeof item.timestamp === 'number') put(idx.timed, `msg:${item.role || 'unknown'}:${item.timestamp}:`, item);
+      }
+      cache?.set(history, idx);
+    }
+    const directHits = idx.direct.get(domId), timedHits = cut > 5 && /^\d+$/.test(domId.slice(cut)) ? idx.timed.get(domId.slice(0, cut)) : null;
+    const candidates = directHits && timedHits ? directHits.concat(timedHits) : (directHits || timedHits || []);
     if (candidates.length === 1) return candidates[0];
-    // 失败后自动重试的同一次发送：同时间、同 idempotencyKey 的两条，取最后一条（它才在当前分支上）。
     const send = candidates[0]?.__openclaw?.idempotencyKey;
     return candidates.length > 1 && typeof send === 'string' && send && candidates.every(item => item?.__openclaw?.idempotencyKey === send) ? candidates[candidates.length - 1] : null;
   }
