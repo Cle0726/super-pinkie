@@ -1898,13 +1898,13 @@
   function ensureRailThemeButton() {
     const rail = document.querySelector('.chat-workbench .chat-workspace-rail, .chat-workspace-rail');
     let button = document.querySelector('#pinkie-night-rail-entry');
-    if (!rail || !drawerFocusFixAllowed()) { button?.remove(); return; }
-    if (button?.parentElement === rail) return;
+    if (!rail || !drawerFocusFixAllowed()) { button?.remove(); document.documentElement.removeAttribute('data-pinkie-night-rail'); return; }
+    if (button?.parentElement === rail) { document.documentElement.setAttribute('data-pinkie-night-rail', '1'); return; }
     button?.remove();
     button = document.createElement('button'); button.type = 'button'; button.id = 'pinkie-night-rail-entry'; button.className = 'pinkie-rail-quick';
     button.addEventListener('click', () => window.__pinkieNight?.toggle(button));
     if (window.Pinkie?.domWatch?.placeInRail) window.Pinkie.domWatch.placeInRail(rail, button); else rail.insertBefore(button, rail.querySelector('#pinkie-laser-rail-entry, #laolao-browser-workspace-entry, #pinkie-party-entry') || null);
-    syncSidebarThemeButton();
+    document.documentElement.setAttribute('data-pinkie-night-rail', '1'); syncSidebarThemeButton();
   }
 
   function ensureSidebarThemeButton() {

@@ -243,7 +243,7 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-thread { padding
 
 @media (max-width: 850px) {
   html:not([data-laolao-plain-composer]):not([data-r2-off]) .shell.shell--chat,
-  html:not([data-laolao-plain-composer]):not([data-r2-off]):has(.sidebar.sidebar--collapsed) .shell.shell--chat.shell--nav-collapsed {
+  html:not([data-laolao-plain-composer]):not([data-r2-off]):not(#_r1) .shell.shell--chat.shell--nav-collapsed {
     grid-template-columns: minmax(0, 1fr) !important;
     grid-template-areas: "topbar" "content" !important;
   }
