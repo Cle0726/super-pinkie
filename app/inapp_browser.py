@@ -648,7 +648,6 @@ class BrowserManager:
         self.send_lock = threading.Lock()
         self.host_ready = threading.Event()
         self.pending: Dict[str, Dict[str, Any]] = {}
-        self.owner_hwnd: Callable[[], int] = lambda: 0
         self.vpn = VpnService(self.folder, self.resource_root, log)
         self.vpn.on_change = self.push_vpn
         self.vpn.restart_browser = self.restart_host
@@ -783,16 +782,16 @@ class BrowserManager:
     def host_running(self) -> bool:
         return bool(self.host_process and self.host_process.poll() is None and self.host_conn)
 
-    def ensure_host(self, hidden: bool = True, restore: bool = False) -> None:
+    def ensure_host(self) -> None:
         with self.host_lock:
             if self.host_running() and self.host_ready.is_set():
                 return
             if not (self.host_process and self.host_process.poll() is None):
-                self._spawn_host(self.vpn.startup_port(), hidden, restore)
+                self._spawn_host(self.vpn.startup_port())
         if not self.host_ready.wait(HOST_START_TIMEOUT):
             raise RuntimeError("App 浏览器窗口没有启动（WebView2 可能缺失或被安全软件拦截），请稍后再试。")
 
-    def _spawn_host(self, proxy_port: int, hidden: bool, restore: bool) -> None:
+    def _spawn_host(self, proxy_port: int) -> None:
         self.host_ready.clear()
         script = control_script_path(self.resource_root)
         arguments = [
@@ -802,17 +801,6 @@ class BrowserManager:
         ]
         if proxy_port:
             arguments += ["--proxy-port", str(proxy_port)]
-        owner = 0
-        try:
-            owner = int(self.owner_hwnd() or 0)
-        except Exception:  # noqa: BLE001
-            owner = 0
-        if owner:
-            arguments += ["--owner", str(owner)]
-        if restore:
-            arguments.append("--restore")
-        if hidden:
-            arguments.append("--hidden")
         environment = os.environ.copy()
         environment.pop(ENDPOINT_ENV, None)
         log_file = (self.folder / "host.log").open("ab")
@@ -835,8 +823,7 @@ class BrowserManager:
                 self.log(f"in-app browser idle check failed: {error!r}")
 
     def reap_idle_host(self) -> bool:
-        """Quit the host process after idle_timeout only when both the main
-        window and floating desk are hidden and no request is in flight."""
+        """Reap only an idle, hidden desk with no request in flight."""
         if self.closing or self.idle_timeout <= 0 or not self.host_running() or self.pending:
             return False
         if time.monotonic() - self.last_activity < self.idle_timeout:
@@ -866,19 +853,14 @@ class BrowserManager:
         return True
 
     def restart_host(self, proxy_port: int) -> None:
-        """Relaunch the browser window with/without the node proxy, keeping
-        its tabs and position (WebView2 fixes the proxy at creation)."""
+        """WebView2 fixes the proxy at creation. Reopen only the visible desk."""
         with self.host_lock:
             process = self.host_process
             was_running = bool(process and process.poll() is None)
-            visible = was_running
             desk_open = False
-            restore = True
             if was_running:
                 status = self.request({"id": uuid.uuid4().hex, "action": "status"}, launch=False)
-                visible = bool(status.get("ok") and status.get("result", {}).get("open"))
-                desk_open = bool(status.get("result", {}).get("deskOpen"))
-                restore = visible or bool(status.get("result", {}).get("tabs"))
+                desk_open = bool(status.get("ok") and status.get("result", {}).get("deskOpen"))
                 self._send_host({"action": "quit"})
                 try:
                     process.wait(8)
@@ -887,7 +869,7 @@ class BrowserManager:
                 self.host_conn = None
                 self.host_ready.clear()
             if was_running:
-                self._spawn_host(proxy_port, hidden=not visible, restore=restore)
+                self._spawn_host(proxy_port)
         if was_running and self.host_ready.wait(HOST_START_TIMEOUT) and desk_open:
             self.request({"action": "deskShow"}, launch=False)
 
@@ -905,6 +887,11 @@ class BrowserManager:
         if action == "cancel":
             self._send_host({"id": request_id, "action": "cancel", "requestId": message.get("requestId")})
             return {"id": request_id, "ok": True, "result": {"cancelled": True}}
+        # Never fall back from a missing session identity to a shared browser.
+        if not desk and action not in ("deskShow", "deskHide", "status"):
+            if action == "close":
+                return {"id": request_id, "ok": True, "result": {"open": False}}
+            return {"id": request_id, "ok": False, "reason": "请通过当前会话的网页小窗操作。"}
         if not self.host_running():
             if desk and (action == "status" or (action == "tab" and message.get("op") == "list")):
                 return {"id": request_id, "ok": True, "result": {"open": False, "tabs": [], "activeTabId": ""}}
@@ -915,7 +902,7 @@ class BrowserManager:
             if action == "close":
                 return {"id": request_id, "ok": True, "result": {"open": False}}
             try:
-                self.ensure_host(hidden=desk or action not in ("open", "show_file", "show"))
+                self.ensure_host()
             except RuntimeError as error:
                 return {"id": request_id, "ok": False, "reason": str(error)}
         forward = {k: v for k, v in message.items() if k != "token"}

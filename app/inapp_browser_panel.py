@@ -5,14 +5,31 @@ import json
 import queue
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import quote_plus, urlsplit
 
 try:
     import inapp_browser_art as art
 except ImportError:
     from app import inapp_browser_art as art
 
-TOOLBAR = art.brand("""<!DOCTYPE html><html lang="zh"><meta charset="utf-8">
+
+def address_url(text):
+    """Normalize a typed address; the desk still validates the URL before opening."""
+    value = text.strip()
+    if not value or "://" in value or value.lower().startswith("about:"):
+        return value
+    host = value.partition("/")[0].partition(":")[0]
+    if not any(c.isspace() for c in value) and not value.endswith(".") and (
+            "." in value or host.lower() == "localhost"):
+        if __package__:
+            from .inapp_browser_host import local_page
+        else:
+            from inapp_browser_host import local_page
+        return ("http://" if local_page("http://" + value) else "https://") + value
+    return "https://www.google.com/search?q=" + quote_plus(value)
+
+
+TOOLBAR = art.brand("""<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="color-scheme" content="light dark"><!--favicon-->
 <style>
 *{box-sizing:border-box}body{overflow:hidden;margin:0;font:600 13px 'Microsoft YaHei UI',sans-serif;color:#40333f;
@@ -97,7 +114,7 @@ body.expanded main{border-radius:0;border:0;border-bottom:1px solid #eddae5;padd
 </style>
 <main>
 <div class="face"><!--badge--><i></i></div>
-<button id="pick"><span>碧琪的网页</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+<button id="pick"><span>Pinkie</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
 <div id="grab" title="拖动小窗 · 双击放大或还原"></div>
 <button id="network" title="导入与管理节点" aria-label="导入与管理节点"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12H21"/></svg>节点</button>
 <button id="take">接管</button>
@@ -106,7 +123,7 @@ body.expanded main{border-radius:0;border:0;border-bottom:1px solid #eddae5;padd
 <button id="fold" title="收起"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
 <button id="hide" title="隐藏窗口，保留网页"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
 </main>
-""" + art.home(panel=True) + """
+""" + art.HOME + """
 <section id="tools" hidden>
   <header><strong id="heading"></strong><button id="dismissTools">完成</button></header>
   <div id="choices"></div><pre id="record"></pre>
@@ -181,6 +198,7 @@ btn('lookup').onsubmit=e=>{
   e.preventDefault();
   const value=input.value.trim();
   if(value)chrome.webview.postMessage({action:'openAddress',value});
+  else input.focus();
 };
 input.oninput=()=>btn('feedback').textContent='';
 document.addEventListener('keydown',e=>{
@@ -207,19 +225,19 @@ function feedback(op,reply){
   const message=reply.message||'';
   if(!reply.ok){
     if(reply.confirm){ask(message,'重新打开',()=>run(op,reply.payload,true));return}
-    if(/已经添加/.test(message))return result('碧琪已经收好这个订阅啦。想看看新节点，点旁边的「刷新」就好。',true);
+    if(/已经添加/.test(message))return result('已经添加过这个订阅。点击「刷新」即可更新节点。',true);
     if(/网页任务/.test(message))return result(message,true);
-    if(/超时|连不上|服务器|HTTP/.test(message))return result('碧琪没能连上订阅地址，看看链接有没有过期，或等一会儿再试吧。',true);
-    if(op==='add')return result('碧琪没读到可用的节点。请复制完整的订阅链接或节点链接，再贴一次吧。',true);
-    return result(({refresh:'碧琪没能更新订阅，原来的节点还在。',test:'碧琪这次没测出速度，稍后再试吧。',
-      enable:'碧琪没能切换连接，先测测节点能不能用吧。'})[op]||'这一步碧琪没做完，稍后再试一次吧。',true);
+    if(/超时|连不上|服务器|HTTP/.test(message))return result('Pinkie 没能连上订阅地址，看看链接有没有过期，或等一会儿再试吧。',true);
+    if(op==='add')return result('Pinkie 没读到可用的节点。请复制完整的订阅链接或节点链接，再贴一次吧。',true);
+    return result(({refresh:'Pinkie 没能更新订阅，原来的节点还在。',test:'Pinkie 这次没测出速度，稍后再试吧。',
+      enable:'Pinkie 没能切换连接，先测测节点能不能用吧。'})[op]||'这一步没有完成，稍后再试一次吧。',true);
   }
   const offline=vpn.nodes?.find(n=>n.name===vpn.selected&&n.tested&&!n.delay);
   const count=vpn.nodes?.filter(n=>n.delay).length||0;
-  result(({add:vpn.applied?'碧琪收好新节点啦，在下面选一个就能用。':'碧琪收好新节点啦。选好以后，点「开启节点」就能用。',
-    select:offline?'这个节点刚才没连上，换一个试试吧。':vpn.applied?'碧琪已经换到这个节点啦。':'选好啦。点「开启节点」，碧琪才会用它打开网页。',
-    refresh:'碧琪把订阅里的节点更新好啦。',remove:'碧琪已经移除了这份订阅。',auto:vpn.auto?'节点连不上时，碧琪会帮你换一个。':'好，今后只在你点选时换节点。',
-    test:count?'碧琪测完啦，有 '+count+' 个节点能用。':'碧琪这次没连上任何节点，试试刷新订阅吧。'})[op]||'碧琪已经帮你改好啦。');
+  result(({add:vpn.applied?'Pinkie 收好新节点啦，在下面选一个就能用。':'Pinkie 收好新节点啦。选好以后，点「开启节点」就能用。',
+    select:offline?'这个节点刚才没连上，换一个试试吧。':vpn.applied?'Pinkie 已经换到这个节点啦。':'选好啦。点「开启节点」，Pinkie 才会用它打开网页。',
+    refresh:'Pinkie 把订阅里的节点更新好啦。',remove:'Pinkie 已经移除了这份订阅。',auto:vpn.auto?'节点连不上时，Pinkie 会帮你换一个。':'好，今后只在你点选时换节点。',
+    test:count?'Pinkie 测完啦，有 '+count+' 个节点能用。':'Pinkie 这次没连上任何节点，试试刷新订阅吧。'})[op]||'Pinkie 已经帮你改好啦。');
 }
 function result(message,error=false){
   btn('result').textContent=message;
@@ -228,7 +246,7 @@ function result(message,error=false){
 function run(op,payload={},confirmed=false){
   if(pending)return;
   pending=true;
-  result(op==='add'?'碧琪正在读你的节点链接…':op==='test'?'碧琪正在试哪条路更快…':'碧琪正在处理，稍等一下…');
+  result(op==='add'?'Pinkie 正在读你的节点链接…':op==='test'?'Pinkie 正在试哪条路更快…':'Pinkie 正在处理，稍等一下…');
   lockControls();
   chrome.webview.postMessage({action:'nodeOp',op,payload,confirmed});
 }
@@ -250,12 +268,12 @@ function renderNodes(){
   const nodes=vpn.nodes||[];
   btn('switch').textContent=vpn.enabled?'改回直连':'开启节点';
   btn('auto').textContent=vpn.auto===false?'自动切换：关':'自动切换：开';
-  btn('scope').textContent=vpn.coreAvailable===false?'碧琪可以先收好节点。要用它打开网页，还得装好带节点功能的完整版。':'只有碧琪打开网页时才会用节点，不会改电脑和模型的连接。';
+  btn('scope').textContent=vpn.coreAvailable===false?'Pinkie 可以先收好节点。要用它打开网页，还得装好带节点功能的完整版。':'节点仅用于 Pinkie Browser，不影响电脑和模型的连接。';
   btn('summary').textContent=nodes.length?nodes.length+' 个节点 · '+(vpn.applied?vpn.selected:'直连'):'暂无节点';
   btn('subscriptions').replaceChildren(...(vpn.subscriptions||[]).map(s=>{
     const actions=[];
     if(s.refreshable)actions.push(['刷新',()=>run('refresh',{id:s.id})]);
-    actions.push(['删除',()=>ask('要让碧琪移除「'+s.title+'」吗？里面的 '+s.count+' 个节点也会一起移除。','移除订阅',()=>run('remove',{id:s.id}))]);
+    actions.push(['删除',()=>ask('移除订阅「'+s.title+'」吗？其中的 '+s.count+' 个节点也会一起移除。','移除订阅',()=>run('remove',{id:s.id}))]);
     return row(s.title+' · '+s.count+' 个',actions);
   }));
   btn('nodes').replaceChildren(...nodes.map(n=>{
@@ -269,7 +287,7 @@ btn('done').onclick=()=>send('done');
 document.onkeydown=e=>{if(e.key==='Escape'&&!btn('sheet').hidden)confirmAction?dismiss():send('done')};
 btn('importForm').onsubmit=e=>{
   e.preventDefault();const url=btn('source').value.trim();
-  if(!url){result('把订阅链接或节点链接贴在这里，碧琪帮你导入。',true);btn('source').focus();return}
+  if(!url){result('把订阅链接或节点链接贴在这里，Pinkie 帮你导入。',true);btn('source').focus();return}
   run('add',{url});
 };
 btn('test').onclick=()=>run('test');
@@ -290,7 +308,7 @@ chrome.webview.addEventListener('message',({data:s})=>{
     vpn=s.state||{};renderNodes();
     if(opening){
       btn('sheet').scrollTop=0;
-      result(pending?'碧琪还在处理，稍等一下…':'');
+      result(pending?'Pinkie 还在处理，稍等一下…':'');
       btn('source').focus();
     }
     if(s.reply){
@@ -306,7 +324,7 @@ chrome.webview.addEventListener('message',({data:s})=>{
   btn('pick').disabled=s.manual||s.empty;
   btn('take').hidden=s.folded;
   btn('take').textContent=s.empty?'打开':s.manual?'交还':s.failed?'重试':'接管';
-  btn('take').title=s.empty?'打开网址':s.manual?'交还给碧琪':s.failed?'重试原网址':'放大并接管网页';
+  btn('take').title=s.empty?'打开网址':s.manual?'交还给 Pinkie':s.failed?'重试原网址':'放大并接管网页';
   btn('fold').hidden=s.manual;
   btn('pause').hidden=s.manual||s.empty;
   btn('pause').title=s.paused?'继续':'暂停';
@@ -348,7 +366,7 @@ class DeskPanel:
         form = self.form = w.Form()
         form.FormBorderStyle = getattr(w.FormBorderStyle, "None")
         art.set_icon(form)
-        form.Text = "碧琪的网页"
+        form.Text = "Pinkie Browser"
         self.pinned = True
         self.sizing = None
         self.sizes = {"preview": 458, "wide": 830, "manual": 830}
@@ -536,12 +554,12 @@ class DeskPanel:
             self.selected = ""
             self.clear_image()
             self.layout(False)
-            self.form.Text = "碧琪的网页"
+            self.form.Text = "Pinkie Browser"
             self.image.Visible = self.text.Visible = False
             self.bar.Visible = True
             if self.ready:
                 self.bar.CoreWebView2.PostWebMessageAsJson(json.dumps(dict(
-                    empty=True, title="碧琪的网页", folded=self.folded, engine="WebView2", host="", state="等待打开")))
+                    empty=True, title="Pinkie", folded=self.folded, engine="WebView2", host="", state="等待打开")))
             return
         if self.selected not in tabs:
             self.selected = next(reversed(tabs))
@@ -557,7 +575,7 @@ class DeskPanel:
                     other.view.ZoomFactor = 1 if task.manual else max(.25, self.content.Width/(1100*self.scale))
         self.image.Visible = task.engine == "chromium"
         self.text.Visible = bool(self.manual_chrome()) and not (self.nodes_open or self.overlay)
-        self.form.Text = "碧琪 · " + (task.failed or tab.url or "后台网页")
+        self.form.Text = "Pinkie Browser · " + (task.failed or tab.url or "后台网页")
         if self.ready:
             self.bar.CoreWebView2.PostWebMessageAsJson(json.dumps(dict(
                 title=tab.title[:60], engine="WebView2" if tab.view is not None else "Chromium",
@@ -673,11 +691,11 @@ class DeskPanel:
         last = op == "remove" and state.get("enabled") and len(state.get("subscriptions", [])) == 1
         if (op == "enable" or last) and self.desk.tabs:
             if any(t.desk.busy or t.desk.owner != "local-user" for t in self.desk.tabs.values()):
-                self.sync_nodes(op, {"ok": False, "message": "碧琪还有网页任务开着。先结束任务，再切换连接吧。"})
+                self.sync_nodes(op, {"ok": False, "message": "还有网页任务正在运行。先结束任务，再切换连接吧。"})
                 return
             if message.get("confirmed") is not True:
                 self.sync_nodes(op, {"ok": False, "confirm": True, "payload": payload,
-                                     "message": "切换连接时，碧琪要重新打开小窗。现在的网页会关闭，先保存好再继续吧。"})
+                                     "message": "切换连接将重新打开小窗。现在的网页会关闭，先保存好再继续吧。"})
                 return
         self.node_pending = True
 
@@ -699,16 +717,10 @@ class DeskPanel:
             self.bar.CoreWebView2.PostWebMessageAsJson(json.dumps(payload, ensure_ascii=False))
 
     def open_address(self, value):
-        from urllib.parse import quote_plus
-
         if not isinstance(value, str) or not value.strip():
             return
-        value = value.strip()
-        if "://" not in value:
-            value = ("https://"+value if "." in value and " " not in value else
-                     "https://www.google.com/search?q="+quote_plus(value))
         try:
-            self.desk.open_personal(value)
+            self.desk.open_personal(address_url(value))
         except ValueError as error:
             self.post({"type": "error", "text": str(error)})
             return
@@ -815,7 +827,7 @@ class DeskPanel:
                         self.clear_image()
                         self.image.Image = Bitmap(source)
                 tab.url, tab.title = data["url"], data["title"]
-                self.form.Text = "碧琪 · " + tab.url
+                self.form.Text = "Pinkie Browser · " + tab.url
             self.desk.host._on_ui(paint)
         except Exception:
             self.desk.host._on_ui(lambda: self.clear_image() if tab is self.current() else None)

@@ -8,7 +8,7 @@ APP_ID = "SuperPinkie.Browser"
 
 
 def identify_browser():
-    """Only the --inapp-browser-host process, before creating any top-level windows."""
+    """Only the --inapp-browser-host process, before creating the floating panel."""
     import ctypes
 
     try:
@@ -51,15 +51,15 @@ def wallpaper(name):
     return f'url("{src}")' if src else "none"
 
 
-# Shared by the trusted panel and the static start document. The latter has no
-# script, WebMessage bridge or access to the panel. Keep both below the WebView2
-# NavigateToString limit, including the two inline WebP skies.
+# The trusted panel hosts its own empty state and address form. Both skies must
+# fit into the same WebView2 NavigateToString document.
 SKY_STYLE = r"""
 .sky{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;
  height:100vh;min-height:0;padding:0 15px 5vh;color:#252342;text-align:center;
  font:400 15px/1.4 "Segoe UI","Microsoft YaHei UI",sans-serif;background:#dfedff SKY_DAY center/cover no-repeat}
 .sky .brand{display:block;width:clamp(56px,18vh,112px);height:auto;filter:drop-shadow(0 6px 8px #45368020)}
-.sky h1{font-size:clamp(20px,5.8vh,37px);line-height:1.3;letter-spacing:.04em;margin:1.7vh 0 4vh;font-weight:700}
+.sky h1{font-size:clamp(20px,5.8vh,37px);line-height:1.3;letter-spacing:-.035em;margin:1.7vh 0 4vh;font-weight:700}
+.sky h1 span{font-weight:400;letter-spacing:-.025em}
 .sky form{box-sizing:border-box;display:flex;align-items:center;gap:12px;width:min(570px,86%);
  background:#ffffffed;border:1px solid #fff;border-radius:48px;padding:7px 8px 7px 20px;
  box-shadow:0 10px 32px -9px #49527929,0 2px 6px #574a7311}
@@ -85,18 +85,11 @@ SKY_STYLE = r"""
 """.replace("SKY_DAY", wallpaper("day.webp")).replace("SKY_NIGHT", wallpaper("night.webp"))
 
 
-def home(panel=False):
-    # The panel uses BrowserDesk.open_personal. On the regular start page URL
-    # entry remains in the address bar; submit keywords to its existing provider.
-    label = "搜索或输入网址" if panel else "搜索网页"
-    action = "" if panel else ' action="https://www.bing.com/search" method="get"'
-    logo = f'<img class="brand" alt="" draggable="false" src="{LOGO}">' if LOGO else ""
-    hidden = " hidden" if panel else ""
-    extra = ('<button id="backToPage" hidden>返回</button><div role="alert" id="feedback"></div>'
-             if panel else "")
-    return f"""<section class="sky" id="welcome"{hidden}>{logo}<h1>碧琪浏览器</h1>
-    <form id="lookup" role="search" autocomplete="off"{action}>
+HOME = """<section class="sky" id="welcome" hidden>""" + (
+    f'<img class="brand" alt="" draggable="false" src="{LOGO}">' if LOGO else ""
+) + """<h1>Pinkie <span>Browser</span></h1>
+    <form id="lookup" role="search" autocomplete="off" novalidate>
       <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
-      <input required name="q" id="query" aria-label="{label}" placeholder="{label}" spellcheck="false">
+      <input required name="q" id="query" aria-label="搜索或输入网址" placeholder="搜索或输入网址" spellcheck="false">
       <button aria-label="前往" type="submit"><svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
-    </form>{extra}</section>"""
+    </form><button id="backToPage" hidden>返回</button><div role="alert" id="feedback"></div></section>"""

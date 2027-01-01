@@ -1,7 +1,7 @@
 """app/inapp_browser_host.py: boundary unit tests for the pure, non-UI helpers
 (B157) -- URL normalization, image-size parsing, and the home-file encoding/
 path-safety fallback.  No WebView2, no window, no network; only the plain
-functions and the one staticmethod that do not touch self.form/self.channel.
+functions and the floating panel address parser.
 
 parse_args_test.py and sec-sweep-unc-paths.test.mjs already exercise this
 file's argv parsing and the UNC-path rejection branch of safe_home_file
@@ -22,7 +22,7 @@ respectively -- this file covers everything else untouched by either:
     home directory, a missing file, a plain file passing through, the
     .openclaw / .openclaw-workspace carve-out in both directions, and that
     "~" expands against the mocked home before the rest of the checks run.
-  - _address_to_url: already-absolute URLs pass through untouched (including
+  - address_url: already-absolute URLs pass through untouched (including
     one with an uppercase scheme, since the lowercasing is only used to test
     the prefix), a bare host or host:port is normalized to http/https, a
     trailing dot defeats the "looks like a domain" heuristic, and anything
@@ -40,6 +40,7 @@ from unittest import mock
 APP = Path(__file__).resolve().parents[1] / "app"
 sys.path.insert(0, str(APP))
 import inapp_browser_host as host  # noqa: E402
+from inapp_browser_panel import address_url  # noqa: E402
 
 
 class ParseArgsTest(unittest.TestCase):
@@ -56,9 +57,7 @@ class ParseArgsTest(unittest.TestCase):
                                  "--profile", "p", "--state-dir", "s"])
         self.assertEqual(args.control_js, "")
         self.assertEqual(args.proxy_port, 0)
-        self.assertEqual(args.owner, 0)
-        self.assertFalse(args.restore)
-        self.assertFalse(args.hidden)
+        self.assertFalse({"owner", "restore", "hidden"}.intersection(vars(args)))
 
     def test_an_unrecognized_flag_does_not_abort_parsing(self):
         # parse_known_args, not parse_args: an extra flag from a newer/older
@@ -66,8 +65,7 @@ class ParseArgsTest(unittest.TestCase):
         args = host.parse_args(["--connect", "1", "--token", "t", "--profile", "p",
                                  "--state-dir", "s", "--restore", "--hidden",
                                  "--future-flag", "xyz"])
-        self.assertTrue(args.restore)
-        self.assertTrue(args.hidden)
+        self.assertFalse({"owner", "restore", "hidden"}.intersection(vars(args)))
 
     def test_a_missing_required_flag_exits_rather_than_returning_partial_args(self):
         with self.assertRaises(SystemExit):
@@ -178,45 +176,45 @@ class SafeHomeFileTest(unittest.TestCase):
 
 
 class AddressToUrlTest(unittest.TestCase):
-    def test_blank_or_whitespace_only_goes_home(self):
-        self.assertEqual(host.BrowserApp._address_to_url(""), host.HOME_URL)
-        self.assertEqual(host.BrowserApp._address_to_url("   "), host.HOME_URL)
+    def test_blank_or_whitespace_only_stays_on_the_panel(self):
+        self.assertEqual(address_url(""), "")
+        self.assertEqual(address_url("   "), "")
 
     def test_an_already_absolute_url_passes_through_unchanged(self):
-        self.assertEqual(host.BrowserApp._address_to_url("https://example.com/x"),
+        self.assertEqual(address_url("https://example.com/x"),
                           "https://example.com/x")
         # the prefix check lowercases its own copy for comparison but returns
         # the original text, so an uppercase scheme survives untouched too.
-        self.assertEqual(host.BrowserApp._address_to_url("HTTP://EXAMPLE.COM"),
+        self.assertEqual(address_url("HTTP://EXAMPLE.COM"),
                           "HTTP://EXAMPLE.COM")
-        self.assertEqual(host.BrowserApp._address_to_url("about:blank"), "about:blank")
+        self.assertEqual(address_url("about:blank"), "about:blank")
 
     def test_a_bare_domain_is_promoted_to_https(self):
-        self.assertEqual(host.BrowserApp._address_to_url("example.com"),
+        self.assertEqual(address_url("example.com"),
                           "https://example.com")
 
     def test_localhost_and_127_0_0_1_are_promoted_to_http_not_https(self):
-        self.assertEqual(host.BrowserApp._address_to_url("localhost:8080"),
+        self.assertEqual(address_url("localhost:8080"),
                           "http://localhost:8080")
-        self.assertEqual(host.BrowserApp._address_to_url("127.0.0.1:9999"),
+        self.assertEqual(address_url("127.0.0.1:9999"),
                           "http://127.0.0.1:9999")
 
     def test_a_trailing_dot_defeats_the_looks_like_a_domain_heuristic(self):
         # text.endswith(".") is explicitly excluded even though "." in text
         # is true -- it falls through to a search query instead of a bare host.
-        self.assertEqual(host.BrowserApp._address_to_url("example.com."),
-                          host.SEARCH_URL + "example.com.")
+        self.assertEqual(address_url("example.com."),
+                          "https://www.google.com/search?q=" + "example.com.")
 
     def test_any_text_containing_a_space_becomes_a_url_encoded_search_query(self):
-        self.assertEqual(host.BrowserApp._address_to_url("hello world"),
-                          host.SEARCH_URL + "hello%20world")
+        self.assertEqual(address_url("hello world"),
+                          "https://www.google.com/search?q=" + "hello+world")
         # two dot-bearing words with a space between them still is not a host.
-        self.assertEqual(host.BrowserApp._address_to_url("a.b c.d"),
-                          host.SEARCH_URL + "a.b%20c.d")
+        self.assertEqual(address_url("a.b c.d"),
+                          "https://www.google.com/search?q=" + "a.b+c.d")
 
     def test_non_ascii_search_text_is_percent_encoded(self):
-        self.assertEqual(host.BrowserApp._address_to_url("\u5355\u8bcd \u5c0f\u6e38\u620f"),
-                          host.SEARCH_URL + "%E5%8D%95%E8%AF%8D%20%E5%B0%8F%E6%B8%B8%E6%88%8F")
+        self.assertEqual(address_url("\u5355\u8bcd \u5c0f\u6e38\u620f"),
+                          "https://www.google.com/search?q=" + "%E5%8D%95%E8%AF%8D+%E5%B0%8F%E6%B8%B8%E6%88%8F")
 
 
 if __name__ == "__main__":

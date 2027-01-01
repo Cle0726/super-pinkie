@@ -73,7 +73,7 @@ def preview():
             import ctypes
             visible = ctypes.windll.user32.IsWindowVisible
             visible.argtypes = (ctypes.c_void_p,)
-            title = "碧琪 · http://127.0.0.1:" + str(server.server_port)
+            title = "Pinkie Browser · http://127.0.0.1:" + str(server.server_port)
             for _ in range(3600):
                 if not manager.host_running():
                     break

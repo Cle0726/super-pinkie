@@ -46,7 +46,7 @@ class NodePanel(unittest.TestCase):
             manager.request = Mock(return_value={"ok": True, "result": {"deskOpen": True, "tabs": 0, "open": False}})
             manager._spawn_host = Mock()
             manager.restart_host(12345)
-            manager._spawn_host.assert_called_once_with(12345, hidden=True, restore=False)
+            manager._spawn_host.assert_called_once_with(12345)
             manager.request.assert_called_with({"action": "deskShow"}, launch=False)
 
     @unittest.skipUnless(os.name == "nt" and os.getenv("PINKIE_TEST_WIN_DESK"), "requires WebView2 desktop")
@@ -107,7 +107,7 @@ def hidden_show(panel):
 
         try:
             wait(lambda: panel.ready, "toolbar not ready")
-            # The browser host owns two native windows but no main app shortcut.
+            # One browser UI: the host only has a non-window message dispatcher.
             import ctypes
             import inapp_browser_art as art
             app_id = ctypes.c_wchar_p()
@@ -117,8 +117,11 @@ def hidden_show(panel):
                 assert app_id.value == art.APP_ID
             finally:
                 ctypes.windll.ole32.CoTaskMemFree(app_id)
-            for window in (host.form, panel.form):
-                assert host._on_ui(lambda: window.ShowIcon and window.Icon.Width == 48), "missing C1 icon"
+            assert not hasattr(host, "form") and not hasattr(host, "chrome")
+            assert host._on_ui(lambda: not isinstance(host.dispatcher, host.WinForms.Form))
+            assert host._on_ui(lambda: panel.form.ShowIcon and panel.form.Icon.Width == 48), "missing C1 icon"
+            assert host._on_ui(lambda: panel.form.Text == "Pinkie Browser")
+            assert script("document.querySelector('h1').textContent") == "Pinkie Browser"
             wait(lambda: script("!btn('welcome').hidden && document.querySelector('.brand').naturalWidth===256"),
                  "C1 home image missing")
             assert script("getComputedStyle(btn('welcome')).backgroundImage.startsWith('url(')")
@@ -136,6 +139,10 @@ def hidden_show(panel):
             script("btn('source').value='trojan://fixture-secret@example.invalid:443#Offline';btn('add').click()")
             wait(lambda: script("btn('nodes').textContent.includes('Offline') && !btn('source').value"), "import failed")
             assert script("!btn('sheet').textContent.includes('fixture-secret') && btn('sheet').scrollWidth<=innerWidth")
+            script("btn('subscriptions').querySelector('button:last-child').click()")
+            wait(lambda: script("!btn('question').hidden"), "inline confirmation missing")
+            script("btn('cancel').click()")
+            assert script("btn('question').hidden && btn('nodes').textContent.includes('Offline')")
             script("btn('done').click()")
             wait(lambda: script("btn('sheet').hidden"), "done failed")
             script("btn('network').click()")

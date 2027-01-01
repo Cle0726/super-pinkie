@@ -12,7 +12,6 @@ sys.path.insert(0, str(ROOT / "app"))
 import inapp_browser_art as art
 from inapp_browser_desk import Task
 from inapp_browser_host import POINTER_JS
-from inapp_browser_pages import CHROME_HTML, START_HTML
 from inapp_browser_panel import DeskPanel, TOOLBAR
 
 
@@ -33,15 +32,14 @@ class BrowserArt(unittest.TestCase):
         self.assertTrue({16, 20, 24, 32, 40, 48, 64, 96, 128, 256} <= sizes)
         self.assertTrue(art.BADGE and art.POINTER and art.LOGO)
         self.assertIn(art.POINTER, POINTER_JS)
-        for document in (START_HTML, CHROME_HTML, TOOLBAR):
-            self.assertTrue(art.BADGE in document)
-            self.assertNotIn("<!--badge-->", document)
-            self.assertLess(len(document.encode("utf-16-le")), 2*1024*1024)
-        for document in (START_HTML, TOOLBAR):
-            self.assertTrue(art.LOGO in document)
-            self.assertEqual(document.count("data:image/webp;base64,"), 2)
-            self.assertIn('id="lookup"', document)
-        self.assertNotIn("chrome.webview", START_HTML)
+        self.assertIn(art.BADGE, TOOLBAR)
+        self.assertNotIn("<!--badge-->", TOOLBAR)
+        self.assertLess(len(TOOLBAR.encode("utf-16-le")), 2*1024*1024)
+        self.assertIn(art.LOGO, TOOLBAR)
+        self.assertEqual(TOOLBAR.count("data:image/webp;base64,"), 2)
+        self.assertIn('id="lookup"', TOOLBAR)
+        self.assertNotIn("碧琪", TOOLBAR)
+        self.assertIn("Pinkie", POINTER_JS)
 
     def test_absent_optional_file_is_not_a_broken_url(self):
         self.assertEqual(art.image("missing.png"), "")
