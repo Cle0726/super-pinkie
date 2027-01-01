@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {CARD_IDS, codeSituation, forgetCards, pickCard, workCardBlock} from '../services/mode-architecture/work-cards.mjs';
+import {CARD_IDS, codeSituation, forgetCards, pickCard, routingKinds, workCardBlock} from '../services/mode-architecture/work-cards.mjs';
 import {WORK_KINDS, classifyWorkKind} from '../services/mode-architecture/work-kinds.mjs';
+import {toolboxCaps} from '../services/mode-architecture/skill-routes.mjs';
 import {boundProjectRoot, forgetBrief, projectBrief, projectBriefBlock} from '../services/mode-architecture/project-brief.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -49,7 +50,8 @@ test('no card for the unrestricted mode, small talk, or kinds without a card', (
   forgetCards();
   assert.equal(workCardBlock(['code'], '写个脚本', {mode: 'none'}), '');
   assert.equal(workCardBlock(['simple'], '你好', {mode: 'project'}), '');
-  assert.equal(workCardBlock(['writing'], '写一篇小红书', {mode: 'project'}), '');
+  assert.equal(workCardBlock(['ideas'], '给奶茶店起个名字', {mode: 'chat'}), '');
+  assert.equal(workCardBlock(['writing'], '翻译成英文：今天天气很好', {mode: 'chat'}), '');
   assert.equal(workCardBlock([], '', {mode: 'project'}), '');
   assert.equal(pickCard(['writing', 'web_ui'], '做个页面'), 'web_ui');
 });
@@ -58,7 +60,8 @@ test('every card stays short and points at a playbook that ships in every mode',
   for (const id of CARD_IDS) {
     forgetCards();
     const [kind] = id.split('.');
-    const prompts = {review: '帮我看看这段代码', test: '补单元测试', refactor: '重构一下', bug: '报错了', new: '写一个脚本', change: '加个功能'};
+    const prompts = {review: '帮我看看这段代码', test: '补单元测试', refactor: '重构一下', bug: '报错了', new: '写一个脚本', change: '加个功能',
+      slides: '做个PPT', word: '写一份合同', copy: '写段文案', poster: '做张海报'};
     const card = workCardBlock([kind], prompts[id.split('.')[1]] || '做一下', {mode: 'project'});
     assert.ok(card, id);
     assert.ok(card.length <= 900, `${id}: ${card.length}`);
@@ -66,6 +69,79 @@ test('every card stays short and points at a playbook that ships in every mode',
     assert.ok(book, id);
     for (const mode of ['chat', 'project', 'thinking', 'learning']) assert.ok(fs.existsSync(path.join(ROOT, 'personas', mode, 'playbooks', book)), `${mode}/${book}`);
   }
+});
+
+// 分类 → 补认日常办公活 → 给卡，和 mode-architecture-core.mjs 里走的是同一条路。
+const officeCard = (prompt, mode = 'chat') => {
+  const routed = routingKinds(classifyWorkKind(prompt, {mode}), prompt, {mode});
+  return pickCard(routed.kinds, prompt, {mode});
+};
+
+test('office work gets its own card: slides, Word and official papers, copy and email, posters', () => {
+  const cases = {
+    'document.slides': ['帮我做一份毕业答辩的PPT，十页左右', '帮我做个季度工作汇报PPT', '做个班会课件', '把讲稿做成PPT', '做PPT并写讲稿', '给PPT第三页加个图表', 'make slides for my thesis defense'],
+    'document.word': ['写个放假通知，按公文格式', '写个放假通知', '写个停水通知贴在楼下', '做个班级值日排班表', '能帮我做个排班表吗？', '做个签到表，明天开会用', '帮我写份租房合同', '帮我拟一份请示',
+      '开个在职证明', '帮我写一份实习报告，word的', '帮我排一下论文格式', '把我这份简历改一下，投产品运营', '帮我写个活动方案'],
+    'writing.copy': ['帮我写一篇小红书文案，介绍我家的手工饼干', '帮我写一封给老师的请假邮件', '帮我写一段五十字的生日祝福', '帮我写一封辞职信', '帮我写一份招聘启事', '写封道歉信，主题是迟到', '帮我写PPT的演讲稿', '帮我润色一下这段文案', '发微信给老板说我请假', '不知道怎么写，帮我写一封请假邮件'],
+    'image_print.poster': ['帮我设计一张音乐节海报', '帮我做个朋友圈宣传图，周末买一送一', '做个公众号首图', '做个婚礼请柬', '帮我做张优惠活动的图', '做个小红书封面，讲租房避坑'],
+  };
+  const misses = Object.entries(cases).flatMap(([want, prompts]) => prompts.map(prompt => [prompt, want, officeCard(prompt)]).filter(([, , got]) => got !== want));
+  assert.deepEqual(misses, []);
+});
+
+test('office cards stay out of reading, translating, asking, software and other pictures', () => {
+  for (const prompt of ['帮我总结一下这个PPT讲了什么', '帮我看看这份合同有没有坑', '把这几个PDF合并成一个', '总结一下这篇文章', '帮我看看这篇文章写得怎么样', '把这封邮件翻译成英文', '写首诗', '给孩子出 10 道两位数加法题',
+    '你会写合同吗', '排班表怎么做比较合理', '请示和报告有什么区别', '写个合同管理系统', '写个消息队列', '写个通知功能', '写完通知我一声', '开个会通知大家', '证明根号 2 是无理数',
+    '做个logo', '做个头像', '把这张照片背景换成白的', '帮我做个三天的成都旅游攻略', '今天好累',
+    // 问思路的不给动手的卡（第一句也是老模式注入基线里的样本）
+    '给这个新产品起几个名字，顺便想想海报怎么设计', 'PPT怎么做才好看', '请假邮件怎么写']) assert.equal(officeCard(prompt), '', prompt);
+  // 网页、写代码、排错那几句照旧，不会拿到办公卡。
+  for (const [prompt, card] of [['用 Python 写一个批量重命名照片的小工具', 'web_ui'], ['写个 Python 脚本，把这个网站的新闻标题抓下来', 'code.new'], ['把登录页的按钮改成蓝色', 'web_ui'], ['网页打不开，一片空白', 'debugging'],
+    ['帮我做个班级值日排班的小工具', 'web_ui']]) assert.equal(officeCard(prompt), card, prompt);
+  assert.equal(officeCard('写个通知功能', 'project'), 'code.change');
+});
+
+test('everyday office wording only widens routing; the gates keep the classifier result', () => {
+  for (const [prompt, kind, kinds] of [['做个班级值日排班表', 'craft', ['document']], ['写个放假通知', 'simple', ['document']], ['帮我写一封辞职信', 'simple', ['writing']], ['做个婚礼请柬', 'craft', ['image_print']]]) {
+    const classified = classifyWorkKind(prompt);
+    assert.equal(classified.kind, kind, prompt);
+    assert.deepEqual(routingKinds(classified, prompt).kinds, kinds, prompt);
+    assert.deepEqual(classified.kinds, [kind], 'the classifier result itself is not touched');
+  }
+  // 为一张排班表不先下载几百 MB 的 LibreOffice；正经做 PPT、Word 照旧备齐。
+  assert.ok(!toolboxCaps(['document'], {light: true}).includes('office-view'));
+  assert.ok(toolboxCaps(['document']).includes('office-view'));
+});
+
+test('the office cards say what the playbooks say, and a repeat is one line about that job', () => {
+  const full = (kind, prompt) => { forgetCards(); return workCardBlock([kind], prompt, {mode: 'chat'}); };
+  assert.match(full('document', '做个PPT'), /标题写结论[\s\S]*分几次生成[\s\S]*用 read 一页一页看/);
+  assert.match(full('document', '写个通知，按公文格式'), /w:eastAsia[\s\S]*三号仿宋[\s\S]*转成图片/);
+  assert.match(full('writing', '写段文案'), /给谁看[\s\S]*赋能[\s\S]*发不发由用户定/);
+  assert.match(full('image_print', '做张海报'), /不要任何文字[\s\S]*300 像素/);
+  forgetCards();
+  const options = {mode: 'chat', sessionKey: 'agent:main:office'};
+  workCardBlock(['document'], '做个PPT', options);
+  const again = workCardBlock(['document'], '给PPT加一页', options);
+  assert.ok(again.length < 160 && /前面给过.*分几次生成/.test(again), again);
+  assert.doesNotMatch(again, /真的跑过/);
+});
+
+// 12-21 特意加的「创作类说得太短先问一句」不能被卡片顶掉：问的那一轮不给卡，答完再给，卡里也不叫她再问。
+test('ask-first for short creative requests still comes before the card', async () => {
+  const {ModeArchitecture} = await import('../services/mode-architecture/index.mjs');
+  forgetCards();
+  const runtime = new ModeArchitecture();
+  const ctx = {agentId: 'main', sessionKey: 'agent:main:ask-then-card', workspaceDir: tmp()};
+  const ask = runtime.prompt({prompt: '帮我设计一张音乐节海报', messages: []}, ctx);
+  assert.match(ask.appendContext, /第一步只调用 ask_user/);
+  assert.doesNotMatch(ask.appendSystemContext, /【这件活：/);
+  const answered = runtime.prompt({prompt: '【回答碧琪的提问】鲜明有力', messages: []}, ctx);
+  assert.match(answered.appendContext, /不重复问题/);
+  assert.match(answered.appendSystemContext, /【这件活：做海报、封面、宣传图】[\s\S]*不再问第二遍/);
+  const sheet = runtime.prompt({prompt: '做个班级值日排班表', messages: []}, ctx).appendSystemContext;
+  assert.match(sheet, /【这件活：做 Word、公文、表格文件】/);
+  assert.doesNotMatch(sheet, /canvas-design|【这次的视觉方向】/);
 });
 
 test('the code kind routes to the coding playbooks, and they exist', () => {
@@ -201,8 +277,7 @@ test('end to end: the real prompt hook adds the card and the project brief for a
   assert.doesNotMatch(unrestricted, /【这件活/);
 });
 
-test('routing treats coding requests the classifier leaves as simple as code, only in project mode', async () => {
-  const {routingKinds} = await import('../services/mode-architecture/work-cards.mjs');
+test('routing treats coding requests the classifier leaves as simple as code, only in project mode', () => {
   const simple = {kind: 'simple', kinds: ['simple']};
   for (const prompt of ['实现一个 LRU 缓存', 'add pagination to the users endpoint', '给这个函数加个超时参数']) {
     assert.deepEqual(routingKinds(simple, prompt, {mode: 'project'}).kinds, ['code'], prompt);

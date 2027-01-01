@@ -7,7 +7,7 @@
 // 纯函数，不依赖 OpenClaw，可单测。卡片的文字和 personas/*/playbooks 里的打法是同一套做法的
 // 短版；改打法时一起改。证据门禁和档位不在这里，这里只提醒、不拦。
 import path from 'node:path';
-import {simpleVideoEdit} from './work-kinds.mjs';
+import {isDeckScript, isSlides, simpleVideoEdit} from './work-kinds.mjs';
 
 // 写代码这一种活再分六种情况：做法差别大，混成一张卡小模型分不清该照哪条做。
 const CODE_SITUATIONS = Object.freeze([
@@ -24,7 +24,77 @@ export function codeSituation(prompt = '') {
   return CODE_SITUATIONS.find(([, re]) => re.test(text))?.[0] || 'change';
 }
 
+// 办公活也要再分：PPT 和 Word 交的东西、验法都不一样；做图里只有海报这类带字的图、写作里只有文案邮件这类才有卡。
+// 只是让碧琪看、总结、合并现成文件的，不给「怎么做」的卡。返回空就是不给，和以前一样。
+const READ_ONLY = /看看|看一下|看下|读一下|读下|讲讲|讲一下|解释|总结一?下|概括|提取|讲了什么|说了什么|什么意思|识别|合并|拆分|拆开|压缩|解密|转成?(?:图片?|jpg|png)/i;
+const MAKES = /做(?!什么)|写(?![得的])|改|排版|排一?下|拟|起草|生成|美化|调整|弄|重新|加(?!密)|换|润色|\b(?:make|write|create|build|design|draft|edit|fix|redo)\b/i;
+const POSTER = /海报|封面|宣传[图单页]|传单|折页|首图|头图|横幅|易拉宝|展板|背景板|邀请函|请柬|请帖|喜帖|贺卡|明信片|广告图|活动图|[张幅].{0,12}(?:活动|优惠|宣传|促销|开业|招聘|打折|新品).{0,6}图|\b(?:poster|flyer|banner|cover)\b/i;
+const COPY = /文案|配文|小红书|朋友圈|公众号|微博|推文|帖子|文章|邮件|消息|短信|微信|私信|留言|回复|话术|评语|评论|[写封].{0,8}信(?!息)|请假|检讨|启事|通知|祝福|贺词|标语|口号|广告[语词]|宣传语|slogan|简介|(?:自我|产品|商品|店铺|房源)(?:介绍|描述)|演讲稿|讲稿|发言稿|口播稿|逐字稿|台词|致辞|主持词|[周日月]报|总结(?!一?下)|写.{0,4}[段句].{0,2}话|\b(?:copy(?:writing)?|caption|email|article|post|tweet|speech|letter)\b/i;
+const NOT_COPY = /翻译|翻成|译成|译为|校对|作文|论文|小说|故事|剧本|歌词|诗|[\d一二两三四五六七八九十几]\s*道.{0,10}题|\b(?:translate|proofread|poem|story|essay)\b/i;
+
+// 「写个合同管理系统」「写个消息队列」说的是软件，不是文件也不是文字。
+const SOFTWARE = /(?:管理|审批|办公)系统|软件|小程序|网页(?!版)|网站|代码|脚本|程序|功能|接口|组件|插件|队列|解析|数据库/;
+
+const justReads = text => READ_ONLY.test(text) && !MAKES.test(text);
+// 「顺便想想海报怎么设计」「PPT 怎么做好看」是在问思路，不是让她动手做；明说了「帮我写一封」的照给。
+const HOW_TO = /怎么(?:设计|做|写|排|弄)|如何(?:设计|做|写|排|制作)/;
+const HANDS_ON = /(?:帮我|给我|替我|请)[^，。,想]{0,4}(?:做|写|设计|画|排|弄|改|出)|(?:做|写|画|出|改|设计)(?:一[个份张篇封段套]|[个份张篇封段套])/;
+const justAsks = text => HOW_TO.test(text) && !HANDS_ON.test(text);
+const OFFICE = Object.freeze({
+  document: text => SOFTWARE.test(text) || justReads(text) || justAsks(text) ? '' : isDeckScript(text) ? 'writing.copy' : isSlides(text) ? 'document.slides' : 'document.word',
+  image_print: text => POSTER.test(text) && !justAsks(text) ? 'image_print.poster' : '',
+  writing: text => COPY.test(text) && !NOT_COPY.test(text) && !justReads(text) && !justAsks(text) ? 'writing.copy' : '',
+});
+
 const CARDS = Object.freeze({
+  'document.slides': {
+    title: '做 PPT', book: 'documents-and-slides.md', again: '标题写结论、分几次生成、转成图片逐页看过再交',
+    steps: [
+      '先写故事线再做页面：一句话结论 → 3 到 5 个论点 → 每个论点的证据 → 最后一页写要大家做什么。学校、单位给了模板就在模板里做。',
+      '一页只讲一个意思。标题写结论（「三季度销量涨了 23%」），不写「工作概述」。正文每页不超过 6 行、每行不超过 20 字，要讲的话放进演讲者备注。',
+      '16:9，标题 28pt 以上，正文不小于 18pt。配色、标题位置、页边距整套一样。字体用微软雅黑、等线这类别人电脑上一定有的；标题用了特别的字体，备用 PDF 就一定要交。',
+      '分几次生成：先做公共样式、封面和一页内容，跑出 .pptx 打得开，再每次加两三页、加一次跑一次。一口气写完整份容易中途断掉，什么都没留下。',
+      '有数据就画图，要说的那一组上色，其他变灰。用户没给的名字、数字用【】括起来，不当成事实写。',
+      '把要交的那个 .pptx 转成 PDF 再转成图片，用 read 一页一页看：有没有字出框、变方框，每页重点清不清楚。改完再看一遍；转不了图就照实说没看过排版。',
+      '交 .pptx 和一份备用 PDF（用户点名要网页版的按他说的交），说清【】里哪些要换成真的。有页数要求就数一遍。',
+    ],
+  },
+  'document.word': {
+    title: '做 Word、公文、表格文件', book: 'documents-and-slides.md', again: '用样式排版、没给的事实用【】标出、转成图片看过再交',
+    steps: [
+      '先定交什么：还要改的交 .docx，要打印、要投递的交 PDF，拿不准两样都给；只是发到群里的一段话，直接给文字。单位、学校有模板就在模板里填；论文、标书没给格式要求就问用户要。',
+      '正文小四或五号、1.5 倍行距、首行缩进 2 字符，A4 带页码。标题用「标题 1/2/3」样式，不一处处手调字号。',
+      '字体只用宋体、黑体、仿宋、微软雅黑、等线。python-docx 写中文要同时设 w:eastAsia，只设 font.name 中文会变样。',
+      '公文（通知、请示、报告）：页边距上 37、下 35、左 28、右 26 毫米；标题二号小标宋，没有就宋体加粗并说一声；正文三号仿宋；依次写标题、主送机关、正文、落款、日期。不加配色和装饰。',
+      '排班、签到、报名这类表：表头加粗、浅灰底，一页放得下，要手写的格子留够高；用户要 Excel 就交 .xlsx。',
+      '没给的人名、日期、金额、经历不编，用【】标出来，交付时列给用户补。合同提醒一句重要的请专业人士看。',
+      '把要交的那个文件转成图片，用 read 看：字体有没有被换、标题有没有孤零零掉在页底、表格有没有冲出页面。转不了图就照实说没看过排版。',
+    ],
+  },
+  'writing.copy': {
+    title: '写文案、邮件、讲稿', book: 'writing.md', again: '写具体、去掉空话、没给的用【】标出、读一遍再交',
+    steps: [
+      '先定四件事：给谁看、发在哪、看完要他做什么、多长。开场和语气已经选过的照着写，不再问第二遍；给了以前写的东西就学他的口吻。',
+      '第一句就说事。文案从最有画面的那句开始；邮件主题一句话说清（「请周五前确认 11 月排班」），第一段就是请求或结论，最后写下一步和时间。',
+      '写具体的：「第一口是焦糖，咽下去才是咖啡的苦」，不写「味道很好」。一篇只要一个目的。',
+      '长短照地方来：小红书标题 20 字内、分短段、3 到 5 个标签；朋友圈一两句；讲稿按每分钟 200 到 250 字。广告不用「最」「第一」「100%」。',
+      '没给的价格、地址、日期、优惠、原因不编，用【】标出来，交付时提醒换成真的。',
+      '写完删一遍：「在当今」「赋能」「打造」「总之」、硬凑的三个并列、每段一个 emoji、不影响意思的形容词。',
+      '从头读一遍，拗口的改掉；有字数、条数要求就真的数。直接给能复制的正文，发不发由用户定。',
+    ],
+  },
+  'image_print.poster': {
+    title: '做海报、封面、宣传图', book: 'images-and-print.md', again: '底图不带字、中文用代码排、原尺寸和小图都看过再交',
+    steps: [
+      '先定尺寸和唯一的主角。小红书、朋友圈竖图 1080×1440，抖音封面 1080×1920，公众号封面 900×383；要印的按毫米做，四边各加 3 毫米出血，300dpi。风格已经选过的照着做，不再问第二遍。',
+      '底图和文字分开做。先用 image_generate 出底图：写清主体、风格、色调、哪一块留空，再写上「不要任何文字」。不让它写中文，会写错字。',
+      '打开底图看手指、脸、产品形状和假文字，有毛病就重新生成。',
+      '中文用 HTML 排在底图上，按目标尺寸截图。字分三级：大标题、一行卖点、一小行日期地址价格，相邻两级至少差一倍；字体最多两种。',
+      '字放在干净的地方，四边留出 5%。颜色和字体照定好的方向走，全图一套。',
+      '店名、日期、价格、地址照用户给的一个字一个字核对；没给的不编，用【】标出来并告诉用户。',
+      '用 read 看原尺寸，再缩到 300 像素宽看一次：主角和标题还认得出吗？交 PNG，要印的交 PDF，说一句字体能不能商用。',
+    ],
+  },
   audio: {
     title:'音轨提取与转换', book:'motion-and-video.md',
     steps:[
@@ -181,7 +251,7 @@ const LOOSE_CODE = /脚本|程序|项目|功能|实现|模式|页面|按钮|循�
 const CHANGE_VERB = /加个|加一个|加上|添加|新增|改一?下|改成|改为|换成|去掉|删掉|实现|写个|写一个|做个|做一个|升级|迁移|优化|修|解决|怎么跑|为什么|怎么回事|\b(?:add|fix|update|remove|rename|write|create|build|implement|make|why|how)\b/i;
 const CODE_ADJACENT = new Set(['code', 'debugging', 'automation', 'web_ui', 'app_game_ai']);
 
-// 这条消息该给哪张卡。只管和写代码最近的几种活；别的种类返回空，行为不变。
+// 这条消息该给哪张卡。没有卡的种类返回空。
 export function pickCard(kinds = [], prompt = '', {mode = ''} = {}) {
   const text = String(prompt || '');
   if (kinds[0] === 'video_motion' || kinds[0] === 'audio') return kinds[0];
@@ -194,9 +264,28 @@ export function pickCard(kinds = [], prompt = '', {mode = ''} = {}) {
   }
   for (const kind of kinds) {
     if (kind === 'code') return `code.${codeSituation(text)}`;
-    if (kind !== 'video_motion' && CARDS[kind]) return kind;
+    const id = OFFICE[kind] ? OFFICE[kind](text) : kind;
+    if (kind !== 'video_motion' && CARDS[id]) return id;
   }
   return '';
+}
+
+// 日常办公活的另一批说法：「做个班级值日排班表」「写个放假通知」「写封辞职信」，分类器（给门禁用，认得保守）
+// 会落到「简单问答」或「其他动手的活」。和项目模式的写代码一样，只在给卡和配技能时认得宽一些，门禁不变。
+const ASKS_ABOUT = /怎么|如何|什么是|是什么|什么意思|有什么|区别|为什么|哪[个种里些]|^(?:你|您)?(?:会|能|可以|能不能|可不可以)(?!.{0,3}(?:帮|给|替)).*(?:吗|么|不)[?？。\s]*$/;
+const EVERYDAY = Object.freeze([
+  ['image_print', /(?:做|弄|设计|画|出|整).{0,12}(?:请柬|请帖|喜帖|背景板|展板)|(?:做|弄|设计|画|出|整).{0,4}[张幅].{0,12}(?:活动|优惠|宣传|促销|开业|招聘|打折|新品).{0,6}图/],
+  ['document', /(?:做|弄|排|画|整|出|设计|生成).{0,12}(?:值日|排班|值班|课程|作息|座位|签到|登记|报名|申请|考勤|日程|行程|安排|计划)表|(?:做|写|弄|排|出).{0,10}(?:节目单|报价单)/],
+  ['document', /(?:写|拟|起草|出|做|弄).{0,12}(?:公文|通知(?![栏我他她你]|中心|权限|推送|大家|一[声下])|请示|批复|公函|会议纪要|合同|协议|规章|制度|申请书)|(?:写|出|做|开).{0,8}(?:在职|离职|收入|工作|实习|居住|在读|学籍)证明|(?:排|调|改).{0,8}论文.{0,4}(?:格式|排版)|(?:写|做|出|排).{0,16}(?:\bword\b|docx)/i],
+  ['writing', /(?:写|拟|起草|发|回|编|改).{0,12}(?:(?<![微通自相迷])信(?![息用号])|启事|消息|短信|私信|留言|话术|评语|(?:产品|商品|店铺|房源)(?:介绍|描述))|(?:发|回).{0,6}微信|写.{0,4}[段句].{0,2}话/],
+]);
+function everydayKind(kinds, prompt) {
+  const text = String(prompt || '');
+  // 「开个在职证明」会因为「证明」两个字被当成数学题。
+  const proof = kinds.length === 1 && kinds[0] === 'standard_answer' && /开.{0,8}证明/.test(text);
+  if (!proof && !(kinds.length && kinds.every(kind => kind === 'simple' || kind === 'craft'))) return '';
+  if (text.length > 400 || ASKS_ABOUT.test(text) || SOFTWARE.test(text)) return '';
+  return EVERYDAY.find(([, re]) => re.test(text))?.[0] || '';
 }
 
 const seenBySession = new Map();
@@ -225,7 +314,7 @@ export function workCardBlock(kinds = [], prompt = '', {mode = '', sessionKey = 
     }
   }
   // 同一个会话里同一张卡只给一次完整版，之后只提一行，省下每轮重复的字数。
-  if (seen?.has(id) && id !== 'video_motion') return `【这件活：${card.title}】照这个会话前面给过的那张要点卡做（先看现场、小步改、改完真的跑过再说完成）。完整做法：${book}`;
+  if (seen?.has(id) && id !== 'video_motion') return `【这件活：${card.title}】照这个会话前面给过的那张要点卡做（${card.again || '先看现场、小步改、改完真的跑过再说完成'}）。完整做法：${book}`;
   seen?.add(id);
   const lines = [`【这件活：${card.title}】系统按这条消息认出的种类给的要点，照着做；这是做法，不用念给用户听。`];
   const trim = id === 'video_motion' && simpleVideoEdit(prompt);
@@ -248,12 +337,14 @@ export function workCardBlock(kinds = [], prompt = '', {mode = '', sessionKey = 
 }
 
 // 技能路由用的种类：分类器（给门禁用，认得保守）把编程请求留成「简单问答」时，项目模式里按写代码来路由，
-// 这样技能、等待清单、打法指路都跟得上。只用在路由上；档位和证据门禁仍然用分类器原来的结果，不受影响。
+// 这样技能、等待清单、打法指路都跟得上；日常办公活的另一批说法（everydayKind）同理，各模式都算。只用在路由上；档位和证据门禁仍然用分类器原来的结果，不受影响。
 export function routingKinds(routed = {}, prompt = '', {mode = ''} = {}) {
   const kinds = routed.kinds || [];
-  if (mode !== 'project' || kinds.some(kind => CODE_ADJACENT.has(kind))) return routed;
-  const card = pickCard(kinds, prompt, {mode});
-  if (!card.startsWith('code.')) return routed;
+  const card = mode === 'project' && !kinds.some(kind => CODE_ADJACENT.has(kind)) ? pickCard(kinds, prompt, {mode}) : '';
+  if (!card.startsWith('code.')) {
+    const everyday = everydayKind(kinds, prompt);
+    return everyday ? {...routed, kind: everyday, kinds: [everyday], everyday: true} : routed;
+  }
   // 一律按 code 路由：修 bug 的情况由 code.bug 那张卡（指向 debugging.md）接住，比通用的排错卡更贴写代码。
   const rest = kinds.filter(kind => kind !== 'simple' && kind !== 'pending');
   return {...routed, kind: 'code', kinds: ['code', ...rest]};
