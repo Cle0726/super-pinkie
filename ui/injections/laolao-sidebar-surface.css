@@ -14,10 +14,10 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar {
     linear-gradient(180deg, transparent 55%, color-mix(in srgb, var(--accent) 8%, transparent)) var(--sb-base, transparent) !important;
   border: 0 !important;
   border-radius: 0 !important;
-  box-shadow: none !important;
-  padding: 0 !important;
-  backdrop-filter: blur(26px) saturate(1.15) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(1.15) !important;
+  box-shadow: none !important; padding: 0 !important;
+}
+html:not([data-laolao-plain-composer]):not([data-r2-off]):not([data-pinkie-platform="macos"]):not([data-pinkie-platform="windows"]) .sidebar {
+  backdrop-filter: blur(26px) saturate(1.15) !important; -webkit-backdrop-filter: blur(26px) saturate(1.15) !important;
 }
 /* 右侧不画线：用一道很淡的光渐隐过去 */
 html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar::after {
@@ -177,7 +177,7 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar :is(.sidebar-
   /* 收起：侧栏按「固定时的样子」原地滑出去（不先变成卡片再滑，那样会像两层叠在一起、卡住了一样）。原生的网格列宽动画关掉：它会让整页聊天每一帧都重新排版；正文改由脚本用位移平滑挪到新位置。 */
   html[data-laolao-classic-shell="1"]:not([data-laolao-plain-composer]):not([data-r2-off]) .shell.shell--chat { transition: none !important; }
   /* 聊天滚动框常驻一张合成层：收起/固定侧栏时正文跟着滑，第一次滑不用临时建层（实测首帧 225–366ms → 约 100ms）。滚动框里没有 position: fixed 的元素（弹层都挂在 body 上），不受影响。 */
-  html[data-laolao-classic-shell="1"]:not([data-laolao-plain-composer]):not([data-r2-off]) .shell--chat .chat-thread { will-change: transform; }
+  html[data-laolao-classic-shell="1"]:not([data-laolao-plain-composer]):not([data-r2-off]):not([data-pinkie-platform="macos"]):not([data-pinkie-platform="windows"]) .shell--chat .chat-thread { will-change: transform; }
   html[data-pinkie-sidebar-auto="1"] .shell--chat > .shell-nav {
     position: fixed !important; inset: 0 auto 0 0 !important;
     width: 238px !important; height: auto !important; min-height: 0 !important; z-index: 150 !important;
