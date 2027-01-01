@@ -1,0 +1,104 @@
+/* 个人资料编辑弹窗（暖纸信笺风格，日夜双套）。 */
+.pinkie-account__face img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#pinkie-profile-editor {
+  --paper: #fbf8f1; --wash: #f3ede3; --ink: #2c2321; --soft: #655c55; --rule: #d9cfc1; --rose: #822744; --on-rose: #fbf8f1;
+  --song: "Songti SC", "Source Han Serif SC", "Noto Serif CJK SC", STSong, SimSun, serif;
+  position: fixed; inset: 0; z-index: 2147483001; display: grid; place-items: center; padding: 20px;
+  background: rgba(58, 30, 42, 0.28); -webkit-backdrop-filter: blur(14px) saturate(110%); backdrop-filter: blur(14px) saturate(110%);
+  color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+html[data-theme-mode="dark"] #pinkie-profile-editor,
+html[data-pinkie-night] #pinkie-profile-editor {
+  --paper: #221b1d; --wash: #2c2326; --ink: #f2e8e1; --soft: #bfaea6; --rule: #47393b; --rose: #b84268; --on-rose: #fff6f2;
+  background: rgba(0, 0, 0, 0.58);
+}
+#pinkie-profile-editor .pinkie-pe__sheet {
+  box-sizing: border-box; width: min(760px, 100%); max-height: min(92vh, 760px); overflow: auto;
+  padding: 28px 30px 24px; display: flex; flex-direction: column; gap: 18px;
+  border: 1px solid var(--rule); border-radius: 18px; background: var(--paper);
+  box-shadow: inset 0 0 0 6px var(--paper), inset 0 0 0 7px var(--rule), 0 28px 72px rgba(45, 16, 28, 0.3);
+}
+#pinkie-profile-editor .pinkie-pe__top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+#pinkie-profile-editor .pinkie-pe__badge { display: flex; align-items: center; gap: 8px; color: var(--rose); font-size: 12px; letter-spacing: 0.24em; }
+#pinkie-profile-editor .pinkie-pe__badge::before { content: ""; width: 6px; height: 6px; background: currentColor; transform: rotate(45deg); }
+#pinkie-profile-editor h2 { margin: 4px 0 0; font: 600 24px/1.35 var(--song); letter-spacing: 0.05em; }
+#pinkie-profile-editor .pinkie-pe__close {
+  flex: none; width: 34px; height: 34px; border-radius: 999px; border: 1px solid var(--rule);
+  background: transparent; color: var(--ink); font-size: 14px; cursor: pointer;
+}
+#pinkie-profile-editor .pinkie-pe__body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 24px; align-items: start; }
+#pinkie-profile-editor .pinkie-pe__col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+#pinkie-profile-editor .pinkie-pe__col--avatar { padding: 14px; border: 1px dashed transparent; border-radius: 14px; background: var(--wash); transition: border-color 0.16s; }
+#pinkie-profile-editor .pinkie-pe__col--avatar.is-drop { border-color: var(--rose); }
+#pinkie-profile-editor .pinkie-pe__preview-row { display: flex; align-items: center; gap: 14px; }
+#pinkie-profile-editor .pinkie-pe__avatar-preview {
+  flex: none; width: 78px; height: 78px; border-radius: 50%; overflow: hidden;
+  display: grid; place-items: center; background: var(--rose); color: var(--on-rose);
+  font: 600 32px/1 var(--song); box-shadow: 0 6px 18px rgba(45, 16, 28, 0.16);
+}
+#pinkie-profile-editor .pinkie-pe__avatar-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#pinkie-profile-editor .pinkie-pe__avatar-preview svg { width: 38px; height: 38px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#pinkie-profile-editor .pinkie-pe__upload-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+#pinkie-profile-editor .pinkie-pe__hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--soft); }
+#pinkie-profile-editor .pinkie-pe__btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+#pinkie-profile-editor .pinkie-pe__btn {
+  height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule);
+  background: var(--paper); color: var(--ink); font-size: 13px; font-weight: 550; cursor: pointer;
+}
+#pinkie-profile-editor .pinkie-pe__btn:hover { border-color: var(--rose); color: var(--rose); }
+#pinkie-profile-editor .pinkie-pe__btn--primary { border-color: var(--rose); background: var(--rose); color: var(--on-rose); }
+#pinkie-profile-editor .pinkie-pe__btn--primary:hover { filter: brightness(1.08); color: var(--on-rose); }
+#pinkie-profile-editor .pinkie-pe__btn:disabled { opacity: 0.55; cursor: default; }
+#pinkie-profile-editor .pinkie-pe__crop {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 12px; border-radius: 12px; background: var(--paper); border: 1px solid var(--rule);
+}
+#pinkie-profile-editor .pinkie-pe__crop-canvas {
+  width: 200px; height: 200px; border-radius: 12px; cursor: grab; touch-action: none;
+  border: 1px solid var(--rule);
+}
+#pinkie-profile-editor .pinkie-pe__crop-canvas:active { cursor: grabbing; }
+#pinkie-profile-editor .pinkie-pe__crop-tools { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+#pinkie-profile-editor .pinkie-pe__zoom { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--soft); }
+#pinkie-profile-editor .pinkie-pe__zoom input { flex: 1; accent-color: var(--rose); }
+#pinkie-profile-editor .pinkie-pe__label { font-size: 12.5px; font-weight: 600; color: var(--soft); }
+#pinkie-profile-editor .pinkie-pe__presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+#pinkie-profile-editor .pinkie-pe__preset {
+  height: 44px; border-radius: 10px; border: 1px solid var(--rule); background: var(--paper);
+  color: var(--ink); display: grid; place-items: center; cursor: pointer;
+}
+#pinkie-profile-editor .pinkie-pe__preset svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#pinkie-profile-editor .pinkie-pe__preset[aria-pressed="true"] { border-color: var(--rose); box-shadow: 0 0 0 1.5px var(--rose); }
+#pinkie-profile-editor .pinkie-pe__swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#pinkie-profile-editor .pinkie-pe__swatch {
+  width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer;
+}
+#pinkie-profile-editor .pinkie-pe__swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
+#pinkie-profile-editor .pinkie-pe__color-custom {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; height: 26px;
+  border-radius: 999px; border: 1px solid var(--rule); background: var(--paper); font-size: 11.5px; color: var(--soft); cursor: pointer;
+}
+#pinkie-profile-editor .pinkie-pe__color-custom input { width: 18px; height: 18px; padding: 0; border: 0; background: none; cursor: pointer; }
+#pinkie-profile-editor .pinkie-pe__field { display: flex; flex-direction: column; gap: 5px; }
+#pinkie-profile-editor .pinkie-pe__field-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#pinkie-profile-editor .pinkie-pe__counter { font-size: 11.5px; color: var(--soft); font-variant-numeric: tabular-nums; }
+#pinkie-profile-editor .pinkie-pe__input {
+  width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 10px;
+  border: 1px solid var(--rule); background: var(--wash); color: var(--ink); font: inherit; font-size: 14px; resize: vertical;
+}
+#pinkie-profile-editor .pinkie-pe__input:focus { outline: 2px solid var(--rose); outline-offset: 1px; background: var(--paper); }
+#pinkie-profile-editor .pinkie-pe__styles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#pinkie-profile-editor .pinkie-pe__style-chip {
+  height: 36px; border-radius: 10px; border: 1px solid var(--rule); background: var(--wash);
+  color: var(--ink); font-size: 13px; font-weight: 550; cursor: pointer;
+}
+#pinkie-profile-editor .pinkie-pe__style-chip[aria-pressed="true"] { border-color: var(--rose); background: var(--rose); color: var(--on-rose); }
+#pinkie-profile-editor .pinkie-pe__actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+#pinkie-profile-editor .pinkie-pe__status { margin: 0; text-align: center; font-size: 13px; color: var(--soft); }
+#pinkie-profile-editor .pinkie-pe__status[data-tone="error"] { color: #b3261e; }
+#pinkie-profile-editor .pinkie-pe__status[data-tone="success"] { color: var(--rose); }
+@media (max-width: 680px) {
+  #pinkie-profile-editor { padding: 10px; }
+  #pinkie-profile-editor .pinkie-pe__sheet { padding: 20px 16px; }
+  #pinkie-profile-editor .pinkie-pe__body { grid-template-columns: 1fr; }
+}
