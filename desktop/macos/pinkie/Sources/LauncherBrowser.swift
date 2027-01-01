@@ -625,9 +625,9 @@ extension AppDelegate {
             }
             dataStore.removeData(ofTypes: dataTypes, for: openAIRecords) { [weak self] in
                 DispatchQueue.main.async {
-                    guard let self,
-                          let loginURL = URL(string: "https://chatgpt.com/") else { return }
-                    self.openCollaborationPage(loginURL)
+                    guard let self else { return }
+                    self.browserDesk.clearSavedLoginMarker("chatgpt")
+                    self.browserDesk.signIn("chatgpt", autoClose: true)
                 }
             }
         }
@@ -1098,6 +1098,20 @@ extension AppDelegate {
                 )
             }
         }
+    }
+
+    func notifyWebCollabLogin(provider: String, label: String, loggedIn: Bool, closed: Bool) {
+        let detail: [String: Any] = [
+            "provider": provider,
+            "label": label,
+            "loggedIn": loggedIn,
+            "closed": closed,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: detail),
+              let json = String(data: data, encoding: .utf8) else { return }
+        let js = "window.dispatchEvent(new CustomEvent('pinkie:web-collab-login', {detail:\(json)}));"
+        webView?.evaluateJavaScript(js, completionHandler: nil)
+        companionWebView?.evaluateJavaScript(js, completionHandler: nil)
     }
 
     func handleWebCollab(_ body: DeskData, sourceWebView: WKWebView?) {

@@ -34,13 +34,13 @@
     {key: 'webgpt', group: 'session', icon: ICON.webgpt, name: '网页 GPT 协作', hint: '需要时由碧琪后台调用，不自动转发',
       find: input => input.querySelector('.laolao-web-gpt-collab'),
       state: node => ({kind: 'switch', on: node.classList.contains('is-active')}),
-      more: {label: '管理', title: '管理网页 GPT 协作', run: node => node.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, cancelable: true}))}},
+      more: [{label: '登录', title: '登录 ChatGPT 会员账号', run: node => node.dispatchEvent(new Event('pinkie:web-login'))}, {label: '管理', title: '管理网页 GPT 协作', run: node => node.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, cancelable: true}))}]},
     ...[['gemini','Gemini'],['doubao','豆包'],['deepseek','DeepSeek']].map(([id,label]) => ({
       key: 'web'+id, group: 'session', icon: id === 'gemini' ? svg('<path d="M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2Z"/>') : ICON.webgpt,
       name: '网页 ' + label + ' 协作', hint: '需要时由碧琪后台调用，不自动转发',
       find: input => input.querySelector('[data-web-provider="'+id+'"]'),
       state: node => ({kind: 'switch', on: node.classList.contains('is-active')}),
-      more: {label: '新对话', title: '新开 ' + label + ' 网页对话，保留旧记录', run: node => node.dispatchEvent(new Event('pinkie:new-chat'))},
+      more: [{label: '登录', title: '登录 ' + label + ' 会员账号', run: node => node.dispatchEvent(new Event('pinkie:web-login'))}, {label: '新对话', title: '新开 ' + label + ' 网页对话，保留旧记录', run: node => node.dispatchEvent(new Event('pinkie:new-chat'))}],
     })),
     {key: 'split', group: 'window', icon: ICON.split, name: '拆分视图', hint: '两个会话并排放',
       find: input => input.querySelector('.chat-open-split-view'),
@@ -104,11 +104,11 @@
     if (state?.kind === 'value') { const value = document.createElement('span'); value.className = 'pinkie-tray__value'; value.textContent = state.value + ' ›'; main.append(value); }
     main.addEventListener('click', onClick);
     row.append(main);
-    if (more) {
+    for (const item of Array.isArray(more) ? more : more ? [more] : []) {
       const extra = document.createElement('button');
-      extra.type = 'button'; extra.className = 'pinkie-tray__more'; extra.textContent = more.label;
-      extra.title = more.title; extra.setAttribute('aria-label', more.title);
-      extra.addEventListener('click', more.onClick);
+      extra.type = 'button'; extra.className = 'pinkie-tray__more'; extra.textContent = item.label;
+      extra.title = item.title; extra.setAttribute('aria-label', item.title);
+      extra.addEventListener('click', item.onClick);
       row.append(extra);
     }
     return row;
@@ -146,7 +146,7 @@
         const item = rowButton({
           // 停用时不显示开关或「默认 ›」：那是没读到时的占位，不是这个会话真的设置。
           icon: row.icon, name: row.name, hint: why || row.hint, state: why ? null : state, disabled: node.disabled === true,
-          more: row.more && {...row.more, onClick: () => { close(); row.more.run(node); }},
+          more: row.more && (Array.isArray(row.more) ? row.more : [row.more]).map(item => ({...item, onClick: () => { close(); item.run(node); }})),
         }, ({currentTarget}) => {
           if (row.closes) { close(); node.click(); return; }
           currentTarget.focus({preventScroll: true});

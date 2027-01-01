@@ -808,6 +808,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         controller.add(self, name: updateHandlerName)
         controller.add(self, name: workspaceDockHandlerName)
         controller.add(self, name: browserWorkspaceHandlerName)
+        controller.add(self, name: "pinkieWebCollabLogin")
         controller.add(self, name: windowControlHandlerName)
         controller.add(self, name: materialPreviewHandlerName)
         controller.add(self, name: runNotifyHandlerName)

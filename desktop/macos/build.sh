@@ -226,7 +226,7 @@ RELEASE_FLAG=()
 xcrun swiftc -parse-as-library -O ${RELEASE_FLAG[@]+"${RELEASE_FLAG[@]}"} \
   "$NATIVE_SOURCE_DIR/MaterialPreview.swift" \
   "$NATIVE_SOURCE_DIR/BrowserControl.swift" \
-  "$NATIVE_SOURCE_DIR/ChatGPTBackgroundWorker.swift" "$NATIVE_SOURCE_DIR/BrowserDesk.swift" "$NATIVE_SOURCE_DIR/BrowserPanel.swift" \
+  "$NATIVE_SOURCE_DIR/ChatGPTBackgroundWorker.swift" "$NATIVE_SOURCE_DIR/WebCollabLogin.swift" "$NATIVE_SOURCE_DIR/BrowserDesk.swift" "$NATIVE_SOURCE_DIR/BrowserPanel.swift" \
   "$NATIVE_SOURCE_DIR/PinkieNative.swift" \
   "$NATIVE_SOURCE_DIR/LauncherRuntime.swift" \
   "$NATIVE_SOURCE_DIR/LauncherViews.swift" \

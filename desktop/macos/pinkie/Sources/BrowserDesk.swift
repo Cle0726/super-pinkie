@@ -228,59 +228,6 @@ final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 }
 
-// A login has no tool bridge, user scripts, previews or access to the pending
-// question. Only the system's persistent website store is shared with workers.
-private final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate {
-    private var window: NSWindow?
-    private var provider = ""
-
-    @MainActor func present(_ service: String) -> Bool {
-        guard let home = BrowserDesk.webHomes[service], let url = URL(string:home) else { return false }
-        if let window {
-            guard service == provider else { return false }
-            window.makeKeyAndOrderFront(nil)
-            return true
-        }
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
-        let web = WKWebView(frame:NSRect(x:0,y:0,width:850,height:660),configuration:config)
-        web.navigationDelegate = self
-        let panel = NSWindow(contentRect:web.frame,styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
-        panel.isReleasedWhenClosed = false
-        panel.isRestorable = false
-        panel.collectionBehavior = [.fullScreenAuxiliary,.moveToActiveSpace]
-        panel.delegate = self
-        panel.title = "登录 · " + (url.host ?? service) + " · 登录后关闭此窗口"
-        panel.contentView = web
-        panel.center()
-        self.window = panel
-        provider = service
-        panel.makeKeyAndOrderFront(nil)
-        web.load(URLRequest(url:url))
-        return true
-    }
-
-    func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void) {
-        let allowed = action.request.url?.scheme == "https" || action.request.url?.absoluteString == "about:blank"
-        if allowed && action.targetFrame == nil { webView.load(action.request) }
-        decisionHandler(allowed && action.targetFrame != nil ? .allow : .cancel)
-    }
-
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        window?.title = "登录 · " + (webView.url?.host ?? provider) + " · 登录后关闭此窗口"
-    }
-
-    func windowWillClose(_ notification:Notification) {
-        if let web = window?.contentView as? WKWebView {
-            web.navigationDelegate = nil
-            web.stopLoading()
-        }
-        window?.contentView = nil
-        window = nil
-        provider = ""
-    }
-}
-
 final class BrowserDesk {
     private weak var host: AppDelegate?
     private(set) var tabs = [BrowserTask]()
@@ -288,7 +235,26 @@ final class BrowserDesk {
     // A separate slot, never part of the panel, its previews or the user's tabs.
     private(set) var collabTask: BrowserTask?
     private let collabLogin = WebCollabLogin()
-    @MainActor @discardableResult func signIn(_ service:String) -> Bool { collabLogin.present(service) }
+    @MainActor @discardableResult func signIn(_ service: String, autoClose: Bool = true) -> Bool {
+        collabLogin.onStateChange = { [weak self] provider, label, loggedIn, closed in
+            self?.host?.notifyWebCollabLogin(provider: provider, label: label, loggedIn: loggedIn, closed: closed)
+        }
+        return collabLogin.present(service, autoCloseIfAlreadySignedIn: autoClose)
+    }
+    @MainActor func ensureSignedIn(_ service: String, done: ((Bool, Bool) -> Void)? = nil) {
+        Task { @MainActor [weak self] in
+            guard let self else { done?(false, false); return }
+            if await self.collabLogin.hasSavedSession(service) {
+                done?(true, false)
+            } else {
+                let opened = self.signIn(service, autoClose: true)
+                done?(false, opened)
+            }
+        }
+    }
+    @MainActor func clearSavedLoginMarker(_ service: String) {
+        collabLogin.clearSavedMarker(service)
+    }
     private var collabLease = ""
     private var collabExpiry: DispatchWorkItem?
     private lazy var panel = BrowserPanel(desk:self)
@@ -583,10 +549,19 @@ extension BrowserDesk {
                 guard lease == collabLease, collabTask?.mode == mode else { return fail("后台协作已结束") }
                 renewCollab()
                 if op == "login" {
-                    guard signIn(service) else { return fail("请先关闭另一个网站的登录窗口，再重试。本轮没有发送内容。") }
+                    guard signIn(service, autoClose: true) else { return fail("无法打开登录窗口，请稍后重试。本轮没有发送内容。") }
                     return done(["login":true])
                 }
             }
+        } else if op == "login" {
+            let autoClose = body["autoClose"] as? Bool ?? false
+            guard signIn(service, autoClose: autoClose) else { return fail("无法打开登录窗口") }
+            return done(["login":true])
+        } else if op == "ensure-login" {
+            ensureSignedIn(service) { loggedIn, opened in
+                done(["loggedIn":loggedIn, "opened":opened])
+            }
+            return
         }
         if op == "open" {
             guard let url = URL(string:body["url"] as? String ?? home),

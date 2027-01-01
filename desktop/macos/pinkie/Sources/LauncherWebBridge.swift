@@ -352,6 +352,17 @@ extension AppDelegate {
             }
             return
         }
+        if message.name == "pinkieWebCollabLogin",
+           let body = message.body as? [String: Any],
+           let provider = body["provider"] as? String {
+            let action = body["action"] as? String ?? "login"
+            if action == "ensure-login" {
+                browserDesk.ensureSignedIn(provider)
+            } else {
+                browserDesk.signIn(provider, autoClose: body["autoClose"] as? Bool ?? false)
+            }
+            return
+        }
         if message.name == browserWorkspaceHandlerName,
            let body = message.body as? [String: Any] {
             if body["action"] as? String == "hide-work-tab" {

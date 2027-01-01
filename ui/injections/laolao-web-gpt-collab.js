@@ -353,7 +353,7 @@
           <p>另外，只要内置浏览器里登录了 ChatGPT，碧琪和 Metre 也能自己在后台向网页 GPT 提问、批量出图并下载到项目里：用的是一个看不见的页面，不占你的浏览器，关掉浏览器面板、全屏干别的也照常进行。换号只清除内置浏览器里的 ChatGPT / OpenAI 登录，不动其他网站、聊天记录、项目、权限和本机配置。</p>
           <div class="laolao-web-gpt-connection__pairing" hidden><div><span></span><code></code></div><button type="button" data-action="copy-pair">复制配对码</button></div>
           <div class="laolao-web-gpt-connection__actions">
-            <button type="button" data-action="open-chatgpt">打开 ChatGPT</button>
+            <button type="button" data-action="login-chatgpt">登录账号</button><button type="button" data-action="open-chatgpt">打开 ChatGPT</button>
             <button type="button" data-action="manage-connectors">管理连接器</button>
             <button type="button" data-action="switch-account">更换账号</button>
             <button type="button" data-action="use-tailscale">使用固定地址</button>
@@ -401,14 +401,14 @@
         toast(next ? "本项目的新会话允许碧琪按需调用 GPT，不自动转发聊天" : "本项目的新会话不再自动开启；已有会话的手动设置不变");
         return;
       }
-      if (action === "open-chatgpt") {
+      if (action === "login-chatgpt") {
+        const login = window.webkit?.messageHandlers?.pinkieWebCollabLogin;
+        if (login) login.postMessage({action: "login", provider: "chatgpt"});
+        else window.open("https://chatgpt.com/", "_blank", "noopener,noreferrer");
+      } else if (action === "open-chatgpt") {
         const bridge = browserBridge();
         if (bridge) {
-          void ensureChatGPTReady()
-            .then((snapshot) => {
-              if (snapshot?.recoveredFromStaleConversation) toast("原网页会话已失效，已自动回到 ChatGPT 新会话");
-            })
-            .catch((error) => toast(error?.message || "ChatGPT 页面没有就绪"));
+          void ensureChatGPTReady().then((snapshot) => { if (snapshot?.recoveredFromStaleConversation) toast("原网页会话已失效，已自动回到 ChatGPT 新会话"); }).catch((error) => toast(error?.message || "ChatGPT 页面没有就绪"));
         } else window.open("https://chatgpt.com/", "_blank", "noopener,noreferrer");
       } else if (action === "manage-connectors") {
         const bridge = browserBridge();
@@ -540,6 +540,7 @@
       else localStorage.removeItem(storageKey());
     } catch {}
     sync();
+    if (next) window.webkit?.messageHandlers?.pinkieWebCollabLogin?.postMessage({action: "ensure-login", provider: "chatgpt"});
     toast(next ? "碧琪会按需在后台调用 GPT，不自动转发聊天" : "网页 GPT 协作已关闭，恢复普通聊天");
   };
 
@@ -938,11 +939,10 @@
       clearTimeout(buttonClickTimer);
       buttonClickTimer = setTimeout(() => { buttonClickTimer = null; toggle(); }, 230);
     });
-    button.addEventListener("dblclick", (event) => {
-      event.preventDefault();
-      if (buttonClickTimer) clearTimeout(buttonClickTimer);
-      buttonClickTimer = null;
-      openPanel();
+    button.addEventListener("dblclick", (event) => { event.preventDefault(); if (buttonClickTimer) clearTimeout(buttonClickTimer); buttonClickTimer = null; openPanel(); });
+    button.addEventListener("pinkie:web-login", () => {
+      const login = window.webkit?.messageHandlers?.pinkieWebCollabLogin;
+      if (login) login.postMessage({action: "login", provider: "chatgpt"}); else openPanel();
     });
     actions.appendChild(button);
     sync();

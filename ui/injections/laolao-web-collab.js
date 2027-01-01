@@ -158,10 +158,12 @@
     };
     const target = (name,key) => conversation(name,localStorage.getItem(binding(name,key))) || sites[name][1];
     const call = (provider,op,args={}) => control(op,{...args,provider},op === "media" ? 45_000 : 15_000,"web-collab");
-    const foreignPane = event => {
-      const key = event.target?.closest?.("openclaw-chat-pane")?.state?.sessionKey;
-      return key && key !== sessionKey();
+    const openLogin = (provider, action = "login") => {
+      const h = window.webkit?.messageHandlers?.pinkieWebCollabLogin;
+      return h ? (h.postMessage({action, provider}), true) : false;
     };
+    window.addEventListener("pinkie:web-collab-login", e => { if (e.detail?.loggedIn && e.detail?.closed) toast("✓ " + (e.detail.label || e.detail.provider) + " 已登录并保持会员会话"); });
+    const foreignPane = event => { const key = event.target?.closest?.("openclaw-chat-pane")?.state?.sessionKey; return key && key !== sessionKey(); };
     function render(actions,gpt) {
       if (!bridge()) return;
       const container = actions.closest(".agent-chat__input");
@@ -189,16 +191,14 @@
             if (!key || !canSwitch() || (busy && next)) return toast("请先选择会话或等待本轮协作结束");
             try { localStorage.setItem(storageKey(),next ? name : "0"); }
             catch { return toast("无法保存协作开关"); }
-            cancel(); sync();
+            cancel(); sync(); if (next) openLogin(name, "ensure-login");
             toast(next ? "碧琪会按需在后台调用 " + label + "，不自动转发聊天" : "已关闭后台协作");
           });
+          button.addEventListener("pinkie:web-login", () => { if (!openLogin(name, "login")) void call(name, "login").catch(() => toast("请在碧琪 Mac 版登录 " + label)); });
           button.addEventListener("pinkie:new-chat", () => {
             if (busy || !sessionKey()) return toast("请先选择会话或等待本轮协作结束");
             const key = sessionKey();
-            void rpc()("pinkie.webGpt.newChat",{sessionKey:key,provider:name},8000).then(() => {
-              localStorage.removeItem(binding(name,key));
-              toast("下次调用 " + label + " 时开始新对话");
-            }).catch(()=>toast("未能重置网页对话"));
+            void rpc()("pinkie.webGpt.newChat",{sessionKey:key,provider:name},8000).then(() => { localStorage.removeItem(binding(name,key)); toast("下次调用 " + label + " 时开始新对话"); }).catch(()=>toast("未能重置网页对话"));
           });
           actions.appendChild(button);
         }
@@ -222,7 +222,7 @@
       const snap = async () => {
         const page = await call(name,"snapshot") || {};
         check();
-        if (page.login) throw new Error("请先在内置浏览器登录 " + label);
+        if (page.login) { openLogin(name, "login"); throw new Error("请在弹出的登录窗口登录 " + label + "，登录后会自动关闭并保持"); }
         if (page.work) throw new Error("请先切换到普通聊天");
         return page;
       };
