@@ -82,7 +82,7 @@ test('office work gets its own card: slides, Word and official papers, copy and 
     'document.slides': ['帮我做一份毕业答辩的PPT，十页左右', '帮我做个季度工作汇报PPT', '做个班会课件', '把讲稿做成PPT', '做PPT并写讲稿', '给PPT第三页加个图表', 'make slides for my thesis defense'],
     'document.word': ['写个放假通知，按公文格式', '写个放假通知', '写个停水通知贴在楼下', '做个班级值日排班表', '能帮我做个排班表吗？', '做个签到表，明天开会用', '帮我写份租房合同', '帮我拟一份请示',
       '开个在职证明', '帮我写一份实习报告，word的', '帮我排一下论文格式', '把我这份简历改一下，投产品运营', '帮我写个活动方案'],
-    'writing.copy': ['帮我写一篇小红书文案，介绍我家的手工饼干', '帮我写一封给老师的请假邮件', '帮我写一段五十字的生日祝福', '帮我写一封辞职信', '帮我写一份招聘启事', '写封道歉信，主题是迟到', '帮我写PPT的演讲稿', '帮我润色一下这段文案', '发微信给老板说我请假'],
+    'writing.copy': ['帮我写一篇小红书文案，介绍我家的手工饼干', '帮我写一封给老师的请假邮件', '帮我写一段五十字的生日祝福', '帮我写一封辞职信', '帮我写一份招聘启事', '写封道歉信，主题是迟到', '帮我写PPT的演讲稿', '帮我润色一下这段文案', '发微信给老板说我请假', '不知道怎么写，帮我写一封请假邮件'],
     'image_print.poster': ['帮我设计一张音乐节海报', '帮我做个朋友圈宣传图，周末买一送一', '做个公众号首图', '做个婚礼请柬', '帮我做张优惠活动的图', '做个小红书封面，讲租房避坑'],
   };
   const misses = Object.entries(cases).flatMap(([want, prompts]) => prompts.map(prompt => [prompt, want, officeCard(prompt)]).filter(([, , got]) => got !== want));
@@ -92,7 +92,9 @@ test('office work gets its own card: slides, Word and official papers, copy and 
 test('office cards stay out of reading, translating, asking, software and other pictures', () => {
   for (const prompt of ['帮我总结一下这个PPT讲了什么', '帮我看看这份合同有没有坑', '把这几个PDF合并成一个', '总结一下这篇文章', '帮我看看这篇文章写得怎么样', '把这封邮件翻译成英文', '写首诗', '给孩子出 10 道两位数加法题',
     '你会写合同吗', '排班表怎么做比较合理', '请示和报告有什么区别', '写个合同管理系统', '写个消息队列', '写个通知功能', '写完通知我一声', '开个会通知大家', '证明根号 2 是无理数',
-    '做个logo', '做个头像', '把这张照片背景换成白的', '帮我做个三天的成都旅游攻略', '今天好累']) assert.equal(officeCard(prompt), '', prompt);
+    '做个logo', '做个头像', '把这张照片背景换成白的', '帮我做个三天的成都旅游攻略', '今天好累',
+    // 问思路的不给动手的卡（第一句也是老模式注入基线里的样本）
+    '给这个新产品起几个名字，顺便想想海报怎么设计', 'PPT怎么做才好看', '请假邮件怎么写']) assert.equal(officeCard(prompt), '', prompt);
   // 网页、写代码、排错那几句照旧，不会拿到办公卡。
   for (const [prompt, card] of [['用 Python 写一个批量重命名照片的小工具', 'web_ui'], ['写个 Python 脚本，把这个网站的新闻标题抓下来', 'code.new'], ['把登录页的按钮改成蓝色', 'web_ui'], ['网页打不开，一片空白', 'debugging'],
     ['帮我做个班级值日排班的小工具', 'web_ui']]) assert.equal(officeCard(prompt), card, prompt);

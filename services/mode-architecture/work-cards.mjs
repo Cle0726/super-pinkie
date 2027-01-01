@@ -36,10 +36,14 @@ const NOT_COPY = /翻译|翻成|译成|译为|校对|作文|论文|小说|故事
 const SOFTWARE = /(?:管理|审批|办公)系统|软件|小程序|网页(?!版)|网站|代码|脚本|程序|功能|接口|组件|插件|队列|解析|数据库/;
 
 const justReads = text => READ_ONLY.test(text) && !MAKES.test(text);
+// 「顺便想想海报怎么设计」「PPT 怎么做好看」是在问思路，不是让她动手做；明说了「帮我写一封」的照给。
+const HOW_TO = /怎么(?:设计|做|写|排|弄)|如何(?:设计|做|写|排|制作)/;
+const HANDS_ON = /(?:帮我|给我|替我|请)[^，。,想]{0,4}(?:做|写|设计|画|排|弄|改|出)|(?:做|写|画|出|改|设计)(?:一[个份张篇封段套]|[个份张篇封段套])/;
+const justAsks = text => HOW_TO.test(text) && !HANDS_ON.test(text);
 const OFFICE = Object.freeze({
-  document: text => SOFTWARE.test(text) || justReads(text) ? '' : isDeckScript(text) ? 'writing.copy' : isSlides(text) ? 'document.slides' : 'document.word',
-  image_print: text => POSTER.test(text) ? 'image_print.poster' : '',
-  writing: text => COPY.test(text) && !NOT_COPY.test(text) && !justReads(text) ? 'writing.copy' : '',
+  document: text => SOFTWARE.test(text) || justReads(text) || justAsks(text) ? '' : isDeckScript(text) ? 'writing.copy' : isSlides(text) ? 'document.slides' : 'document.word',
+  image_print: text => POSTER.test(text) && !justAsks(text) ? 'image_print.poster' : '',
+  writing: text => COPY.test(text) && !NOT_COPY.test(text) && !justReads(text) && !justAsks(text) ? 'writing.copy' : '',
 });
 
 const CARDS = Object.freeze({
