@@ -1,4 +1,4 @@
-"""Pinkie Browser -- the in-app browser window process (Windows).
+"""Pinkie 浏览器 -- the in-app browser window process (Windows).
 
 Started by inapp_browser.BrowserManager as
     超級碧琪.exe --inapp-browser-host --connect PORT --token T --profile DIR ...

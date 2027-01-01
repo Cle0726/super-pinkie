@@ -120,8 +120,9 @@ def hidden_show(panel):
             assert not hasattr(host, "form") and not hasattr(host, "chrome")
             assert host._on_ui(lambda: not isinstance(host.dispatcher, host.WinForms.Form))
             assert host._on_ui(lambda: panel.form.ShowIcon and panel.form.Icon.Width == 48), "missing C1 icon"
-            assert host._on_ui(lambda: panel.form.Text == "Pinkie Browser")
-            assert script("document.querySelector('h1').textContent") == "Pinkie Browser"
+            assert host._on_ui(lambda: panel.form.Text == "Pinkie 浏览器")
+            assert script("document.querySelector('h1').textContent") == "Pinkie 浏览器"
+            assert script("btn('pick').querySelector('span').textContent") == "Pinkie 的网页"
             wait(lambda: script("!btn('welcome').hidden && document.querySelector('.brand').naturalWidth===256"),
                  "C1 home image missing")
             assert script("getComputedStyle(btn('welcome')).backgroundImage.startsWith('url(')")

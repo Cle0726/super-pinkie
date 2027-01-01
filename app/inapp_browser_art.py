@@ -59,7 +59,7 @@ SKY_STYLE = r"""
  font:400 15px/1.4 "Segoe UI","Microsoft YaHei UI",sans-serif;background:#dfedff SKY_DAY center/cover no-repeat}
 .sky .brand{display:block;width:clamp(56px,18vh,112px);height:auto;filter:drop-shadow(0 6px 8px #45368020)}
 .sky h1{font-size:clamp(20px,5.8vh,37px);line-height:1.3;letter-spacing:-.035em;margin:1.7vh 0 4vh;font-weight:700}
-.sky h1 span{font-weight:400;letter-spacing:-.025em}
+.sky h1 span{font-size:.94em;font-weight:600;letter-spacing:.015em}
 .sky form{box-sizing:border-box;display:flex;align-items:center;gap:12px;width:min(570px,86%);
  background:#ffffffed;border:1px solid #fff;border-radius:48px;padding:7px 8px 7px 20px;
  box-shadow:0 10px 32px -9px #49527929,0 2px 6px #574a7311}
@@ -87,7 +87,7 @@ SKY_STYLE = r"""
 
 HOME = """<section class="sky" id="welcome" hidden>""" + (
     f'<img class="brand" alt="" draggable="false" src="{LOGO}">' if LOGO else ""
-) + """<h1>Pinkie <span>Browser</span></h1>
+) + """<h1>Pinkie <span>浏览器</span></h1>
     <form id="lookup" role="search" autocomplete="off" novalidate>
       <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
       <input required name="q" id="query" aria-label="搜索或输入网址" placeholder="搜索或输入网址" spellcheck="false">

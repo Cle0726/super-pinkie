@@ -39,6 +39,9 @@ class BrowserArt(unittest.TestCase):
         self.assertEqual(TOOLBAR.count("data:image/webp;base64,"), 2)
         self.assertIn('id="lookup"', TOOLBAR)
         self.assertNotIn("碧琪", TOOLBAR)
+        self.assertNotIn("Pinkie Browser", TOOLBAR)
+        self.assertIn("Pinkie 的网页", TOOLBAR)
+        self.assertIn("搜索或输入网址", TOOLBAR)
         self.assertIn("Pinkie", POINTER_JS)
 
     def test_absent_optional_file_is_not_a_broken_url(self):

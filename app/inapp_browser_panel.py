@@ -114,7 +114,7 @@ body.expanded main{border-radius:0;border:0;border-bottom:1px solid #eddae5;padd
 </style>
 <main>
 <div class="face"><!--badge--><i></i></div>
-<button id="pick"><span>Pinkie</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+<button id="pick"><span>Pinkie 的网页</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
 <div id="grab" title="拖动小窗 · 双击放大或还原"></div>
 <button id="network" title="导入与管理节点" aria-label="导入与管理节点"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12H21"/></svg>节点</button>
 <button id="take">接管</button>
@@ -268,7 +268,7 @@ function renderNodes(){
   const nodes=vpn.nodes||[];
   btn('switch').textContent=vpn.enabled?'改回直连':'开启节点';
   btn('auto').textContent=vpn.auto===false?'自动切换：关':'自动切换：开';
-  btn('scope').textContent=vpn.coreAvailable===false?'Pinkie 可以先收好节点。要用它打开网页，还得装好带节点功能的完整版。':'节点仅用于 Pinkie Browser，不影响电脑和模型的连接。';
+  btn('scope').textContent=vpn.coreAvailable===false?'Pinkie 可以先收好节点。要用它打开网页，还得装好带节点功能的完整版。':'节点仅用于 Pinkie 浏览器，不影响电脑和模型的连接。';
   btn('summary').textContent=nodes.length?nodes.length+' 个节点 · '+(vpn.applied?vpn.selected:'直连'):'暂无节点';
   btn('subscriptions').replaceChildren(...(vpn.subscriptions||[]).map(s=>{
     const actions=[];
@@ -366,7 +366,7 @@ class DeskPanel:
         form = self.form = w.Form()
         form.FormBorderStyle = getattr(w.FormBorderStyle, "None")
         art.set_icon(form)
-        form.Text = "Pinkie Browser"
+        form.Text = "Pinkie 浏览器"
         self.pinned = True
         self.sizing = None
         self.sizes = {"preview": 458, "wide": 830, "manual": 830}
@@ -554,12 +554,12 @@ class DeskPanel:
             self.selected = ""
             self.clear_image()
             self.layout(False)
-            self.form.Text = "Pinkie Browser"
+            self.form.Text = "Pinkie 浏览器"
             self.image.Visible = self.text.Visible = False
             self.bar.Visible = True
             if self.ready:
                 self.bar.CoreWebView2.PostWebMessageAsJson(json.dumps(dict(
-                    empty=True, title="Pinkie", folded=self.folded, engine="WebView2", host="", state="等待打开")))
+                    empty=True, title="Pinkie 的网页", folded=self.folded, engine="WebView2", host="", state="等待打开")))
             return
         if self.selected not in tabs:
             self.selected = next(reversed(tabs))
@@ -575,7 +575,7 @@ class DeskPanel:
                     other.view.ZoomFactor = 1 if task.manual else max(.25, self.content.Width/(1100*self.scale))
         self.image.Visible = task.engine == "chromium"
         self.text.Visible = bool(self.manual_chrome()) and not (self.nodes_open or self.overlay)
-        self.form.Text = "Pinkie Browser · " + (task.failed or tab.url or "后台网页")
+        self.form.Text = "Pinkie 浏览器 · " + (task.failed or tab.url or "后台网页")
         if self.ready:
             self.bar.CoreWebView2.PostWebMessageAsJson(json.dumps(dict(
                 title=tab.title[:60], engine="WebView2" if tab.view is not None else "Chromium",
@@ -827,7 +827,7 @@ class DeskPanel:
                         self.clear_image()
                         self.image.Image = Bitmap(source)
                 tab.url, tab.title = data["url"], data["title"]
-                self.form.Text = "Pinkie Browser · " + tab.url
+                self.form.Text = "Pinkie 浏览器 · " + tab.url
             self.desk.host._on_ui(paint)
         except Exception:
             self.desk.host._on_ui(lambda: self.clear_image() if tab is self.current() else None)
