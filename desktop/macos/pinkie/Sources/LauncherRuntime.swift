@@ -31,6 +31,24 @@ enum RuntimeConfig {
     static let speechURL = URL(string: string(
         "PINKIE_SPEECH_URL", "speechURL", fallback: "http://127.0.0.1:18888/v1/audio/speech"
     ))!
+    static let transcriptionsURL: URL = {
+        if let explicit = ProcessInfo.processInfo.environment["PINKIE_TRANSCRIPTIONS_URL"] ?? values["transcriptionsURL"],
+           let url = URL(string: explicit) {
+            return url
+        }
+        if var components = URLComponents(url: speechURL, resolvingAgainstBaseURL: false) {
+            components.path = "/v1/audio/transcriptions"
+            if let derived = components.url { return derived }
+        }
+        return URL(string: "http://127.0.0.1:18888/v1/audio/transcriptions")!
+    }()
+    static let voiceStatusURL: URL = {
+        if var components = URLComponents(url: speechURL, resolvingAgainstBaseURL: false) {
+            components.path = "/v1/audio/status"
+            if let derived = components.url { return derived }
+        }
+        return URL(string: "http://127.0.0.1:18888/v1/audio/status")!
+    }()
 }
 
 enum BundledRuntime {

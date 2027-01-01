@@ -72,20 +72,29 @@ BRIDGE_SCRIPT = r"""
     else call('start_dictation');
   }};
 
-  let spokenAudio = null;
+  let spokenAudio = null, spokenUrl = null;
+  const clearSpokenAudio = () => {
+    if (spokenAudio) { try { spokenAudio.pause(); } catch {} spokenAudio = null; }
+    if (spokenUrl) { try { URL.revokeObjectURL(spokenUrl); } catch {} spokenUrl = null; }
+  };
   handlers.laolaoLiveVoice = { postMessage(payload) {
     if (payload?.action === 'stop') {
-      spokenAudio?.pause();
-      spokenAudio = null;
+      clearSpokenAudio();
       return;
     }
     const text = String(payload?.text || '').trim();
     if (!text) return;
     fetch('http://127.0.0.1:18888/v1/audio/speech', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({input:text,voice:'zh-CN-XiaoyiNeural'})
+      body:JSON.stringify({model:'auto',input:text,voice:'zh-CN-XiaoyiNeural'})
     }).then(response => response.ok ? response.blob() : Promise.reject())
-      .then(blob => { spokenAudio = new Audio(URL.createObjectURL(blob)); return spokenAudio.play(); })
+      .then(blob => {
+        clearSpokenAudio();
+        spokenUrl = URL.createObjectURL(blob);
+        spokenAudio = new Audio(spokenUrl);
+        spokenAudio.onended = clearSpokenAudio;
+        return spokenAudio.play();
+      })
       .catch(() => {});
   }};
 
@@ -110,7 +119,7 @@ BRIDGE_SCRIPT = r"""
     button.className = 'chat-send-btn chat-send-btn--laolao-dictation';
     button.setAttribute('aria-label','碧琪听着呢');
     button.innerHTML = '<svg class="laolao-dictation-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="3" width="7" height="11" rx="3.5"></rect><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"></path></svg><span class="agent-chat__control-label"></span>';
-    let active = false, baseDraft = '';
+    let active = false, transcribing = false, baseDraft = '';
     const editor = () => document.querySelector('.agent-chat__composer-combobox textarea');
     window.__laolaoNativeDictationUpdate = payload => {
       if (typeof payload?.transcript === 'string' && editor()) {
@@ -120,11 +129,17 @@ BRIDGE_SCRIPT = r"""
         window.dispatchEvent(new CustomEvent('laolao:dictation-draft'));
       }
       active = payload?.state === 'recording';
-      button.classList.toggle('is-recording',active);
-      button.setAttribute('aria-label',payload?.message || (active?'收好啦':'碧琪听着呢'));
+      transcribing = payload?.state === 'transcribing';
+      button.disabled = transcribing;
+      button.classList.toggle('is-recording', active);
+      button.classList.toggle('is-transcribing', transcribing);
+      const label = payload?.message || (transcribing ? '碧琪正在转文字…' : active ? '收好啦' : '碧琪听着呢');
+      button.setAttribute('aria-label', label);
+      button.title = label;
     };
     button.onclick = event => {
       event.preventDefault(); event.stopPropagation();
+      if (transcribing) return;
       if (active) handlers.laolaoNativeDictation.postMessage({action:'stop'});
       else { baseDraft = editor()?.value || ''; handlers.laolaoNativeDictation.postMessage({action:'start'}); }
     };
