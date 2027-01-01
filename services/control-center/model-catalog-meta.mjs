@@ -13,7 +13,7 @@ const GPT_THINK_EFFORTS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max'
 const CODEX_EFFORTS = Object.freeze(['none', 'low', 'medium', 'high', 'xhigh']);
 const VISION_INPUT = Object.freeze(['text', 'image']);
 
-const NON_CHAT_MEDIA_RE = /(?:^|[-_/.])(?:image|imagine|banana|imagen|video|veo|dall-e|flux|lyria|audio|tts|speech|whisper|transcribe|embed(?:ding)?s?|rerank|moderation)(?:[-_/.]|$)|^flow-gemini-flow-/i;
+const NON_CHAT_MEDIA_RE = /(?:^|[-_/.])(?:image|imagine|banana|imagen|video|veo|dall-e|flux|lyria|music|audio|tts|stt|speech|whisper|transcribe|deepgram|sarvam|murf|gladia|bulbul|solaria|embed(?:ding)?s?|rerank|moderation)(?:[-_/.]|$)|^flow-gemini-flow-|^fish-s\d/i;
 
 // 精确覆盖表（优先于正则家族匹配；所有 1M 均取整 1_000_000，前端模型选择器与设置页统一展示为「1M」）
 const EXACT_MODEL_SPECS = Object.freeze({
@@ -333,7 +333,7 @@ const CURATED_MODEL_ORDER = Object.freeze([
   'beam-contributor', 'glyph-cluster', 'particle-1', 'openai', 'openai-fast',
   'qwen2.5-1.5b-instruct', 'doubao-seed-evolving', '豆包', 'agent_brain',
 
-  // 6. 生图 / 视频 / 音乐多模态专用模型（统一收尾）
+  // 6. 生图 / 视频 / 语音 / 音乐多模态专用模型（统一收尾）
   'gemini-nano-banana-3', 'gemini-3.1-flash-image',
   'gpt-image-2.6', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst',
   'gpt-image-2.5', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst',
@@ -344,7 +344,9 @@ const CURATED_MODEL_ORDER = Object.freeze([
   'flow-gemini-3.0-pro-image', 'flow-gemini-flow-svg', 'flow-gemini-flow-layers', 'flow-gemini-flow-segments',
   'flow-veo-3.1-lite', 'flow-omni-1.2-flash', 'flow-omni-1.2-flash-extend',
   'grok-imagine-video-1.5', 'grok-imagine-video-1.5-lite', 'grok-imagine-video-1.5-preview', 'grok-imagine-video',
-  'gemini-video', 'gemini-music', 'gemini-canvas', 'lyria-4', 'lyria-3-pro',
+  'gemini-video',
+  'murf-gen2', 'deepgram-aura-2', 'sarvam-bulbul-v3', 'deepgram-nova-3', 'gladia-solaria',
+  'gemini-music', 'gemini-canvas', 'lyria-4', 'lyria-3-pro',
 ]);
 
 const CURATED_MODEL_RANK = new Map(CURATED_MODEL_ORDER.map((id, idx) => [id.toLowerCase(), idx]));

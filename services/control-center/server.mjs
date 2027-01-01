@@ -1009,6 +1009,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       {id: 'relay', name: '中转站', url: `${base}/api/status`}, {id: 'link', name: '手机连接', url: linkHealth},
       {id: 'gpt', name: '平台内核', url: env.GPT_URL || 'http://10.88.0.1:8317/'}, {id: 'workbuddy', name: 'WorkBuddy 号池', url: `${hub}/health`},
       ...(freeRouter ? [{id: 'free-router', name: '免费聚合网关', url: `${freeRouter.gateway.replace(/\/$/, '')}/health`}] : []),
+      {id: 'voice-bridge', name: '语音桥', url: env.VOICE_BRIDGE_URL || 'http://10.88.0.1:8340/health'},
       {id: 'aws', name: 'AWS 桥', url: env.AWS_URL || 'http://10.88.0.1:18765/v1/models'}, {id: 'site', name: '官网', url: env.SITE_URL || 'https://cle0726.cv/'}]}),
   });
   app.server.listen(port, () => console.log(`console on ${port}`));

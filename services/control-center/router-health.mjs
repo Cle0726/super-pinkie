@@ -76,6 +76,61 @@ export function requestHasDeveloperRole(bodyObj) {
   return false;
 }
 
+// 纯字节级读取/替换 multipart/form-data 中的 model 字段，完全不动二进制音频文件内容
+function findMultipartBoundary(contentType) {
+  const m = String(contentType || '').match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
+  return m ? (m[1] || m[2] || '').trim() : '';
+}
+
+function locateMultipartModelField(rawBuf, contentType) {
+  if (!Buffer.isBuffer(rawBuf) || rawBuf.length === 0) return null;
+  const boundary = findMultipartBoundary(contentType);
+  if (!boundary) return null;
+  const delim = Buffer.from(`--${boundary}`, 'latin1');
+  const sep = Buffer.from('\r\n\r\n', 'latin1');
+  let pos = rawBuf.indexOf(delim, 0);
+  while (pos >= 0) {
+    const afterDelim = pos + delim.length;
+    if (rawBuf[afterDelim] === 0x2d && rawBuf[afterDelim + 1] === 0x2d) break; // closing --
+    const nextPos = rawBuf.indexOf(delim, afterDelim);
+    if (nextPos < 0) break;
+    const partStart = rawBuf[afterDelim] === 0x0d && rawBuf[afterDelim + 1] === 0x0a ? afterDelim + 2 : afterDelim;
+    const headEnd = rawBuf.indexOf(sep, partStart);
+    if (headEnd >= 0 && headEnd < nextPos) {
+      const head = rawBuf.subarray(partStart, headEnd).toString('latin1');
+      if (/\bname="model"/i.test(head) && !/\bfilename=/i.test(head)) {
+        const valStart = headEnd + 4;
+        let valEnd = nextPos;
+        if (valEnd >= valStart + 2 && rawBuf[valEnd - 2] === 0x0d && rawBuf[valEnd - 1] === 0x0a) valEnd -= 2;
+        return {valStart, valEnd, value: rawBuf.subarray(valStart, valEnd).toString('utf8').trim()};
+      }
+    }
+    pos = nextPos;
+  }
+  return null;
+}
+
+export function extractMultipartModel(rawBuf, contentType) {
+  return locateMultipartModelField(rawBuf, contentType)?.value || '';
+}
+
+export function replaceMultipartModel(rawBuf, contentType, nextModel) {
+  const clean = String(nextModel || '').trim();
+  if (!clean || !Buffer.isBuffer(rawBuf)) return rawBuf;
+  const loc = locateMultipartModelField(rawBuf, contentType);
+  if (loc) {
+    if (loc.value === clean) return rawBuf;
+    return Buffer.concat([rawBuf.subarray(0, loc.valStart), Buffer.from(clean, 'utf8'), rawBuf.subarray(loc.valEnd)]);
+  }
+  const boundary = findMultipartBoundary(contentType);
+  if (!boundary) return rawBuf;
+  const delim = Buffer.from(`--${boundary}`, 'latin1');
+  const first = rawBuf.indexOf(delim, 0);
+  if (first < 0) return rawBuf;
+  const injected = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\n${clean}\r\n`, 'utf8');
+  return Buffer.concat([rawBuf.subarray(0, first), injected, rawBuf.subarray(first)]);
+}
+
 // 请求发往上游前的安全清洗：
 // - 去掉空 tools: [] 以及无 tools 时残留的 tool_choice（不少兼容上游会对空 tools 报 400）
 // - 当模型不支持 developer 角色时，把 developer 透明映射为 system（绝不修改原入参对象）

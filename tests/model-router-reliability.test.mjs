@@ -11,7 +11,11 @@ import {
   createModelRouter,
   streamFirstTokenTimeout,
   sanitizeRequestBody,
+  extractMultipartModel,
+  replaceMultipartModel,
+  defaultFallbacksForModel,
 } from '../services/control-center/model-router.mjs';
+import {enrichModelsListPayload} from '../services/control-center/model-catalog-meta.mjs';
 import {summarizeFailureReason} from '../services/control-center/router-metrics.mjs';
 
 const fakeRelay = {
@@ -523,6 +527,122 @@ test('model-router reliability: early SSE keepalive prevents CDN 15s 524 timeout
     const txt3 = await r3.text();
     assert.match(txt3, /"error"/);
     assert.match(txt3, /\[DONE\]/);
+  } finally {
+    await app.close();
+    await new Promise(r => mockUpstream.close(r));
+  }
+});
+
+test('model-router audio: TTS/STT failover preserves binary multipart audio, avoids chat fallback, and sorts audio models in media section', async () => {
+  // 1. /v1/models 归类校验：5 个语音模型与 gemini-music 不注入假 context_window / input_modalities，且排在聊天模型之后
+  const enriched = enrichModelsListPayload({
+    object: 'list',
+    data: [
+      {id: 'deepgram-aura-2', object: 'model'},
+      {id: 'deepgram-nova-3', object: 'model'},
+      {id: 'gladia-solaria', object: 'model'},
+      {id: 'murf-gen2', object: 'model'},
+      {id: 'sarvam-bulbul-v3', object: 'model'},
+      {id: 'gemini-music', object: 'model'},
+      {id: 'qwen4-max', object: 'model'},
+      {id: 'hy4-flash', object: 'model'},
+    ],
+  });
+  const ids = enriched.data.map(m => m.id);
+  const byId = Object.fromEntries(enriched.data.map(m => [m.id, m]));
+  for (const id of ['murf-gen2', 'deepgram-aura-2', 'sarvam-bulbul-v3', 'deepgram-nova-3', 'gladia-solaria', 'gemini-music']) {
+    assert.equal(byId[id].context_window, undefined, `${id} must not receive chat context_window`);
+    assert.equal(byId[id].input_modalities, undefined, `${id} must not receive vision input_modalities`);
+    assert.ok(ids.indexOf('hy4-flash') < ids.indexOf(id), `${id} must sort after chat models`);
+  }
+  assert.deepEqual(defaultFallbacksForModel('murf-gen2'), ['deepgram-aura-2', 'sarvam-bulbul-v3']);
+  assert.deepEqual(defaultFallbacksForModel('deepgram-nova-3'), ['gladia-solaria']);
+
+  // 2. 纯字节级 multipart/form-data model 替换必须零损保留二进制音频字节
+  const fakeBinaryAudio = Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00, 0xff, 0xfb, 0x90, 0x00, 0xde, 0xad, 0xbe, 0xef]);
+  const bnd = '----pinkieAudioBoundary99';
+  const ct = `multipart/form-data; boundary=${bnd}`;
+  const mpBuf = Buffer.concat([
+    Buffer.from(`--${bnd}\r\nContent-Disposition: form-data; name="model"\r\n\r\ndeepgram-nova-3\r\n`, 'utf8'),
+    Buffer.from(`--${bnd}\r\nContent-Disposition: form-data; name="file"; filename="clip.mp3"\r\nContent-Type: audio/mpeg\r\n\r\n`, 'utf8'),
+    fakeBinaryAudio,
+    Buffer.from(`\r\n--${bnd}--\r\n`, 'utf8'),
+  ]);
+  assert.equal(extractMultipartModel(mpBuf, ct), 'deepgram-nova-3');
+  const swapped = replaceMultipartModel(mpBuf, ct, 'gladia-solaria');
+  assert.equal(extractMultipartModel(swapped, ct), 'gladia-solaria');
+  assert.ok(swapped.includes(fakeBinaryAudio), 'binary audio bytes must survive model replacement intact');
+
+  // 3. 端到端测试：/v1/audio/speech (murf-gen2 503 -> deepgram-aura-2 200 MP3) & /v1/audio/transcriptions (deepgram-nova-3 503 -> gladia-solaria 200)
+  const seen = [];
+  const mockUpstream = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const raw = Buffer.concat(chunks);
+    if (req.url === '/v1/audio/speech') {
+      const body = JSON.parse(raw.toString('utf8'));
+      seen.push({path: req.url, model: body.model});
+      if (body.model === 'murf-gen2') {
+        res.writeHead(503, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({error: {message: 'murf overloaded'}}));
+        return;
+      }
+      if (body.model === 'deepgram-aura-2') {
+        res.writeHead(200, {'Content-Type': 'audio/mpeg'});
+        res.end(fakeBinaryAudio);
+        return;
+      }
+    }
+    if (req.url === '/v1/audio/transcriptions') {
+      const m = extractMultipartModel(raw, req.headers['content-type']);
+      seen.push({path: req.url, model: m, intact: raw.includes(fakeBinaryAudio)});
+      if (m === 'deepgram-nova-3') {
+        res.writeHead(503, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({error: {message: 'deepgram rate limited'}}));
+        return;
+      }
+      if (m === 'gladia-solaria') {
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({text: '你好，超级碧琪'}));
+        return;
+      }
+    }
+    res.writeHead(502).end();
+  });
+  await new Promise(r => mockUpstream.listen(0, '127.0.0.1', r));
+  const upPort = mockUpstream.address().port;
+
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  const router = createModelRouter({db, relayBase: `http://127.0.0.1:${upPort}`});
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter: router});
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const port = app.server.address().port;
+
+  try {
+    // TTS failover
+    const rTts = await fetch(`http://127.0.0.1:${port}/v1/audio/speech`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'murf-gen2', input: '你好，碧琪'}),
+    });
+    assert.equal(rTts.status, 200);
+    assert.equal(rTts.headers.get('content-type'), 'audio/mpeg');
+    assert.equal(rTts.headers.get('x-pinkie-served-model'), 'deepgram-aura-2');
+    assert.equal(rTts.headers.get('x-pinkie-failover'), '1');
+    assert.deepEqual(Buffer.from(await rTts.arrayBuffer()), fakeBinaryAudio);
+
+    // STT multipart failover
+    const rStt = await fetch(`http://127.0.0.1:${port}/v1/audio/transcriptions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-free', 'Content-Type': ct},
+      body: mpBuf,
+    });
+    assert.equal(rStt.status, 200);
+    assert.equal(rStt.headers.get('x-pinkie-served-model'), 'gladia-solaria');
+    assert.equal(rStt.headers.get('x-pinkie-failover'), '1');
+    assert.deepEqual(await rStt.json(), {text: '你好，超级碧琪'});
+    assert.equal(seen.find(s => s.model === 'gladia-solaria')?.intact, true);
   } finally {
     await app.close();
     await new Promise(r => mockUpstream.close(r));

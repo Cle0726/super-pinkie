@@ -13,13 +13,15 @@ import {
   requestHasTools,
   requestHasDeveloperRole,
   sanitizeRequestBody,
+  extractMultipartModel,
+  replaceMultipartModel,
   looksLikeErrorPayload,
   inspectSseLines,
   writeSseErrorFrame,
   writeJsonAsSse,
 } from './router-health.mjs';
 
-export {requestHasTools, requestHasDeveloperRole, sanitizeRequestBody};
+export {requestHasTools, requestHasDeveloperRole, sanitizeRequestBody, extractMultipartModel, replaceMultipartModel};
 
 export const ROUTED_V1_PATHS = new Set([
   '/v1/models',
@@ -27,6 +29,8 @@ export const ROUTED_V1_PATHS = new Set([
   '/v1/responses',
   '/v1/messages',
   '/v1/images/generations',
+  '/v1/audio/speech',
+  '/v1/audio/transcriptions',
 ]);
 
 // 全档位（free/plus/pro/max/dev）均已开放的多供应商「轻量级日常 & 通用保底」链：
@@ -103,6 +107,19 @@ export const UNIVERSAL_VIDEO_SAFETY_NET = Object.freeze([
   'grok-imagine-video-1.5',
   'muse-video',
 ]);
+
+// 语音合成（TTS）与语音转文字（STT）独立保底链（绝不降级成文本模型）
+export const UNIVERSAL_TTS_SAFETY_NET = Object.freeze([
+  'murf-gen2',
+  'deepgram-aura-2',
+  'sarvam-bulbul-v3',
+]);
+export const UNIVERSAL_STT_SAFETY_NET = Object.freeze([
+  'deepgram-nova-3',
+  'gladia-solaria',
+]);
+const TTS_MODEL_RE = /^(?:murf-|deepgram-aura|sarvam-bulbul|fish-s\d|tts-)/i;
+const STT_MODEL_RE = /^(?:deepgram-nova|gladia-|whisper)/i;
 
 // 按模型级别内置的「免费优先 + 能力匹配 + 逐级降级」默认兜底链（运行时仍受用户自身 New-API 套餐鉴权约束，遇无权候选自动秒跳过不耗次数）
 export const DEFAULT_MODEL_FALLBACKS = Object.freeze({
@@ -293,6 +310,13 @@ export const DEFAULT_MODEL_FALLBACKS = Object.freeze({
   'grok-imagine-video-1.5-preview': ['grok-imagine-video-1.5', 'doubao-video', 'flow-veo-3.1-fast'],
   'muse-video': ['doubao-video', 'flow-veo-3.1-fast', 'grok-imagine-video-1.5'],
   'cue-video': ['doubao-video', 'flow-veo-3.1-fast', 'grok-imagine-video-1.5'],
+
+  // ── 语音合成（TTS）与语音识别（STT）模型链 ──
+  'murf-gen2': ['deepgram-aura-2', 'sarvam-bulbul-v3'],
+  'deepgram-aura-2': ['murf-gen2', 'sarvam-bulbul-v3'],
+  'sarvam-bulbul-v3': ['murf-gen2', 'deepgram-aura-2'],
+  'deepgram-nova-3': ['gladia-solaria'],
+  'gladia-solaria': ['deepgram-nova-3'],
 });
 
 const RETRYABLE_STATUS = new Set([408, 410, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
@@ -300,6 +324,8 @@ const RETRYABLE_STATUS = new Set([408, 410, 429, 500, 502, 503, 504, 520, 521, 5
 export function defaultTimeoutForModel(model, isImagePath = false) {
   const m = String(model || '').toLowerCase();
   if (isImagePath || /image|banana|imagen|dall-e|flux|video|veo/i.test(m)) return 240_000;
+  if (TTS_MODEL_RE.test(m)) return 45_000;
+  if (STT_MODEL_RE.test(m)) return 90_000;
   // Gemini Web 正常大上下文响应在 20-80s；超过 95s 基本是上游卡死或死循环重试，需及时触发降级
   if (/^gemini-web-/i.test(m)) return 95_000;
   if (/opus|6\.3-astra|6\.2-sol|gemini-4-(?:neon|hydrogen|carbon)|helium|dot-|cue-|muse-|hark-|aws-smart|qwen4-max|reasoning|397b|5\.4|step-5/i.test(m)) return 180_000;
@@ -410,6 +436,10 @@ const TRANSIENT_DB_ERROR_RE = /database error|database is locked|sqlite_busy|too
 export function defaultFallbacksForModel(model, isImagePath = false) {
   const clean = String(model || '').trim();
   const lower = clean.toLowerCase();
+  const isTts = TTS_MODEL_RE.test(lower);
+  const isStt = !isTts && STT_MODEL_RE.test(lower);
+  if (isTts) return UNIVERSAL_TTS_SAFETY_NET.filter(m => m !== lower);
+  if (isStt) return UNIVERSAL_STT_SAFETY_NET.filter(m => m !== lower);
   const isImage = isImagePath || /image|banana|imagen|dall-e|^flux$/i.test(lower);
   const isVideo = !isImage && /video|veo|omni-1\.2/i.test(lower);
   const isLight = !isImage && !isVideo && isLightweightModel(clean);
@@ -574,7 +604,7 @@ function forwardHeaders(reqHeaders) {
 }
 
 function applyModelPrompt(pathname, bodyObj, promptRule) {
-  if (!promptRule?.text || pathname === '/v1/images/generations') return {body: bodyObj, applied: false};
+  if (!promptRule?.text || pathname === '/v1/images/generations' || pathname.startsWith('/v1/audio/')) return {body: bodyObj, applied: false};
   const promptText = promptRule.text;
   const replace = promptRule.mode === 'replace';
 
@@ -710,18 +740,29 @@ export function createModelRouter({
   }
 
   async function tryOneAttempt({
-    pathname, headers, bodyObj, candidateModel, requestedModel, timeoutMs, isStream,
+    pathname, headers, bodyObj, multipartRawBuf = null, candidateModel, requestedModel, timeoutMs, isStream,
     hasImages = false, hasTools = false, hasDeveloperRole = false, normalizeDeveloper = false,
   }) {
     const attemptStart = now();
     const ctl = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutMs);
-    const shouldNormDev = normalizeDeveloper || (hasDeveloperRole && health.isNoDeveloperRole(candidateModel));
-    const sanitized = sanitizeRequestBody(pathname, bodyObj, {normalizeDeveloper: shouldNormDev});
-    const promptRule = lookupModelPrompt(candidateModel, requestedModel);
-    const {body: promptInjected, applied: modelPromptApplied} = applyModelPrompt(pathname, sanitized, promptRule);
-    const payload = JSON.stringify({...clampOutput(promptInjected, candidateModel), model: candidateModel});
+    const isAudioPath = pathname.startsWith('/v1/audio/');
+    let payload;
+    let modelPromptApplied = false;
+    let shouldNormDev = false;
+    if (multipartRawBuf) {
+      payload = replaceMultipartModel(multipartRawBuf, headers['content-type'], candidateModel);
+    } else if (isAudioPath) {
+      payload = JSON.stringify({...bodyObj, model: candidateModel});
+    } else {
+      shouldNormDev = normalizeDeveloper || (hasDeveloperRole && health.isNoDeveloperRole(candidateModel));
+      const sanitized = sanitizeRequestBody(pathname, bodyObj, {normalizeDeveloper: shouldNormDev});
+      const promptRule = lookupModelPrompt(candidateModel, requestedModel);
+      const resPrompt = applyModelPrompt(pathname, sanitized, promptRule);
+      modelPromptApplied = resPrompt.applied;
+      payload = JSON.stringify({...clampOutput(resPrompt.body, candidateModel), model: candidateModel});
+    }
     let res;
     try {
       res = await fetchImpl(`${upstreamBase}${pathname}`, {
@@ -864,10 +905,22 @@ export function createModelRouter({
       return {ok: true, status: res.status, contentType: ct, stream: true, streamEof, reader, buffered, ctl, modelPromptApplied, ttfbMs: now() - attemptStart};
     }
 
-    // 非流式（或非 SSE 响应）：在超时窗内读完响应体，并拦截第三方免费中转常见的“假 200 JSON 报错”
+    // 非流式（或非 SSE 响应）：在超时窗内读完响应体，并拦截第三方免费中转常见的“假 200 JSON 报错”或音频空体
     try {
       const buf = Buffer.from(await res.arrayBuffer());
       clearTimeout(timer);
+      if (pathname === '/v1/audio/speech' && buf.length === 0) {
+        return {
+          ok: false,
+          retryable: true,
+          fatalAuth: false,
+          tierDenied: false,
+          status: 502,
+          reason: '上游返回空音频',
+          body: JSON.stringify({error: {message: `模型 ${candidateModel} 返回空音频`, type: 'router_empty_audio'}}),
+          contentType: 'application/json; charset=utf-8',
+        };
+      }
       if (/json/i.test(ct) && buf.length > 0 && buf.length < 32_768) {
         const preview = buf.toString('utf8');
         if (looksLikeErrorPayload(preview)) {
@@ -952,13 +1005,23 @@ export function createModelRouter({
     const rawBuf = Buffer.concat(chunks);
     const headers = forwardHeaders(req.headers);
 
-    // 非 JSON（如 multipart/form-data）直接透传给 New-API
+    const isAudioSpeechPath = pathname === '/v1/audio/speech';
+    const isAudioTranscribePath = pathname === '/v1/audio/transcriptions';
+    const isAudioPath = isAudioSpeechPath || isAudioTranscribePath;
+    const isMultipart = /multipart\/form-data/i.test(ctIn);
+
+    // 解析 JSON 或语音转写的 multipart/form-data 中的 model 字段；其他无法识别的直接透传 New-API
     let bodyObj = null;
+    let multipartRawBuf = null;
+    let requestedModel = '';
     if (/application\/json/i.test(ctIn)) {
       try { bodyObj = JSON.parse(rawBuf.toString('utf8')); } catch {}
+      requestedModel = typeof bodyObj?.model === 'string' ? bodyObj.model.trim() : '';
+    } else if (isAudioTranscribePath && isMultipart) {
+      multipartRawBuf = rawBuf;
+      requestedModel = extractMultipartModel(rawBuf, ctIn) || UNIVERSAL_STT_SAFETY_NET[0];
     }
-    const requestedModel = typeof bodyObj?.model === 'string' ? bodyObj.model.trim() : '';
-    if (!bodyObj || !requestedModel) {
+    if ((!bodyObj && !multipartRawBuf) || !requestedModel) {
       const upstream = await fetchImpl(`${upstreamBase}${pathname}`, {method: 'POST', headers, body: rawBuf, signal: AbortSignal.timeout(120_000)});
       const outBuf = Buffer.from(await upstream.arrayBuffer());
       res.writeHead(upstream.status, {'Content-Type': upstream.headers.get('content-type') || 'application/json; charset=utf-8'});
@@ -967,14 +1030,21 @@ export function createModelRouter({
     }
 
     const isImagePath = pathname === '/v1/images/generations';
-    const hasImages = !isImagePath && requestHasImages(bodyObj);
-    const hasTools = !isImagePath && requestHasTools(bodyObj);
-    const hasDeveloperRole = !isImagePath && requestHasDeveloperRole(bodyObj);
-    const isStream = bodyObj.stream === true;
-    const isLightAlias = !isImagePath && LIGHTWEIGHT_ALIAS_MODELS.has(requestedModel.toLowerCase());
+    const isMediaPath = isImagePath || isAudioPath;
+    const hasImages = !isMediaPath && requestHasImages(bodyObj);
+    const hasTools = !isMediaPath && requestHasTools(bodyObj);
+    const hasDeveloperRole = !isMediaPath && requestHasDeveloperRole(bodyObj);
+    const isStream = !isAudioPath && bodyObj?.stream === true;
+    const isLightAlias = !isMediaPath && LIGHTWEIGHT_ALIAS_MODELS.has(requestedModel.toLowerCase());
     const effectiveModel = isLightAlias ? LIGHTWEIGHT_SAFETY_CHAIN[0] : requestedModel;
-    const isLightPrimary = !isImagePath && isLightweightModel(effectiveModel);
+    const isLightPrimary = !isMediaPath && isLightweightModel(effectiveModel);
     const rule = getRule(isLightAlias ? requestedModel : effectiveModel, isImagePath);
+    // 语音路径兜底保护：即使传了自定义/未登记模型名也只允许在同类 TTS/STT 链内切换，绝不降级成聊天模型
+    if (isAudioPath && !rule.custom) {
+      const audioNet = isAudioSpeechPath ? UNIVERSAL_TTS_SAFETY_NET : UNIVERSAL_STT_SAFETY_NET;
+      rule.fallbacks = audioNet.filter(m => m !== effectiveModel.toLowerCase());
+      rule.timeoutMs = isAudioSpeechPath ? 45_000 : 90_000;
+    }
     const scope = tokenScopeOf(req.headers);
 
     // 构造本次尝试顺序：
@@ -1023,7 +1093,7 @@ export function createModelRouter({
     ordered = ordered.slice(0, maxCandidates);
 
     const reqStart = now();
-    const estimatedTokens = isImagePath ? 0 : estimateRequestInputTokens(rawBuf);
+    const estimatedTokens = isMediaPath ? 0 : estimateRequestInputTokens(rawBuf);
     const primaryCtx = resolveModelSpec(effectiveModel)?.contextWindow || 0;
     let minRequiredCtx = estimatedTokens;
     const deadlineMs = isStream && !isImagePath ? Math.min(streamDeadlineMs, totalDeadlineMs) : totalDeadlineMs;
@@ -1104,7 +1174,7 @@ export function createModelRouter({
         if (i > 0 && !isPrimary && minRequiredCtx > 0 && candCtx < minRequiredCtx) continue;
         triedChain.push(candidate);
         let attempt = await tryOneAttempt({
-          pathname, headers, bodyObj, candidateModel: candidate, requestedModel,
+          pathname, headers, bodyObj, multipartRawBuf, candidateModel: candidate, requestedModel,
           timeoutMs: attemptTimeout, isStream, hasImages, hasTools, hasDeveloperRole,
         });
 
@@ -1130,7 +1200,7 @@ export function createModelRouter({
           if (res.destroyed || res.writableEnded) return;
           const retryBudget = Math.max(3000, deadlineMs - (now() - reqStart));
           attempt = await tryOneAttempt({
-            pathname, headers, bodyObj, candidateModel: candidate, requestedModel,
+            pathname, headers, bodyObj, multipartRawBuf, candidateModel: candidate, requestedModel,
             timeoutMs: Math.min(waitMs, retryBudget), isStream, hasImages, hasTools, hasDeveloperRole,
           });
         }
