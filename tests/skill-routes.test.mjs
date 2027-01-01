@@ -107,6 +107,13 @@ test('routing picks the specific skill for what the user said', () => {
   assert.ok(route('剪一个30秒的抖音广告 卖咖啡').includes('hyperframes'));
 });
 
+test('only crafts that really are a picture or a printed piece get the poster skill', () => {
+  for (const text of ['做个班级值日排班表', '帮我做个三天的成都旅游攻略', '帮我做个学习计划', '帮我做个树莓派温度报警器']) assert.ok(!route(text).includes('canvas-design'), text);
+  for (const text of ['帮我做个婚礼请柬', '做个手抄报', '做个奖状', '帮我做个宝宝成长纪念册', '做张海报，周末促销']) assert.ok(route(text).includes('canvas-design'), text);
+  // 留在候补的位置：流程图先给流程图的技能。
+  assert.equal(route('画个流程图')[0], 'pretty-mermaid');
+});
+
 test('chat, questions and thanks get no skills', () => {
   for (const text of ['你好', '谢谢', '长跑档是什么意思？', '帮我写封邮件跟客户道歉', '小红书是什么？', '什么是信息图？']) {
     assert.deepEqual(route(text), [], text);

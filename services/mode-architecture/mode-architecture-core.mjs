@@ -477,7 +477,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
           const book = routed.kinds?.length ? (WORK_KINDS[routed.kinds[0]]?.playbooks || [])[0] : '';
           const block = skillRouteBlock(routed.kinds || [], routedPrompt, {workspace: root, mode, playbook: book ? `playbooks/${book}` : ''});
           if (block) blocks.push('\n' + block + '\n');
-          const kit = toolboxBlock(routed.kinds || [], {workspaces: [root, agentWorkspaceDir({agentId: ctx.agentId, sessionKey})], mode});
+          const kit = toolboxBlock(routed.kinds || [], {workspaces: [root, agentWorkspaceDir({agentId: ctx.agentId, sessionKey})], mode, light: routed.everyday});
           if (kit) blocks.push('\n' + kit + '\n');
           const waiting = waitingSection(routed.kinds || []);
           if (waiting) blocks.push('\n' + waiting + '\n');

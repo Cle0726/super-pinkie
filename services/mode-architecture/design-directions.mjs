@@ -9,6 +9,8 @@
 // 方向是起点，不是模板：手册要求它按题材挑一个、可以混两个、写出自己的设计主张。已有风格的东西不用这里的方向。
 // 纯函数加一点「最近给过哪些」的记忆，可单测。
 
+import {isSlides} from './work-kinds.mjs';
+
 // [id, 名字, 适合的题材, 感觉, 字, 色, 构图, 记忆点, 动效]
 const RAW = [
   ['editorial', '杂志内页', /文章|博客|杂志|专栏|故事|品牌|介绍|关于|作品集|简历|读书|访谈/, '像翻开一本做得很讲究的杂志，安静、有文气', '标题用思源宋体或 Playfair Display 的粗体，字号做到正文的 5 倍以上；正文 17px、行高 1.8', '纸白 #FAF7F2 配墨黑 #1A1A1A，只用一个砖红 #B5432F 点题', '不对称的两栏：窄栏放小字标注和页码，宽栏放正文；大标题跨栏压在图片上', '首字下沉、细线分栏、角落里一行竖排的小字期号', '图片滚动到时缓慢放大 3%，文字逐段淡入'],
@@ -54,6 +56,14 @@ export const DIRECTIONS = Object.freeze(RAW.map(([id, name, fits, feel, type, co
 const VISUAL_KINDS = new Set(['web_ui', 'app_game_ai', 'document', 'image_print', 'video_motion']);
 const MAKE = /做|设计|画|生成|搭|写(?:一个|个)|来(?:一个|个|一版)|弄(?:一个|个)|搞(?:一个|个)|重做|改版|重新设计|换个风格|好看|美化|高级|出(?:一个|个|几个)方案|redesign|design|build|make|create|generate|landing|homepage/i;
 const VISUAL_NOUN = /网页|网站|页面|主页|官网|落地页|界面|UI|海报|封面|PPT|幻灯片|简历|作品集|名片|logo|图标|卡片|邀请函|小程序|App|应用|游戏|看板|仪表盘|dashboard|banner|插画|视频|动画|贺卡|菜单|传单/i;
+// 公文、合同、普通 Word 不用视觉方向（以前「放假通知，按公文格式」会抽到霓虹夜市）；简历、宣传册这类要好看的照给。
+const OFFICIAL_PAPER = /公文|红头|通知|请示|批复|公函|合同|协议|标书|投标|申请[书表]|证明|论文|纪要|规章|制度/;
+const PAPER_LOOKS = /简历|作品集|宣传册|画册|折页|封面|好看|美化|设计|高级|\b(?:resume|portfolio|brochure)\b/i;
+// 答辩、述职、汇报的 PPT 只从稳重的几种里选，也不放意外搭配。
+const FORMAL_DECK = /答辩|述职|汇报|总结|开题|结题|中期|竞聘|评审|复盘|组会|党课|[周月季年]报|\b(?:thesis|defen[cs]e|quarterly|status report)\b/i;
+const SOBER = new Set(['swiss', 'editorial', 'monochrome', 'line-art', 'data-ink', 'soft-minimal']);
+const plainPaper = (kinds, text) => kinds?.[0] === 'document' && !isSlides(text) && (OFFICIAL_PAPER.test(text) || !PAPER_LOOKS.test(text));
+export const formalDeck = (prompt = '') => isSlides(prompt) && FORMAL_DECK.test(prompt);
 const SMALL_TWEAK = /^(?:.{0,40})(?:改大|改小|调大|调小|往[左右上下]|对齐|换成.{0,6}色|颜色改|字号|加粗|去掉|删掉|修一下|不显示|报错|bug)/i;
 
 const recentBySession = new Map();
@@ -63,7 +73,7 @@ export function forgetDirections() { recentBySession.clear(); recentGlobal = [];
 // 这条消息是不是在要一个新的、看得见的作品（小修小改不算）。
 export function wantsDesign(kinds = [], prompt = '') {
   const text = String(prompt || '');
-  if (text.trim().length < 4 || SMALL_TWEAK.test(text)) return false;
+  if (text.trim().length < 4 || SMALL_TWEAK.test(text) || plainPaper(kinds, text)) return false;
   const visualKind = (kinds || []).some(kind => VISUAL_KINDS.has(kind));
   return MAKE.test(text) && (VISUAL_NOUN.test(text) || visualKind);
 }
@@ -72,10 +82,13 @@ export function wantsDesign(kinds = [], prompt = '') {
 export function pickDirections(prompt = '', {count = 3, avoid = [], random = Math.random} = {}) {
   const text = String(prompt || '');
   const skip = new Set(avoid);
-  const pool = DIRECTIONS.filter(item => !skip.has(item.id));
-  const source = pool.length >= count ? pool : DIRECTIONS;
+  const formal = formalDeck(text);
+  const all = formal ? DIRECTIONS.filter(item => SOBER.has(item.id)) : DIRECTIONS;
+  const pool = all.filter(item => !skip.has(item.id));
+  const source = pool.length >= count ? pool : all;
   const scored = source.map(item => ({item, score: (item.fits.test(text) ? 1 : 0) + random() * 0.9}));
   scored.sort((a, b) => b.score - a.score);
+  if (formal) return scored.slice(0, count).map(row => row.item);
   const picked = scored.slice(0, Math.max(1, count - 1)).map(row => row.item);
   // 最后一个故意从「对不上题材」的里面抽：意料之外的搭配常常最出彩。
   const rest = scored.slice(count - 1).filter(row => !row.item.fits.test(text));
@@ -88,7 +101,7 @@ const describe = (item, index) => `${index + 1}. 「${item.name}」${item.feel}�
 
 export function designDirectionBlock(kinds = [], prompt = '', {mode = '', sessionKey = '', random = Math.random} = {}) {
   if (mode === 'none' || !wantsDesign(kinds, prompt)) return '';
-  const ideas = mode === 'ideas';
+  const ideas = mode === 'ideas', formal = formalDeck(prompt);
   const count = ideas ? 4 : 3;
   const seen = recentBySession.get(sessionKey) || [];
   const picked = pickDirections(prompt, {count, avoid: [...seen, ...recentGlobal], random});
@@ -99,12 +112,17 @@ export function designDirectionBlock(kinds = [], prompt = '', {mode = '', sessio
   recentGlobal = [...recentGlobal, ...picked.map(item => item.id)].slice(-9);
   const lines = [
     '【这次的视觉方向】系统给的起点，每次都不一样，为的是作品不重样。已经有自己风格的东西（用户的品牌、项目里现成的样式、用户给了参考图）照它自己的来，这一段不用。',
-    `下面 ${picked.length} 个方向里，挑和这次的题材、要给谁看最对得上的一个当主方向（可以再借另一个的一样东西混进来），然后照它写的字、色、构图、记忆点去做，不要退回到最顺手的那张脸。最后一个是故意放进来的意外搭配，对得上就大胆用。`,
+    `下面 ${picked.length} 个方向里，挑和这次的题材、要给谁看最对得上的一个当主方向（可以再借另一个的一样东西混进来），然后照它写的字、色、构图、记忆点去做，不要退回到最顺手的那张脸。${formal ? '这次是正式场合，几个都是稳重的，挑一个做到底，不混搭。' : '最后一个是故意放进来的意外搭配，对得上就大胆用。'}`,
     ...picked.map(describe),
     '定了方向之后，先用一句话写下设计主张（给谁看、什么感觉、唯一的记忆点），再动手。这几样是硬要求：',
     '- 不许出现这张「默认脸」：白底上居中的大标题加一行灰色副标题加三张并排的圆角卡片；蓝紫渐变；每张卡片顶上一个 emoji 或线条小图标；所有东西都是同样的圆角加同样的淡阴影；按钮全是胶囊形的主色块。',
-    '- 至少有一处别人没见过的记忆点（上面每个方向都给了，照着做出来，不是写在说明里）；至少一张真的图（image_generate 生成或真实照片），不用灰块和 emoji 顶替；至少一处有意思的动效或交互（进场、悬停、滚动里选一处做到位），不是全页统一的淡入。',
-    '- 细节要有层次：背景不是一块平的纯色（纸纹、颗粒、渐层的光、图案里选一样），字有大小悬殊的对比（标题至少是正文的 4 倍），间距有松有紧。字体下到本地再用，系统里没有就用最接近的那款并说明。',
+    ...(formal ? [
+      '- 记忆点放在封面和最关键的那个数字上。图只用和内容有关的（图表、流程图、真实照片），不为了热闹硬配插画。翻页和动画用最简单的淡入，或者不用。',
+      '- 底色干净，坐在最后一排也看得清。字体用放映那台电脑一定有的，上面写的字体没有就换最接近的。',
+    ] : [
+      '- 至少有一处别人没见过的记忆点（上面每个方向都给了，照着做出来，不是写在说明里）；至少一张真的图（image_generate 生成或真实照片），不用灰块和 emoji 顶替；至少一处有意思的动效或交互（进场、悬停、滚动里选一处做到位），不是全页统一的淡入。',
+      '- 细节要有层次：背景不是一块平的纯色（纸纹、颗粒、渐层的光、图案里选一样），字有大小悬殊的对比（标题至少是正文的 4 倍），间距有松有紧。字体下到本地再用，系统里没有就用最接近的那款并说明。',
+    ]),
     '- 做完截图打开亲眼看，问自己：把 logo 遮住，这像不像随便哪个模板？像，就回到方向里把记忆点和字再做足一轮。自己觉得不到 8 分的不交。',
   ];
   if (ideas) {

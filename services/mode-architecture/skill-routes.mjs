@@ -35,7 +35,8 @@ export const SKILL_ROUTES = Object.freeze([
   {skill: 'slack-gif-creator', kinds: ['image_print', 'video_motion', 'craft'], when: /gif|表情包|动图|贴纸/i, why: '做 GIF 动图、表情包'},
   {skill: 'genai-mesh-gradient', kinds: ['image_print', 'web_ui', 'document'], when: /渐变|弥散|mesh/i, why: '渐变背景'},
   {skill: 'algorithmic-art', kinds: ['image_print', 'web_ui', 'app_game_ai', 'craft'], when: /生成艺术|图案|纹理|分形|艺术感|抽象/i, why: '用代码做生成艺术、图案、纹理'},
-  {skill: 'canvas-design', kinds: ['image_print', 'craft'], why: '海报、印刷品、艺术感视觉的设计方法（带字体）'},
+  // craft：「其他动手的活」里只有真要出一张图、一件印刷品的才给；以前一律给，排班表、旅游攻略也被当成画海报。
+  {skill: 'canvas-design', kinds: ['image_print', 'craft'], craft: /请柬|请帖|喜帖|邀请|贺卡|卡片|海报|展板|背景板|手抄报|黑板报|奖状|证书|相册|纪念册|画册|[台挂日]历|书签|贴画|贴纸|装饰|门牌|标牌|立牌|横幅|封面|设计|画|[张幅].{0,12}图/, why: '海报、印刷品、艺术感视觉的设计方法（带字体）'},
   // 图解和图表
   {skill: 'archify', kinds: ['craft', 'image_print', 'document', 'data_charts', 'code', 'web_ui', 'tutoring', 'writing'], when: /架构图|系统图|部署图|时序图|er ?图|实体关系|状态图|数据流|泳道|类图/i, why: '架构图、时序图、ER 图、状态图等，可交互单页 HTML，能导出图片'},
   {skill: 'dashmotion', kinds: ['craft', 'image_print', 'document', 'code', 'web_ui', 'video_motion'], when: /会动的?.{0,4}(?:流程图|架构图|示意图)|动态.{0,2}(?:流程图|架构图)|动画.{0,2}(?:流程图|架构图)/, why: '会动的流程图、架构图（连线在流动）'},
@@ -188,7 +189,7 @@ export function routeSkills(kinds = [], prompt = '', {limit = 3, available = nul
     if (!route.kinds.some(k => wanted.has(k))) continue;
     if (available && !available.has(route.skill)) continue;
     if (route.when) { if (route.when.test(text)) specific.push(route); }
-    else fallback.push(route);
+    else if (!route.craft || wanted.has('image_print') || route.craft.test(text)) fallback.push(route);
   }
   // 主活的默认技能永远留一个位置（比如做视频一定带上 hyperframes 总入口）。
   const primary = kinds[0];
@@ -263,18 +264,19 @@ const TOOLBOX_CAPS = Object.freeze({
   data_charts: ['python'],
   image_print: ['image', 'fonts-cjk'],
 });
-export function toolboxCaps(kinds = []) {
-  return [...new Set(kinds.flatMap(id => TOOLBOX_CAPS[id] || []))].slice(0, 4);
+// light：一张排班表、一则通知这样的小文件，不为它先下载几百 MB 的 LibreOffice；电脑上本来就有的照用。
+export function toolboxCaps(kinds = [], {light = false} = {}) {
+  return [...new Set(kinds.flatMap(id => TOOLBOX_CAPS[id] || []))].filter(cap => !light || cap !== 'office-view').slice(0, 4);
 }
 // 项目绑定时会话的工作目录是项目文件夹，打法在模式自己的工作区：按给的顺序找第一个真有 toolbox.mjs 的。
-export function toolboxBlock(kinds = [], {workspaces = [], mode = ''} = {}) {
+export function toolboxBlock(kinds = [], {workspaces = [], mode = '', light = false} = {}) {
   if (mode === 'none') return '';
   const file = workspaces.filter(Boolean).map(dir => path.join(dir, 'playbooks', 'toolbox.mjs')).find(candidate => {
     try { return fs.statSync(candidate).isFile(); } catch { return false; }
   });
   if (!file) return '';
   const check = kinds.includes('environment');
-  const caps = toolboxCaps(kinds);
+  const caps = toolboxCaps(kinds, {light});
   if (!check && !caps.length) return '';
   const command = check && !caps.length ? `node "${file}" check` : `node "${file}" ensure ${caps.join(' ')}`;
   const studio = path.join(path.dirname(file), 'video-studio.mjs');

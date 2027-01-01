@@ -112,6 +112,9 @@ const CORPUS = [
   ['做一套表情包', 'image_print'],
   ['做个名片要印出来', 'image_print'],
   ['给公众号做个封面图', 'image_print'],
+  // 做的是图，朋友圈、公众号只是发到哪
+  ['帮我做个朋友圈宣传图，周末买一送一', 'image_print'],
+  ['做个公众号首图', 'image_print'],
   ['帮我把这张照片抠图换背景', 'image_print'],
   ['design a poster for our concert', 'image_print'],
   ['做个菜单要打印', 'image_print'],

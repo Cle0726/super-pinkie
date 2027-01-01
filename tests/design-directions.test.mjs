@@ -14,6 +14,24 @@ test('wantsDesign: new visual work yes, small tweaks and non-visual no', () => {
   assert.equal(wantsDesign(['code'], '写一个脚本批量改文件名'), false);
   assert.equal(wantsDesign(['simple'], '今天天气怎么样'), false);
 });
+test('official papers and plain Word files get no visual direction; résumés and brochures still do', () => {
+  for (const prompt of ['写个放假通知，按公文格式', '写个入党申请书', '做个合同模板', '做一份年度规划方案', '做个报名表']) assert.equal(wantsDesign(['document'], prompt), false, prompt);
+  for (const prompt of ['帮我做个个人简历', '做一本宣传册', '做个产品介绍PPT']) assert.equal(wantsDesign(['document'], prompt), true, prompt);
+  assert.equal(wantsDesign(['image_print'], '做个开学通知海报'), true);
+});
+test('defence, review and report decks only draw from the sober directions, without the odd one out', () => {
+  const sober = ['瑞士网格', '杂志内页', '单色极致', '一笔线描', '数据新闻', '日式极简'];
+  forgetDirections();
+  for (let round = 0; round < 12; round++) for (const prompt of ['帮我做一份毕业答辩的PPT，十页左右', '帮我做个季度工作汇报PPT', '做个述职报告的PPT']) {
+    const block = designDirectionBlock(['document'], prompt, {mode: 'chat', sessionKey: 'deck'});
+    const picked = [...block.matchAll(/^\d\. 「(.+?)」/gm)].map(match => match[1]);
+    assert.equal(new Set(picked).size, 3, prompt);
+    assert.ok(picked.every(name => sober.includes(name)), `${prompt}: ${picked}`);
+    assert.match(block, /正式场合/);
+    assert.doesNotMatch(block, /意外搭配|有意思的动效/);
+  }
+  assert.match(designDirectionBlock(['document'], '做个新品发布PPT', {mode: 'chat'}), /意外搭配/);
+});
 test('pickDirections: fits the subject, avoids recent ones', () => {
   const picked = pickDirections('做一个茶馆的网页', {count: 3, random: () => 0.5});
   assert.equal(picked.length, 3);

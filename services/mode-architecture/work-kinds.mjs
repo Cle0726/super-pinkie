@@ -127,7 +127,7 @@ const PATTERNS = {
     p(/\b(?:spreadsheet|chart|plot|graph|dashboard|pivot|pandas|csv|excel|average|sum up|statistics)\b/i, 3),
   ],
   image_print: [
-    p(/(?:海报|封面|头像|logo|标志设计|图标|表情包|插画|配图|壁纸|名片|传单|菜单|邀请函|横幅|易拉宝|贺卡|明信片|宣传单|产品图|主图|头图|门头|招牌|贴纸|印刷|打印出来|印出来|出血)/i, 4),
+    p(/(?:海报|封面|头像|logo|标志设计|图标|表情包|插画|配图|壁纸|名片|传单|菜单|邀请函|横幅|易拉宝|贺卡|明信片|宣传单|产品图|主图|头图|首图|宣传图|门头|招牌|贴纸|印刷|打印出来|印出来|出血)/i, 4),
     p(/(?:画一(?:张|幅|个)|生成(?:一张|一幅|几张)?(?:图|图片|照片)|做(?:一)?张图|p图|修图|抠图|换背景|去水印|改图)/i, 4),
     p(/(?:压缩|裁剪|改尺寸|调色|加水印|转格式|转成|去背景)(?:一下)?.{0,6}(?:图片|照片|图)/, 3),
     p(/\b(?:poster|logo|avatar|icon set|banner|flyer|business card|illustration|thumbnail|cover image|draw (?:a|an|me)|generate an image)\b/i, 4),
@@ -292,6 +292,13 @@ export function simpleVideoEdit(prompt = '') {
   if (/(?:做|制作|生成|设计).{0,14}(?:动画|片头|片尾|宣传片|短片|短视频)|分镜|创作|建模|转场|特效/.test(text)) return false;
   return /剪掉|剪短|删掉|截取|去静音|裁切|裁剪|压缩|转码|转格式|去水印|提取.{0,12}音轨|(?:改成|转为|转成|转换为|裁成)\s*(?:竖屏|横屏|mp4|mov|webm|mkv)/i.test(text);
 }
+
+// 文档里交的是幻灯片还是 Word / PDF：要点卡和视觉方向都要分开给。「给 PPT 写一份讲稿」要的是稿子，不算做幻灯片。
+const SLIDES = /ppt|幻灯片|演示文稿|课件|keynote|路演稿|\bslides?\b|\bdeck\b/i;
+const DECK_SCRIPT = /讲稿|演讲稿|发言稿|逐字稿|口播稿|台词/;
+const MAKE_DECK = /(?:做|弄|搞|生成|制作|排|改|美化)[^，。,\n]{0,10}(?:ppt|幻灯片|演示文稿|课件)(?!的?(?:(?:讲|演讲|发言|逐字|口播)稿|台词))|(?:做|弄|改|排)成.{0,4}(?:ppt|幻灯片)/i;
+export const isDeckScript = (prompt = '') => SLIDES.test(prompt) && DECK_SCRIPT.test(prompt) && !MAKE_DECK.test(prompt);
+export const isSlides = (prompt = '') => SLIDES.test(prompt) && !isDeckScript(prompt);
 
 export function classifyWorkKind(prompt = '', {mode = ''} = {}) {
   const raw = instructionText(prompt);
