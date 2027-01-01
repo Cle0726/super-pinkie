@@ -24,6 +24,10 @@ const items = [
   {id: 'c', kind: 'habit', text: '改完先跑一遍测试再告诉我', said: false},
   {id: 'd', kind: 'dontask', text: '像「要放到桌面还是下载文件夹？」这样的事', said: true},
   {id: 'e', kind: 'dontask', text: '文件命名这种小事别问我', said: true},
+  {id: 'f', kind: 'like', scene: 'PPT', text: '标题用深色，不用渐变', said: true},
+  {id: 'g', kind: 'like', scene: 'PPT', text: '图表不要网格线', said: false},
+  {id: 'h', kind: 'like', scene: '文案和邮件', text: '不用表情符号', said: true},
+  {id: 'i', kind: 'sample', scene: 'PPT', text: '三季度汇报', said: true, look: ['尺寸：16:9，12 页', '底色：#F7F5F0', '主要颜色：#1F3A5F、#E07A5F', '文字颜色：#333333', '字体：微软雅黑']},
 ];
 const full = {on: true, cloud: true, loggedIn: true, sync: 'synced', canUndo: false, items};
 const stub = data => `window.__about = ${JSON.stringify(data)};
@@ -62,12 +66,12 @@ const SCENES = {
   }},
   clear: {data: full, act: async p => { await card(p).getByRole('button', {name: '全部清空'}).click(); await card(p).getByRole('button', {name: '确定清空'}).waitFor(); }},
   local: {data: full, act: async p => {
-    const cloud = card(p).getByRole('switch', {name: '会员跨设备同步与云端整理'});
+    const cloud = card(p).getByRole('switch', {name: '跨设备同步与云端整理'});
     await cloud.click();
     await card(p).getByText('仅本机', {exact:true}).waitFor();
     if (await cloud.getAttribute('aria-checked') !== 'false') throw new Error('同步未关闭');
   }},
-  member: {data: {...full, sync: 'member'}},
+  member: {data: {...full, sync: 'partly'}},
   empty: {data: {on: true, loggedIn: false, sync: 'local', canUndo: false, items: []}},
   off: {data: full, act: async p => { await card(p).getByRole('switch', {name: '记住这些'}).click(); await card(p).getByText('已关闭', {exact: false}).waitFor(); }},
 };

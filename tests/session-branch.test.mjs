@@ -128,6 +128,19 @@ test('regenerate resends the original text and a one-off model is put back after
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.dir, 'session-branch-restore.json'), 'utf8')), {});
 });
 
+test('重新回答、切换版本时说得出换掉的和留下的是哪一版；点赞知道那条是什么时候答的', async t => {
+  const f = fixture(t, tree.map((row, index) => ({...row, timestamp: new Date(1000 * (index + 1)).toISOString()}))), seen = [];
+  f.branches.taste = () => ({replaced: pick => seen.push(pick), rated: pick => seen.push(pick)});
+  await f.branches.switchTo('agent:main:a', 'u2');
+  await f.branches.regenerate('agent:main:a', 'u2');
+  assert.deepEqual(seen, [{key: 'agent:main:a', dropped: '改后答', kept: '第二答'}, {key: 'agent:main:a', dropped: '第二答'}]);
+  await f.branches.rated({key: 'agent:main:main', entryId: 'a2', rating: 'up'});
+  assert.deepEqual(seen.at(-1), {key: 'agent:main:main', entryId: 'a2', rating: 'up', from: 5000, to: 8000});
+  // 学喜好那边出错，不影响换版本。
+  f.branches.taste = () => { throw new Error('坏了'); };
+  assert.deepEqual(await f.branches.switchTo('agent:main:a', 'u2b'), {ok: true});
+});
+
 test('feedback is appended and the latest rating per message wins', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-feedback-'));
   t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
