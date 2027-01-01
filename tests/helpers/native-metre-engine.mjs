@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {controlAssets} from '../../tools/study-desk/control-assets.mjs';
 import {metreNativeRules,metreRuleText} from './metre-native-style-subsets.mjs';
 import {mountControlStyles} from './control-ui-native.mjs';
+import {turnOffMonthlyRecap} from './monthly-recap-off.mjs';
 let rules;
 export function metreEngineRules(){
   rules ??= metreNativeRules().then(all=>{
@@ -67,8 +68,9 @@ export function withoutNativeEngineUpstream(code){
   assert.notEqual(changed,segment);
   return code.slice(0,start)+changed+code.slice(end);
 }
-export async function bootNativeMetreEngine(page,{mutate,fullStyles=false}={}){
+export async function bootNativeMetreEngine(page,{mutate,fullStyles=false,recap=false}={}){
   const {entry}=await controlAssets();
+  if(!recap) await turnOffMonthlyRecap(page);
   const mode=await page.evaluate(()=>{
     const mode=document.documentElement.dataset.laolaoMode||'metre';
     localStorage.setItem('laolao:active-mode',mode);
