@@ -56,6 +56,9 @@ final class ChatGPTBackgroundWorker: NSObject, WKNavigationDelegate {
 
     private var window: NSWindow?
     private var webView: WKWebView?
+    var loginNeeded: (() -> Void)?
+    private var idleRelease: DispatchWorkItem?
+    private var accountRequests = 0
     private var jobs: [String: Job] = [:]
     private var current: Job?
     private var activity: NSObjectProtocol?
@@ -88,11 +91,15 @@ final class ChatGPTBackgroundWorker: NSObject, WKNavigationDelegate {
             reply(["cancelled": true])
         case "gpt_web_account":
             if let running = current, !running.finished { reply(["loggedIn": true, "busy": running.kind]); return }
+            accountRequests += 1
             Task { @MainActor in
+                defer { self.accountRequests -= 1; self.scheduleRelease() }
                 do {
                     let web = self.ensureWebView()
                     if web.url?.host?.hasSuffix("chatgpt.com") != true { try await self.load(URL(string: "https://chatgpt.com/")!, in: web) }
-                    reply(try await self.account(in: web))
+                    let info = try await self.account(in: web)
+                    if info["loggedIn"] as? Bool == false { self.loginNeeded?() }
+                    reply(info)
                 } catch { fail(error.localizedDescription) }
             }
         default:
@@ -101,6 +108,7 @@ final class ChatGPTBackgroundWorker: NSObject, WKNavigationDelegate {
     }
 
     private func start(_ body: [String: Any]) throws -> Job {
+        guard accountRequests == 0 else { throw Self.error("正在检查登录状态，请稍后再试。") }
         if let running = current, !running.finished {
             throw Self.error("网页 GPT 正在处理上一件事（\(running.kind == "image" ? "出图" : "提问")），等它结束再发。")
         }
@@ -140,6 +148,30 @@ final class ChatGPTBackgroundWorker: NSObject, WKNavigationDelegate {
         if job.cancelled { webView?.stopLoading() }
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
+        scheduleRelease()
+    }
+
+    // Reuse the page only between adjacent batch items. Cookies belong to the
+    // persistent WebKit store, so releasing the entire view keeps the login.
+    func releaseIfIdle() {
+        guard current == nil, accountRequests == 0 else { return }
+        idleRelease?.cancel()
+        idleRelease = nil
+        webView?.stopLoading()
+        webView?.navigationDelegate = nil
+        webView?.removeFromSuperview()
+        window?.orderOut(nil)
+        window = nil
+        webView = nil
+        resumeNavigation()
+    }
+
+    private func scheduleRelease() {
+        guard current == nil, accountRequests == 0 else { return }
+        idleRelease?.cancel()
+        let release = DispatchWorkItem { [weak self] in self?.releaseIfIdle() }
+        idleRelease = release
+        DispatchQueue.main.asyncAfter(deadline:.now() + 15, execute:release)
     }
 
     static func validatedReference(_ raw: String, allowVideo: Bool = false) throws -> URL {
@@ -168,13 +200,18 @@ final class ChatGPTBackgroundWorker: NSObject, WKNavigationDelegate {
             job.phase = "loading"
             try await load(job.conversation ?? URL(string: "https://chatgpt.com/")!, in: web)
             try check(job)
-            guard try await waitFor(job, seconds: 45, poll: 0.8, { try await self.bool("!!P.input()", in: web) }) else {
+            guard try await waitFor(job, seconds: 45, poll: 0.8, {
+                if web.url?.host == "auth.openai.com" { return true }
+                return try await self.bool("!!P.input() || !!document.querySelector('[data-testid=login-button]')", in: web)
+            }) else {
                 throw Self.error("ChatGPT 页面没有加载出输入框，请在内置浏览器里打开 chatgpt.com 看看是否正常。")
             }
             job.phase = "account"
             let account = try await account(in: web)
+            try check(job)
             guard account["loggedIn"] as? Bool == true else {
-                throw Self.error("内置浏览器里的 ChatGPT 还没有登录。请先在碧琪的浏览器里打开 chatgpt.com 登录账号，再试一次。")
+                loginNeeded?()
+                throw Self.error("ChatGPT 还没有登录。请在登录窗口完成登录后再试。")
             }
             try check(job)
             if job.conversation == nil {
@@ -272,6 +309,7 @@ final class ChatGPTBackgroundWorker: NSObject, WKNavigationDelegate {
     private func account(in web: WKWebView) async throws -> [String: Any] {
         // Only whether a user is signed in and the plan name leave the page;
         // the session token never does.
+        guard web.url?.scheme == "https", web.url?.host == "chatgpt.com" else { return ["loggedIn":false] }
         let value = try await call("""
             try {
               const r = await fetch('/api/auth/session', {credentials: 'include'});
@@ -423,6 +461,8 @@ final class ChatGPTBackgroundWorker: NSObject, WKNavigationDelegate {
     // MARK: WebView
 
     private func ensureWebView() -> WKWebView {
+        idleRelease?.cancel()
+        idleRelease = nil
         if let webView { return webView }
         let configuration = WKWebViewConfiguration()
         // Same store as the built-in browser: the user's ChatGPT login.

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {WebGptConnectionManager, registerWebGptConnectionGateway} from '../services/mode-architecture/web-gpt-connection.mjs';
 import {ModeArchitecture} from '../services/mode-architecture/index.mjs';
 import {createWebGptTool, WebGptRunner} from '../services/mode-architecture/web-gpt.mjs';
 
@@ -74,13 +75,13 @@ test('native page adapter reads new ChatGPT markup, returns media and refuses st
   assert.match((await run('snapshot')).error,/离开对话/);
 });
 
-test('Mac composer routes a single turn with media, preserves new drafts and cancels on session switch', async t => {
+test('Mac composer passes ordinary sends to Pinkie and only forwards explicit direct requests', async t => {
   const browser = await launchRealBrowser();
   t.after(()=>browser.close());
   const page = await browser.newPage();
   await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:
     '<openclaw-chat-pane><div class="agent-chat__input"><div class="agent-chat__composer-combobox"><textarea></textarea></div>'+
-    '<input class="agent-chat__file-input" type=file accept="image/*"><div class="agent-chat__composer-actions"></div></div></openclaw-chat-pane>'}));
+    '<input class="agent-chat__file-input" type=file accept="image/*"><div class="agent-chat__composer-actions"></div><button class="chat-send-btn" aria-label="发送">send</button></div></openclaw-chat-pane>'}));
   await page.goto('http://collab.test/?session=agent:metre:fixture');
   await page.evaluate(() => {
     const timeout = window.setTimeout;
@@ -88,10 +89,13 @@ test('Mac composer routes a single turn with media, preserves new drafts and can
     const pane = document.querySelector('openclaw-chat-pane');
     pane.state = {sessionKey:'agent:metre:fixture',chatAttachments:[{id:'test',mimeType:'image/png',dataUrl:document.createElement('canvas').toDataURL()}]};
     window.calls = [];
-    window.Pinkie = {domWatch:{poll(){}}};
-    window.__laolaoSidebar = {gwRequest:async(method,args)=>{if(method==='chat.inject') window.calls.push(args); return {ok:true};}};
+    window.settings = [];
+    window.browserCalls = [];
+    window.Pinkie = {domWatch:{poll(fn){window.refreshWeb = fn;}}};
+    window.__laolaoSidebar = {gwRequest:async(method,args)=>{if(method==='chat.inject') window.calls.push(args); else window.settings.push({method,args}); return {ok:true};}};
     let state;
     window.webkit = {messageHandlers:{laolaoBrowserWorkspace:{postMessage(req){
+      window.browserCalls.push(req.operation);
       const {operation,url,requestId} = req;
       if (operation==='open') state = {url,ready:true,users:0,answers:0,tiles:0};
       if (operation==='upload') state.tiles = req.files.length;
@@ -110,7 +114,35 @@ test('Mac composer routes a single turn with media, preserves new drafts and can
   await page.locator('.pinkie-tray-btn').click({timeout:3000});
   await page.locator('.pinkie-tray__row[data-key=webgemini] .pinkie-tray__item').click({timeout:3000});
   assert.match(await page.locator('input').getAttribute('accept'),/video\/mp4/);
-  const result = await page.evaluate(()=>Promise.all(['问题','重复'].map(q=>window.__laolaoWebGptPrepareNextTurn(q))));
+  const ordinary = await page.evaluate(async () => {
+    const text = document.querySelector('textarea');
+    text.value = '不该发到外面的普通问题';
+    const allowed = [];
+    for (const provider of ['gemini','doubao','deepseek','chatgpt','gemini']) {
+      if (provider==='chatgpt') {
+        document.querySelector('.laolao-web-gpt-collab').click();
+        await new Promise(resolve=>setTimeout(resolve,240));
+      } else if (document.querySelector('[data-web-provider='+provider+']').getAttribute('aria-pressed') !== 'true') {
+        document.querySelector('[data-web-provider='+provider+']').click();
+      }
+      allowed.push(text.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})));
+      allowed.push(document.querySelector('.chat-send-btn').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true})));
+      allowed.push(await window.__laolaoWebGptPrepareNextTurn(text.value));
+    }
+    for(let i=0;i<10;i++) window.refreshWeb();
+    return {allowed, calls, settings, browserCalls, attachments:document.querySelector('openclaw-chat-pane').state.chatAttachments.length};
+  });
+  assert.deepEqual(ordinary.allowed,Array(15).fill(true));
+  assert.deepEqual(ordinary.browserCalls,[]);
+  assert.deepEqual(ordinary.calls,[]);
+  assert.equal(ordinary.attachments,1);
+  assert.deepEqual(ordinary.settings.filter(s=>s.args.provider).map(s=>s.args.provider),['gemini','doubao','deepseek','chatgpt','gemini']);
+  for(const entry of ordinary.settings) {
+    assert.equal(entry.method,'pinkie.webGpt.background');
+    assert.deepEqual(Object.keys(entry.args).sort(),['provider','sessionKey']);
+    assert.equal(entry.args.sessionKey,'agent:metre:fixture');
+  }
+  const result = await page.evaluate(()=>Promise.all(['问题','重复'].map(q=>window.__laolaoWebGptPrepareNextTurn('/直发 '+q))));
   assert.deepEqual(result,['web-direct','blocked']);
   const calls = await page.evaluate(()=>window.calls);
   assert.equal(calls.length,2);
@@ -122,7 +154,7 @@ test('Mac composer routes a single turn with media, preserves new drafts and can
   assert.equal(await page.evaluate(()=>{
     document.querySelector('[data-web-provider=doubao]').click();
     window.switchSession = true;
-    return window.__laolaoWebGptPrepareNextTurn('问题');
+    return window.__laolaoWebGptPrepareNextTurn('/直发 问题');
   }),'cancelled');
   assert.equal(await page.evaluate(()=>window.calls.length),3);
 });
@@ -168,7 +200,7 @@ test('model discovery is read-only, settings are verified before media generatio
   const tool = createWebGptTool({sessionKey:'agent:project:media'},{runner});
   const options = await tool.execute('read',{provider:'gemini',action:'options'});
   assert.deepEqual(options.details.models,['Neon']);
-  assert.deepEqual(calls.map(c=>c.operation),['open','snapshot','preferences']);
+  assert.deepEqual(calls.map(c=>c.operation),['open','snapshot','preferences','release']);
   const ask = web_model => tool.execute('ask',{action:'ask',provider:'gemini',web_model,
     thinking:'high',output:'video',question:'小球弹跳'});
   assert.equal((await ask('locked')).isError,true);
@@ -218,4 +250,88 @@ test('GPT sibling galleries and generated file buttons belong to the latest turn
   assert.deepEqual((await run('snapshot')).media,['IMG','VIDEO']);
   assert.equal(await run('media'),'data:video/mp4;base64,Zml4dHVyZQ==');
   assert.equal(await page.evaluate(()=>URL.createObjectURL===window.originalCreate),true);
+});
+
+test('the operator selects a provider per session, without sharing any draft, file or credentials', async () => {
+  const manager = new WebGptConnectionManager();
+  const endpoints = new Map();
+  registerWebGptConnectionGateway({registerGatewayMethod:(key,fn,opts)=>endpoints.set(key,{fn,opts})},manager);
+  const {fn,opts} = endpoints.get('pinkie.webGpt.background');
+  assert.equal(opts.scope,'operator.admin');
+  const pref = (sessionKey, provider) => {
+    let result;
+    fn({params:{sessionKey,provider},respond:ok=>{result=ok;}});
+    return result;
+  };
+  assert.equal(pref('outside','chatgpt'), false);
+  assert.equal(pref('agent:project:test','invalid'), false);
+  for (const mode of ['main','learning','thinking','project','unrestricted','metre']) {
+    const sessionKey = 'agent:'+mode+':test';
+    const prompt = {appendContext:'原上下文',appendSystemContext:'stable'};
+    assert.equal(pref(sessionKey,'gemini'),true);
+    assert.deepEqual(manager.withBackground(prompt,sessionKey+'-other'),prompt);
+    assert.match(manager.withBackground(prompt,sessionKey).appendContext,/原上下文.*provider=gemini.*普通聊天自己回答/s);
+    const tool = createWebGptTool({sessionKey},{providerFor:k=>manager.backgroundBySession.get(k),
+      runner:{askProvider:async ({provider})=>({reply:provider})}});
+    assert.equal((await tool.execute('a',{action:'ask',question:'图'})).details.reply,'gemini');
+    assert.equal(pref(sessionKey,''),true);
+    assert.deepEqual(manager.withBackground(prompt, sessionKey), prompt);
+  }
+});
+
+test('login, cancellation and external errors always release the correct hidden worker, without sending or retrying', async () => {
+  for (const state of ['login','cancel','error']) {
+    const calls = [];
+    const abort = new AbortController();
+    const runner = new WebGptRunner({pollMs:0,request:async (_,req,opts)=>{
+      calls.push(req);
+      if(req.operation==='release') {
+        assert.equal(opts.signal,undefined);
+        return {ok:true};
+      }
+      if(req.operation==='snapshot') {
+        if(state==='cancel') abort.abort();
+        if(state==='error') throw Error('网络错误');
+        return {ok:true,result:{login:true}};
+      }
+      return {ok:true,result:{}};
+    }});
+    await assert.rejects(runner.askProvider({provider:'deepseek',sessionKey:'agent:main:one',question:'私有',signal:abort.signal}));
+    assert.equal(calls.at(-1).operation,'release');
+    assert.equal(new Set(calls.map(r=>r.lease)).size,1);
+    assert.ok(calls[0].lease);
+    assert.equal(calls.filter(r=>r.operation==='login').length,state==='login'?1:0);
+    assert.equal(calls.some(r=>'text' in r || 'refs' in r || r.operation==='send'),false);
+  }
+});
+
+test('a lost ChatGPT status call cancels only its own job without resending',async ()=>{
+  const actions = [];
+  const runner = new WebGptRunner({pollMs:0,request:async (action,params)=>{
+    actions.push([action,params.job]);
+    if (action==='gpt_web_start') return {ok:true,result:{job:'mine'}};
+    if (action==='gpt_web_status') throw Error('lost');
+    return {ok:true,result:{cancelled:true}};
+  }});
+  await assert.rejects(runner.ask({sessionKey:'agent:main:one',question:'test'}),/lost/);
+  assert.deepEqual(actions,[['gpt_web_start',undefined],['gpt_web_status','mine'],['gpt_web_cancel','mine']]);
+});
+
+test('new chat clears only the selected provider and session, including the ChatGPT worker',()=>{
+  const manager = new WebGptConnectionManager();
+  const endpoints = new Map();
+  registerWebGptConnectionGateway({registerGatewayMethod:(key,fn)=>endpoints.set(key,fn)},manager);
+  const state = new WebGptRunner().state.conversations;
+  const sessionKey = 'agent:unrestricted:reset';
+  const ids = ['ask:'+sessionKey, 'gemini:'+sessionKey, 'ask:'+sessionKey+'-other'];
+  try {
+    for (const id of ids) state.set(id,'test');
+    for (const [index,provider] of ['chatgpt','gemini'].entries()) {
+      let success;
+      endpoints.get('pinkie.webGpt.newChat')({params:{sessionKey,provider},respond:ok=>{success=ok;}});
+      assert.equal(success,true);
+      assert.equal(state.has(ids[index]),false);
+      assert.equal(state.get(ids[index+1]),'test');
+    }
+  } finally { for (const id of ids) state.delete(id); }
 });

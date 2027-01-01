@@ -1017,7 +1017,7 @@
     "ui/injections/laolao-web-collab.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 364,
+      "lines": 363,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1030,7 +1030,7 @@
     "ui/injections/laolao-web-gpt-collab.js": {
       "important": 4,
       "importantIndirect": 0,
-      "lines": 1087,
+      "lines": 1086,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
