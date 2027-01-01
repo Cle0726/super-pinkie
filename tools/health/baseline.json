@@ -94,7 +94,7 @@
     "ui/injections/laolao-buddy-rig.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 509,
+      "lines": 500,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -159,7 +159,7 @@
     "ui/injections/laolao-companion.css": {
       "important": 20,
       "importantIndirect": 0,
-      "lines": 472,
+      "lines": 467,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -250,7 +250,7 @@
     "ui/injections/laolao-dom-watch.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 142,
+      "lines": 137,
       "mutationObserverRefs": 1,
       "mutationObservers": 0,
       "observeUnclear": 3,
@@ -328,7 +328,7 @@
     "ui/injections/laolao-message-actions.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 507,
+      "lines": 506,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -531,6 +531,32 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 3,
+      "windowGlobalsIndirect": 0
+    },
+    "ui/injections/laolao-profile-editor.css": {
+      "important": 0,
+      "importantIndirect": 0,
+      "lines": 104,
+      "mutationObserverRefs": 0,
+      "mutationObservers": 0,
+      "observeUnclear": 0,
+      "setIntervalRefs": 0,
+      "setIntervals": 0,
+      "subtreeObserverCalls": 0,
+      "windowGlobals": 0,
+      "windowGlobalsIndirect": 0
+    },
+    "ui/injections/laolao-profile-editor.js": {
+      "important": 0,
+      "importantIndirect": 0,
+      "lines": 557,
+      "mutationObserverRefs": 0,
+      "mutationObservers": 0,
+      "observeUnclear": 0,
+      "setIntervalRefs": 0,
+      "setIntervals": 0,
+      "subtreeObserverCalls": 0,
+      "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-quiet.js": {

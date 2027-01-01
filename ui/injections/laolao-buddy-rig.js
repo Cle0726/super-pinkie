@@ -262,15 +262,16 @@ void main() {
       this.s = {theta: 0, vTheta: 0, hx: 0, vhx: 0, hy: 0, vhy: 0, sq: 0, vsq: 0, lift: 0, vLift: 0, hair: 0, tailPh: 0, tailKick: 0, blink: 0};
       this.target = {theta: 0, hx: 0, hy: 0};
       // 看哪儿：鼠标最优先；鼠标停了就看「正在发生的事」（碧琪在写的回复、你在打的字）；闲着时偶尔东张西望
-      this.pointerAt = 0; this.attention = null; this.glance = null; this.gazeAt = 0;
+      this.pointerAt = 0; this.attention = null; this.glance = null; this.gazeAt = 0; this.figureRect = null;
       this.nextFidget = performance.now() + 9000 + Math.random() * 8000;
       this.nextBlink = performance.now() + 1800;
       this.blinkAt = 0; this.double = false;
       this.canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.dead = true; this.stopScheduled(); this.onDead?.(); });
       figure.append(this.canvas);
       this.resize();
-      this.ro = new ResizeObserver(() => this.resize());
+      this.ro = new ResizeObserver((entries) => { this.figureRect = null; const box = entries?.[0]?.contentRect; this.resize(box && box.width > 0 && box.height > 0 ? box : null); });
       this.ro.observe(figure);
+      this.onWinResize = () => { this.figureRect = null; }; window.addEventListener("resize", this.onWinResize, {passive: true}); window.addEventListener("laolao:mode-transition-finished", this.onWinResize);
       this.onVis = () => { if (!document.hidden && !document.documentElement?.hasAttribute("data-pinkie-minimized") && !window.__pinkieRest?.rest) this.kick(); else this.stopScheduled(); };
       document.addEventListener("visibilitychange", this.onVis);
       window.addEventListener("pinkie:rest-change", this.onVis); window.addEventListener("pinkie:window-state", this.onVis);
@@ -344,48 +345,38 @@ void main() {
       }
       this.kick();
     }
+    getFigureRect() { if (this.figureRect?.width > 0 && this.figureRect.height > 0) return this.figureRect; const r = this.figure.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? (this.figureRect = {left: r.left, top: r.top, width: r.width, height: r.height}) : r; }
     /* 东张西望、甩甩尾巴…闲着时偶尔做个小动作，让她看起来是活的 */
     fidget(now) {
-      const s = this.s, kinds = ["tail", "shake", "glance", "blink", "hop"];
-      const kind = kinds[Math.floor(Math.random() * kinds.length)];
+      const s = this.s, kinds = ["tail", "shake", "glance", "blink", "hop"], kind = kinds[Math.floor(Math.random() * kinds.length)];
       if (kind === "tail") s.tailKick = 1;
       else if (kind === "shake") { s.hair = Math.min(5, s.hair + 3.5); s.vTheta += (Math.random() < .5 ? -1 : 1) * 1.3; }
       else if (kind === "glance") {
-        const r = this.figure.getBoundingClientRect(), side = Math.random() < .5 ? -1 : 1;
+        const r = this.getFigureRect(), side = Math.random() < .5 ? -1 : 1;
         this.glance = [{x: r.left + r.width * .3 + side * 380, y: r.top - 120, until: now + 750}, {x: r.left + r.width * .3 - side * 300, y: r.top - 60, until: now + 1500}];
       } else if (kind === "blink") { this.nextBlink = now; this.forceDouble = true; }
       else if (kind === "hop") { if (s.lift < .5) { s.vLift = 130; s.hair = Math.min(4, s.hair + 1.5); } }
     }
-    attend(x, y, ms = 0) {
-      this.attention = x == null ? null : {x, y, until: ms ? performance.now() + ms : Infinity};
-      this.kick();
-    }
+    attend(x, y, ms = 0) { this.attention = x == null ? null : {x, y, until: ms ? performance.now() + ms : Infinity}; this.kick(); }
     look(x, y) {
-      // x, y：鼠标的屏幕坐标；null 表示鼠标离开窗口
       if (x == null || !this.front) { this.pointerAt = 0; return; }
-      // 只有鼠标在她附近（420px 内）才抢走视线；远处的鼠标不打扰她看别的
-      const r = this.figure.getBoundingClientRect();
+      const r = this.getFigureRect();
       if (Math.hypot(x - (r.left + r.width * this.front.data.head.x), y - (r.top + r.height * this.front.data.head.y)) > 420) return;
-      this.pointerAt = performance.now();
-      this.aim(x, y);
+      this.pointerAt = performance.now(); this.aim(x, y);
     }
     aim(x, y, gain = 1, near = true) {
       if (x == null || !this.front) { this.target.theta = this.target.hx = this.target.hy = 0; this.kick(); return; }
-      const r = this.figure.getBoundingClientRect();
-      const hx = r.left + r.width * this.front.data.head.x, hy = r.top + r.height * this.front.data.head.y;
+      const r = this.getFigureRect(), hx = r.left + r.width * this.front.data.head.x, hy = r.top + r.height * this.front.data.head.y;
       const dx = x - hx, dy = y - hy, dist = Math.hypot(dx, dy);
-      // 鼠标越近她越专注；看「事情」时不论远近都转过去
       const k = !near ? 1 : dist > 420 ? 0 : 1 - dist / 420 * .5;
       const nx = Math.max(-1, Math.min(1, dx / 260)), ny = Math.max(-1, Math.min(1, dy / 260));
-      this.target.theta = nx * .13 * k * gain;
-      this.target.hx = nx * 5 * k * gain;
-      this.target.hy = ny * 3 * k * gain;
+      this.target.theta = nx * .13 * k * gain; this.target.hx = nx * 5 * k * gain; this.target.hy = ny * 3 * k * gain;
       this.kick();
     }
-    resize() {
-      const r = this.canvas.getBoundingClientRect();
+    resize(figureBox = null) {
+      const cw = figureBox ? figureBox.width * (1 + PAD.l + PAD.r) : this.canvas.getBoundingClientRect().width, ch = figureBox ? figureBox.height * (1 + PAD.t + PAD.b) : this.canvas.getBoundingClientRect().height;
       const dpr = (window.PinkieTuning ? window.PinkieTuning.pixelRatio(2) : Math.min(2, window.devicePixelRatio || 1));
-      const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+      const w = Math.max(1, Math.round(cw * dpr)), h = Math.max(1, Math.round(ch * dpr));
       if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; this.kick(); }
     }
     stopScheduled() { if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; } if (this.frameTimer) { typeof clearTimeout === "function" && clearTimeout(this.frameTimer); this.frameTimer = 0; } }
@@ -492,7 +483,7 @@ void main() {
     }
     destroy() {
       this.stopScheduled(); this.dead = true;
-      this.ro?.disconnect(); document.removeEventListener("visibilitychange", this.onVis); window.removeEventListener("pinkie:rest-change", this.onVis); window.removeEventListener("pinkie:window-state", this.onVis);
+      this.ro?.disconnect(); window.removeEventListener("resize", this.onWinResize); window.removeEventListener("laolao:mode-transition-finished", this.onWinResize); document.removeEventListener("visibilitychange", this.onVis); window.removeEventListener("pinkie:rest-change", this.onVis); window.removeEventListener("pinkie:window-state", this.onVis);
       // 真的释放显卡上下文：只把画布拿掉，上下文要等垃圾回收，期间还占着（Metre 批 6 量到的）。
       try { this.gl?.getExtension("WEBGL_lose_context")?.loseContext(); } catch {}
       this.gl = null;

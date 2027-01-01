@@ -92,3 +92,38 @@ test('DOM watch: synchronous mounts are visible in order; their records still ar
   assert.deepEqual(result.fallback, [1, 1, 1]);
   assert.deepEqual(result.childOnly, [1]);
 });
+
+test('DOM watch: plain class, id, and tag selectors resolve via live index without querySelectorAll', async t => {
+  const browser = await launchVisualBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent('<!doctype html><main><div id="solo" class="chip"></div><section></section></main>');
+  await page.addScriptTag({path: source});
+  const result = await page.evaluate(async () => {
+    const {watch} = window.Pinkie.domWatch;
+    const qsaCalls = [];
+    const origQsa = document.querySelectorAll.bind(document);
+    document.querySelectorAll = sel => {
+      qsaCalls.push(sel);
+      return origQsa(sel);
+    };
+    const seen = {cls: [], id: [], tag: []};
+    const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const handles = [
+      watch('.chip', nodes => seen.cls.push(nodes.length), {immediate: true}),
+      watch('#solo', nodes => seen.id.push(nodes.length), {immediate: true}),
+      watch('section', nodes => seen.tag.push(nodes.length), {immediate: true}),
+    ];
+    await tick();
+    const extra = document.createElement('div');
+    extra.className = 'chip';
+    document.querySelector('main').append(extra);
+    await tick();
+    handles.forEach(h => h.disconnect());
+    return {qsaCalls, seen};
+  });
+  assert.deepEqual(result.qsaCalls, []);
+  assert.deepEqual(result.seen.cls, [1, 2]);
+  assert.equal(result.seen.id.at(-1), 1);
+  assert.equal(result.seen.tag.at(-1), 1);
+});

@@ -62,32 +62,27 @@
     }
   }
 
+  // Live-index lookup for a single plain .class(.class) / tag / #id (document order kept); anything else uses querySelectorAll.
+  const fastQuery = (s) => { const id = /^#[\w-]+$/.test(s) ? document.getElementById(s.slice(1)) : undefined; return id !== undefined ? (id ? [id] : [])
+    : Array.from(/^(?:\.[\w-]+)+$/.test(s) ? document.getElementsByClassName(s.slice(1).replace(/\./g, ' ')) : /^[a-z][a-z0-9-]*$/i.test(s) ? document.getElementsByTagName(s) : document.querySelectorAll(s)); };
   function flushWatchHub() {
     watchRafScheduled = false;
     const batches = new Map(), queryCache = new Map();
-    for (const entry of watchEntries) {
-      if (entry.pending) batches.set(entry, entry.pending);
-      entry.pending = null;
-    }
+    for (const entry of watchEntries) { if (entry.pending) batches.set(entry, entry.pending); entry.pending = null; }
     for (const [entry, batch] of batches) {
       if (!watchEntries.has(entry)) continue;
       const {selector} = entry;
       let nodes = null;
       if (typeof selector === 'string' && selector) {
-        nodes = queryCache.get(selector);
-        if (!nodes) {
-          // A preceding handler can mount a menu synchronously. Invalidate
-          // before skipping, and deliver those records in the NEXT batch.
+        // A preceding handler can mount a menu synchronously: invalidate before skipping, deliver next batch.
+        if (!(nodes = queryCache.get(selector))) {
           if (entry.empty) collect(watchObserver.takeRecords());
           const absent = entry.empty && !batch.some(entry.check) && !entry.pending?.some(entry.check);
-          nodes = absent ? [] : Array.from(document.querySelectorAll(selector));
-          queryCache.set(selector, nodes);
+          queryCache.set(selector, nodes = absent ? [] : fastQuery(selector));
         }
         entry.empty = !!entry.check && !nodes.length && !!watchObserver?.takeRecords;
       }
-      if (!nodes || nodes.length || entry.always) {
-        try { entry.handler(nodes ? nodes.slice() : [], batch); } catch (err) { console.error('[dom-watch]', err); }
-      }
+      if (!nodes || nodes.length || entry.always) try { entry.handler(nodes ? nodes.slice() : [], batch); } catch (err) { console.error('[dom-watch]', err); }
     }
   }
 
