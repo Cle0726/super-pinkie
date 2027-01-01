@@ -154,6 +154,7 @@ final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         let size = NSSize(width:1100,height:740)
         let browser = WKWebView(frame:NSRect(origin:.zero,size:size),configuration:config)
+        browser.allowsBackForwardNavigationGestures = true
         web = browser
         browser.navigationDelegate = self
         browser.uiDelegate = self
@@ -194,6 +195,7 @@ final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView:WKWebView,didCommit navigation:WKNavigation!) {
         if let url = webView.url, ["http","https"].contains(url.scheme) { lastURL = url.absoluteString }
         control.didCommit(navigation)
+        changed()
     }
     func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!) { control.didFinish(navigation); changed() }
     func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error) { control.didFinish(navigation,error:error) }
