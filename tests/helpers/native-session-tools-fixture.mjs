@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {controlAssets} from '../../tools/study-desk/control-assets.mjs';
+import {turnOffMonthlyRecap} from './monthly-recap-off.mjs';
 
 export async function aliasNativeSessionPanes(page) {
   await page.evaluate(() => {
@@ -20,8 +21,9 @@ export async function aliasNativeSessionPanes(page) {
   });
 }
 
-export async function bootNativeSessionTools(page, {startupHome = false} = {}) {
+export async function bootNativeSessionTools(page, {startupHome = false, recap = false} = {}) {
   const {root, entry} = await controlAssets();
+  if (!recap) await turnOffMonthlyRecap(page);
   const origin = new URL(page.url()).origin;
   await page.route(origin + '/assets/**', route => route.fulfill({
     path: path.join(root, 'assets', path.basename(new URL(route.request().url()).pathname)),
