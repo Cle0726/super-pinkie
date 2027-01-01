@@ -255,6 +255,12 @@ final class BrowserDesk {
     @MainActor func clearSavedLoginMarker(_ service: String) {
         collabLogin.clearSavedMarker(service)
     }
+    @MainActor func allSignedInSessions(_ done: @escaping ([String: Bool]) -> Void) {
+        Task { @MainActor [weak self] in
+            guard let self else { done([:]); return }
+            done(await self.collabLogin.allSavedSessions())
+        }
+    }
     private var collabLease = ""
     private var collabExpiry: DispatchWorkItem?
     private lazy var panel = BrowserPanel(desk:self)

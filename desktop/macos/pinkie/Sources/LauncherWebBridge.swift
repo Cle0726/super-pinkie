@@ -353,9 +353,15 @@ extension AppDelegate {
             return
         }
         if message.name == "pinkieWebCollabLogin",
-           let body = message.body as? [String: Any],
-           let provider = body["provider"] as? String {
+           let body = message.body as? [String: Any] {
             let action = body["action"] as? String ?? "login"
+            if action == "status" {
+                browserDesk.allSignedInSessions { [weak self] sessions in
+                    self?.notifyWebCollabAuthStatus(sessions: sessions, justSignedIn: nil)
+                }
+                return
+            }
+            guard let provider = body["provider"] as? String, !provider.isEmpty else { return }
             if action == "ensure-login" {
                 browserDesk.ensureSignedIn(provider)
             } else {

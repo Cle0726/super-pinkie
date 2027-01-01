@@ -30,6 +30,7 @@ test('native WebCollabLogin supports all four providers, OAuth popups, auto-clos
   assert.match(loginSwift, /createWebViewWith configuration:/);
   assert.match(loginSwift, /webViewDidClose/);
   assert.match(loginSwift, /hasSavedSession/);
+  assert.match(loginSwift, /allSavedSessions/);
   assert.match(loginSwift, /hasAuthCookie/);
   assert.match(loginSwift, /已登录，关闭并保持/);
   assert.match(loginSwift, /登录成功！已保存会员会话，即将自动关闭/);
@@ -49,10 +50,12 @@ test('tray exposes direct login buttons and toggling providers triggers ensure-l
   const collabJs = read('ui/injections/laolao-web-collab.js');
   const gptJs = read('ui/injections/laolao-web-gpt-collab.js');
 
-  assert.match(trayJs, /label: '登录', title: '登录 ChatGPT 会员账号'/);
-  assert.match(trayJs, /label: '登录', title: '登录 ' \+ label \+ ' 会员账号'/);
+  assert.match(trayJs, /pk-web-auth-svg/);
+  assert.match(trayJs, /已登录 ChatGPT 会员账号/);
   assert.match(trayJs, /pinkie:web-login/);
   assert.match(gptJs, /data-action="login-chatgpt"/);
+  assert.match(gptJs, /@keyframes pk-web-gleam/);
+  assert.doesNotMatch(gptJs, /pk-web-gleam[^;}]*infinite/);
   assert.match(gptJs, /pinkieWebCollabLogin\?\.postMessage\(\{action: "ensure-login", provider: "chatgpt"\}\)/);
 
   // Exercise laolao-web-collab.js in a minimal DOM sandbox to verify login calls & toast.
@@ -93,6 +96,8 @@ test('tray exposes direct login buttons and toggling providers triggers ensure-l
   const sandbox = {
     URL,
     TextEncoder,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
     localStorage: {
       getItem: k => storage.get(k) ?? null,
       setItem: (k, v) => storage.set(k, String(v)),
@@ -114,10 +119,12 @@ test('tray exposes direct login buttons and toggling providers triggers ensure-l
     },
   };
   vm.runInNewContext(collabJs, sandbox);
+  let syncCount = 0;
+  const actions = makeNode('div');
   const collab = sandbox.window.Pinkie.webCollab.create({
     sessionKey: () => 'agent:main:test',
     storageKey: () => 'laolao:web-gpt-collab:agent:main:test',
-    sync: () => {},
+    sync: () => { syncCount += 1; collab.render(actions, false); },
     canSwitch: () => true,
     control: async () => ({}),
     toast: msg => toasts.push(msg),
@@ -125,21 +132,28 @@ test('tray exposes direct login buttons and toggling providers triggers ensure-l
     rpc: () => async () => ({ok: true}),
     bridge: () => sandbox.window.webkit.messageHandlers.laolaoBrowserWorkspace,
   });
-  const actions = makeNode('div');
   collab.render(actions, false);
+
+  // Boot queries status ONCE via pinkieWebCollabLogin (zero laolaoBrowserWorkspace calls).
+  assert.deepEqual(loginMessages, [{action: 'status', provider: ''}]);
+  assert.deepEqual(workspaceMessages, []);
 
   const geminiBtn = actions.querySelector('[data-web-provider="gemini"]');
   assert.ok(geminiBtn, 'Gemini provider button rendered');
   // Toggle ON -> triggers ensure-login via pinkieWebCollabLogin, NOT laolaoBrowserWorkspace.
   geminiBtn.dispatch('click');
-  assert.deepEqual(loginMessages, [{action: 'ensure-login', provider: 'gemini'}]);
+  assert.deepEqual(loginMessages.at(-1), {action: 'ensure-login', provider: 'gemini'});
   assert.deepEqual(workspaceMessages, []);
   // Explicit login button -> triggers login via pinkieWebCollabLogin.
   geminiBtn.dispatch('pinkie:web-login');
   assert.deepEqual(loginMessages.at(-1), {action: 'login', provider: 'gemini'});
-  // Native login-completed event -> shows keep-session toast.
+  // Native login-completed event -> marks signed-in SVG badge, one-shot gleam flag, and toast.
   for (const fn of winListeners.get('pinkie:web-collab-login') || []) {
-    fn({detail: {provider: 'gemini', label: 'Gemini', loggedIn: true, closed: true}});
+    fn({detail: {provider: 'gemini', label: 'Gemini', loggedIn: true, closed: true, sessions: {gemini: true}}});
   }
+  assert.equal(geminiBtn.dataset.webSignedIn, '1');
+  assert.equal(geminiBtn.dataset.webJustSigned, '1');
+  assert.match(geminiBtn.innerHTML || '', /pk-web-auth-svg/);
+  assert.ok(syncCount >= 1);
   assert.ok(toasts.some(t => t.includes('Gemini') && t.includes('保持会员会话')), `unexpected toasts: ${toasts}`);
 });

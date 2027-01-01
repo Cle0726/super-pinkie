@@ -125,7 +125,7 @@
     connector.textContent = projectRequired
       ? "绑定项目后建立只读连接器"
       : conversation.connectorName || connection?.diagnostics?.chatgptRepair?.connectorName || bridge?.connectorName || connection?.started?.connectorName || "尚未配对";
-    account.textContent = connection?.accountIdentity || "由右侧 ChatGPT 页面显示";
+    const gptSigned = $("." + BUTTON_CLASS)?.dataset?.webSignedIn === "1", loginBtn = host.querySelector('[data-action="login-chatgpt"]'); account.textContent = gptSigned ? "✓ 已登录会员会话（可切换账号）" : (connection?.accountIdentity || "由右侧 ChatGPT 页面显示"); if (loginBtn) { loginBtn.classList.toggle("pk-web-signed", gptSigned); loginBtn.innerHTML = gptSigned ? '<svg class="pk-web-auth-svg" viewBox="0 0 14 14" aria-hidden="true"><circle class="pk-web-auth-ring" cx="7" cy="7" r="5.3"/><path class="pk-web-auth-check" d="M4.3 7.1l1.8 1.8 3.6-3.7"/></svg>已登录 · 切换' : "登录账号"; }
     const pairing = connection?.pairing;
     const pairBox = host.querySelector(".laolao-web-gpt-connection__pairing");
     if (pairing?.pairingCode) {
@@ -996,8 +996,8 @@
   const style = document.createElement("style");
   style.id = "laolao-web-gpt-collab-style";
   style.textContent = `
-.pinkie-web-provider:not([hidden]){display:inline-flex;align-items:center;margin:0 3px;padding:0 9px;height:28px;border:1px solid #6688d644;border-radius:10px;font:inherit;font-size:12px;color:var(--fog-fg,#4564b0);background:#6688d612;cursor:pointer}
-.pinkie-web-provider.is-active{background:#6688d626}
+.pinkie-web-provider:not([hidden]){display:inline-flex;align-items:center;gap:4px;margin:0 3px;padding:0 9px;height:28px;border:1px solid #6688d644;border-radius:10px;font:inherit;font-size:12px;color:var(--fog-fg,#4564b0);background:#6688d612;cursor:pointer}
+.pinkie-web-provider.is-active{background:#6688d626}.pinkie-tray__more.pk-web-signed,.laolao-web-gpt-connection button.pk-web-signed{display:inline-flex;align-items:center;gap:4px;color:#2c8f66}.pk-web-auth-svg{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;overflow:visible}.pk-web-auth-ring{fill:rgba(47,158,111,.13);stroke:rgba(47,158,111,.55);stroke-width:1.15;transform-box:fill-box;transform-origin:center;animation:pk-web-gleam 1.25s cubic-bezier(.22,1,.36,1) 1}.pk-web-auth-check{stroke:#2f9e6f;stroke-width:1.6}.pinkie-web-provider[data-web-just-signed="1"] .pk-web-auth-ring,.laolao-web-gpt-collab[data-web-just-signed="1"]::before{animation:pk-web-gleam 1.1s ease-out 2}.laolao-web-gpt-collab[data-web-signed-in="1"]::before{content:"";position:absolute;left:2px;bottom:2px;width:5px;height:5px;border:1px solid rgba(255,255,255,.92);border-radius:50%;background:#2f9e6f}@keyframes pk-web-gleam{0%{opacity:.95;transform:scale(.9)}45%{opacity:.38;transform:scale(1.24)}100%{opacity:1;transform:scale(1)}}
 .laolao-web-gpt-collab{position:relative;display:inline-grid;place-items:center;width:30px;height:30px;padding:0;margin:0 3px;border:1px solid transparent;border-radius:999px;background:transparent;color:#a3426c;cursor:pointer;box-shadow:none;transition:background .18s ease,border-color .18s ease,color .18s ease,transform .12s ease,box-shadow .18s ease}
 .laolao-web-gpt-collab:hover,.laolao-web-gpt-collab.is-active{background:rgba(255,248,252,.56);border-color:rgba(211,91,142,.32);box-shadow:inset 0 1px rgba(255,255,255,.5),0 3px 10px rgba(196,71,128,.12)}
 .laolao-web-gpt-collab:active{transform:scale(.95)}
@@ -1066,7 +1066,7 @@
 .laolao-web-gpt-event pre{max-height:240px;margin:0;padding:10px 11px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#593c4b;font:10.5px/1.58 ui-monospace,SFMono-Regular,Menlo,Monaco,"PingFang SC",monospace;background:rgba(255,255,255,.2)}
 .laolao-web-gpt-panel__pager{display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 0 0;color:#9a7889}.laolao-web-gpt-panel__pager button{min-width:42px;height:24px;padding:0 8px;border:1px solid rgba(201,87,137,.14);border-radius:8px;color:#8e516e;background:rgba(255,255,255,.42);font-size:9.5px;cursor:pointer}.laolao-web-gpt-panel__pager button:disabled{opacity:.34;cursor:default}.laolao-web-gpt-panel__pager span{font-size:9.5px;font-variant-numeric:tabular-nums}
 @media(max-width:720px){.laolao-web-gpt-panel{top:50px;right:8px;bottom:8px;width:calc(100vw - 16px);border-radius:16px}}
-@media(prefers-reduced-motion:reduce){.laolao-web-gpt-collab,.laolao-web-gpt-panel__toggle,.laolao-web-gpt-panel__toggle i{transition:none!important}}
+@media(prefers-reduced-motion:reduce){.laolao-web-gpt-collab,.laolao-web-gpt-panel__toggle,.laolao-web-gpt-panel__toggle i{transition:none!important}.pk-web-auth-ring,.laolao-web-gpt-collab::before{animation:none}}
 `;
   document.head.appendChild(style);
 

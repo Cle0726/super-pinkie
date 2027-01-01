@@ -627,6 +627,9 @@ extension AppDelegate {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.browserDesk.clearSavedLoginMarker("chatgpt")
+                    self.browserDesk.allSignedInSessions { [weak self] sessions in
+                        self?.notifyWebCollabAuthStatus(sessions: sessions, justSignedIn: nil)
+                    }
                     self.browserDesk.signIn("chatgpt", autoClose: true)
                 }
             }
@@ -1100,18 +1103,34 @@ extension AppDelegate {
         }
     }
 
-    func notifyWebCollabLogin(provider: String, label: String, loggedIn: Bool, closed: Bool) {
-        let detail: [String: Any] = [
-            "provider": provider,
-            "label": label,
-            "loggedIn": loggedIn,
-            "closed": closed,
-        ]
+    func notifyWebCollabAuthStatus(sessions: [String: Bool], justSignedIn: String?) {
+        var detail: [String: Any] = ["sessions": sessions]
+        if let justSignedIn { detail["justSignedIn"] = justSignedIn }
         guard let data = try? JSONSerialization.data(withJSONObject: detail),
               let json = String(data: data, encoding: .utf8) else { return }
-        let js = "window.dispatchEvent(new CustomEvent('pinkie:web-collab-login', {detail:\(json)}));"
+        let js = "window.dispatchEvent(new CustomEvent('pinkie:web-collab-auth', {detail:\(json)}));"
         webView?.evaluateJavaScript(js, completionHandler: nil)
         companionWebView?.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    func notifyWebCollabLogin(provider: String, label: String, loggedIn: Bool, closed: Bool) {
+        browserDesk.allSignedInSessions { [weak self] sessions in
+            guard let self else { return }
+            var merged = sessions
+            if loggedIn { merged[provider] = true }
+            let detail: [String: Any] = [
+                "provider": provider,
+                "label": label,
+                "loggedIn": loggedIn,
+                "closed": closed,
+                "sessions": merged,
+            ]
+            guard let data = try? JSONSerialization.data(withJSONObject: detail),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            let js = "window.dispatchEvent(new CustomEvent('pinkie:web-collab-login', {detail:\(json)}));"
+            self.webView?.evaluateJavaScript(js, completionHandler: nil)
+            self.companionWebView?.evaluateJavaScript(js, completionHandler: nil)
+        }
     }
 
     func handleWebCollab(_ body: DeskData, sourceWebView: WKWebView?) {

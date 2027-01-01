@@ -148,21 +148,28 @@
   }
 
   function create({sessionKey, storageKey, sync, canSwitch, control, toast, wait, rpc, bridge}) {
-    let busy = "", generation = 0;
-    const cancel = () => { generation++; };
-    const selection = () => {
-      try {
-        const name = localStorage.getItem(storageKey());
-        return sessionKey() && others.includes(name) ? name : "";
-      } catch { return ""; }
-    };
+    let busy = "", generation = 0, justSigned = "", justTimer = 0;
+    const signed = {}, AUTH_SVG = '<svg class="pk-web-auth-svg" viewBox="0 0 14 14" aria-hidden="true"><circle class="pk-web-auth-ring" cx="7" cy="7" r="5.3"/><path class="pk-web-auth-check" d="M4.3 7.1l1.8 1.8 3.6-3.7"/></svg>';
+    const cancel = () => { generation++; }, selection = () => { try { const n = localStorage.getItem(storageKey()); return sessionKey() && others.includes(n) ? n : ""; } catch { return ""; } };
     const target = (name,key) => conversation(name,localStorage.getItem(binding(name,key))) || sites[name][1];
     const call = (provider,op,args={}) => control(op,{...args,provider},op === "media" ? 45_000 : 15_000,"web-collab");
-    const openLogin = (provider, action = "login") => {
-      const h = window.webkit?.messageHandlers?.pinkieWebCollabLogin;
-      return h ? (h.postMessage({action, provider}), true) : false;
+    const openLogin = (provider, action = "login") => { const h = window.webkit?.messageHandlers?.pinkieWebCollabLogin; return h ? (h.postMessage({action, provider}), true) : false; };
+    const applyAuth = (detail = {}, isLogin = false) => {
+      if (detail.sessions && typeof detail.sessions === "object") {
+        for (const [k, v] of Object.entries(detail.sessions)) signed[k] = Boolean(v);
+      } else if (detail.provider) {
+        signed[detail.provider] = Boolean(detail.loggedIn);
+      }
+      if (isLogin && detail.loggedIn && detail.closed) {
+        justSigned = String(detail.provider || "");
+        clearTimeout(justTimer);
+        justTimer = setTimeout(() => { justSigned = ""; sync(); }, 2600);
+        toast("✓ " + (detail.label || detail.provider) + " 已登录并保持会员会话");
+      }
+      sync();
     };
-    window.addEventListener("pinkie:web-collab-login", e => { if (e.detail?.loggedIn && e.detail?.closed) toast("✓ " + (e.detail.label || e.detail.provider) + " 已登录并保持会员会话"); });
+    window.addEventListener("pinkie:web-collab-auth", e => applyAuth(e.detail, false)); window.addEventListener("pinkie:web-collab-login", e => applyAuth(e.detail, true));
+    openLogin("", "status");
     const foreignPane = event => { const key = event.target?.closest?.("openclaw-chat-pane")?.state?.sessionKey; return key && key !== sessionKey(); };
     function render(actions,gpt) {
       if (!bridge()) return;
@@ -181,36 +188,29 @@
         let button = actions.querySelector('[data-web-provider="' + name + '"]');
         const label = sites[name][0];
         if (!button) {
-          button = document.createElement("button");
-          button.type = "button";
-          button.className = "pinkie-web-provider";
-          button.dataset.webProvider = name;
-          button.setAttribute("aria-label","网页 " + label + " 协作");
+          button = document.createElement("button"); button.type = "button"; button.className = "pinkie-web-provider"; button.dataset.webProvider = name; button.setAttribute("aria-label","网页 " + label + " 协作");
           button.addEventListener("click", () => {
             const key = sessionKey(), next = selection() !== name;
             if (!key || !canSwitch() || (busy && next)) return toast("请先选择会话或等待本轮协作结束");
-            try { localStorage.setItem(storageKey(),next ? name : "0"); }
-            catch { return toast("无法保存协作开关"); }
+            try { localStorage.setItem(storageKey(),next ? name : "0"); } catch { return toast("无法保存协作开关"); }
             cancel(); sync(); if (next) openLogin(name, "ensure-login");
             toast(next ? "碧琪会按需在后台调用 " + label + "，不自动转发聊天" : "已关闭后台协作");
           });
           button.addEventListener("pinkie:web-login", () => { if (!openLogin(name, "login")) void call(name, "login").catch(() => toast("请在碧琪 Mac 版登录 " + label)); });
-          button.addEventListener("pinkie:new-chat", () => {
-            if (busy || !sessionKey()) return toast("请先选择会话或等待本轮协作结束");
-            const key = sessionKey();
-            void rpc()("pinkie.webGpt.newChat",{sessionKey:key,provider:name},8000).then(() => { localStorage.removeItem(binding(name,key)); toast("下次调用 " + label + " 时开始新对话"); }).catch(()=>toast("未能重置网页对话"));
-          });
+          button.addEventListener("pinkie:new-chat", () => { if (busy || !sessionKey()) return toast("请先选择会话或等待本轮协作结束"); const key = sessionKey(); void rpc()("pinkie.webGpt.newChat",{sessionKey:key,provider:name},8000).then(() => { localStorage.removeItem(binding(name,key)); toast("下次调用 " + label + " 时开始新对话"); }).catch(()=>toast("未能重置网页对话")); });
           actions.appendChild(button);
         }
-        const active = selection() === name;
-        button.hidden = !active && document.documentElement.dataset.pinkieTray === "1";
-        button.classList.toggle("is-active",active);
+        const active = selection() === name, isSigned = signed[name] === true;
+        button.hidden = !active && document.documentElement.dataset.pinkieTray === "1"; button.classList.toggle("is-active",active);
         if (button.getAttribute("aria-pressed") !== String(active)) button.setAttribute("aria-pressed",String(active));
-        const title = (active ? "关闭" : "开启") + label + " 后台协作";
+        if (button.dataset.webSignedIn !== (isSigned ? "1" : "0")) button.dataset.webSignedIn = isSigned ? "1" : "0";
+        if (button.dataset.webJustSigned !== (justSigned === name ? "1" : "0")) button.dataset.webJustSigned = justSigned === name ? "1" : "0";
+        const title = (active ? "关闭" : "开启") + label + " 后台协作" + (isSigned ? "（已登录）" : ""), text = (name === "gemini" ? "✦ " : "") + label + (busy === name ? " · 等待回复" : ""), renderKey = (isSigned ? "1:" : "0:") + text;
         if (button.title !== title) button.title = title;
-        const text = (name === "gemini" ? "✦ " : "") + label + (busy === name ? " · 等待回复" : "");
-        if (button.textContent !== text) button.textContent = text;
+        if (button.dataset.renderKey !== renderKey) { button.dataset.renderKey = renderKey; if (isSigned) button.innerHTML = AUTH_SVG + text; else button.textContent = text; }
       }
+      const gptBtn = actions.querySelector(".laolao-web-gpt-collab");
+      if (gptBtn) { const gOk = signed.chatgpt === true ? "1" : "0", gJust = justSigned === "chatgpt" ? "1" : "0"; if (gptBtn.dataset.webSignedIn !== gOk) gptBtn.dataset.webSignedIn = gOk; if (gptBtn.dataset.webJustSigned !== gJust) gptBtn.dataset.webJustSigned = gJust; }
     }
 
     async function send(name, preview, key, isCurrent, options={}) {

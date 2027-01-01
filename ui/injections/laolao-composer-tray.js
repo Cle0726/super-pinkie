@@ -34,13 +34,13 @@
     {key: 'webgpt', group: 'session', icon: ICON.webgpt, name: '网页 GPT 协作', hint: '需要时由碧琪后台调用，不自动转发',
       find: input => input.querySelector('.laolao-web-gpt-collab'),
       state: node => ({kind: 'switch', on: node.classList.contains('is-active')}),
-      more: [{label: '登录', title: '登录 ChatGPT 会员账号', run: node => node.dispatchEvent(new Event('pinkie:web-login'))}, {label: '管理', title: '管理网页 GPT 协作', run: node => node.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, cancelable: true}))}]},
+      more: [{label: n => n.dataset?.webSignedIn === '1' ? '已登录' : '登录', signed: n => n.dataset?.webSignedIn === '1', title: n => n.dataset?.webSignedIn === '1' ? '已登录 ChatGPT 会员账号 · 点击查看或切换' : '登录 ChatGPT 会员账号', run: node => node.dispatchEvent(new Event('pinkie:web-login'))}, {label: '管理', title: '管理网页 GPT 协作', run: node => node.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, cancelable: true}))}]},
     ...[['gemini','Gemini'],['doubao','豆包'],['deepseek','DeepSeek']].map(([id,label]) => ({
       key: 'web'+id, group: 'session', icon: id === 'gemini' ? svg('<path d="M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2Z"/>') : ICON.webgpt,
       name: '网页 ' + label + ' 协作', hint: '需要时由碧琪后台调用，不自动转发',
       find: input => input.querySelector('[data-web-provider="'+id+'"]'),
       state: node => ({kind: 'switch', on: node.classList.contains('is-active')}),
-      more: [{label: '登录', title: '登录 ' + label + ' 会员账号', run: node => node.dispatchEvent(new Event('pinkie:web-login'))}, {label: '新对话', title: '新开 ' + label + ' 网页对话，保留旧记录', run: node => node.dispatchEvent(new Event('pinkie:new-chat'))}],
+      more: [{label: n => n.dataset?.webSignedIn === '1' ? '已登录' : '登录', signed: n => n.dataset?.webSignedIn === '1', title: n => n.dataset?.webSignedIn === '1' ? '已登录 ' + label + ' 会员账号 · 点击查看或切换' : '登录 ' + label + ' 会员账号', run: node => node.dispatchEvent(new Event('pinkie:web-login'))}, {label: '新对话', title: '新开 ' + label + ' 网页对话，保留旧记录', run: node => node.dispatchEvent(new Event('pinkie:new-chat'))}],
     })),
     {key: 'split', group: 'window', icon: ICON.split, name: '拆分视图', hint: '两个会话并排放',
       find: input => input.querySelector('.chat-open-split-view'),
@@ -106,8 +106,8 @@
     row.append(main);
     for (const item of Array.isArray(more) ? more : more ? [more] : []) {
       const extra = document.createElement('button');
-      extra.type = 'button'; extra.className = 'pinkie-tray__more'; extra.textContent = item.label;
-      extra.title = item.title; extra.setAttribute('aria-label', item.title);
+      extra.type = 'button'; extra.className = item.signed ? 'pinkie-tray__more pk-web-signed' : 'pinkie-tray__more'; extra.title = item.title; extra.setAttribute('aria-label', item.title);
+      if (item.signed) { extra.dataset.signedIn = '1'; extra.innerHTML = '<svg class="pk-web-auth-svg" viewBox="0 0 14 14" aria-hidden="true"><circle class="pk-web-auth-ring" cx="7" cy="7" r="5.3"/><path class="pk-web-auth-check" d="M4.3 7.1l1.8 1.8 3.6-3.7"/></svg>' + item.label; } else extra.textContent = item.label;
       extra.addEventListener('click', item.onClick);
       row.append(extra);
     }
@@ -119,7 +119,7 @@
     if (!input) { close(); return; }
     const options = attachOptions(input), rows = available(input).map(entry => ({...entry, state: entry.row.state(entry.node)}));
     // 只在内容真的变了时重画，开着菜单的这段时间里焦点和悬停不会被打断。
-    const next = JSON.stringify([options.map(text), rows.map(entry => [entry.row.key, entry.state, entry.node.disabled === true])]);
+    const next = JSON.stringify([options.map(text), rows.map(entry => [entry.row.key, entry.state, entry.node.disabled === true, entry.node.dataset?.webSignedIn || ''])]);
     if (next === signature) return;
     const focused = menu.contains(document.activeElement) ? document.activeElement.closest('.pinkie-tray__row')?.dataset.key : '';
     signature = next;
@@ -146,7 +146,7 @@
         const item = rowButton({
           // 停用时不显示开关或「默认 ›」：那是没读到时的占位，不是这个会话真的设置。
           icon: row.icon, name: row.name, hint: why || row.hint, state: why ? null : state, disabled: node.disabled === true,
-          more: row.more && (Array.isArray(row.more) ? row.more : [row.more]).map(item => ({...item, onClick: () => { close(); item.run(node); }})),
+          more: row.more && (Array.isArray(row.more) ? row.more : [row.more]).map(item => ({label: typeof item.label === 'function' ? item.label(node) : item.label, title: typeof item.title === 'function' ? item.title(node) : item.title, signed: typeof item.signed === 'function' ? item.signed(node) : false, onClick: () => { close(); item.run(node); }})),
         }, ({currentTarget}) => {
           if (row.closes) { close(); node.click(); return; }
           currentTarget.focus({preventScroll: true});

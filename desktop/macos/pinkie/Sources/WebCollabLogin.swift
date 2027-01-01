@@ -139,12 +139,25 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
 
     @MainActor func hasSavedSession(_ service: String) async -> Bool {
         guard let target = WebCollabProvider(rawValue: service) else { return false }
-        if await hasAuthCookie(for: target) { return true }
-        // DeepSeek commonly stores its auth JWT in localStorage rather than an HttpOnly cookie.
-        if target.usesLocalStorageToken && UserDefaults.standard.bool(forKey: target.signedInMarkerKey) {
-            return true
+        let cookies = await flushCookies()
+        return Self.matchesSavedSession(target, in: cookies)
+    }
+
+    /// Reads the shared WebKit cookie store once and evaluates all four providers
+    /// in memory (~0.5ms total, zero WebViews spawned).
+    @MainActor func allSavedSessions() async -> [String: Bool] {
+        let cookies = await flushCookies()
+        var out = [String: Bool]()
+        for item in WebCollabProvider.allCases {
+            out[item.rawValue] = Self.matchesSavedSession(item, in: cookies)
         }
-        return false
+        return out
+    }
+
+    private static func matchesSavedSession(_ target: WebCollabProvider, in cookies: [HTTPCookie]) -> Bool {
+        if hasAuthCookie(for: target, in: cookies) { return true }
+        // DeepSeek commonly stores its auth JWT in localStorage rather than an HttpOnly cookie.
+        return target.usesLocalStorageToken && UserDefaults.standard.bool(forKey: target.signedInMarkerKey)
     }
 
     @MainActor func present(_ service: String, autoCloseIfAlreadySignedIn: Bool = true) -> Bool {
@@ -474,6 +487,10 @@ final class WebCollabLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
 
     @MainActor private func hasAuthCookie(for target: WebCollabProvider) async -> Bool {
         let cookies = await flushCookies()
+        return Self.hasAuthCookie(for: target, in: cookies)
+    }
+
+    private static func hasAuthCookie(for target: WebCollabProvider, in cookies: [HTTPCookie]) -> Bool {
         let now = Date()
         return cookies.contains { cookie in
             if let exp = cookie.expiresDate, exp <= now { return false }
