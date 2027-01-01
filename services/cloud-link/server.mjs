@@ -24,6 +24,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {pathToFileURL} from 'node:url';
 import {createBuilds} from './builds.mjs';
 import {createMembership} from './membership.mjs';
+import {createCloudProfile, MAX_PROFILE_BODY} from './profile.mjs';
 import {OPEN, TEXT, BINARY, CLOSE, MAX_FRAME, encode, decode, safeCode, safeReason} from '../mode-architecture/phone-link-protocol.mjs';
 
 const MAX_BODY = 64 * 1024;
@@ -123,6 +124,25 @@ export function createLinkServer({store, relay, admin = null, aboutKey = process
   const hits = new Map();
   const wss = new WebSocketServer({noServer: true, maxPayload: MAX_FRAME, perMessageDeflate: false});
   const aboutYou = createAboutYou({db: store.db, secret: aboutKey, membership, HttpError, now});
+  const cloudProfile = createCloudProfile({
+    db: store.db,
+    HttpError,
+    now,
+    lookupUser: admin ? async (userId) => {
+      const res = await relay.request(admin.token, `/api/user/${userId}`, {userId: admin.userId});
+      return res.ok ? res.data : null;
+    } : null,
+    updateRelayName: admin ? async (userId, displayName) => {
+      const cur = await relay.request(admin.token, `/api/user/${userId}`, {userId: admin.userId});
+      const u = cur.ok ? cur.data : null;
+      if (!u?.id || !u.username) return;
+      await relay.request(admin.token, '/api/user/', {
+        method: 'PUT',
+        userId: admin.userId,
+        body: {id: u.id, username: u.username, display_name: displayName, group: u.group, quota: u.quota, remark: u.remark ?? ''},
+      });
+    } : null,
+  });
 
   function throttle(key, limit) {
     const minute = Math.floor(now() / 60_000), hit = hits.get(key);
@@ -193,10 +213,10 @@ export function createLinkServer({store, relay, admin = null, aboutKey = process
     return {ok: true, key_disabled: gone.ok};
   }
 
-  async function readBody(req) {
+  async function readBody(req, limit = MAX_BODY) {
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'BAD_TYPE', '只接受 JSON。');
     const chunks = []; let size = 0;
-    for await (const chunk of req) { size += chunk.length; if (size > MAX_BODY) throw new HttpError(413, 'TOO_LARGE', '内容太大。'); chunks.push(chunk); }
+    for await (const chunk of req) { size += chunk.length; if (size > limit) throw new HttpError(413, 'TOO_LARGE', '内容太大。'); chunks.push(chunk); }
     let body; try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw bad('JSON 格式不对'); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('JSON 格式不对');
     return body;
@@ -271,6 +291,19 @@ export function createLinkServer({store, relay, admin = null, aboutKey = process
       const userId = req.headers['x-pinkie-link'] ? linkDevice(req).user_id : (await relay.identify(/^Bearer ([\w.~+/=-]{20,4096})$/.exec(req.headers.authorization || '')?.[1] ?? '')).id;
       throttle(`about:${userId}`, 30);
       return req.method === 'GET' ? aboutYou.read(userId) : aboutYou.write(userId, await readBody(req));
+    }
+    if (at === 'GET /profile' || at === 'PUT /profile' || at === 'POST /profile') {
+      let userId, fallback = '';
+      if (req.headers['x-pinkie-link']) {
+        userId = linkDevice(req).user_id;
+      } else {
+        const identified = await relay.identify(/^Bearer ([\w.~+/=-]{20,4096})$/.exec(req.headers.authorization || '')?.[1] ?? '');
+        userId = identified.id;
+        fallback = identified.username || '';
+      }
+      throttle(`profile:${userId}`, 40);
+      if (req.method === 'GET') return cloudProfile.read(userId, fallback);
+      return cloudProfile.write(userId, await readBody(req, MAX_PROFILE_BODY), {fallback});
     }
     const token = /^Bearer ([\w.~+/=-]{20,4096})$/.exec(req.headers.authorization || '')?.[1];
     if (!token) throw new HttpError(401, 'UNAUTHORIZED', '请先登录。');

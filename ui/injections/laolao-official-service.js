@@ -167,7 +167,7 @@
     // 验证码里有字母，不限制输入方式
     const code = loginField(node, "验证码", "text", "one-time-code");
     const name = loginField(node, "名字", "text", "nickname");
-    name.maxLength = 20;
+    name.maxLength = 40;
     const password = loginField(node, "密码", "password", "new-password");
     password.placeholder = "8 位以上"; password.maxLength = 64;
     const again = btn("重新发送", B, null, () => void run("正在发送…", () => sendCode(() => go("code", `验证码发到了 ${draft.email}`, "success"))));
@@ -205,13 +205,9 @@
     el("div", "pinkie-model-setup__provider-meta", copy, [`${data.modelCount || 0} 个模型`, points].filter(Boolean).join(" · "));
     const actions = el("div", "pinkie-model-setup__provider-actions", head);
     if (data.devicePending || data.deviceRemoved) btn("重新登录连接手机", B, actions, openLogin);
+    if (Pinkie.profileEditor) btn("编辑资料", `${B} ${B}--small`, actions, openProfile);
     btn("刷新", `${B} ${B}--small`, actions, () => run("正在刷新…", refresh));
-    btn("退出登录", `${B} ${B}--small`, actions, () => run("正在退出…", async () => {
-      state.data = await call("logout", {}, 30000);
-      render();
-      setStatus("已退出登录。", "success");
-      modelsChanged();
-    }));
+    btn("退出登录", `${B} ${B}--small`, actions, () => run("正在退出…", async () => { state.data = await call("logout", {}, 30000); render(); setStatus("已退出登录。", "success"); modelsChanged(); }));
     state.phoneBox = el("div", "pinkie-model-setup__list", state.body);
     renderPhone();
   }
@@ -235,11 +231,13 @@
   // ── 侧栏左下角的账号条，和账号菜单里账号那几行。数据一变就通知重画，不另外轮询。 ──
   function announce() { window.dispatchEvent(new CustomEvent("pinkie:account")); }
   // 还没问到状态时是 null：账号条只显示连接状态，不编账号信息。
-  function account() {
-    const data = state.data;
-    if (!data) return null;
-    return {loggedIn: Boolean(data.loggedIn), expired: Boolean(data.expired), name: String(data.displayName || data.username || ""), member: membership()};
-  }
+  function account() { const d = state.data; return !d ? null : {loggedIn: Boolean(d.loggedIn), expired: Boolean(d.expired), name: String(d.displayName || d.username || ""), avatar: String(d.avatar || ""), accent: String(d.accent || ""), callName: String(d.callName || ""), bio: String(d.bio || ""), member: membership()}; }
+  function syncProfile(s) {
+    if (!s || !state.data) return;
+    if (typeof s.displayName === "string" && s.displayName.trim()) state.data.displayName = s.displayName.trim();
+    for (const k of ["avatar", "accent", "callName", "bio"]) if (typeof s[k] === "string") state.data[k] = s[k];
+    if (state.body?.isConnected) render(); else renderUsage(); }
+  const openProfile = () => Pinkie.profileEditor?.open({onSaved: syncProfile});
   function openLogin() {
     if (typeof Pinkie.accountGate?.openLogin === "function") { Pinkie.accountGate.openLogin(); return; }
     const link = document.querySelector('a[href="/settings/general"], a[href$="/settings/general"]');
@@ -257,7 +255,7 @@
     cloud: svg('<path d="M7 18a5 5 0 0 1-.9-9.9A6.5 6.5 0 0 1 18.6 10 4 4 0 0 1 18 18H7Z"></path><path d="M9 13h6"></path>'),
     look: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14.5A7 7 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z"></path></svg>',
     plans: svg('<path d="m12 4 2.3 4.9 5.2.6-3.9 3.6 1.1 5.2-4.7-2.7-4.7 2.7 1.1-5.2-3.9-3.6 5.2-.6Z"></path>'),
-    login: svg('<circle cx="12" cy="8.5" r="3.5"></circle><path d="M5.5 19c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"></path>'),
+    login: svg('<circle cx="12" cy="8.5" r="3.5"></circle><path d="M5.5 19c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"></path>'), profile: svg('<circle cx="12" cy="8.5" r="3.5"></circle><path d="M5.5 19c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"></path><path d="m17.5 4.5 2 2-3.5 3.5h-2V8l3.5-3.5Z"></path>'),
     settings: svg('<circle cx="12" cy="12" r="3"></circle><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"></path>'),
     connection: svg('<path d="M5 19v-4M12 19V9M19 19V5"></path>'),
     update: svg('<path d="M20 12a8 8 0 1 1-2.5-5.8M19 3v4h-4"></path>'),
@@ -298,8 +296,10 @@
     line.hidden = !view.line;
     if (line.dataset.tone !== view.tone) line.dataset.tone = view.tone;
     const face = button.querySelector(".pinkie-account__face");
-    if (face.dataset.initial !== view.initial || !face.firstChild) {
-      face.dataset.initial = view.initial;
+    if (info?.loggedIn && (info.avatar || (info.accent && info.accent !== "rose")) && Pinkie.profileEditor?.paintFace) {
+      face.dataset.initial = ""; Pinkie.profileEditor.paintFace(face, {name: view.name, avatar: info.avatar, accent: info.accent, fallbackSvg: ICONS.login});
+    } else if (face.dataset.initial !== view.initial || face.dataset.profileStamp || !face.firstChild) {
+      delete face.dataset.profileStamp; face.style.removeProperty("background"); face.style.removeProperty("color"); face.dataset.initial = view.initial;
       if (view.initial) face.textContent = view.initial; else face.innerHTML = ICONS.login;
     }
     const spoken = !info ? label : [info.loggedIn ? `账号，${view.name}` : "登录官方服务", view.line].filter(Boolean).join("，");
@@ -342,7 +342,7 @@
         if (member.resetsAt) el("span", "", card, `${dateOf(member.resetsAt)}重置`);
       }
       if (!member && state.data.message) el("span", "", card, state.data.message);
-      items.push(card);
+      items.push(card); if (Pinkie.profileEditor) items.push(row("profile", "编辑资料", leave(openProfile)));
       if (["dev", "max"].includes(member?.plan)) items.push(row("cloud", "云端对话", leave(() => {
         const link = Object.assign(document.createElement("a"), {href: "https://api.cle0726.cv/cloud/", target: "_blank", rel: "noopener noreferrer"});
         document.body.appendChild(link); link.click(); link.remove();
@@ -666,7 +666,7 @@
     return card;
   }
 
-  Pinkie.official = Object.freeze({mount, refresh, loadSerif, syncAfterAuth, support: () => call("support")});
+  Pinkie.official = Object.freeze({mount, refresh, loadSerif, syncAfterAuth, syncProfile, openProfile, support: () => call("support")});
   Pinkie.membership = Object.freeze({current: membership, openPlans, paintBar, barClick: openAccountMenu, menuRow});
   void watchUsage();
 })();

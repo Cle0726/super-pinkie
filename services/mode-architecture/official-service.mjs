@@ -320,7 +320,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   const signupCode = ({email, invite} = {}) => signupApi('/signup/code', {email: emailOf(email), invite: inviteOf(invite)});
   const passwordCode = ({email} = {}) => signupApi('/password/code', {email: emailOf(email)});
   async function signup({email, code, password, name, invite} = {}) {
-    const made = await signupApi('/signup', {email: emailOf(email), code: String(code ?? '').trim().slice(0, 12), password: String(password ?? ''), name: String(name ?? '').trim().slice(0, 20), invite: inviteOf(invite)});
+    const made = await signupApi('/signup', {email: emailOf(email), code: String(code ?? '').trim().slice(0, 12), password: String(password ?? ''), name: String(name ?? '').trim().slice(0, 40), invite: inviteOf(invite)});
     if (made.error) return made;
     // 账号已经建好了；万一登录没成，让用户去登录，别再注册一次。
     try { return await login({username: emailOf(email), password}); }
@@ -344,6 +344,9 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
       const personal = profile.get();
       out.displayName = personal.displayName;
       if (personal.avatar) out.avatar = personal.avatar;
+      if (personal.accent && personal.accent !== 'rose') out.accent = personal.accent;
+      if (personal.callName) out.callName = personal.callName;
+      if (personal.bio) out.bio = personal.bio;
     }
     const requestRevision = revision, device = readState();
     const member = verified ? {value:verified} : membership();
@@ -404,7 +407,46 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     return {loggedIn: false};
   }
 
-  return {profile, status, support, login, logout, previewCode, redeem, ackGift, useGift, signupStatus, signupCode, signup, passwordCode, phone, buildReport, memoryOwner: () => readState().username};
+  async function profileGet() {
+    const local = profile.get();
+    const {linkToken} = readState();
+    if (!linkToken) return local;
+    try {
+      const res = await request('/pinkie/v1/profile', {headers: {'X-Pinkie-Link': linkToken}, timeoutMs: 6000});
+      if (res.ok && res.json && typeof res.json === 'object' && !res.json.error) {
+        return profile.applyRemote(res.json);
+      }
+    } catch {}
+    return local;
+  }
+
+  async function profileSave(params = {}) {
+    const saved = profile.save(params);
+    const {linkToken} = readState();
+    if (!linkToken) return {...saved, cloudSynced: false};
+    try {
+      const res = await request('/pinkie/v1/profile', {
+        method: 'PUT',
+        headers: {'X-Pinkie-Link': linkToken},
+        body: {
+          displayName: saved.displayName,
+          callName: saved.callName,
+          bio: saved.bio,
+          avatar: saved.avatar,
+          accent: saved.accent,
+          style: saved.style,
+          force: true,
+        },
+        timeoutMs: 12000,
+      });
+      if (res.ok && res.json && typeof res.json === 'object' && !res.json.error) {
+        return {...profile.applyRemote(res.json), cloudSynced: true};
+      }
+    } catch {}
+    return {...saved, cloudSynced: false};
+  }
+
+  return {profile, profileGet, profileSave, status, support, login, logout, previewCode, redeem, ackGift, useGift, signupStatus, signupCode, signup, passwordCode, phone, buildReport, memoryOwner: () => readState().username};
 }
 
 // 实时画面一秒要好几帧，App 每次截图都新写一个文件：读完马上删，不然会一直占硬盘。
@@ -443,7 +485,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
     ['official.previewCode', 'operator.admin', service.previewCode],
     ['official.ackGift', 'operator.admin', service.ackGift], ['official.useGift', 'operator.admin', service.useGift],
     ['official.signupStatus', 'operator.read', service.signupStatus], ['official.signupCode', 'operator.admin', service.signupCode], ['official.signup', 'operator.admin', service.signup], ['official.passwordCode', 'operator.admin', service.passwordCode],
-    ['official.profile', 'operator.read', () => ({...service.profile.get(), latestUsage: latestUsage()})], ['official.profile.save', 'operator.approvals', params => ({...service.profile.save(params), latestUsage: latestUsage()})],
+    ['official.profile', 'operator.read', async () => ({...await service.profileGet(), latestUsage: latestUsage()})], ['official.profile.save', 'operator.approvals', async params => ({...await service.profileSave(params), latestUsage: latestUsage()})],
     ['phone.status', 'operator.read', service.phone.status], ['phone.set', 'operator.admin', service.phone.set],
   ]) {
     api.registerGatewayMethod(`pinkie.${name}`, async ({params, respond}) => {
