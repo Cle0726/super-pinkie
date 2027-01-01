@@ -6,7 +6,12 @@ import path from 'node:path';
 import {EngineBridge, registerEngineBridge, summarizeProjection, summarizeProviders} from '../services/mode-architecture/engines-bridge.mjs';
 import {cleanModelOptions, extractReasoning, quotaDetails, summarizeContext, uploadAttachmentsToT3} from '../services/mode-architecture/engines-extras.mjs';
 import {EngineUpdater, compareSemver, extractSemver, npmPrefixForBinary} from '../services/mode-architecture/engines-updater.mjs';
-import {EngineService, T3_VERSION} from '../services/mode-architecture/engines.mjs';
+import {EngineService, T3_VERSION, registerEngines} from '../services/mode-architecture/engines.mjs';
+import {EngineBrowserBridge, registerEngineBrowser} from '../services/mode-architecture/engines-browser.mjs';
+import {visibleEngineUserText} from '../services/mode-architecture/engine-history.mjs';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+const execFileAsync = promisify(execFile);
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pk-eng-extras-'));
 
@@ -177,4 +182,74 @@ test('EngineUpdater compares semver, resolves npm prefixes, and stages newer T3 
   assert.deepEqual(installedVers, ['0.1.19']);
   assert.deepEqual(saved, [{preferredVersion: '0.1.19'}]);
   assert.equal(service.version, '0.1.19');
+});
+test('registerEngines re-registers all bridge and registry RPC methods on plugin reload', () => {
+  const base = tmp();
+  const prev = globalThis[Symbol.for('pinkie.engines.v1')];
+  delete globalThis[Symbol.for('pinkie.engines.v1')];
+  try {
+    const api1 = new Map();
+    const api2 = new Map();
+    const reg = map => (_api, name, fn) => map.set(name, fn);
+    registerEngines({logger: null}, {base, register: reg(api1)});
+    // Simulate OpenClaw gateway plugin reload passing a fresh api registration target
+    registerEngines({logger: null}, {base, register: reg(api2)});
+    for (const method of [
+      'pinkie.engines.status', 'pinkie.engines.enable', 'pinkie.engines.catalog',
+      'pinkie.engines.session', 'pinkie.engines.choose', 'pinkie.engines.say',
+      'pinkie.engines.thread', 'pinkie.engines.stop', 'pinkie.engines.diff',
+      'pinkie.engines.turnOn', 'pinkie.engines.account', 'pinkie.engines.registry',
+      'pinkie.engines.players', 'pinkie.engines.update',
+    ]) {
+      assert.equal(api1.has(method), true, `api1 missing ${method}`);
+      assert.equal(api2.has(method), true, `api2 missing ${method} after reload`);
+    }
+  } finally {
+    if (prev !== undefined) globalThis[Symbol.for('pinkie.engines.v1')] = prev;
+    else delete globalThis[Symbol.for('pinkie.engines.v1')];
+  }
+});
+
+test('EngineBrowserBridge lets external engines drive Pinkie app_browser via CLI, strips UI wrapper, and revokes on switch-back', async () => {
+  const root = tmp();
+  const service = {root, status: () => ({running: true, port: 3790, url: 'http://127.0.0.1:3790'}), touch: () => {}, stop: () => {}};
+  const bridge = new EngineBridge({service, stateRoot: root});
+  const browserCalls = [];
+  const appBrowserTool = ctx => ({
+    execute: async (_callId, params) => {
+      browserCalls.push({sessionKey: ctx.sessionKey, params});
+      return {details: {ok: true, tabId: 'tab-pinkie-1', url: params.url || '', via: 'pinkie-app-browser'}};
+    },
+  });
+  const browserBridge = new EngineBrowserBridge({
+    bridge, appBrowserTool, isEnabled: () => true, available: () => true,
+  });
+  try {
+    bridge.sessions.set('agent:metre:main', {engine: 'codex', model: 'gpt-6.2-astra'});
+    const decorated = await browserBridge.decorate('agent:metre:main', '帮我打开 example.com');
+    assert.match(decorated, /【碧琪内置浏览器】/);
+    assert.match(decorated, /engines-browser-cli\.mjs/);
+    assert.equal(visibleEngineUserText(decorated), '帮我打开 example.com');
+
+    // Bind thread as startLegacy + afterStart does
+    bridge.sessions.set('agent:metre:main', {threadId: 'th-br-1'});
+    await browserBridge.afterStart('agent:metre:main', 'th-br-1');
+
+    // Extract URL & token from injected command and execute the real CLI script end-to-end
+    const urlMatch = /--url (http:\/\/127\.0\.0\.1:\d+\/browser) --token (\S+)/.exec(decorated);
+    assert.ok(urlMatch, 'command should include localhost URL and bearer token');
+    const cliPath = path.resolve('services/mode-architecture/engines-browser-cli.mjs');
+    const {stdout: out} = await execFileAsync(process.execPath, [cliPath, '--url', urlMatch[1], '--token', urlMatch[2], '{"action":"open","url":"https://example.com"}'], {encoding: 'utf8'});
+    const parsed = JSON.parse(out);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.tabId, 'tab-pinkie-1');
+    assert.equal(parsed.via, 'pinkie-app-browser');
+    assert.deepEqual(browserCalls[0], {sessionKey: 'agent:metre:main', params: {action: 'open', url: 'https://example.com'}});
+
+    // Switching back to native Metre revokes browser token
+    bridge.sessions.set('agent:metre:main', {engine: 'metre'});
+    await assert.rejects(browserBridge.call(urlMatch[2], {action: 'status'}), /令牌已失效/);
+  } finally {
+    browserBridge.close();
+  }
 });

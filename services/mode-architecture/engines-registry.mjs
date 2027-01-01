@@ -71,8 +71,9 @@ export class EngineRegistry {
 }
 
 // 网关方法 pinkie.engines.registry {action: 'search', query} / {action: 'add', agentId}。删掉走 pinkie.engines.account {action: 'remove'}。
-export function registerEngineRegistry(api, {bridge, register, ensureRunning, status}) {
-  const registry = new EngineRegistry(bridge);
+export function registerEngineRegistry(api, {registry: existingRegistry = null, bridge, register, ensureRunning, status}) {
+  const registry = existingRegistry || new EngineRegistry(bridge);
+  registry.bridge = bridge;
   register(api, 'pinkie.engines.registry', async ({action = 'search', query, agentId} = {}) => {
     await ensureRunning();
     if (action === 'search') return registry.search({query});

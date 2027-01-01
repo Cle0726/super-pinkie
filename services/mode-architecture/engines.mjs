@@ -15,6 +15,7 @@ import {registerEngineRegistry} from './engines-registry.mjs';
 import {EngineTasks, registerEngineTasks} from './engines-task.mjs';
 import {Players, registerPlayers} from './engines-players.mjs';
 import {registerEngineDispatch} from './engines-dispatch.mjs';
+import {registerEngineBrowser} from './engines-browser.mjs';
 import {EngineUpdater, compareSemver, enrichedPath} from './engines-updater.mjs';
 
 export const T3_VERSION = '0.1.18';
@@ -424,7 +425,7 @@ export class EngineService {
 const SHARED = Symbol.for('pinkie.engines.v1');
 // lineage：Metre 的血缘（metre-board.mjs 传进来），有了它才提供 pinkie_engine_task（Metre 派活给外部引擎，engines-task.mjs）。
 // modelHealth：碧琪的模型健康（metre-board.mjs 传进来），「碧琪模型」那条路把能用的模型排在前面。
-export function registerEngines(api, {base = '', register, lineage = null, modelHealth = null, threadEvents} = {}) {
+export function registerEngines(api, {base = '', register, lineage = null, modelHealth = null, threadEvents, appBrowserTool = null} = {}) {
   const shared = globalThis[SHARED] ||= (() => {
     const root = engineRoot({base});
     const adopted = adoptSharedEngineFiles(root);
@@ -473,10 +474,11 @@ export function registerEngines(api, {base = '', register, lineage = null, model
     await service.start();
   };
   // pinkieConfig：「碧琪模型」那条路每次现读碧琪的配置（模型目录和上游钥匙），钥匙不留在引擎桥上。
-  shared.bridge ||= registerEngineBridge(api, {service, register, stateRoot: base, isEnabled: () => prefs().enabled === true, ensureRunning,
+  // 插件热重载会传入新的 api 注册表：桥与注册表复用单例，但网关方法必须每次重新挂到当前 api 上。
+  shared.bridge = registerEngineBridge(api, {bridge: shared.bridge, service, register, stateRoot: base, isEnabled: () => prefs().enabled === true, ensureRunning,
     pinkieConfig: () => api.runtime?.config?.current?.() || api.config || {}, health: modelHealth, threadEvents});
   // 「更多引擎」：从公开的 ACP 注册表里加别家的引擎（engines-registry.mjs），和桥注册在同一处。
-  shared.registry ||= registerEngineRegistry(api, {bridge: shared.bridge, register, ensureRunning, status: () => ({...service.status(), enabled: prefs().enabled === true})});
+  shared.registry = registerEngineRegistry(api, {registry: shared.registry, bridge: shared.bridge, register, ensureRunning, status: () => ({...service.status(), enabled: prefs().enabled === true})});
   shared.players ||= new Players(path.join(service.root, 'players.json'));
   registerPlayers(api, {players: shared.players, register, roles: () => {
     const registry = lineage?.metreRolesEnabled?.() === false ? null : lineage?.rolesRegistry?.();
@@ -488,6 +490,10 @@ export function registerEngines(api, {base = '', register, lineage = null, model
     registerEngineTasks(api, {tasks: shared.tasks, register});
     // 用户在 Metre 里选的外部引擎当主脑：它也能派活，走同一条路（engines-dispatch.mjs）。
     shared.dispatch ||= registerEngineDispatch(api, {bridge: shared.bridge, lineage, tasks: shared.tasks, service, isEnabled: () => prefs().enabled === true});
+  }
+  // 外部引擎复用碧琪自己的内置浏览器（app_browser），而不是另开系统浏览器或无头 Chrome。
+  if (typeof appBrowserTool === 'function' || shared.browser) {
+    shared.browser = registerEngineBrowser(api, {existing: shared.browser, bridge: shared.bridge, appBrowserTool, service, isEnabled: () => prefs().enabled === true});
   }
   service.isBusy = () => Boolean(shared.tasks?.busyKeys?.size || shared.bridge?.hasActiveWork?.());
   shared.updater ||= new EngineUpdater({

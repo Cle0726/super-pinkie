@@ -1022,9 +1022,14 @@ export class EngineBridge {
 
 // isEnabled：外部引擎总开关（存在 prefs.json，engines.mjs 管）。菜单靠它判断「外部引擎没打开」，所以每个返回引擎清单的方法都要带上
 // （11-23 真界面里发现：原来只带了 service.status()，开关是开的菜单也说没打开）。
-export function registerEngineBridge(api, {service, register, stateRoot = '', ensureRunning, isEnabled = () => service.status().running, pinkieConfig = () => ({}), health = null, threadEvents}) {
+export function registerEngineBridge(api, {bridge: existingBridge = null, service, register, stateRoot = '', ensureRunning, isEnabled = () => service.status().running, pinkieConfig = () => ({}), health = null, threadEvents}) {
   const status = () => ({...service.status(), enabled: isEnabled() === true});
-  const bridge = new EngineBridge({service, stateRoot, logger: api.logger, pinkieConfig, health, threadEvents});
+  const bridge = existingBridge || new EngineBridge({service, stateRoot, logger: api.logger, pinkieConfig, health, threadEvents});
+  if (existingBridge) {
+    bridge.logger = api.logger;
+    bridge.pinkieConfig = pinkieConfig;
+    if (health) bridge.health = health;
+  }
   const needKey = sessionKey => { if (!/^agent:metre:/.test(String(sessionKey || ''))) throw new Error('引擎台只在 Metre 的会话里用'); return String(sessionKey); };
   const view = async sessionKey => {
     const pref = bridge.sessions.get(sessionKey) || {engine: 'metre'};

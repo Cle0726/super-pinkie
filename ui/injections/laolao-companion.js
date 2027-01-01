@@ -178,7 +178,7 @@
   };
   const STATES = ["rest", "typing", "working", "happy", "sleepy"];
   const warmRig = () => window.__pinkieBuddyRig?.warm?.(STATES.map((s) => new URL(ART(mode(), s), location.href).href));
-  const isWinWebView = () => typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows";
+  const isWinWebView = () => typeof window.chrome?.webview !== "undefined" || typeof window.webkit?.messageHandlers !== "undefined" || ["windows", "macos"].includes(document.documentElement.dataset?.pinkiePlatform);
   const preload = () => {
     const m = mode(); if (preloadedModes.has(m)) return; preloadedModes.add(m);
     if (isWinWebView()) return;
@@ -1110,7 +1110,7 @@
       const soft = ["learning", "thinking", "unrestricted"].includes(currentMode);
       // 「渲染清晰度」：标准 keeps exactly this rule; 低 is 1×; 原生 is the screen's own density.
       const pick = window.PinkieTuning?.get("render.pixelRatio", "standard") || "standard";
-      const d = (typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows") ? Math.min(1, canvasRatio(1.5)) : (pick === "standard" ? (soft ? 1 : Math.min(1.5, devicePixelRatio || 1)) : canvasRatio(1.5));
+      const d = (typeof window.webkit?.messageHandlers !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "macos" || typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows") ? Math.min(1, canvasRatio(1.5)) : (pick === "standard" ? (soft ? 1 : Math.min(1.5, devicePixelRatio || 1)) : canvasRatio(1.5));
       w = r.width; h = r.height; canvas.width = Math.round(w * d); canvas.height = Math.round(h * d);
       if (!canvas.width || !canvas.height) { layer = null; parts = []; return; }
       ctx.setTransform(d, 0, 0, d, 0, 0);
