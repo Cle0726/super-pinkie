@@ -36,6 +36,11 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlsplit
 
+try:
+    import inapp_browser_art as art
+except ImportError:
+    from app import inapp_browser_art as art
+
 NAV_ACTIONS = {"open", "back", "forward", "reload", "show_file"}
 DOM_ACTIONS = {"snapshot", "locate", "read", "click", "type", "select", "press", "scroll"}
 POINTER_ACTIONS = {"move", "hover", "drag", "set_slider"}
@@ -54,12 +59,13 @@ WINDOW_MODES = {"float", "dock", "full"}
 POINTER_JS = r"""(()=>{if(!window.__pinkiePtr){const host=document.createElement('div');host.setAttribute('aria-hidden','true');
 host.style.cssText='position:fixed;left:0;top:0;width:0;height:0;margin:0;padding:0;border:0;z-index:2147483647;pointer-events:none;overflow:visible';
 const root=host.attachShadow({mode:'closed'}),reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-root.innerHTML='<style>*{pointer-events:none}.a{position:fixed;left:0;top:0;width:20px;height:22px;transform:translate(-100px,-100px);transition:transform .14s cubic-bezier(.2,.8,.3,1),opacity .2s;filter:drop-shadow(0 1px 1.6px #0004)}.a.still{transition:opacity .2s}'
+root.innerHTML='<style>*{pointer-events:none}.a{position:fixed;left:0;top:0;width:20px;height:20px;transform:translate(-100px,-100px);transition:transform .14s cubic-bezier(.2,.8,.3,1),opacity .2s;filter:drop-shadow(0 1px 1.6px #0004)}.a.still{transition:opacity .2s}'
 +'.r{position:fixed;left:0;top:0;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;border:2px solid #d15491;opacity:0}.r.go{animation:p .36s ease-out}@keyframes p{from{opacity:.75;transform:var(--t) scale(.6)}to{opacity:0;transform:var(--t) scale(2.4)}}'
 +'.b{position:fixed;left:0;top:0;border:2px solid #d1549199;border-radius:6px;background:#d1549112;opacity:0;transition:opacity .25s}.t{position:fixed;left:0;top:0;width:100vw;height:100vh}.tag{position:fixed;left:0;top:0;padding:2px 7px;border-radius:9px;background:#d15491;color:#fff;font:600 11px/16px "Segoe UI","Microsoft YaHei UI",sans-serif;white-space:nowrap;opacity:0;transition:opacity .2s}</style>'
 +'<svg class="t"><polyline id="tr" fill="none" stroke="#d1549155" stroke-width="2" stroke-linecap="round"/></svg><div class="b" id="b"></div><div class="r" id="r"></div><div class="tag" id="g">碧琪</div>'
-+'<svg class="a" id="a" viewBox="0 0 16 19"><path d="M1 0 1.5 15.5 5.5 11.8 8.8 18 11.1 16.7 7.9 10.7 14.2 10.6Z" fill="#fff" stroke="#d15491" stroke-width="1.1" stroke-linejoin="round"/></svg>';
++'<svg class="a" id="a" viewBox="0 0 20 20"><path id="fallback" fill="#e43784" stroke="#fff" d="M1 1 5 17 9 13 14 19 17 16 12 10 19 10Z"/><image id="cursor" width="20" height="20"/></svg>';
 (document.documentElement||document.body).appendChild(host);const $=id=>root.getElementById(id);let timer=0,trail=[],first=true;
+const cursor=$('cursor');cursor.onload=()=>$('fallback').remove();cursor.setAttribute('href','POINTER_ART');
 window.__pinkiePtr=(x,y,phase,rect,label)=>{if(!host.isConnected)(document.documentElement||document.body).appendChild(host);const a=$('a'),r=$('r'),b=$('b'),g=$('g'),tr=$('tr');
 a.classList.toggle('still',reduce||first||phase==='drag');first=false;a.style.opacity=1;a.style.transform='translate('+(x-1)+'px,'+(y-1)+'px)';
 g.style.transform='translate('+(x+14)+'px,'+(y+16)+'px)';g.textContent=label||'碧琪';g.style.opacity=label?1:0;
@@ -67,7 +73,7 @@ if(phase==='drag'){trail.push(x+','+y);trail=trail.slice(-24);tr.setAttribute('p
 if(rect&&rect.width>0){b.style.left=rect.x+'px';b.style.top=rect.y+'px';b.style.width=rect.width+'px';b.style.height=rect.height+'px';b.style.opacity=1;}else b.style.opacity=0;
 if(phase==='click'&&!reduce){r.style.setProperty('--t','translate('+x+'px,'+y+'px)');r.classList.remove('go');void r.offsetWidth;r.classList.add('go');}
 clearTimeout(timer);timer=setTimeout(()=>{a.style.opacity=0;b.style.opacity=0;g.style.opacity=0;tr.setAttribute('points','');trail=[];},phase==='type'?1800:1300);};}
-window.__pinkiePtr(%s);})();"""
+window.__pinkiePtr(%s);})();""".replace("POINTER_ART", art.POINTER)
 
 
 def parse_args(argv: List[str]) -> argparse.Namespace:
@@ -220,6 +226,7 @@ def lasting_cookies(cookies: List[Dict[str, Any]], now: float) -> List[Dict[str,
 def run(argv: Optional[List[str]] = None) -> None:
     args = parse_args(list(sys.argv[1:] if argv is None else argv))
     channel = Channel(args.connect, args.token)
+    art.identify_browser()
     # Load .NET only after the manager accepted us, so a bad launch fails fast.
     os.environ.setdefault("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "FFFFFFFF")
     try:
@@ -302,13 +309,7 @@ class BrowserApp:
         form.BackColor = Color.FromArgb(255, 237, 247)  # Mac browser toolbar pink
         form.StartPosition = WinForms.FormStartPosition.Manual
         form.MinimumSize = Size(520, 360)
-        try:
-            from System.Drawing import Icon
-
-            if getattr(sys, "frozen", False):
-                form.Icon = Icon.ExtractAssociatedIcon(sys.executable)
-        except Exception:  # noqa: BLE001
-            pass
+        art.set_icon(form)
         self._restore_bounds()
         self.content = WinForms.Panel()
         self.content.Dock = WinForms.DockStyle.Fill

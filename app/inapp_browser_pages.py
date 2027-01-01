@@ -13,10 +13,15 @@ The chrome talks to the host only through chrome.webview.postMessage and
 never sees node secrets (the manager sends display fields only).
 """
 
-CHROME_HTML = r"""<!doctype html>
+try:
+    import inapp_browser_art as art
+except ImportError:
+    from app import inapp_browser_art as art
+
+CHROME_HTML = art.brand(r"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
-<title>碧琪的浏览器</title>
+<title>碧琪的浏览器</title><!--favicon-->
 <style>
 :root{
   --panel:#fff9fc;--bar:#ffedf7;--field:#fffbfd;--field-line:#ecd3e1;--text:#634a59;--muted:#9a7187;--icon:#638c96;
@@ -34,7 +39,8 @@ svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 .ib:hover:not(:disabled){background:var(--hover)}.ib:active:not(:disabled){transform:scale(.96)}
 .ib:disabled{opacity:.32}.ib.on{color:var(--accent)}
 #bar{display:flex;align-items:center;gap:2px;height:44px;padding:0 6px 0 4px;background:var(--bar)}
-#grip{width:22px;height:30px;display:grid;place-items:center;color:var(--muted);font-size:16px;letter-spacing:-1px;flex:none}
+#grip img{width:26px;height:26px;pointer-events:none}
+#grip{width:32px;height:30px;display:grid;place-items:center;color:var(--muted);font-size:16px;letter-spacing:-1px;flex:none}
 #addrwrap{flex:1;min-width:120px;position:relative;margin:0 4px}
 #addr{width:100%;height:30px;border:1px solid transparent;border-radius:15px;background:var(--field);color:var(--text);padding:0 34px 0 30px;font:inherit;outline:none;user-select:text;transition:border-color .12s,box-shadow .12s}
 #addr::placeholder{color:var(--muted)}
@@ -69,7 +75,11 @@ body.multi #sheet{top:78px}body.sheet #sheet{display:block}
 .wrap{max-width:860px;margin:0 auto;padding:22px 26px 40px}
 .head{display:flex;align-items:center;gap:14px;margin-bottom:18px}
 .mark{width:46px;height:46px;border-radius:16px;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);background:var(--card);color:var(--accent);box-shadow:var(--shadow);flex:none}
-.mark svg{width:22px;height:22px}
+.mark img{width:36px;height:36px}
+.tab img{width:16px;height:16px;flex:none}
+@media(max-width:680px){#agent{font-size:0;padding:0 7px;gap:0}#node{max-width:80px}#addrwrap{min-width:60px}}
+@media(max-width:440px){#node{max-width:30px}#nodeText{display:none}.ib{width:26px}#grip{width:26px}#addrwrap{min-width:30px}}
+@media(max-width:340px){#bar{gap:0;padding:0}#addr{padding:0 7px}#lock,#agent{visibility:hidden}#agent{width:0;padding:0}}
 h1{font-size:17px;margin:0;font-weight:650}.sub{color:var(--muted);font-size:12.5px;margin-top:2px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
 .row{display:flex;align-items:center;gap:8px}
@@ -101,6 +111,13 @@ h2{font-size:12px;font-weight:650;color:var(--muted);margin:20px 2px 8px;letter-
 .tools{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:20px 2px 8px}.tools h2{margin:0}
 .tools .inp{flex:none;width:170px;height:30px}
 .note{color:var(--muted);font-size:12px;line-height:1.6;margin-top:16px}
+#removeBox{color:var(--text);background:var(--panel);max-width:90%;padding:20px;border:1px solid var(--line);
+ border-radius:18px;box-shadow:var(--shadow)}
+#removeBox::backdrop{background:#29132b66}
+#removeBox .row{margin-top:16px;justify-content:flex-end}
+#removeBox .head{font-size:14px;font-weight:600}
+#removeBox img{height:32px;width:32px}
+#removeBox button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute"><defs>
 <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol>
@@ -116,17 +133,18 @@ h2{font-size:12px;font-weight:650;color:var(--muted);margin:20px 2px 8px;letter-
 <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4.5h6l-1 5 3.5 3.5h-11L10 9.5z"/><path d="M12 13v6.5"/></symbol>
 <symbol id="i-ext" viewBox="0 0 24 24"><rect x="4.5" y="6.5" width="13" height="13" rx="2.5"/><path d="M13 4.5h6.5V11M19.5 4.5 11 13"/></symbol>
 <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.5"/><path d="m16 16 5 5"/></symbol>
 <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><path d="M3.8 12h16.4M12 3.6c2.3 2.3 3.5 5.1 3.5 8.4s-1.2 6.1-3.5 8.4M12 3.6C9.7 5.9 8.5 8.7 8.5 12s1.2 6.1 3.5 8.4"/></symbol>
 <symbol id="i-node" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><path d="M12 7v5l3 2"/></symbol>
 </defs></svg>
 <div id="bar">
-  <div id="grip" title="拖动移动窗口，双击铺满">⠿</div>
+  <div id="grip" title="拖动移动窗口，双击铺满"><!--badge--></div>
   <button class="ib" id="back" title="后退"><svg><use href="#i-back"/></svg></button>
   <button class="ib" id="fwd" title="前进"><svg><use href="#i-fwd"/></svg></button>
   <button class="ib" id="reload" title="重新加载"><svg><use href="#i-reload"/></svg></button>
   <div id="addrwrap"><span id="lock"><svg><use href="#i-globe"/></svg></span><input id="addr" spellcheck="false" placeholder="输入网址或搜索内容" autocomplete="off"><span id="spin"></span></div>
   <div id="agent" title="碧琪正在操作这个浏览器"><i></i>碧琪正在使用浏览器</div>
-  <button id="node" title="浏览器节点：只影响这个浏览器"><span class="d"></span><span id="nodeText">直连</span></button>
+  <button id="node" aria-label="浏览器节点" title="浏览器节点：只影响这个浏览器"><span class="d"></span><span id="nodeText">直连</span></button>
   <button class="ib" id="newtab" title="新标签页"><svg><use href="#i-plus"/></svg></button>
   <button class="ib" id="present" title="停靠、悬浮、铺满或在默认浏览器打开"><svg><use href="#i-more"/></svg></button>
   <button class="ib" id="close" title="关闭浏览器"><svg><use href="#i-x"/></svg></button>
@@ -142,7 +160,7 @@ h2{font-size:12px;font-weight:650;color:var(--muted);margin:20px 2px 8px;letter-
   <button class="mi" id="external"><svg><use href="#i-ext"/></svg>在默认浏览器打开</button>
 </div>
 <div id="sheet"><div class="wrap">
-  <div class="head"><div class="mark"><svg><use href="#i-globe"/></svg></div>
+  <div class="head"><div class="mark"><!--badge--></div>
     <div style="flex:1"><h1>浏览器节点</h1><div class="sub">只用于碧琪的这个浏览器。电脑的系统代理和碧琪自己的模型连接都不变。</div></div>
     <button class="btn ghost" id="sheetDone">完成</button></div>
   <div class="card sw"><div class="k"><b>浏览器走节点</b><small id="swHint">开启后浏览器会重新打开一次，当前网页会保留。</small></div><button class="tog" id="toggle" aria-label="浏览器走节点"></button></div>
@@ -153,6 +171,10 @@ h2{font-size:12px;font-weight:650;color:var(--muted);margin:20px 2px 8px;letter-
   <div id="nodes"></div>
   <p class="note">延迟是经过节点访问 gstatic.com 的往返时间。红色「超时」的节点当前连不上，选它网页会打不开。</p>
 </div></div>
+<dialog id="removeBox" aria-labelledby="removeTitle">
+  <div class="head"><!--badge--><span id="removeTitle">删除这个订阅和它的节点？</span></div>
+  <div class="row"><button id="keepSub" class="btn" autofocus>取消</button><button id="removeSub" class="btn primary">删除</button></div>
+</dialog>
 <script>
 const $=id=>document.getElementById(id),post=m=>chrome.webview.postMessage(m),body=document.body;
 let state={tabs:[],active:''},vpn={},rid=0,pending={},editing=false;
@@ -162,9 +184,9 @@ const icon=n=>'<svg><use href="#i-'+n+'"/></svg>';
 function height(){const h=44+(body.classList.contains('multi')?34:0);post({type:'height',px:Math.round(h*devicePixelRatio)});}
 let lastRatio=devicePixelRatio;addEventListener('resize',()=>{if(devicePixelRatio!==lastRatio){lastRatio=devicePixelRatio;height();}});
 function renderTabs(){const multi=state.tabs.length>1;if(body.classList.contains('multi')!==multi){body.classList.toggle('multi',multi);height();}
-  $('tabs').innerHTML=state.tabs.map(t=>'<div class="tab'+(t.id===state.active?' on':'')+'" data-id="'+esc(t.id)+'" title="'+esc(t.url||t.title)+'">'+(t.loading?'<span class="s"></span>':'')+'<span class="t">'+esc(t.title||'新标签页')+'</span><button class="x" data-close="'+esc(t.id)+'" title="关闭标签页">'+icon('x')+'</button></div>').join('');}
+  $('tabs').innerHTML=state.tabs.map(t=>'<div class="tab'+(t.id===state.active?' on':'')+'" data-id="'+esc(t.id)+'" title="'+esc(t.url||t.title)+'">'+(t.loading?'<span class="s"></span>':(!t.url?'<!--badge-->':''))+'<span class="t">'+esc(t.title||'新标签页')+'</span><button class="x" data-close="'+esc(t.id)+'" title="关闭标签页">'+icon('x')+'</button></div>').join('');}
 function renderBar(){const t=state.tabs.find(x=>x.id===state.active);if(!editing)$('addr').value=t?.url||'';
-  const secure=/^https:/i.test(t?.url||'');$('lock').innerHTML=icon(secure?'lock':'globe');
+  const secure=/^https:/i.test(t?.url||'');$('lock').innerHTML=icon(!t?.url?'search':secure?'lock':'globe');
   $('back').disabled=!state.canGoBack;$('fwd').disabled=!state.canGoForward;$('fwd').style.display=state.canGoForward?'':'none';
   body.classList.toggle('loading',!!t?.loading);body.classList.toggle('agent',!!state.agent);
   $('reload').innerHTML=icon(t?.loading?'stop':'reload');$('reload').title=t?.loading?'停止':'重新加载';
@@ -208,12 +230,14 @@ $('tabs').addEventListener('auxclick',e=>{const t=e.target.closest('.tab');if(e.
 const addr=$('addr');addr.onfocus=()=>{editing=true;setTimeout(()=>addr.select(),0);};addr.onblur=()=>{editing=false;renderBar();};
 addr.onkeydown=e=>{if(e.key==='Enter'){post({type:'navigate',text:addr.value});addr.blur();}else if(e.key==='Escape')addr.blur();};
 $('node').onclick=()=>sheet(!body.classList.contains('sheet'));$('sheetDone').onclick=()=>sheet(false);
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('menu').classList.contains('open'))menu(false);else if(body.classList.contains('sheet'))sheet(false);}
+document.addEventListener('keydown',e=>{if($('removeBox').open)return;if(e.key==='Escape'){if($('menu').classList.contains('open'))menu(false);else if(body.classList.contains('sheet'))sheet(false);}
   if(e.ctrlKey&&e.key.toLowerCase()==='l'){e.preventDefault();addr.focus();}if(e.ctrlKey&&e.key.toLowerCase()==='t'){e.preventDefault();post({type:'newTab'});}
   if(e.ctrlKey&&e.key.toLowerCase()==='w'){e.preventDefault();post({type:'closeTab',id:state.active});}});
 $('addSub').onclick=async()=>{const url=$('sub').value.trim();if(!url){msg('先粘贴订阅链接。','err');return;}$('addSub').disabled=true;const r=await act('add',{url},'正在下载并解析订阅…');$('addSub').disabled=false;if(r.ok)$('sub').value='';};
 $('sub').onkeydown=e=>{if(e.key==='Enter')$('addSub').click();};
-$('subs').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.r)act('refresh',{id:b.dataset.r},'正在刷新订阅…');if(b.dataset.d&&confirm('删除这个订阅和它的节点？'))act('remove',{id:b.dataset.d});};
+$('subs').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.r)act('refresh',{id:b.dataset.r},'正在刷新订阅…');if(b.dataset.d){$('removeBox').dataset.target=b.dataset.d;$('removeBox').showModal();}};
+$('keepSub').onclick=()=>$('removeBox').close();
+$('removeSub').onclick=()=>{const dialog=$('removeBox');if(!dialog.open)return;dialog.close();act('remove',{id:dialog.dataset.target});};
 $('nodes').onclick=e=>{const b=e.target.closest('.nd');if(b)act('select',{name:b.dataset.n});};
 $('toggle').onclick=()=>act('enable',{on:!vpn.enabled},vpn.enabled?'正在关闭节点…':'正在开启节点，浏览器会重新打开…');
 $('autoTog').onclick=()=>act('auto',{on:vpn.auto===false});
@@ -221,14 +245,8 @@ $('test').onclick=()=>act('test',{},'正在测速，最多需要十几秒…');$
 $('filter').oninput=renderSheet;
 height();post({type:'hello'});
 </script></body></html>
-"""
+""")
 
-START_HTML = r"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>新标签页</title>
-<style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:linear-gradient(145deg,#fffafd,#f9edf5);font:14px "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;color:#70425b;user-select:none}
-main{text-align:center;padding:36px}
-.mark{width:58px;height:58px;margin:0 auto 18px;display:grid;place-items:center;border:1px solid #d8679b45;border-radius:20px;background:#fff9;box-shadow:0 14px 38px #9f4c7420;font-size:25px}
-p{margin:0;color:#9a7187}
-@media(prefers-color-scheme:dark){body{background:linear-gradient(145deg,#151016,#211825);color:#f2e7ec}.mark{background:#ffffff0f;border-color:#ff7fb340;box-shadow:0 14px 38px #0006}p{color:#b09aa3}}
-</style></head><body><main><div class="mark">◎</div><p>在上方输入网址或搜索内容</p></main></body></html>
-"""
+START_HTML = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="color-scheme" content="light dark"><title>新标签页</title>""" + art.FAVICON + """
+<style>body{margin:0}""" + art.SKY_STYLE + "</style></head><body>" + art.home() + "</body></html>"

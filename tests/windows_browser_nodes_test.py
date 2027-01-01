@@ -107,6 +107,29 @@ def hidden_show(panel):
 
         try:
             wait(lambda: panel.ready, "toolbar not ready")
+            # The browser host owns two native windows but no main app shortcut.
+            import ctypes
+            import inapp_browser_art as art
+            app_id = ctypes.c_wchar_p()
+            shell = ctypes.windll.shell32
+            assert shell.GetCurrentProcessExplicitAppUserModelID(ctypes.byref(app_id)) == 0
+            try:
+                assert app_id.value == art.APP_ID
+            finally:
+                ctypes.windll.ole32.CoTaskMemFree(app_id)
+            for window in (host.form, panel.form):
+                assert host._on_ui(lambda: window.ShowIcon and window.Icon.Width == 48), "missing C1 icon"
+            wait(lambda: script("!btn('welcome').hidden && document.querySelector('.brand').naturalWidth===256"),
+                 "C1 home image missing")
+            assert script("getComputedStyle(btn('welcome')).backgroundImage.startsWith('url(')")
+            script("btn('more').click()")
+            wait(lambda: script("!btn('tools').hidden"), "menu missing")
+            script("btn('choices').querySelector('[title=打开网址]').click()")
+            wait(lambda: script("!btn('backToPage').hidden"), "address view missing")
+            script("btn('query').value='file:///invalid';btn('lookup').requestSubmit()")
+            wait(lambda: script("btn('feedback').textContent.length>0"), "invalid address was not handled inline")
+            script("btn('backToPage').click()")
+            wait(lambda: script("btn('backToPage').hidden"), "return failed")
             assert script("document.body.scrollWidth<=innerWidth && btn('network').offsetWidth>0"), "button clipped"
             script("btn('network').click()")
             wait(lambda: script("!btn('sheet').hidden && btn('source').offsetWidth>50"), "import field hidden")
