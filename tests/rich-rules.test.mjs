@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import {PLAN_RULES, PLAN_TOOL_DESCRIPTION, REPLY_SHAPE, RICH_RULES, RichStore, planNextHint, planRulesFor, registerRichRuntime} from '../services/mode-architecture/rich-runtime.mjs';
+import {PLAN_CONTROL_MARK, PLAN_RULES, PLAN_TOOL_DESCRIPTION, REPLY_SHAPE, RICH_RULES, RichStore, planNextHint, planPendingNote, planRulesFor, registerRichRuntime} from '../services/mode-architecture/rich-runtime.mjs';
 
 test('every session keeps the component syntax line in the rich rules', () => {
   assert.match(RICH_RULES, /按钮\/表单用 ui JSON 代码块，图表用 chart，流程用 mermaid，公式用 \$…\$，追问用 followups。/);
@@ -24,6 +24,40 @@ test('every plan_update result says what to tick next', () => {
   const items = [{text: '找到按钮', status: 'completed'}, {text: '改颜色', status: 'in_progress'}, {text: '跑测试', status: 'pending'}];
   assert.match(planNextHint({items}), /还有 2 项.*「改颜色」/);
   assert.match(planNextHint({items: items.map(item => ({...item, status: 'completed'}))}), /都完成了/);
+});
+
+// 追加一句话后清单停在旧的几步（2027-01-01）：没做完的清单摆到这一轮眼前。
+test('an unfinished list is put in front of the next turn', () => {
+  const plan = {updatedAt: 1_000_000, items: [{id: '1', text: '改登录页', status: 'completed'}, {id: '2', text: '改注册页', status: 'in_progress'}]};
+  assert.match(planPendingNote(plan, '顺便把找回密码也改了', 1_000_500), /\[已完成\] 改登录页[\s\S]*\[进行中\] 改注册页[\s\S]*追加[\s\S]*plan_update/);
+  assert.equal(planPendingNote(plan, `${PLAN_CONTROL_MARK} 续跑`, 1_000_500), '');
+  assert.equal(planPendingNote(plan, '', 1_000_000 + 25 * 3_600_000), '');
+  assert.equal(planPendingNote({...plan, items: [plan.items[0]]}, '', 1_000_500), '');
+  assert.equal(planPendingNote(null), '');
+
+  const hooks = [];
+  const api = new Proxy({on: (name, run) => { if (name === 'before_prompt_build') hooks.push(run); }}, {get: (target, key) => target[key] ?? (() => undefined)});
+  const store = {plan: () => ({...plan, updatedAt: Date.now()})};
+  try { registerRichRuntime(api, {store, stateDir: os.tmpdir()}); } catch {}
+  const added = key => hooks.map(run => run({prompt: '继续'}, {sessionKey: key})?.appendContext || '').join('');
+  for (const mode of ['main', 'project', 'thinking', 'learning', 'metre']) assert.match(added(`agent:${mode}:x`), /上一份清单还没做完/, mode);
+  for (const key of ['agent:roles:x', 'agent:unrestricted:x', 'agent:project:x:pinkie-child:y', 'agent:project:subagent:y']) assert.equal(added(key), '', key);
+});
+
+// 插一步时只给一部分编号、忘了收掉上一项：不打回去，卡片才跟得上。
+test('inserting a step or leaving two in progress still updates the list', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-plan-insert-'));
+  try {
+    const plan = new RichStore(dir).updatePlan('agent:main:main', {items: [
+      {id: '1', text: '读代码', status: 'completed'},
+      {text: '插进来的新步骤', status: 'in_progress'},
+      {id: '2', text: '改页面', status: 'in_progress'},
+    ]});
+    assert.deepEqual(plan.items.map(item => item.status), ['completed', 'in_progress', 'pending']);
+    assert.equal(new Set(plan.items.map(item => item.id)).size, 3);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
 });
 
 test('how to answer comes last in every chat mode, and never reaches Metre or role sessions', () => {
