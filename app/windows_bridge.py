@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 from pathlib import Path
@@ -13,8 +14,11 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import uuid
+import wave
 import webbrowser
 
 if "_PINKIE_DESKTOP_PART" not in globals():
@@ -512,6 +516,193 @@ class NativeBridge(InAppBrowserBridge):
         except Exception:
             pass
 
+    @staticmethod
+    def _voice_local_base_url():
+        return os.environ.get("PINKIE_VOICE_LOCAL_URL", "http://127.0.0.1:18888").strip().rstrip("/")
+
+    @staticmethod
+    def _voice_loopback_open(req, timeout):
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        return opener.open(req, timeout=timeout)
+
+    def _cloud_stt_available(self):
+        url = f"{self._voice_local_base_url()}/v1/audio/status"
+        try:
+            with self._voice_loopback_open(url, timeout=0.6) as resp:
+                data = json.loads(resp.read(4096).decode("utf-8", errors="replace"))
+            return isinstance(data, dict) and data.get("stt") == "cloud"
+        except Exception:
+            return False
+
+    def _transcribe_wav_cloud(self, wav_bytes):
+        url = f"{self._voice_local_base_url()}/v1/audio/transcriptions"
+        req = urllib.request.Request(
+            url,
+            data=wav_bytes,
+            method="POST",
+            headers={"Content-Type": "audio/wav", "Accept": "application/json"},
+        )
+        with self._voice_loopback_open(req, timeout=25.0) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        if not isinstance(payload, dict):
+            raise RuntimeError("invalid transcription response")
+        return str(payload.get("text") or "").strip()
+
+    @staticmethod
+    def _pcm_to_wav(pcm_bytes, sample_rate=16000):
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wav_file:
+            wav_file.setnchannels(1)
+            wav_file.setsampwidth(2)
+            wav_file.setframerate(sample_rate)
+            wav_file.writeframes(pcm_bytes)
+        return buf.getvalue()
+
+    def _record_wav_winmm(self, stop_event, on_ready=None, max_seconds=90):
+        if os.name != "nt":
+            raise OSError("winmm recording requires Windows")
+        import ctypes
+        from ctypes import wintypes
+
+        class WAVEFORMATEX(ctypes.Structure):
+            _fields_ = [
+                ("wFormatTag", wintypes.WORD),
+                ("nChannels", wintypes.WORD),
+                ("nSamplesPerSec", wintypes.DWORD),
+                ("nAvgBytesPerSec", wintypes.DWORD),
+                ("nBlockAlign", wintypes.WORD),
+                ("wBitsPerSample", wintypes.WORD),
+                ("cbSize", wintypes.WORD),
+            ]
+
+        class WAVEHDR(ctypes.Structure):
+            _fields_ = [
+                ("lpData", ctypes.c_void_p),
+                ("dwBufferLength", wintypes.DWORD),
+                ("dwBytesRecorded", wintypes.DWORD),
+                ("dwUser", ctypes.c_void_p),
+                ("dwFlags", wintypes.DWORD),
+                ("dwLoops", wintypes.DWORD),
+                ("lpNext", ctypes.c_void_p),
+                ("reserved", ctypes.c_void_p),
+            ]
+
+        winmm = ctypes.WinDLL("winmm", use_last_error=True)
+        hwavein_t = ctypes.c_void_p
+        winmm.waveInOpen.argtypes = [
+            ctypes.POINTER(hwavein_t), wintypes.UINT, ctypes.POINTER(WAVEFORMATEX),
+            ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD,
+        ]
+        winmm.waveInOpen.restype = wintypes.UINT
+        for fn_name in ("waveInPrepareHeader", "waveInAddBuffer", "waveInUnprepareHeader"):
+            fn = getattr(winmm, fn_name)
+            fn.argtypes = [hwavein_t, ctypes.POINTER(WAVEHDR), wintypes.UINT]
+            fn.restype = wintypes.UINT
+        for fn_name in ("waveInStart", "waveInStop", "waveInReset", "waveInClose"):
+            fn = getattr(winmm, fn_name)
+            fn.argtypes = [hwavein_t]
+            fn.restype = wintypes.UINT
+
+        sample_rate = 16000
+        wfx = WAVEFORMATEX(1, 1, sample_rate, sample_rate * 2, 2, 16, 0)
+        hwi = hwavein_t()
+        rc = winmm.waveInOpen(ctypes.byref(hwi), wintypes.UINT(0xFFFFFFFF), ctypes.byref(wfx), None, None, 0)
+        if rc != 0:
+            raise OSError(f"waveInOpen failed (code {rc})")
+
+        whdr_done = 0x00000001
+        chunk_bytes = 3200  # 100 ms @ 16kHz 16-bit mono
+        max_bytes = sample_rate * 2 * int(max_seconds)
+        buffers = []
+        headers = []
+        pcm = bytearray()
+        try:
+            for _ in range(8):
+                buf = ctypes.create_string_buffer(chunk_bytes)
+                hdr = WAVEHDR()
+                hdr.lpData = ctypes.addressof(buf)
+                hdr.dwBufferLength = chunk_bytes
+                if winmm.waveInPrepareHeader(hwi, ctypes.byref(hdr), ctypes.sizeof(hdr)) != 0:
+                    raise OSError("waveInPrepareHeader failed")
+                headers.append(hdr)
+                buffers.append(buf)
+                if winmm.waveInAddBuffer(hwi, ctypes.byref(hdr), ctypes.sizeof(hdr)) != 0:
+                    raise OSError("waveInAddBuffer failed")
+
+            if winmm.waveInStart(hwi) != 0:
+                raise OSError("waveInStart failed")
+            if on_ready:
+                on_ready()
+
+            while not stop_event.wait(0.03) and len(pcm) < max_bytes:
+                for hdr, buf in zip(headers, buffers):
+                    if hdr.dwFlags & whdr_done:
+                        recorded = min(int(hdr.dwBytesRecorded), chunk_bytes)
+                        if recorded > 0:
+                            pcm.extend(buf.raw[:recorded])
+                        hdr.dwBytesRecorded = 0
+                        hdr.dwFlags &= ~whdr_done
+                        winmm.waveInAddBuffer(hwi, ctypes.byref(hdr), ctypes.sizeof(hdr))
+        finally:
+            try:
+                winmm.waveInStop(hwi)
+                winmm.waveInReset(hwi)
+            except Exception:
+                pass
+            for hdr, buf in zip(headers, buffers):
+                recorded = min(int(hdr.dwBytesRecorded), chunk_bytes)
+                if recorded > 0 and len(pcm) < max_bytes:
+                    pcm.extend(buf.raw[:recorded])
+                try:
+                    winmm.waveInUnprepareHeader(hwi, ctypes.byref(hdr), ctypes.sizeof(hdr))
+                except Exception:
+                    pass
+            try:
+                winmm.waveInClose(hwi)
+            except Exception:
+                pass
+
+        if len(pcm) < 4800:  # < 150 ms
+            return b""
+        return self._pcm_to_wav(bytes(pcm[:max_bytes]), sample_rate=sample_rate)
+
+    def _listen_sapi(self):
+        try:
+            import pythoncom
+            import win32com.client
+
+            pythoncom.CoInitialize()
+            recognizer = win32com.client.Dispatch("SAPI.SpSharedRecognizer")
+            context = recognizer.CreateRecoContext()
+            bridge = self
+
+            class SpeechEvents:
+                def OnRecognition(self, _stream_number, _stream_position, _recognition_type, result):
+                    text = str(result.PhraseInfo.GetText() or "").strip()
+                    if text:
+                        bridge.dictation_text += text
+                        bridge._dictation_update("recording", bridge.dictation_text)
+
+            # Keep the COM event sink alive for the whole recording. If it
+            # is collected, SAPI keeps listening but no text reaches the UI.
+            events = win32com.client.WithEvents(context, SpeechEvents)
+            grammar = context.CreateGrammar()
+            grammar.DictationLoad()
+            grammar.DictationSetState(1)
+            self._dictation_update("recording")
+            while not self.dictation_stop.wait(.05):
+                pythoncom.PumpWaitingMessages()
+            grammar.DictationSetState(0)
+            _ = events
+            self._dictation_update("idle", self.dictation_text)
+        except Exception as error:
+            self._dictation_update("error", self.dictation_text, f"语音识别没有启动：{error}")
+        finally:
+            try:
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
+
     def start_dictation(self):
         if self.dictation_thread and self.dictation_thread.is_alive():
             return
@@ -519,41 +710,38 @@ class NativeBridge(InAppBrowserBridge):
         self.dictation_text = ""
 
         def listen():
-            try:
-                import pythoncom
-                import win32com.client
+            if self._cloud_stt_available():
+                started = False
 
-                pythoncom.CoInitialize()
-                recognizer = win32com.client.Dispatch("SAPI.SpSharedRecognizer")
-                context = recognizer.CreateRecoContext()
-                bridge = self
+                def mark_ready():
+                    nonlocal started
+                    started = True
+                    self._dictation_update("recording")
 
-                class SpeechEvents:
-                    def OnRecognition(self, _stream_number, _stream_position, _recognition_type, result):
-                        text = str(result.PhraseInfo.GetText() or "").strip()
-                        if text:
-                            bridge.dictation_text += text
-                            bridge._dictation_update("recording", bridge.dictation_text)
-
-                # Keep the COM event sink alive for the whole recording. If it
-                # is collected, SAPI keeps listening but no text reaches the UI.
-                events = win32com.client.WithEvents(context, SpeechEvents)
-                grammar = context.CreateGrammar()
-                grammar.DictationLoad()
-                grammar.DictationSetState(1)
-                self._dictation_update("recording")
-                while not self.dictation_stop.wait(.05):
-                    pythoncom.PumpWaitingMessages()
-                grammar.DictationSetState(0)
-                _ = events
-                self._dictation_update("idle", self.dictation_text)
-            except Exception as error:
-                self._dictation_update("error", self.dictation_text, f"语音识别没有启动：{error}")
-            finally:
                 try:
-                    pythoncom.CoUninitialize()
-                except Exception:
-                    pass
+                    wav_bytes = self._record_wav_winmm(self.dictation_stop, on_ready=mark_ready)
+                except Exception as error:
+                    if not started:
+                        append_log("launcher", f"cloud dictation mic fallback to SAPI: {error}")
+                        self._listen_sapi()
+                        return
+                    self._dictation_update("error", self.dictation_text, f"录音中断：{error}")
+                    return
+
+                if not wav_bytes:
+                    self._dictation_update("idle", self.dictation_text)
+                    return
+
+                self._dictation_update("transcribing", self.dictation_text, "碧琪正在转文字…")
+                try:
+                    self.dictation_text = self._transcribe_wav_cloud(wav_bytes)
+                    self._dictation_update("idle", self.dictation_text)
+                except Exception as error:
+                    append_log("launcher", f"cloud dictation transcribe failed: {error}")
+                    self._dictation_update("error", self.dictation_text, "云端转文字失败，再点一次试试")
+                return
+
+            self._listen_sapi()
 
         self.dictation_thread = threading.Thread(target=listen, name="pinkie-dictation", daemon=True)
         self.dictation_thread.start()

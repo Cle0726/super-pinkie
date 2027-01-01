@@ -9,55 +9,120 @@ import UserNotifications
 import WebKit
 
 /* WebKit on macOS does not provide a dependable Web Speech recognition path.
-   Use the system recognizer directly instead, while leaving sending entirely
-   under the user's control. */
+   Use the local cloud voice bridge (Deepgram Nova-3 / Gladia) when signed into
+   the official account, and keep Apple's SFSpeechRecognizer for live preview
+   and offline/local fallback, while leaving sending under the user's control. */
 final class NativeDictationController {
     weak var webView: WKWebView?
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))
     private let audioEngine = AVAudioEngine()
+    private let pcmLock = NSLock()
+    private let maxPCMBytes = 16_000 * 2 * 90
+    private var pcmData = Data()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var isRecording = false
+    private var isTranscribing = false
+    private var useCloudSTT = false
+    private var generation = 0
+    private var lastLocalTranscript = ""
+
+    private lazy var loopbackSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.connectionProxyDictionary = [:]
+        return URLSession(configuration: config)
+    }()
 
     func start(baseDraft: String) {
-        guard !isRecording else { return }
-        requestPermissions { [weak self] granted, message in
-            guard let self else { return }
-            guard granted else {
-                self.send(state: "error", message: message)
+        guard !isRecording && !isTranscribing else { return }
+        checkCloudSTT { [weak self] cloudReady in
+            guard let self, !self.isRecording && !self.isTranscribing else { return }
+            if cloudReady {
+                self.requestMicrophonePermission { [weak self] granted, message in
+                    guard let self else { return }
+                    guard granted else {
+                        self.send(state: "error", message: message)
+                        return
+                    }
+                    self.beginRecording(useCloudSTT: true)
+                }
                 return
             }
-            self.beginRecording()
+            self.requestPermissions { [weak self] granted, message in
+                guard let self else { return }
+                guard granted else {
+                    self.send(state: "error", message: message)
+                    return
+                }
+                self.beginRecording(useCloudSTT: false)
+            }
         }
     }
 
     func stop() {
         guard isRecording else { return }
         isRecording = false
+        let cloudEnabled = useCloudSTT
+        useCloudSTT = false
         audioEngine.stop()
         audioEngine.inputNode.removeTap(onBus: 0)
         request?.endAudio()
         task?.finish()
         request = nil
         task = nil
+
+        let capturedPCM: Data = {
+            pcmLock.lock()
+            let copy = pcmData
+            pcmData.removeAll(keepingCapacity: false)
+            pcmLock.unlock()
+            return copy
+        }()
+
+        if cloudEnabled && capturedPCM.count >= 4_800 {
+            let fallbackText = lastLocalTranscript
+            generation += 1
+            let activeGen = generation
+            isTranscribing = true
+            send(state: "transcribing", message: "碧琪正在转文字…")
+            transcribeCloud(pcm: capturedPCM, fallback: fallbackText, expectedGeneration: activeGen)
+            return
+        }
         send(state: "idle")
     }
 
-    private func requestPermissions(completion: @escaping (Bool, String?) -> Void) {
-        let continueWithMicrophone: () -> Void = {
-            switch AVCaptureDevice.authorizationStatus(for: .audio) {
-            case .authorized:
-                completion(true, nil)
-            case .notDetermined:
-                AVCaptureDevice.requestAccess(for: .audio) { allowed in
-                    DispatchQueue.main.async {
-                        completion(allowed, allowed ? nil : "碧琪还没有麦克风权限。")
-                    }
-                }
-            default:
-                completion(false, "请在“系统设置 → 隐私与安全性”里允许 Super Pinkie 使用麦克风。")
+    private func checkCloudSTT(completion: @escaping (Bool) -> Void) {
+        var req = URLRequest(url: RuntimeConfig.voiceStatusURL)
+        req.timeoutInterval = 0.6
+        loopbackSession.dataTask(with: req) { data, response, _ in
+            let statusOK = (response as? HTTPURLResponse)?.statusCode == 200
+            let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let ready = statusOK && (object?["stt"] as? String == "cloud")
+            DispatchQueue.main.async {
+                completion(ready)
             }
+        }.resume()
+    }
+
+    private func requestMicrophonePermission(completion: @escaping (Bool, String?) -> Void) {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            completion(true, nil)
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { allowed in
+                DispatchQueue.main.async {
+                    completion(allowed, allowed ? nil : "碧琪还没有麦克风权限。")
+                }
+            }
+        default:
+            completion(false, "请在“系统设置 → 隐私与安全性”里允许 Super Pinkie 使用麦克风。")
+        }
+    }
+
+    private func requestPermissions(completion: @escaping (Bool, String?) -> Void) {
+        let continueWithMicrophone: () -> Void = { [weak self] in
+            self?.requestMicrophonePermission(completion: completion)
         }
 
         switch SFSpeechRecognizer.authorizationStatus() {
@@ -78,53 +143,171 @@ final class NativeDictationController {
         }
     }
 
-    private func beginRecording() {
-        guard let recognizer, recognizer.isAvailable else {
+    private func beginRecording(useCloudSTT: Bool) {
+        let canUseLocalSpeech = SFSpeechRecognizer.authorizationStatus() == .authorized
+            && (recognizer?.isAvailable ?? false)
+        if !useCloudSTT && !canUseLocalSpeech {
             send(state: "error", message: "语音识别暂时不可用，碧琪晚点再试试。")
             return
         }
 
         task?.cancel()
         task = nil
-        request = SFSpeechAudioBufferRecognitionRequest()
-        guard let request else {
-            send(state: "error", message: "碧琪没能准备好听写小本本。")
-            return
+        request = nil
+        lastLocalTranscript = ""
+        generation += 1
+        let activeGen = generation
+
+        pcmLock.lock()
+        pcmData.removeAll(keepingCapacity: true)
+        pcmLock.unlock()
+
+        var speechRequest: SFSpeechAudioBufferRecognitionRequest?
+        if canUseLocalSpeech {
+            let localRequest = SFSpeechAudioBufferRecognitionRequest()
+            localRequest.shouldReportPartialResults = true
+            localRequest.taskHint = .dictation
+            request = localRequest
+            speechRequest = localRequest
         }
-        request.shouldReportPartialResults = true
-        request.taskHint = .dictation
 
         let inputNode = audioEngine.inputNode
         inputNode.removeTap(onBus: 0)
         let format = inputNode.outputFormat(forBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1_024, format: format) { [weak request] buffer, _ in
-            request?.append(buffer)
+        let targetFormat = AVAudioFormat(
+            commonFormat: .pcmFormatInt16,
+            sampleRate: 16_000,
+            channels: 1,
+            interleaved: true
+        )
+        let converter: AVAudioConverter? = useCloudSTT
+            ? targetFormat.flatMap { AVAudioConverter(from: format, to: $0) }
+            : nil
+        if !canUseLocalSpeech && converter == nil {
+            send(state: "error", message: "麦克风格式暂时不支持，碧琪没能准备好听写。")
+            return
+        }
+        let maxBytes = maxPCMBytes
+        let lock = pcmLock
+
+        inputNode.installTap(onBus: 0, bufferSize: 1_024, format: format) { [weak self, weak speechRequest] buffer, _ in
+            speechRequest?.append(buffer)
+            guard let self, let converter, let targetFormat else { return }
+            let ratio = targetFormat.sampleRate / max(format.sampleRate, 1)
+            let capacity = max(AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64, 256)
+            guard let converted = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
+            var provided = false
+            var convertError: NSError?
+            let status = converter.convert(to: converted, error: &convertError) { _, outStatus in
+                if provided {
+                    outStatus.pointee = .noDataNow
+                    return nil
+                }
+                provided = true
+                outStatus.pointee = .haveData
+                return buffer
+            }
+            guard (status == .haveData || status == .inputRanDry),
+                  converted.frameLength > 0,
+                  let channelData = converted.int16ChannelData else { return }
+            let byteCount = Int(converted.frameLength) * MemoryLayout<Int16>.size
+            let chunk = Data(bytes: channelData[0], count: byteCount)
+            lock.lock()
+            if self.pcmData.count < maxBytes {
+                let remaining = maxBytes - self.pcmData.count
+                self.pcmData.append(chunk.prefix(remaining))
+            }
+            lock.unlock()
         }
 
         do {
             audioEngine.prepare()
             try audioEngine.start()
             isRecording = true
+            self.useCloudSTT = useCloudSTT && converter != nil
             send(state: "recording")
-            task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    if let text = result?.bestTranscription.formattedString, !text.isEmpty {
-                        // SFSpeech may deliver one final transcript after the
-                        // user stops. Keep that text, but never relight the
-                        // microphone after stop() has already set idle.
-                        self.send(state: self.isRecording ? "recording" : "idle", transcript: text)
-                    }
-                    if error != nil && self.isRecording {
-                        self.stop()
-                        self.send(state: "error", message: "听写刚刚断开啦，再点一次试试。")
+            if let recognizer, let speechRequest {
+                task = recognizer.recognitionTask(with: speechRequest) { [weak self] result, error in
+                    DispatchQueue.main.async {
+                        guard let self, self.generation == activeGen else { return }
+                        if let text = result?.bestTranscription.formattedString, !text.isEmpty {
+                            self.lastLocalTranscript = text
+                            // SFSpeech may deliver one final transcript after the
+                            // user stops. Keep that text, but never relight the
+                            // microphone after stop() has already set idle.
+                            self.send(state: self.isRecording ? "recording" : "idle", transcript: text)
+                        }
+                        if error != nil && self.isRecording && !self.useCloudSTT {
+                            self.stop()
+                            self.send(state: "error", message: "听写刚刚断开啦，再点一次试试。")
+                        }
                     }
                 }
             }
         } catch {
             inputNode.removeTap(onBus: 0)
+            self.useCloudSTT = false
             send(state: "error", message: "麦克风启动失败，碧琪没能听清。")
         }
+    }
+
+    private func transcribeCloud(pcm: Data, fallback: String, expectedGeneration: Int) {
+        let wav = Self.makeWavData(pcm: pcm, sampleRate: 16_000)
+        var req = URLRequest(url: RuntimeConfig.transcriptionsURL)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 25
+        req.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.httpBody = wav
+
+        loopbackSession.dataTask(with: req) { [weak self] data, response, _ in
+            let statusOK = (response as? HTTPURLResponse)?.statusCode == 200
+            let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let cloudText = (object?["text"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            DispatchQueue.main.async {
+                guard let self, self.generation == expectedGeneration else { return }
+                self.isTranscribing = false
+                if statusOK && !cloudText.isEmpty {
+                    self.send(state: "idle", transcript: cloudText)
+                } else if !fallback.isEmpty {
+                    self.send(state: "idle", transcript: fallback)
+                } else if statusOK {
+                    self.send(state: "idle")
+                } else {
+                    self.send(state: "error", message: "云端转文字失败，再点一次试试。")
+                }
+            }
+        }.resume()
+    }
+
+    private static func makeWavData(pcm: Data, sampleRate: UInt32 = 16_000) -> Data {
+        var header = Data()
+        func appendLE32(_ value: UInt32) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { header.append(contentsOf: $0) }
+        }
+        func appendLE16(_ value: UInt16) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { header.append(contentsOf: $0) }
+        }
+        let dataSize = UInt32(pcm.count)
+        let byteRate = sampleRate * 2
+        header.append(contentsOf: [0x52, 0x49, 0x46, 0x46])
+        appendLE32(36 + dataSize)
+        header.append(contentsOf: [0x57, 0x41, 0x56, 0x45])
+        header.append(contentsOf: [0x66, 0x6D, 0x74, 0x20])
+        appendLE32(16)
+        appendLE16(1)
+        appendLE16(1)
+        appendLE32(sampleRate)
+        appendLE32(byteRate)
+        appendLE16(2)
+        appendLE16(16)
+        header.append(contentsOf: [0x64, 0x61, 0x74, 0x61])
+        appendLE32(dataSize)
+        header.append(pcm)
+        return header
     }
 
     private func send(state: String, transcript: String? = nil, message: String? = nil) {
@@ -152,6 +335,12 @@ final class NativeLiveSpeechController: NSObject, AVAudioPlayerDelegate {
     private var queue: [SpeechItem] = []
     private var player: AVAudioPlayer?
 
+    private lazy var loopbackSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.connectionProxyDictionary = [:]
+        return URLSession(configuration: config)
+    }()
+
     func enqueue(_ rawText: String) {
         let text = rawText.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -174,12 +363,12 @@ final class NativeLiveSpeechController: NSObject, AVAudioPlayerDelegate {
         request.timeoutInterval = 45
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
-            "model": "edge-tts",
+            "model": "auto",
             "voice": "zh-CN-XiaoyiNeural",
             "input": text,
         ])
 
-        URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
+        loopbackSession.dataTask(with: request) { [weak self] data, response, _ in
             DispatchQueue.main.async {
                 guard let self, let index = self.queue.firstIndex(where: { $0.id == id }) else { return }
                 let succeeded = (response as? HTTPURLResponse)?.statusCode == 200 && !(data?.isEmpty ?? true)

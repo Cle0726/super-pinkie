@@ -790,13 +790,16 @@ extension AppDelegate {
         (() => {
           const buttonId = "laolao-native-dictation";
           let active = false;
+          let transcribing = false;
           let baseDraft = { value: "" };
 
-          const textForState = () => active ? "收好啦" : "碧琪听着呢";
+          const textForState = () => transcribing ? "碧琪正在转文字…" : active ? "收好啦" : "碧琪听着呢";
           const updateButton = (message) => {
             const button = document.getElementById(buttonId);
             if (!button) return;
+            button.disabled = transcribing;
             button.classList.toggle("is-recording", active);
+            button.classList.toggle("is-transcribing", transcribing);
             button.setAttribute("aria-label", message || textForState());
             button.title = message || textForState();
             const label = button.querySelector(".agent-chat__control-label");
@@ -824,7 +827,7 @@ extension AppDelegate {
             button.addEventListener("click", (event) => {
               event.preventDefault();
               event.stopPropagation();
-              if (!window.webkit?.messageHandlers?.laolaoNativeDictation) return;
+              if (transcribing || !window.webkit?.messageHandlers?.laolaoNativeDictation) return;
               if (active) {
                 window.webkit.messageHandlers.laolaoNativeDictation.postMessage({ action: "stop" });
               } else {
@@ -887,8 +890,9 @@ extension AppDelegate {
           window.__laolaoNativeDictationUpdate = (payload) => {
             if (!payload || typeof payload !== "object") return;
             if (typeof payload.transcript === "string") setDraft(payload.transcript);
-            if (payload.state === "recording") active = true;
-            if (payload.state === "idle" || payload.state === "error") active = false;
+            if (payload.state === "recording") { active = true; transcribing = false; }
+            if (payload.state === "transcribing") { active = false; transcribing = true; }
+            if (payload.state === "idle" || payload.state === "error") { active = false; transcribing = false; }
             ensureButton();
             updateButton(payload.message || "");
           };
