@@ -115,6 +115,14 @@ const MERGE_KINDS = new Set(['identity', 'preference', 'feedback']);
 const ALWAYS_CHARACTERS = 800;
 // 自动记（memory-auto.mjs）写的是模型的概括，不能盖掉用户亲口说的和在记忆匣里手写的。
 export const AUTO_SOURCE = 'auto';
+// 项目模式里碧琪自己踩过的坑（memory-project.mjs）：每轮另带一份，不占用户那几条的位置。
+export const LESSON_SOURCE = 'lesson';
+const LESSON_SHARE = Object.freeze({count: 8, characters: 500});
+const isLesson = record => record.source === LESSON_SOURCE;
+// 学习模式「怎么讲他才懂」（memory-learning.mjs）和想法模式「用过的方向」（memory-ideas.mjs）：各有各的时候才带，平常这一份里没有；查得到。
+export const WAY_SOURCE = 'way', IDEA_SOURCE = 'idea';
+const OWN_TIME = new Set([WAY_SOURCE, IDEA_SOURCE]);
+const GUESSED = new Set([AUTO_SOURCE, LESSON_SOURCE, ...OWN_TIME]);
 const SAID_SOURCES = new Set(['explicit-user', 'memory-ui']);
 /** 用户亲口说的（宿主当场记的）或自己在记忆匣里写的。 */
 export const saidByUser = record => SAID_SOURCES.has(record?.source);
@@ -275,7 +283,8 @@ export class LongTermMemoryStore {
     const document = this.load(scope);
     const queryTerms = terms(query);
     const now = this.now();
-    const available = document.records.filter(record => this.visible(scope, record));
+    // view：想法模式找方向时，喜欢什么先不带（memory-ideas.mjs 的 whileOpen）。
+    const seen = document.records.filter(record => this.visible(scope, record) && (options.relatedOnly === true || !OWN_TIME.has(record.source))), shown = options.view ? seen.map(options.view) : seen, available = shown.filter(Boolean);
     const scored = available.map(record => ({record, score: relevance(record, queryTerms, now)}))
       .sort((a, b) => b.score - a.score || Number(b.record.updatedAt) - Number(a.record.updatedAt));
     const related = entry => entry.record.pinned || entry.record.kind === 'identity' || entry.score >= 4;
@@ -290,11 +299,13 @@ export class LongTermMemoryStore {
         characters += entry.record.text.length;
       }
     };
-    take(scored.filter(related), limit, maxCharacters);
-    const others = scored.filter(entry => !related(entry)), personal = entry => MERGE_KINDS.has(entry.record.kind);
+    const pits = options.relatedOnly === true ? [] : scored.filter(entry => isLesson(entry.record));
+    take(scored.filter(entry => related(entry) && !pits.includes(entry)), limit, maxCharacters);
+    const others = scored.filter(entry => !related(entry) && !pits.includes(entry)), personal = entry => MERGE_KINDS.has(entry.record.kind);
     const budget = Math.min(maxCharacters, characters + ALWAYS_CHARACTERS);
     if (options.relatedOnly !== true) { take(others.filter(personal), 12, budget); take(others.filter(entry => !personal(entry)), 12, budget); }
-    return {mode: scope.mode, namespace: scope.namespace, records: selected, total: available.length};
+    if (options.lessons !== false) take(pits, selected.length + LESSON_SHARE.count, characters + LESSON_SHARE.characters);
+    return {mode: scope.mode, namespace: scope.namespace, records: selected, total: available.length, ...(options.view ? {held: shown.filter((record, index) => record !== seen[index]).length} : {})};
   }
 
   remember(ctx, input = {}) {
@@ -322,11 +333,11 @@ export class LongTermMemoryStore {
     let merged = false;
     const autoKey = !input.key || /^explicit:/.test(String(input.key));
     if (!record && !requestedId && autoKey) {
-      const best = live.map(item => ({item, score: sameSubject(item, text, kind)}))
+      const best = live.filter(item => (input.source !== LESSON_SOURCE || isLesson(item)) && !OWN_TIME.has(item.source)).map(item => ({item, score: sameSubject(item, text, kind)}))
         .filter(entry => entry.score > 0).sort((x, y) => y.score - x.score)[0];
       if (best) { record = best.item; merged = true; }
     }
-    if (record && input.source === AUTO_SOURCE && saidByUser(record)) return {mode: scope.mode, namespace: scope.namespace, record, kept: true};
+    if (record && GUESSED.has(input.source) && saidByUser(record)) return {mode: scope.mode, namespace: scope.namespace, record, kept: true};
     if (record) {
       record.text = text;
       record.kind = kind;
@@ -351,7 +362,7 @@ export class LongTermMemoryStore {
     }
     // 只给同一账号开启云端整理期间写下的偏好做本地标记。改写旧记录也要更新来源。
     delete record.tidyScope;
-    if (['preference', 'feedback', 'identity'].includes(kind) && ['chat', 'ideas', 'learning'].includes(scope.mode)) {
+    if (['preference', 'feedback', 'identity'].includes(kind) && ['chat', 'ideas', 'learning'].includes(scope.mode) && !OWN_TIME.has(record.source)) {
       const marker = this.tidyScope?.();
       if (marker) record.tidyScope = marker;
     }
@@ -432,6 +443,12 @@ export function renderRetrievedMemory(result = {}) {
     '某条已经过时或被本轮新说法改掉：用 clekk_memory remember 带上它的记忆ID 改写这一条（不要另存一条新的）；两条说的是一件事就并成一条、删掉另一条（forget）；错了的直接 forget。\n';
 }
 
+// 这两个模式另外会自己记的（memory-learning.mjs、memory-ideas.mjs）：说一声，免得主模型为它多调一次工具。
+const OWN_RULES = Object.freeze({
+  learning: '怎么讲他才懂（要举例、要慢、先让他自己想）也自动记，按科目分好，用得上时会放在他的消息旁边。',
+  ideas: '他不要什么、用过哪些方向也自动记。正在找方向时，不主动去查他以前喜欢什么。',
+});
+
 // auto：答完以后有轻量模型自动整理（memory-auto.mjs）。这时不让主模型为平常的话多调一次工具——那要把整段对话再发一遍，贵得多。
 export function memorySystemRules(mode, {auto = false, folder = false} = {}) {
   const where = folder ? `
@@ -440,7 +457,7 @@ export function memorySystemRules(mode, {auto = false, folder = false} = {}) {
 【独立长期记忆引擎：${mode}】
 - 长期记忆只有 clekk_memory 这一处，用户在「记忆匣」里看得到、改得了。不另写 USER.md（称呼除外）、MEMORY.md 或 memory/ 里的文件，写在那里用户看不到；memory_search 只搜那些文件，查长期记忆用 clekk_memory 的 search。
 - ${folder ? '记忆和指令都由你主动写' : '记忆由你主动写'}，不等用户说「记住」${folder ? '「写进指令」' : ''}，也不先问。当轮就写的：用户纠正你、又嫌同一件事、说了以后怎么做、定了方案；你干活时摸清的、下次还要用又不容易再查到的（资料在哪、怎么跑起来、踩过的坑）。能和别的工具一起调就一起调，不单独多跑一轮；写进记忆的不用汇报。${auto
-    ? '平常顺口说到的（他是谁、喜欢什么、在忙什么），这一轮答完会自动整理进来，不用为它调工具。'
+    ? `平常顺口说到的（他是谁、喜欢什么、在忙什么），这一轮答完会自动整理进来，不用为它调工具。${OWN_RULES[mode] || ''}`
     : '平常顺口说到的（他是谁、什么水平、喜欢什么、嫌什么、在忙什么、用什么设备）也当轮存。'}${where}
 - 回答前先看上面带出的长期记忆，用得上就直接照着做，不等用户再说一遍；没带出来、但用户像是说过的，先 search 再回答。
 - 用户说「记住」时，宿主已经把原话存好；上面出现了同一内容就直接确认，不重复存。用户要求忘记时调用 forget，成功后才说已经忘记。
