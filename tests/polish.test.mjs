@@ -190,6 +190,10 @@ test('有用户满意过的成品就拿它对着比，没有也照样挑', t => 
   const sample = '/tmp/samples/old.html';
   assert.ok(words(firstRound(scene(t, {sample}))).includes(sample));
   assert.match(words(firstRound(scene(t))), /做得最好的那家/);
+  assert.doesNotMatch(words(firstRound(scene(t, {sample}))), /只比做工/);
+  // 想法模式挑定了方向：只比做工，样子不往旧的那件靠。
+  const s = scene(t); s.say('再做一个书店的网页，要好看一点', {sample, loose: true});
+  assert.match(words(firstRound(s)), /old\.html[\s\S]*只比做工[\s\S]*别往它那边靠/);
 });
 
 test('几天前的留底会清掉', t => {

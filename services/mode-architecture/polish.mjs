@@ -90,7 +90,7 @@ export class Polish {
   // ── 用户说话 ──
 
   /** 每条真的用户消息来一次，返回要放在消息旁边的话。 */
-  begin({mode = '', sessionKey = '', prompt = '', work = prompt, sample = '', phone = false}) {
+  begin({mode = '', sessionKey = '', prompt = '', work = prompt, sample = '', loose = false, phone = false}) {
     if (!SESSION.test(sessionKey) || CHILD.test(sessionKey) || !prompt) return '';
     const job = this.jobs.get(sessionKey), going = job && job.phase !== 'done' && this.now() - (job.last || job.at) < LIMITS.staleMs;
     if (job) Object.assign(job, {made: false, paused: false, running: new Map()});
@@ -103,7 +103,7 @@ export class Polish {
       return this.resume(job);
     }
     const {kinds = []} = routingKinds(classifyWorkKind(work, {mode}), work, {mode});
-    if (!phone && !more && kinds[0] !== 'video_motion' && wantsDesign(kinds, work)) this.open(sessionKey, {asked: true, scene: found.scene, sample});
+    if (!phone && !more && kinds[0] !== 'video_motion' && wantsDesign(kinds, work)) this.open(sessionKey, {asked: true, scene: found.scene, sample, loose});
     // 手上那件已经交了：后面的小改、闲聊不再逼她挑一遍。
     else this.jobs.delete(sessionKey);
     return '';
@@ -220,7 +220,7 @@ export class Polish {
       return say(`挑完了，留的是第 ${job.base} 版，已经在原来的位置上。${back ? '打开看一眼确认是它，' : ''}直接交给用户：一句话说成品是什么样，不报轮次，也不说哪里挑过。`, {phase: 'done', version: job.base});
     }
     job.round += 1; job.pending = true;
-    const good = job.round > 1 ? '' : job.sample ? `旁边摆一张好的：用户满意过的那件在 ${job.sample}，打开它，和你的截图并排看，差得最远的先补。\n`
+    const good = job.round > 1 ? '' : job.sample ? `旁边摆一张好的：用户满意过的那件在 ${job.sample}，打开它，和你的截图并排看，${job.loose ? '只比做工（齐不齐、细不细、字清不清楚），差得最远的先补；样子按这次挑的方向，别往它那边靠。' : '差得最远的先补。'}\n`
       : '旁边摆一张好的：拿开工时看过的参考；没有就想这一类里做得最好的那家，它比你强在哪，先补哪。\n';
     return say(`第 ${job.round} 轮（最多 ${LIMITS.rounds} 轮），第 ${version.n} 版留底了。${back}\n${good}`
       + '尺子只有一把，前面的压后面的：用户说过的话，这次定的方向（或项目原来的风格），playbooks/design-review.md。别的手册和技能里的数字对不上，不理。\n'

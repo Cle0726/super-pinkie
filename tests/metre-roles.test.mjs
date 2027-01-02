@@ -1151,7 +1151,7 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
   assert.equal(sha(REPLY_SHAPE), '7730b8faabfa3e27068d8235bfb8c3ff5adf3aa78ce3b0f35771c3a6745a8bdc', 'REPLY_SHAPE changed: compare real replies again, then update this digest');
   // 12-29：长期记忆规则加一条「纠正过的事也要记、回答前先看」。只在有这段规则的样本里出现。
   const correctionRule = '- 用户纠正过的事也要记：以后还用得上的，当轮存一句改正后的结论。回答前先看上面的长期记忆，用得上就直接照着做，不等用户再说一遍；这一轮没带出来、但用户像是说过的，先 search 再回答。\n';
-  assert.equal(sha(['chat', 'project', 'ideas', 'learning'].map(name => memorySystemRules(name, {auto: true})).join('\n')), 'd3a633586a18e8c55eefbf83e5ab2c5503bb01be089a5a44c53a58732ddef671', 'memorySystemRules changed: compare real conversations again, then update this digest');
+  assert.equal(sha(['chat', 'project', 'ideas', 'learning'].map(name => memorySystemRules(name, {auto: true})).join('\n')), '6932d0460b1d625b019e382bdac8989feb6ba83401d93c0f6dc098eb0bccc79c', 'memorySystemRules changed: compare real conversations again, then update this digest');
   const memoryLines = [
     ['- 用户明确说“记住”时按长期记忆引擎的规则办，不另写 memory/feedback/ 文件；普通信息先判重、判价值，不值得就不写。\n- 闲置沉淀写 memory/episodic/YYYY-MM-DD.md；稳定事实覆盖更新 memory/identity.md，不能堆互相矛盾的版本。',
       '- 用户的偏好、纠正和稳定事实都按长期记忆引擎的规则存，不另写 memory/feedback/、memory/episodic/ 或 memory/identity.md。'],
