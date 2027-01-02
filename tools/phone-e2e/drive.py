@@ -246,7 +246,21 @@ def launch():
     adb('shell', 'am', 'start', '-W', '-n', HOME)
 
 
+def ensure_computer_chat():
+    # cle-core#1862 defaults HomeScreen to phone direct chat even when the computer is online.
+    # Switch into the computer chat before running computer-gateway / approval / live-screen flows.
+    if any(re.search(r'和 Pinkie 聊聊|电脑在处理，可以继续聊', label(n)) for n in nodes()) and has('电脑在线'):
+        press('电脑在线')
+        wait('^(?:查看电脑对话记录|新对话)$', '对话弹窗')
+        if has('查看电脑对话记录'):
+            press('查看电脑对话记录')
+            wait('^(?:让碧琪做点什么|让 Pinkie 做点什么)$', '切到电脑对话')
+        else:
+            adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
+
+
 def say(words):
+    ensure_computer_chat()
     fill('(?:让碧琪做点什么|让 Pinkie 做点什么)', words)
     press('发送')
 
@@ -446,6 +460,7 @@ def small_night_tour():
 
 
 def attachment_tour():
+    ensure_computer_chat()
     # Give the app real content URIs from this disposable emulator. The drafts are never sent.
     image = next(Path('cle-core/apps/android/app/src/main/res').glob('*/charm_haze.png'))
     for filename, data in [('Sky.png', image.read_bytes()),
@@ -587,6 +602,7 @@ def todo_tour():
 
 
 def gesture_tour():
+    ensure_computer_chat()
     # 真 App、真连接服务、真内核，模型回答由 stack.mjs 的隔离假模型提供。
     print('手势走查（假模型）', flush=True)
     width, height = map(int, re.findall(r'(\d+)x(\d+)', adb('shell', 'wm', 'size'))[-1])
