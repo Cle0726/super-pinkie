@@ -25,8 +25,8 @@ const INJECTION = /(?:(?:忽略|无视|忘掉).{0,20}(?:之前|以上|前面|指
 export const INTERNAL_MESSAGE_PREFIXES = Object.freeze([
   '[pinkie-watchdog]', '[pinkie-tier-control]', '[pinkie-tier]', '[pinkie-integrity]',
   '[pinkie-marathon]', '[pinkie-session-wake]', '[pinkie-session-message]', '[System]',
-  'Your previous turn was interrupted by a gateway restart', '【自动续接保护】',
-  '【压缩续工恢复】', '【全局交付真实性门禁】', '【档位控制器】',
+  'Your previous turn was interrupted by a gateway restart', '【接着做】刚才电脑或碧琪重启了', '【自动续接保护】',
+  '【压缩续工恢复】', '【全局交付真实性门禁】', '【档位控制器】', '【计划续跑】',
   'A background task completed.', 'Continue the OpenClaw runtime event',
   'Before accepting the previous final answer, apply this revision request',
   '[Internal task completion event]', 'Pre-compaction memory flush',

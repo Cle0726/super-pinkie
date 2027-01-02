@@ -209,11 +209,19 @@ test('interrupted work: resumed once the core gave up, never twice, never for fi
   let ledger = make(); for (const key of ['a', 'b', 'c', 'd', 'e']) ledger.began(key, `做${key}`); ledger.ended('e');
   ledger = make(); assert.equal(ledger.boot(), 4); await ledger.resume();
   assert.deepEqual(sent.map(item => item.session), ['a', 'd'], '内核续上的和做完的不管；连对话都没存下来的也要续');
-  assert.match(sent[0].message, /先核对现场[\s\S]*原来的要求：\n做a/); assert.equal(new Set(sent.map(item => item.key)).size, 1, '编号只在同一个对话里比');
+  assert.match(sent[0].message, /^\[pinkie-watchdog\] 【接着做】[\s\S]*先核对现场[\s\S]*原来的要求：\n做a$/); assert.equal(new Set(sent.map(item => item.key)).size, 1, '编号只在同一个对话里比');
   // 续的那一轮又被打断：最多再试一次。
   ledger.began('a', '接着做'); ledger = make(); ledger.boot(); await ledger.resume(); assert.equal(sent.filter(item => item.session === 'a').length, 2);
   ledger.began('a', '接着做'); ledger = make(); ledger.boot(); await ledger.resume(); assert.equal(sent.filter(item => item.session === 'a').length, 2);
   ledger.began('z', 'x'); clock += 25 * 3600_000; ledger = make(); ledger.boot(); await ledger.resume(); assert.ok(!sent.some(item => item.session === 'z'));
+  // 钩子塞进去的工作台/清单/长期记忆上下文不能被回灌进续跑消息。
+  const polluted = '把 U 盘里重复文件清掉\n\n【工作台】用户可以使用 VS Code 式工作台\n【上一份清单还没做完】\n1. [已完成] 盘点\n【当前模式独立长期记忆 · 仅供本轮参考】\n1. [feedback] "abc"';
+  ledger.began('polluted', polluted);
+  ledger = make(); ledger.boot(); await ledger.resume();
+  const resumedPolluted = sent.find(item => item.session === 'polluted');
+  assert.ok(resumedPolluted, '应续跑 polluted 会话');
+  assert.match(resumedPolluted.message, /^\[pinkie-watchdog\] 【接着做】[\s\S]*原来的要求：\n把 U 盘里重复文件清掉$/);
+  assert.doesNotMatch(resumedPolluted.message, /【工作台】|【上一份清单还没做完】|【当前模式独立长期记忆/);
 });
 
 test('wiring: scopes, one shared state, and tools only where they work', async t => {
