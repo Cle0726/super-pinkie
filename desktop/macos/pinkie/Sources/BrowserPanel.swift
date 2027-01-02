@@ -270,17 +270,30 @@ private final class CardContent:NSView {
 
 private final class SkyCoverView: NSView {
     var image: NSImage? { didSet { needsDisplay = true } }
-    var fallbackColor: NSColor = NSColor(srgbRed: 0.875, green: 0.929, blue: 1, alpha: 1) { didSet { needsDisplay = true } }
+    var dark = false { didSet { needsDisplay = true } }
+    var fallbackColor: NSColor = NSColor(srgbRed: 0.992, green: 0.965, blue: 0.980, alpha: 1) { didSet { needsDisplay = true } }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) {
         fallbackColor.setFill()
         dirtyRect.fill()
-        guard let image, image.size.width > 0, image.size.height > 0, bounds.width > 0, bounds.height > 0 else { return }
-        let scale = max(bounds.width / image.size.width, bounds.height / image.size.height)
-        let w = image.size.width * scale
-        let h = image.size.height * scale
-        let rect = NSRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
-        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+        if let image, image.size.width > 0, image.size.height > 0, bounds.width > 0, bounds.height > 0 {
+            let scale = max(bounds.width / image.size.width, bounds.height / image.size.height)
+            let w = image.size.width * scale
+            let h = image.size.height * scale
+            let rect = NSRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
+            // Soft high-dilution veil matching the chat wallpaper mist board (zero runtime blur).
+            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: dark ? 0.50 : 0.46)
+        }
+        let stops: [(NSColor, CGFloat)] = dark ? [
+            (NSColor(srgbRed: 0.094, green: 0.078, blue: 0.165, alpha: 0.14), 0.0),
+            (NSColor(srgbRed: 0.118, green: 0.090, blue: 0.188, alpha: 0.40), 0.52),
+            (NSColor(srgbRed: 0.149, green: 0.102, blue: 0.212, alpha: 0.64), 1.0),
+        ] : [
+            (NSColor(srgbRed: 1.0, green: 0.988, blue: 0.996, alpha: 0.18), 0.0),
+            (NSColor(srgbRed: 1.0, green: 0.965, blue: 0.984, alpha: 0.44), 0.52),
+            (NSColor(srgbRed: 0.984, green: 0.925, blue: 0.961, alpha: 0.68), 1.0),
+        ]
+        NSGradient(colorsAndLocations: stops[0], stops[1], stops[2])?.draw(in: bounds, angle: -90)
     }
 }
 
@@ -304,25 +317,35 @@ private final class GradientCircleButton: NSButton {
         focusRingType = .none
         title = ""
         wantsLayer = true
-        gradient.colors = [
-            NSColor(srgbRed: 1.0, green: 0.459, blue: 0.690, alpha: 1).cgColor,
-            NSColor(srgbRed: 0.863, green: 0.125, blue: 0.424, alpha: 1).cgColor,
-        ]
         gradient.startPoint = CGPoint(x: 0.15, y: 0.15)
         gradient.endPoint = CGPoint(x: 0.88, y: 0.88)
         layer?.insertSublayer(gradient, at: 0)
-        layer?.shadowColor = NSColor(srgbRed: 0.839, green: 0.2, blue: 0.467, alpha: 0.24).cgColor
-        layer?.shadowRadius = 4
+        layer?.shadowRadius = 3
         layer?.shadowOpacity = 1
-        layer?.shadowOffset = CGSize(width: 0, height: -2)
+        layer?.shadowOffset = CGSize(width: 0, height: -1)
         image = NSImage(systemSymbolName: "arrow.right", accessibilityDescription: "前往")?
-            .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold))
+            .withSymbolConfiguration(.init(pointSize: 13.5, weight: .medium))
         imagePosition = .imageOnly
-        contentTintColor = .white
         toolTip = "前往"
         setAccessibilityLabel("前往")
+        setDark(false)
     }
     required init?(coder: NSCoder) { fatalError() }
+    func setDark(_ dark: Bool) {
+        gradient.colors = dark ? [
+            NSColor(srgbRed: 0.616, green: 0.369, blue: 0.478, alpha: 0.92).cgColor,
+            NSColor(srgbRed: 0.510, green: 0.278, blue: 0.388, alpha: 0.94).cgColor,
+        ] : [
+            NSColor(srgbRed: 0.827, green: 0.545, blue: 0.659, alpha: 0.92).cgColor,
+            NSColor(srgbRed: 0.741, green: 0.427, blue: 0.557, alpha: 0.94).cgColor,
+        ]
+        layer?.shadowColor = (dark
+            ? NSColor.black.withAlphaComponent(0.24)
+            : NSColor(srgbRed: 0.510, green: 0.290, blue: 0.384, alpha: 0.15)).cgColor
+        contentTintColor = dark
+            ? NSColor(srgbRed: 0.976, green: 0.933, blue: 0.957, alpha: 0.96)
+            : NSColor(srgbRed: 1.0, green: 0.988, blue: 0.994, alpha: 0.98)
+    }
     override func layout() {
         super.layout()
         let r = bounds.height / 2
@@ -458,12 +481,13 @@ private final class BrowserHomeView: NSView, NSTextFieldDelegate {
         let styleKey = "\(dark)|\(focused)|\(compact)|\(short)|\(Int(titleSize.rounded()))"
         guard styleKey != lastStyleKey else { return }
         lastStyleKey = styleKey
+        sky.dark = dark
         sky.fallbackColor = dark
-            ? NSColor(srgbRed: 0.090, green: 0.133, blue: 0.325, alpha: 1)
-            : NSColor(srgbRed: 0.875, green: 0.929, blue: 1.0, alpha: 1)
+            ? NSColor(srgbRed: 0.106, green: 0.090, blue: 0.157, alpha: 1)
+            : NSColor(srgbRed: 0.992, green: 0.965, blue: 0.980, alpha: 1)
         sky.image = dark ? (PinkieBrowserArt.nightSky ?? PinkieBrowserArt.daySky) : (PinkieBrowserArt.daySky ?? PinkieBrowserArt.nightSky)
 
-        let titleColor = dark ? NSColor.white : NSColor(srgbRed: 0.145, green: 0.137, blue: 0.259, alpha: 1)
+        let titleColor = dark ? NSColor(srgbRed: 0.973, green: 0.937, blue: 0.961, alpha: 1) : NSColor(srgbRed: 0.227, green: 0.157, blue: 0.235, alpha: 1)
         let attr = NSMutableAttributedString(string: "Pinkie ", attributes: [
             .font: NSFont.systemFont(ofSize: titleSize, weight: .bold),
             .foregroundColor: titleColor,
@@ -477,15 +501,16 @@ private final class BrowserHomeView: NSView, NSTextFieldDelegate {
         titleLabel.attributedStringValue = attr
 
         searchPill.layer?.backgroundColor = (dark
-            ? NSColor(srgbRed: 0.086, green: 0.098, blue: 0.212, alpha: 0.86)
-            : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.93)).cgColor
-        searchPill.layer?.borderWidth = focused ? 2.0 : 1.0
+            ? NSColor(srgbRed: 0.133, green: 0.110, blue: 0.188, alpha: 0.78)
+            : NSColor(srgbRed: 1, green: 0.992, blue: 0.996, alpha: 0.82)).cgColor
+        searchPill.layer?.borderWidth = focused ? 1.5 : 1.0
         searchPill.layer?.borderColor = (focused
-            ? NSColor(srgbRed: 1.0, green: 0.392, blue: 0.659, alpha: 0.65)
-            : dark ? NSColor.white.withAlphaComponent(0.38) : NSColor.white).cgColor
+            ? NSColor(srgbRed: 0.776, green: 0.447, blue: 0.580, alpha: 0.48)
+            : dark ? NSColor.white.withAlphaComponent(0.22) : NSColor(srgbRed: 0.855, green: 0.745, blue: 0.808, alpha: 0.64)).cgColor
         searchPill.layer?.shadowColor = (dark
-            ? NSColor.black.withAlphaComponent(0.34)
-            : NSColor(srgbRed: 0.286, green: 0.322, blue: 0.475, alpha: 0.17)).cgColor
+            ? NSColor.black.withAlphaComponent(0.26)
+            : NSColor(srgbRed: 0.451, green: 0.302, blue: 0.396, alpha: 0.10)).cgColor
+        goButton.setDark(dark)
 
         let placeholderColor = dark
             ? NSColor(srgbRed: 0.859, green: 0.855, blue: 0.937, alpha: 1)

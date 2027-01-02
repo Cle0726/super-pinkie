@@ -29,6 +29,9 @@ test('macOS Pinkie Browser C1 assets exist and are wired into BrowserPanel, Brow
   assert.match(panel, /panel\.title = "Pinkie 浏览器"/);
   assert.match(panel, /avatar\.image = PinkieBrowserArt\.badge \?\? NSApp\.applicationIconImage/);
   assert.match(panel, /class BrowserHomeView/);
+  assert.match(panel, /NSGradient\(colorsAndLocations:/, 'macOS C1 sky home should render a high-dilution mist veil');
+  assert.match(panel, /fraction:\s*dark \? 0\.50 : 0\.46/);
+  assert.match(panel, /func setDark\(_ dark: Bool\)/, 'submit button should adapt restrained muted-rose palette for day/night');
   assert.match(panel, /搜索或输入网址/);
   assert.match(panel, /Pinkie 的网页/);
   assert.doesNotMatch(panel, /dialog\.messageText = "打开网址"/, 'old NSAlert popup should be replaced by inline C1 home overlay');
