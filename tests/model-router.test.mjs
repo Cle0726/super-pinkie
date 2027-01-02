@@ -3,6 +3,7 @@
 // 401/403/404 鉴权保护绝不越权兜底、跳过当前套餐无权的备用模型、生图兜底与规则持久化。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {createConsole} from '../services/control-center/server.mjs';
@@ -744,6 +745,109 @@ test('model-router: phone/daily lightweight chain stays strictly lightweight-onl
     assert.equal(seen[before], 'deepseek-v4-flash');
   } finally {
     await app.close();
+    await new Promise(r => mockUpstream.close(r));
+  }
+});
+
+test('model-router: pinkie-fast-light dynamically routes to fastest healthy lightweight model in user tier', async () => {
+  const seen = [];
+  const mockUpstream = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    seen.push(body.model);
+    if (body.model === 'kimi-k3.2-flash') {
+      if (req.headers.authorization === 'Bearer sk-tier-b') {
+        res.writeHead(403, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({error: {message: 'model not configured for group free'}}));
+        return;
+      }
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({id: 'c-fast', model: 'kimi-k3.2-flash', choices: [{message: {role: 'assistant', content: 'FAST_KIMI'}}]}));
+      return;
+    }
+    if (body.model === 'hy4-flash') {
+      await new Promise(r => setTimeout(r, 80));
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({id: 'c-slow', model: 'hy4-flash', choices: [{message: {role: 'assistant', content: 'SLOW_HY4'}}]}));
+      return;
+    }
+    if (body.model === 'deepseek-v4-flash') {
+      res.writeHead(403, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {message: 'model not configured for group free'}}));
+      return;
+    }
+    res.writeHead(200, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({id: 'c-other', model: body.model, choices: [{message: {role: 'assistant', content: 'OTHER_OK'}}]}));
+  });
+  await new Promise(r => mockUpstream.listen(0, '127.0.0.1', r));
+  const upstreamPort = mockUpstream.address().port;
+
+  let clock = 100_000;
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  const router = createModelRouter({
+    db,
+    relayBase: `http://127.0.0.1:${upstreamPort}`,
+    now: () => clock,
+    log: () => {},
+  });
+  const fakeRelay = {members: async () => [], usage: async () => [], byDay: () => [{requests: 0, tokens: 0, cost: 0}], byModel: () => []};
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter: router});
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const port = app.server.address().port;
+  try {
+    // 1) Measure kimi-k3.2-flash as very fast (~10ms) and hy4-flash as slow (~3400ms).
+    const origNow = clock;
+    await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-tier-a', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'kimi-k3.2-flash', messages: [{role: 'user', content: 'ping'}]}),
+    });
+    const slowPromise = fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-tier-a', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'hy4-flash', messages: [{role: 'user', content: 'ping'}]}),
+    });
+    await new Promise(r => setTimeout(r, 25));
+    clock = origNow + 3400;
+    await slowPromise;
+
+    // 2) pinkie-fast-light must jump straight to kimi-k3.2-flash (fastest measured in pool), NOT static hy4-flash!
+    const before = seen.length;
+    const fastRes = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-tier-a', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'pinkie-fast-light', messages: [{role: 'user', content: 'format'}]}),
+    });
+    assert.equal(fastRes.status, 200);
+    assert.equal(fastRes.headers.get('x-pinkie-served-model'), 'kimi-k3.2-flash');
+    assert.equal(seen[before], 'kimi-k3.2-flash');
+    assert.equal((await fastRes.json()).choices[0].message.content, 'FAST_KIMI');
+
+    // 3) For another user's package where kimi-k3.2-flash is 403 tier-denied, pinkie-fast-light falls through
+    //    to the next fastest allowed model AND caches tierDenied so the next call skips kimi-k3.2-flash in 0ms!
+    const resB1 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-tier-b', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'pinkie-fast-light', messages: [{role: 'user', content: 'format'}]}),
+    });
+    assert.equal(resB1.status, 200);
+    assert.notEqual(resB1.headers.get('x-pinkie-served-model'), 'kimi-k3.2-flash');
+    assert.notEqual(resB1.headers.get('x-pinkie-served-model'), 'hy4-flash');
+
+    const beforeB2 = seen.length;
+    const resB2 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-tier-b', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'pinkie-fast-light', messages: [{role: 'user', content: 'format again'}]}),
+    });
+    assert.equal(resB2.status, 200);
+    assert.notEqual(seen[beforeB2], 'kimi-k3.2-flash');
+    assert.notEqual(seen[beforeB2], 'hy4-flash');
+  } finally {
+    await app.close();
+    mockUpstream.closeAllConnections();
     await new Promise(r => mockUpstream.close(r));
   }
 });

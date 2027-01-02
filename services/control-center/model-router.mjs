@@ -76,7 +76,13 @@ export const LIGHTWEIGHT_VISION_CHAIN = Object.freeze([
 export const LIGHTWEIGHT_ALIAS_MODELS = new Set([
   'phone-default',
   'pinkie-light',
+  'pinkie-fast-light',
   'light-default',
+]);
+
+// 实时最速轻量别名：按当前套餐可用权限 + 实时 EWMA 首字延迟动态选最快的轻量模型（如白板整理）
+export const FASTEST_LIGHT_ALIAS_MODELS = new Set([
+  'pinkie-fast-light',
 ]);
 
 // 所有文本模型的通用保底网，直接复用轻量级免费链（保证日常与兜底都不消耗重型付费额度）
@@ -128,6 +134,7 @@ export const DEFAULT_MODEL_FALLBACKS = Object.freeze({
   'hy4.1-flash': ['hy4-flash', 'glm-5.3-flash', 'qwen3.8-flash', 'flash', 'deepseek-v4.1-flash', 'minimax-m3.1-flash'],
   'phone-default': [...LIGHTWEIGHT_SAFETY_CHAIN],
   'pinkie-light': [...LIGHTWEIGHT_SAFETY_CHAIN],
+  'pinkie-fast-light': [...LIGHTWEIGHT_SAFETY_CHAIN],
   'light-default': [...LIGHTWEIGHT_SAFETY_CHAIN],
   'hy4': ['hy4-flash', 'deepseek-v4-pro', 'glm-5.3', 'qwen4-max', 'flash', 'deepseek-v4-flash'],
   'deepseek-v4-flash': ['deepseek-v4.1-flash', 'hy4-flash', 'glm-5.3-flash', 'qwen3.8-flash', 'flash', 'deepseek-flash', 'minimax-m3.1-flash', '@cf/zai-org/glm-4.7-flash'],
@@ -1036,6 +1043,7 @@ export function createModelRouter({
     const hasDeveloperRole = !isMediaPath && requestHasDeveloperRole(bodyObj);
     const isStream = !isAudioPath && bodyObj?.stream === true;
     const isLightAlias = !isMediaPath && LIGHTWEIGHT_ALIAS_MODELS.has(requestedModel.toLowerCase());
+    const isFastestLightAlias = !isMediaPath && FASTEST_LIGHT_ALIAS_MODELS.has(requestedModel.toLowerCase());
     const effectiveModel = isLightAlias ? LIGHTWEIGHT_SAFETY_CHAIN[0] : requestedModel;
     const isLightPrimary = !isMediaPath && isLightweightModel(effectiveModel);
     const rule = getRule(isLightAlias ? requestedModel : effectiveModel, isImagePath);
@@ -1051,43 +1059,61 @@ export function createModelRouter({
     // - 在线模型目录过滤 0ms 跳过已停用/无渠道的死备模；per-scope tierDenied 0ms 跳过该用户无权备模
     // - 带图跳过 visionBlind、带工具跳过 toolBlind（均不影响纯文本对话）
     // - 全局冷却期内主模型 0ms 秒切健康快备模；冷却到期时仅放行 1 个单飞半开探针，避免惊群
-    // - 备模按实时健康三桶排序：健康快模 -> 近期偏慢/偏抖 -> 冷却中兜底
+    // - 备模按实时健康三桶排序：健康快模 -> 近期偏慢/偏抖 -> 冷却中兜底；pinkie-fast-light 在健康桶内按实时 TTFB 升序
     const dedup = list => [...new Set(list.filter(Boolean))];
-    const baseFallbacks = rule.enabled
-      ? rule.fallbacks.filter(m => m !== effectiveModel && !LIGHTWEIGHT_ALIAS_MODELS.has(m.toLowerCase()))
-      : [];
-    const rawFallbacks = hasImages
-      ? dedup([...baseFallbacks, ...LIGHTWEIGHT_VISION_CHAIN.filter(m => m !== effectiveModel)])
-      : baseFallbacks;
-    const rankedFallbacks = health.rankFallbacks(rawFallbacks, {
-      scope,
-      isLight: isLightPrimary,
-      hasImages,
-      hasTools,
-      filterLive: !rule.custom,
-    });
-
-    const primaryVisionBlind = hasImages && health.isVisionBlind(effectiveModel);
-    const primaryToolBlind = hasTools && health.isToolBlind(effectiveModel);
     let heldHalfOpenProbe = false;
-    let primaryCooling = health.isCooling(effectiveModel);
-    if (!primaryCooling && !primaryVisionBlind && !primaryToolBlind) {
-      // 若冷却恰好刚刚到期，抢占单飞半开探针锁；并发请求会看到 primaryCooling=true 直接走健康备模
-      heldHalfOpenProbe = health.tryAcquireHalfOpenProbe(effectiveModel);
-    }
-    const skipPrimaryReason = primaryVisionBlind
-      ? 'vision_unsupported'
-      : primaryToolBlind
-        ? 'tool_unsupported'
-        : primaryCooling
-          ? 'primary_cooldown'
-          : '';
-
+    let skipPrimaryReason = '';
     let ordered;
-    if ((primaryVisionBlind || primaryToolBlind || primaryCooling) && rankedFallbacks.length) {
-      ordered = dedup([...rankedFallbacks, effectiveModel]);
+    if (isFastestLightAlias) {
+      const fastPool = dedup([
+        ...(rule.enabled ? rule.fallbacks : []),
+        ...LIGHTWEIGHT_SAFETY_CHAIN,
+        ...(hasImages ? LIGHTWEIGHT_VISION_CHAIN : []),
+      ]).filter(m => !LIGHTWEIGHT_ALIAS_MODELS.has(m.toLowerCase()));
+      const rankedFast = health.rankFallbacks(fastPool, {
+        scope,
+        isLight: true,
+        hasImages,
+        hasTools,
+        filterLive: !rule.custom,
+        fastestFirst: true,
+      });
+      ordered = rankedFast.length ? rankedFast : [effectiveModel];
     } else {
-      ordered = dedup([effectiveModel, ...rankedFallbacks]);
+      const baseFallbacks = rule.enabled
+        ? rule.fallbacks.filter(m => m !== effectiveModel && !LIGHTWEIGHT_ALIAS_MODELS.has(m.toLowerCase()))
+        : [];
+      const rawFallbacks = hasImages
+        ? dedup([...baseFallbacks, ...LIGHTWEIGHT_VISION_CHAIN.filter(m => m !== effectiveModel)])
+        : baseFallbacks;
+      const rankedFallbacks = health.rankFallbacks(rawFallbacks, {
+        scope,
+        isLight: isLightPrimary,
+        hasImages,
+        hasTools,
+        filterLive: !rule.custom,
+      });
+
+      const primaryVisionBlind = hasImages && health.isVisionBlind(effectiveModel);
+      const primaryToolBlind = hasTools && health.isToolBlind(effectiveModel);
+      const primaryCooling = health.isCooling(effectiveModel);
+      if (!primaryCooling && !primaryVisionBlind && !primaryToolBlind) {
+        // 若冷却恰好刚刚到期，抢占单飞半开探针锁；并发请求会看到 primaryCooling=true 直接走健康备模
+        heldHalfOpenProbe = health.tryAcquireHalfOpenProbe(effectiveModel);
+      }
+      skipPrimaryReason = primaryVisionBlind
+        ? 'vision_unsupported'
+        : primaryToolBlind
+          ? 'tool_unsupported'
+          : primaryCooling
+            ? 'primary_cooldown'
+            : '';
+
+      if ((primaryVisionBlind || primaryToolBlind || primaryCooling) && rankedFallbacks.length) {
+        ordered = dedup([...rankedFallbacks, effectiveModel]);
+      } else {
+        ordered = dedup([effectiveModel, ...rankedFallbacks]);
+      }
     }
     const maxCandidates = Math.max(ordered.length > 0 ? Math.min(ordered.length, 16) : 1, maxAttempts);
     ordered = ordered.slice(0, maxCandidates);
