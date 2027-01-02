@@ -432,6 +432,10 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       taste = this.taste?.begin({mode, sessionKey, prompt: request, work: creative.prompt || request, messages: event.messages, trigger: ctx.trigger, phone: phoneTurn, background: runningBackgroundJobs(sessionKey).length > 0});
       turnContext.push(taste?.block || '');
     } catch {}
+    // 新做的看得见的东西：记下这件，交之前要挑过样子；上一件挑到一半被用户打断的，从这句话接着（polish.mjs）。
+    if (realTurn && !metre) try {
+      turnContext.push(this.polish?.begin({mode, sessionKey, prompt: request, work: creative.prompt || request, sample: taste?.sample ? this.aboutYou?.samples?.find(taste.sample) : '', phone: phoneTurn}) || '');
+    } catch {}
     if (realTurn && !phoneTurn) { this.autoMemory?.note({mode, sessionKey, prompt: request, messages: event.messages, trigger: ctx.trigger, ...(taste ? {scene: taste.scene, occasion: taste.occasion, pick: taste.pick, did: taste.did} : {})}); turnContext.push(this.autoMemory?.notice?.(sessionKey, request) || ''); }
     if (creative.hint) turnContext.push(creative.hint);
     const tier = requestedTier;

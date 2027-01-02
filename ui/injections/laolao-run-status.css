@@ -70,10 +70,10 @@
   box-shadow: inset 0 0 0 1px rgba(205, 70, 127, 0.18);
   white-space: nowrap;
 }
-.pk-run__btn:hover { color: #623247; background: #fff; }
+.pk-run__btn:hover { color: #623247; background: #fff; } .pk-run__btn:disabled { opacity: 0.6; cursor: default; }
 .pk-run__btn:focus-visible, .pk-run__dot:focus-visible { outline: 2px solid #e94f91; outline-offset: 2px; }
-.pk-run__btn[data-act="answer"], .pk-run__btn[data-act="skip"] { color: #fff; background: #b73d73; box-shadow: none; }
-.pk-run__btn[data-act="answer"]:hover, .pk-run__btn[data-act="skip"]:hover { color: #fff; background: #a33566; }
+.pk-run__btn[data-act="answer"], .pk-run__btn[data-act="skip"], .pk-run__btn[data-act="finish"] { color: #fff; background: #b73d73; box-shadow: none; }
+.pk-run__btn[data-act="answer"]:hover, .pk-run__btn[data-act="skip"]:hover, .pk-run__btn[data-act="finish"]:hover { color: #fff; background: #a33566; }
 
 /* Give both fixed indicators a real slot; queue rows and New messages stay in their own native rows instead of being translated over one another. */
 .agent-chat__composer-shell[data-pinkie-composer-dock] {
@@ -155,7 +155,7 @@ html[data-pinkie-night]:not(#_n) .pk-run__text { color: var(--n-ink-strong, #fff
 html[data-pinkie-night]:not(#_n) .pk-run__meta { color: var(--n-muted, #a8959f); }
 html[data-pinkie-night]:not(#_n) .pk-run__btn { color: var(--n-ink, #efe5ea); background: rgba(255, 255, 255, 0.07); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
 html[data-pinkie-night]:not(#_n) .pk-run__btn:hover { background: rgba(255, 255, 255, 0.12); }
-html[data-pinkie-night]:not(#_n) .pk-run__btn:is([data-act="answer"], [data-act="skip"]) { color: #fff6fa; background: #b0466f; box-shadow: none; }
+html[data-pinkie-night]:not(#_n) .pk-run__btn:is([data-act="answer"], [data-act="skip"], [data-act="finish"]) { color: #fff6fa; background: #b0466f; box-shadow: none; }
 html[data-pinkie-night]:not(#_n) .pk-run[data-tone="ask"] .pk-run__body { background: rgba(58, 32, 48, 0.94); box-shadow: inset 0 0 0 1.5px rgba(233, 79, 145, 0.42), 0 10px 26px rgba(0, 0, 0, 0.32); }
 html[data-pinkie-night]:not(#_n) .pk-run:is([data-tone="slow"], [data-tone="warn"], [data-tone="done"]) .pk-run__text { color: #f3a6c7; }
 
