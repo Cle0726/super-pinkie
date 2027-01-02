@@ -105,6 +105,22 @@ enum MaterialPreviewNativeTests {
         try expect(response?.statusCode == 206, "WKURLSchemeHandler 的 Range 响应应保留 206")
         try expect(response?.value(forHTTPHeaderField: "Content-Range") == "bytes 1-4/10", "WKURLSchemeHandler 应返回 Content-Range")
         try access.enforcePreviewSize(media)
+        let html3D = MaterialPreviewFile(url: home.appendingPathComponent("scene.html"), mimeType: "text/html", kind: .html, size: 24 * 1024 * 1024)
+        try access.enforcePreviewSize(html3D)
+        let htmlTooLarge = MaterialPreviewFile(url: home.appendingPathComponent("huge.html"), mimeType: "text/html", kind: .html, size: 129 * 1024 * 1024)
+        do {
+            try access.enforcePreviewSize(htmlTooLarge)
+            try expect(false, "超过 128 MB 的 HTML 预览应被拒绝")
+        } catch MaterialPreviewFileError.tooLarge(let limit) {
+            try expect(limit == "128 MB", "HTML 上限提示应为 128 MB")
+        }
+        let textTooLarge = MaterialPreviewFile(url: note, mimeType: "text/plain", kind: .text, size: 17 * 1024 * 1024)
+        do {
+            try access.enforcePreviewSize(textTooLarge)
+            try expect(false, "超过 16 MB 的纯文本预览仍应被拒绝")
+        } catch MaterialPreviewFileError.tooLarge(let limit) {
+            try expect(limit == "16 MB", "纯文本上限提示应保持 16 MB")
+        }
 
         let existing = downloads.appendingPathComponent("report.csv")
         try Data("old".utf8).write(to: existing)
