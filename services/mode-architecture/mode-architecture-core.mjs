@@ -366,6 +366,11 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       if (this.learning?.pact) blocks.push('\n' + learningPactPrompt(this.learning.pact) + '\n');
     }
     const phoneTurn = isPhoneTurn(sessionKey, {resolveParent: key => this.resolveParent(key)});
+    const request = String(event.prompt || '').replace(VALID_TIER, '').trim();
+    const realTurn = mode !== 'none' && request && !internalControlText(request) && !runtimeTurnText(request);
+    // 想法模式：这一轮是在找方向还是在打磨。找方向时喜好和旧作品先不带（memory-ideas.mjs）。
+    const opening = realTurn && !phoneTurn ? this.autoMemory?.opening?.({mode, sessionKey, prompt: request, trigger: ctx.trigger}) : null;
+    let held = 0;
     if (phoneTurn) {
       blocks.push('\n' + phoneReplyRules() + '\n');
       try {
@@ -384,7 +389,8 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       const folder = Boolean(this.projectSettings?.rules(sessionKey));
       try {
         this.memory.captureExplicit({...ctx, mode}, event.prompt || '');
-        const recalled = this.memory.retrieve({...ctx, mode}, event.prompt || '', {limit: 8, maxCharacters: 6000});
+        const recalled = this.memory.retrieve({...ctx, mode}, event.prompt || '', {limit: 8, maxCharacters: 6000, ...(opening?.view ? {view: opening.view} : {})});
+        held = recalled.held || 0;
         turnContext.push(renderRetrievedMemory(recalled), correctionNote(event.prompt, {folder}));
       } catch {}
       blocks.push('\n' + memorySystemRules(mode, {auto: Boolean(this.autoMemory?.enabled()), folder}) + '\n');
@@ -414,8 +420,6 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     // 绑定了项目文件夹时，相对路径会被解析到项目里，检查点就写错地方、下轮也不会被重新载入；给绝对路径。
     const checkpointRelative = sessionCheckpointRelative(sessionKey);
     const checkpointShown = mode !== 'none' && root && checkpointRelative ? path.join(root, checkpointRelative) : checkpointRelative;
-    const request = String(event.prompt || '').replace(VALID_TIER, '').trim();
-    const realTurn = mode !== 'none' && request && !internalControlText(request) && !runtimeTurnText(request);
     const creative = realTurn ? creativeTurn(this.creativeBriefs, sessionKey, request, {
       video: classifyWorkKind(request,{mode}).kind === 'video_motion',
       edit: simpleVideoEdit(request),
@@ -429,10 +433,10 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     // 做东西的喜好：看用户上一轮以后动了什么手、这是在做什么东西，把有关的几条和满意过的样子带上（taste.mjs）。
     let taste = null;
     if (realTurn && !metre) try {
-      taste = this.taste?.begin({mode, sessionKey, prompt: request, work: creative.prompt || request, messages: event.messages, trigger: ctx.trigger, phone: phoneTurn, background: runningBackgroundJobs(sessionKey).length > 0});
+      taste = this.taste?.begin({mode, sessionKey, prompt: request, work: creative.prompt || request, messages: event.messages, trigger: ctx.trigger, phone: phoneTurn, background: runningBackgroundJobs(sessionKey).length > 0, open: Boolean(opening?.open), loose: Boolean(opening) && !opening.open && !opening.same});
       turnContext.push(taste?.block || '');
     } catch {}
-    if (realTurn && !phoneTurn) { this.autoMemory?.note({mode, sessionKey, prompt: request, messages: event.messages, trigger: ctx.trigger, ...(taste ? {scene: taste.scene, occasion: taste.occasion, pick: taste.pick, did: taste.did} : {})}); turnContext.push(this.autoMemory?.notice?.(sessionKey, request) || ''); }
+    if (realTurn && !phoneTurn) { this.autoMemory?.note({mode, sessionKey, prompt: request, messages: event.messages, trigger: ctx.trigger, ...(taste ? {scene: taste.scene, occasion: taste.occasion, pick: taste.pick, did: taste.did} : {})}); turnContext.push(this.autoMemory?.notice?.(sessionKey, request) || '', this.autoMemory?.beside?.({mode, sessionKey, opening, held: held + (taste?.held || 0)}) || ''); }
     if (creative.hint) turnContext.push(creative.hint);
     const tier = requestedTier;
     if (tier && sessionKey) {

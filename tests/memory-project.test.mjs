@@ -244,10 +244,10 @@ test('记得比别的模式勤：两句一次、停半分钟就整理；纠正�
   for (const text of ['把按钮都改成直角，以后别用圆角', '改完得先自己跑一遍', '每次提交前看一下格式', '你漏了手机上的样子，两边都要改']) assert.ok(!oneOff(text), text);
   await f.turn(P, {said: '你漏了页脚'});
   assert.equal(f.asked.length, 3);
-  const main = 'agent:learning:dashboard:l';
-  await f.turn(main, {said: '你漏了第三步'}, 'learning'); await f.turn(main, {said: '这一章讲的是电路'}, 'learning');
+  const main = 'agent:main:dashboard:l';
+  await f.turn(main, {said: '你漏了第三步'}, 'chat'); await f.turn(main, {said: '这一章讲的是电路'}, 'chat');
   t.mock.timers.tick(31_000); await f.auto.chain;
-  assert.equal(f.asked.length, 3, '学习模式还是三句或九十秒');
+  assert.equal(f.asked.length, 3, '唠嗑模式还是三句或九十秒');
 });
 
 test('派活和报毛病的话，整理模型当成规矩报上来也不进「指令」；攒着的全是派活就不急着问', async t => {

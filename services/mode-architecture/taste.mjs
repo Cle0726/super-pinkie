@@ -14,6 +14,7 @@ import {forget, keepSample, observe, PICK, sceneName, sensitiveReason, settled} 
 import {aboutEligible} from './about-you-sync.mjs';
 import {ASK_ANSWER_PREFIX} from './ask.mjs';
 import {DESKTOP} from './memory-auto.mjs';
+import {isFresh, onlyNot} from './memory-ideas.mjs';
 import {CONTINUATION_ONLY_PROMPT, PLUGIN_BUILD} from './mode-constants.mjs';
 import {describeChange, inspectLook, MAX_BYTES, proseLook, readable} from './taste-looks.mjs';
 import {classifyWorkKind} from './work-kinds.mjs';
@@ -29,10 +30,6 @@ const OF_KIND = {image_print: 'poster', video_motion: 'video', web_ui: 'web', da
 const OF_WORD = [['slides', /ppt|幻灯片|演示文稿|课件/i], ['poster', /海报|封面|传单|宣传图/], ['word', /word|公文|\.docx/i], ['data', /表格|图表|excel|柱状图|折线图|饼图/i], ['web', /网页|网站|页面|界面/], ['video', /视频|短片/], ['copy', /文案|小红书|朋友圈|邮件|推文|公众号/]];
 const OF_FILE = {pptx: ['slides'], docx: ['word'], xlsx: ['data'], html: ['web', 'poster', 'slides', 'data', 'video'], htm: ['web', 'poster', 'slides'], png: ['poster', 'web', 'data', 'video'], svg: ['poster', 'web', 'data'], md: ['copy', 'word'], markdown: ['copy', 'word'], txt: ['copy', 'word']};
 
-// 又要一件新的，不是在说手上这件（「重新做一版」「给第三页做个饼图」都还是手上这件）。
-const FRESH = /(?:做|写|画|出|设计|生成|来|弄|整|搞)(?:一(?![下遍版次点些直起定])|个|份|张|篇|封|段(?!落)|套|两(?!点)|几(?!点))|再(?:做|来|写|画|出)(?:一?[个份张篇封段套]|两|几)|新的一?[个份张篇]/;
-const INSIDE = /第.{1,3}[页章段张]|[放加插](?:到|进|在)|[这那]一?[页章段]|里面/;
-const isFresh = text => FRESH.test(text) && !INSIDE.test(text);
 // 手上有活时，只有点名说另一种东西才算换了（做着 PPT 说「海报上的字大一点」）。
 const NAMED = [['slides', /ppt|幻灯片|课件/i], ['poster', /海报|传单/], ['copy', /小红书|朋友圈|邮件|公众号|推文/], ['word', /公文/]];
 // 做到一半问了句不相干的（「三极管为什么要加电阻」）：这一句不算在做这件活，下一句再接上。
@@ -118,8 +115,9 @@ export class Taste {
   /**
    * 每一轮开始。返回 null（这段对话不适用），或者：
    * scene/occasion/pick/did：交给 memory-auto 一起提炼；block：放到这条消息旁边的喜好和样子；sample：这次照着哪个样子做。
+   * open：想法模式正在找方向（memory-ideas.mjs），只带不要的那几条；held：因此先收着没带的有几条。loose：想法模式挑定了方向，以前的成品只比做工。
    */
-  begin({mode, sessionKey = '', prompt = '', work = prompt, messages, trigger, phone = false, background = false}) {
+  begin({mode, sessionKey = '', prompt = '', work = prompt, messages, trigger, phone = false, background = false, open = false, loose = false}) {
     const about = this.about(), store = about?.store;
     if (!store || !prompt || !aboutEligible(mode, sessionKey) || CHILD.test(sessionKey) || store.data().off) return null;
     const now = this.now(), old = this.sessions.get(sessionKey), mark = digest(prompt);
@@ -140,9 +138,9 @@ export class Taste {
     // 样子在交出第一版之前都带着（先问风格、分几轮做的也用得上）；交了以后就是在改，不再带。
     job.make = next ? Boolean(found.own) : old.make;
     const show = Boolean(scene) && !verdict && job.make && (found.own || scene !== 'copy') && !this.works(sessionKey, began).length;
-    const {text, sample} = this.block(scene || 'answer', work, {store, samples: about.samples, show});
+    const {text, sample, held} = this.block(scene || 'answer', work, {store, samples: about.samples, show, open: open && Boolean(scene), loose});
     job.result = {
-      scene, occasion: digest(`${sessionKey}:${began}`), pick: prompt.startsWith(ASK_ANSWER_PREFIX), did, sample,
+      scene, occasion: digest(`${sessionKey}:${began}`), pick: prompt.startsWith(ASK_ANSWER_PREFIX), did, sample, held,
       block: [text, kept.length ? `【这一轮】用户对${kept.map(title => JSON.stringify(title)).join('、')}满意，样子已经记下，以后做同类的先照它来。顺口说一句，不用列细节。` : ''].filter(Boolean).join('\n'),
     };
     this.sessions.delete(sessionKey);
@@ -247,19 +245,27 @@ export class Taste {
     if (note && job) this.auto()?.remark({mode: job.mode, sessionKey: key, said: note, scene: job.scene, occasion: digest(`${key}:${job.began}`)});
   }
 
-  /** 动手前带上的：这种东西的几条喜好；刚开始做时再加一个最像的成品。什么都没有就不加字。 */
-  block(scene, prompt, {store, samples, show}) {
+  /**
+   * 动手前带上的：这种东西的几条喜好；刚开始做时再加一个最像的成品。什么都没有就不加字。
+   * open：还在找方向，样子不带，喜好只留不要的那半句。loose：想法模式里挑定了方向，以前的成品只看做工，不照搬样子，免得越做越像。
+   */
+  block(scene, prompt, {store, samples, show, open = false, loose = false}) {
     const live = store.data().items.filter(item => !item.gone && item.scene === scene), name = sceneName(scene), sum = item => Object.values(item.by || {}).reduce((total, value) => total + value, 0);
     const likes = live.filter(item => item.kind === 'like' && settled(item)).sort((a, b) => Number(b.said) - Number(a.said) || sum(b) - sum(a) || b.at - a.at).slice(0, LIMITS.likes);
+    if (open) {
+      const no = likes.map(item => onlyNot(item.text)).filter(Boolean);
+      return {text: no.length ? [`【用户不要的 · ${name}】`, ...no.map(line => `- ${line}`)].join('\n') : '', sample: '', held: likes.filter(item => onlyNot(item.text).length !== item.text.length).length + (show ? live.filter(item => item.kind === 'sample').length : 0)};
+    }
     const wanted = bigrams(prompt), close = item => [...bigrams(item.text)].filter(pair => wanted.has(pair)).length;
     const sample = show && !NEW_LOOK.test(prompt) ? live.filter(item => item.kind === 'sample').sort((a, b) => close(b) - close(a) || b.at - a.at)[0] : undefined, out = [];
     if (likes.length) out.push(`【用户的喜好 · ${name}】以前选的、改的里看出来的，照着做；和这次说的不一样，听这次的。`, ...likes.map(item => `- ${item.text}`));
     if (sample) {
       const original = samples?.find(sample.id);
       out.push(`【用户满意过的${name}】${JSON.stringify(sample.text)}，${sample.look.join('；')}。`,
-        original ? `原件：${original}。动手前先打开看，配色、字体、版式照它来，内容重新写，别改这份原件。` : '原件不在这台电脑上，照上面几样来。');
+        loose ? `${original ? `原件：${original}。` : ''}只拿它比做工：字号、留白、层次做到什么程度。配色、构图和点子照这次挑定的方向，不照它。`
+          : original ? `原件：${original}。动手前先打开看，配色、字体、版式照它来，内容重新写，别改这份原件。` : '原件不在这台电脑上，照上面几样来。');
     }
-    return {text: out.join('\n'), sample: sample?.id || ''};
+    return {text: out.join('\n'), sample: sample?.id || '', held: 0};
   }
 }
 

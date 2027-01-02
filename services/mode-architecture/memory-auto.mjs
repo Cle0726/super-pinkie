@@ -11,6 +11,7 @@
 // 写进「记住的你」，不另发请求；一次只算猜测，攒够次数才照做。
 //
 // 项目模式记得更勤，还记碧琪自己踩过的坑和改好的办法，攒多了自己收拾（memory-project.mjs）。
+// 学习模式记怎么讲他才懂，分科目（memory-learning.mjs）；想法模式勤记他不要什么、用过哪些方向，找方向时先不带喜好（memory-ideas.mjs）。
 //
 // - 只看用户说的话和动的手。碧琪上一句只截一小段，用来看懂「就按第二个来」指什么。
 // - 只发给这段对话自己的服务商：优先免费的，其次轻量的；都没有或没成，才用对话自己的模型。不另找别家。
@@ -24,6 +25,8 @@ import {observe, PICK, remember as rememberAbout, sceneName, sensitiveReason, se
 import {aboutEligible} from './about-you-sync.mjs';
 import {CONTINUATION_ONLY_PROMPT, PLUGIN_BUILD, promptInstructionText, workFirstPrompt} from './mode-constants.mjs';
 import {LearningNotesOrganizer} from './learning.mjs';
+import {IDEA_PART, Ideas, openNote, turnedDown, whileOpen} from './memory-ideas.mjs';
+import {PACE as STUDY_PACE, Study, STUDY_PART} from './memory-learning.mjs';
 import {checkTidy, LESSON_PART, Lessons, oneOff, PACE, redo, share, TIDY_RULES} from './memory-project.mjs';
 import {freeModel, listModels} from './metre-models.mjs';
 
@@ -131,11 +134,28 @@ export class AutoMemory {
     this.stats = {runs: 0, saved: 0, rules: 0, removed: 0, lastAt: 0, lastModel: '', lastError: ''};
     this.fresh = {};
     this.lessons = new Lessons(this);
+    this.study = new Study(this);
+    this.ideas = new Ideas(this);
     this.restore();
   }
 
-  /** 这个模式的节奏：项目模式比别的勤。 */
-  pace(mode) { return mode === 'project' ? {...this.limits, ...PACE, ...this.faster} : this.limits; }
+  /** 这个模式的节奏：项目模式最勤，学习模式其次，别的照旧。 */
+  pace(mode) { return mode === 'project' ? {...this.limits, ...PACE, ...this.faster} : mode === 'learning' ? {...this.limits, ...STUDY_PACE, ...this.faster} : this.limits; }
+
+  /** 用户自己在电脑上的正式对话。 */
+  real(mode, sessionKey, trigger) { return aboutEligible(mode, sessionKey) && DESKTOP.test(sessionKey) && !CHILD.test(sessionKey) && (!trigger || trigger === 'user' || trigger === 'manual') && this.enabled(); }
+
+  /** 想法模式每一轮开始，先看是在找方向还是在打磨。返回 {open, view, block}，不适用回 null。view 给 memory.mjs 的 retrieve。 */
+  opening({mode, sessionKey = '', prompt = '', trigger}) {
+    if (mode !== 'ideas' || !prompt || !this.real(mode, sessionKey, trigger)) return null;
+    try { const found = this.ideas.begin(sessionKey, prompt); return found && {...found, ...(found.open ? {view: whileOpen} : {})}; } catch { return null; }
+  }
+
+  /** 放在这条消息旁边：学习模式怎么讲他才懂；想法模式找方向时要避开的。held：先收着没带的有几条。 */
+  beside({mode, sessionKey = '', opening = null, held = 0}) {
+    if (mode === 'learning') return this.enabled() && this.study.talks.has(sessionKey) ? this.study.block(sessionKey) : '';
+    return opening?.open ? openNote(opening.block, held > 0) : '';
+  }
 
   /** 项目模式的正式对话才看她怎么干活。 */
   watches(sessionKey) { return /^agent:project:/.test(sessionKey) && DESKTOP.test(sessionKey) && aboutEligible('project', sessionKey) && this.enabled(); }
@@ -153,6 +173,8 @@ export class AutoMemory {
       if (data?.stats) Object.assign(this.stats, data.stats);
       if (data?.lessons && typeof data.lessons === 'object') this.lessons.ledger = data.lessons;
       if (data?.fresh && typeof data.fresh === 'object') this.fresh = data.fresh;
+      if (data?.study && typeof data.study === 'object') this.study.ledger = data.study;
+      if (data?.ideas && typeof data.ideas === 'object') this.ideas.topics = data.ideas;
     } catch {}
   }
 
@@ -161,24 +183,26 @@ export class AutoMemory {
     try {
       fs.mkdirSync(path.dirname(this.file), {recursive: true, mode: 0o700});
       const temp = `${this.file}.${randomUUID().slice(0, 8)}.tmp`;
-      fs.writeFileSync(temp, JSON.stringify({queues: Object.fromEntries(this.queues), stats: this.stats, lessons: this.lessons.ledger, fresh: this.fresh}), {mode: 0o600});
+      fs.writeFileSync(temp, JSON.stringify({queues: Object.fromEntries(this.queues), stats: this.stats, lessons: this.lessons.ledger, fresh: this.fresh, study: this.study.ledger, ideas: this.ideas.topics}), {mode: 0o600});
       fs.renameSync(temp, this.file);
     } catch {}
   }
 
   /** 每一轮开始：把用户这句排进队。 */
   note({mode, sessionKey = '', prompt = '', messages, trigger, scene = '', occasion = '', pick = false, did = []}) {
-    if (!aboutEligible(mode, sessionKey) || CHILD.test(sessionKey) || !DESKTOP.test(sessionKey)) return false;
-    if ((trigger && trigger !== 'user' && trigger !== 'manual') || !this.enabled()) return false;
+    if (!this.real(mode, sessionKey, trigger)) return false;
     if (this.watches(sessionKey)) this.lessons.heard(sessionKey, prompt);
-    const said = spoken(prompt);
+    // 学习模式：讲法当场记完了；只是在问知识点、报答案的，不用给整理模型看。
+    let study = null;
+    if (mode === 'learning') try { study = this.study.heard(sessionKey, prompt, messages); } catch {}
+    const said = study && (study.plain || !study.queue && !scene) ? '' : spoken(prompt);
     if (!said && !did.length) return false;
     const queue = this.queues.get(sessionKey) || {mode, rows: [], tries: 0, notBefore: 0};
     const mark = digest(said || JSON.stringify(did));
     // 同一句重新拼提示、断线重发时不重复排。
     if (queue.last === mark) return false;
     const before = lastReply(messages, this.pace(mode).before);
-    if (said) queue.rows = [...queue.rows, {said, ...(before ? {before} : {}), ...(scene ? {scene, occasion, ...(pick ? {pick} : {})} : {})}].slice(-this.limits.queue);
+    if (said) queue.rows = [...queue.rows, {said, ...(before ? {before} : {}), ...(study?.subject ? {subject: study.subject} : {}), ...(scene ? {scene, occasion, ...(pick ? {pick} : {})} : {})}].slice(-this.limits.queue);
     if (did.length) queue.did = [...queue.did || [], ...did.map(act => ({did: clip(act.did, this.limits.said), scene: act.scene, occasion: act.occasion || occasion}))].slice(-this.limits.did);
     queue.last = mark;
     queue.at = this.now();
@@ -189,9 +213,9 @@ export class AutoMemory {
     return true;
   }
 
-  /** 碧琪自己改好的问题（memory-project.mjs）：排进同一队，这一轮答完一起整理。hold：用户下一句没再说不行才算。 */
-  found(sessionKey, item) {
-    const queue = this.queues.get(sessionKey) || {mode: 'project', rows: [], tries: 0, notBefore: 0, at: this.now()};
+  /** 碧琪自己改好的问题（memory-project.mjs）、换了讲法他才懂的（memory-learning.mjs）：排进同一队，这一轮答完一起整理。hold：用户下一句没再说不行才算。 */
+  found(sessionKey, item, mode = 'project') {
+    const queue = this.queues.get(sessionKey) || {mode, rows: [], tries: 0, notBefore: 0, at: this.now()};
     queue.own = [...queue.own || [], item].slice(-PACE.own);
     this.queues.set(sessionKey, queue);
     this.persist();
@@ -221,8 +245,8 @@ export class AutoMemory {
     // 存盘：没到时间就关了 App，下次开机还知道该用哪家的模型。
     if (provider && (queue.provider !== provider || queue.model !== model)) { Object.assign(queue, {provider, model}); this.persist(); }
     // 攒着的全是派活（「把页脚改短」）：多半没什么可记，不急着单独问一次，照平常的节奏来。
-    const characters = queue.rows.reduce((sum, row) => sum + row.said.length, 0), pace = queue.rows.every(row => oneOff(row.said)) ? this.limits : this.pace(queue.mode), last = queue.rows.at(-1)?.said;
-    if (queue.rows.length >= pace.every || characters >= pace.characters || queue.own?.length || last && (soundsLasting(last) || queue.mode === 'project' && redo(last))) return this.flush(sessionKey);
+    const characters = queue.rows.reduce((sum, row) => sum + row.said.length, 0), pace = queue.mode === 'project' && queue.rows.every(row => oneOff(row.said)) ? this.limits : this.pace(queue.mode), last = queue.rows.at(-1)?.said;
+    if (queue.rows.length >= pace.every || characters >= pace.characters || queue.own?.length || last && (soundsLasting(last) || queue.mode === 'project' && redo(last) || queue.mode === 'ideas' && turnedDown(last))) return this.flush(sessionKey);
     this.later(sessionKey, pace.idleMs);
     return null;
   }
@@ -254,6 +278,8 @@ export class AutoMemory {
   /** 用户清空了某个模式的记忆：排着队的也不要了，免得刚清完又冒出来。 */
   clear(mode, ctx = null) {
     if (mode === 'project' && ctx) this.lessons.clear(this.memory.namespaceFor(mode, ctx.sessionKey));
+    if (mode === 'learning') this.study.clear();
+    if (mode === 'ideas') this.ideas.clear();
     for (const [key, queue] of this.queues) if (queue.mode === mode) { this.queues.delete(key); clearTimeout(this.timers.get(key)); this.timers.delete(key); }
     this.persist();
   }
@@ -281,11 +307,13 @@ export class AutoMemory {
       const likes = scenes.size ? this.likes(scenes) : [];
       const reply = await this.ask(queue, {said: rows.map(({said, before, scene}) => ({said, before, ...(scene ? {scene: sceneName(scene)} : {})})),
         ...(did.length ? {did: did.map(act => ({did: act.did, scene: sceneName(act.scene)}))} : {}), ...(likes.length ? {likes: likes.map(item => ({id: item.id.slice(0, 6), scene: sceneName(item.scene), text: item.text}))} : {}), known: known.map(record => ({id: shortId(record), kind: record.kind, text: clip(record.text, 160)})),
-        ...(own.length ? {own} : {}),
-        ...(now ? {rules: rules.map(line => ({id: line.id, text: clip(line.text, 160)}))} : {})}, AUTO_RULES + (now ? RULE_PART : '') + (scenes.size ? LIKE_PART + (now ? '\n只对这个项目的规矩仍写成 rule，同一件事不两边都写。' : '') : '') + (own.length ? LESSON_PART : ''));
+        ...(own.length ? {own: own.map(({subject, ...item}) => item)} : {}),
+        ...(now ? {rules: rules.map(line => ({id: line.id, text: clip(line.text, 160)}))} : {})}, AUTO_RULES + (now ? RULE_PART : '') + ({learning: STUDY_PART, ideas: IDEA_PART}[queue.mode] || '') + (scenes.size ? LIKE_PART + (now ? '\n只对这个项目的规矩仍写成 rule，同一件事不两边都写。' : '') : '') + (own.length && queue.mode === 'project' ? LESSON_PART : ''));
       // 等回应的工夫用户清空了记忆或关掉了：这份不写。
       if (this.queues.get(sessionKey) !== queue || !this.enabled()) return 0;
-      changed = this.apply(ctx, reply, known, pieces(`${words} ${rows.map(row => row.before || '').join(' ')}`));
+      // 这两个模式自己那一类先收走，剩下的照平常的办法记。
+      const special = queue.mode === 'learning' ? this.study.apply(sessionKey, reply, rows, own, {pieces, share}) : queue.mode === 'ideas' ? this.ideas.apply(ctx, reply, rows) : null;
+      changed = (special?.saved || 0) + this.apply(ctx, special ? {...reply, save: special.rest} : reply, known, pieces(`${words} ${rows.map(row => row.before || '').join(' ')}`));
       if (now) changed += this.applyRules(sessionKey, ctx, reply, rules, rows, known);
       if (scenes.size) changed += this.applyLikes(sessionKey, reply, rows, did);
       if (queue.mode === 'project') {
@@ -485,7 +513,7 @@ export function registerAutoMemory(api, {memory, about, project = () => null, co
     // 这个钩子里多半没有模型名；这一轮最后用的是哪个，model-health 记着（换过备用模型也以它为准）。
     const used = health?.runs?.get(String(event.runId || ctx.runId || '')) || (ctx.modelProviderId ? `${ctx.modelProviderId}/${ctx.modelId}` : '');
     const cut = used.indexOf('/');
-    try { auto.lessons.ended(String(ctx.sessionKey || ''), event); } catch {}
+    try { auto.lessons.ended(String(ctx.sessionKey || ''), event); auto.ideas.ended(String(ctx.sessionKey || ''), event); } catch {}
     void auto.ended({sessionKey: ctx.sessionKey, provider: used.slice(0, Math.max(0, cut)), model: used.slice(cut + 1)});
   });
   // 子会话干的活也算，坑记到派它的那段对话名下。
