@@ -109,13 +109,29 @@ final class DeskHostPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+struct SavedBrowserTab: Codable, Equatable {
+    let id: String
+    let url: String
+    let title: String
+    let mode: String
+    var menuLabel: String {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let host = URL(string: url)?.host ?? url
+        if name.isEmpty { return String(host.prefix(64)) }
+        let short = name.count > 42 ? String(name.prefix(42)) + "…" : name
+        return host.isEmpty ? short : "\(short)  ·  \(host)"
+    }
+}
+
 // A tab never uses the chat window, the chat WKWebView, or the visible workspace.
 final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
-    let id = UUID().uuidString.lowercased()
+    let id: String
     let owner: String, mode: String, engine: String
     let control = BrowserControlController()
+    private weak var hostRef: AppDelegate?
     private(set) var web: WKWebView?
     private var window: NSWindow?
+    var dormant: Bool { engine == "webkit" && web == nil && !stopped }
     var busy: String?
     var paused = false, manual = false, stopped = false, interrupted = false
     // The panel accepts local input in either build. Only an exclusive takeover blocks the task.
@@ -134,16 +150,33 @@ final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
     var state = "等待操作"
     var changed: () -> Void = {}
     var info: DeskData {
-        ["tabId":id,"engine":engine,"title":failedTarget == nil ? web?.title ?? title : "页面没有加载成功",
-         "url":failedTarget ?? lastURL,"loadFailed":failedTarget != nil,"paused":paused,
-         "manual":exclusive,"sharedInput":manual && sharedInput,"background":true,"busy":busy != nil]
+        let liveTitle = web?.title ?? ""
+        let shownTitle = liveTitle.isEmpty ? title : liveTitle
+        let liveURL = web?.url.flatMap { ["http","https","file"].contains($0.scheme?.lowercased() ?? "") ? $0.absoluteString : nil }
+        return ["tabId":id,"engine":engine,"title":failedTarget == nil ? shownTitle : "页面没有加载成功",
+                "url":failedTarget ?? liveURL ?? lastURL,"loadFailed":failedTarget != nil,"paused":paused,
+                "manual":exclusive,"sharedInput":manual && sharedInput,"background":true,"busy":busy != nil]
     }
-    init(owner: String, mode: String, engine: String, host: AppDelegate) {
+    init(owner: String, mode: String, engine: String, host: AppDelegate, id: String? = nil, lazy: Bool = false) {
+        self.id = (id?.isEmpty == false ? id! : UUID().uuidString.lowercased())
         self.owner = owner
         self.mode = mode
         self.engine = engine
+        self.hostRef = host
         super.init()
+        control.webView = { [weak self] in self?.web }
+        control.openWorkspace = { [weak self] _ in self?.web }
+        control.isOpen = { [weak self] in self?.web != nil }
+        control.registerFilePreview = { [weak host] path in host?.browserControl.registerFilePreview(path) ?? ["ok":false] }
         guard engine == "webkit" else { return }
+        if lazy {
+            state = "已保存 · 点击恢复"
+        } else {
+            attachWebView(host: host)
+        }
+    }
+    private func attachWebView(host: AppDelegate) {
+        guard web == nil, !stopped else { return }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         if #available(macOS 14.0, *), owner == "web-collab-worker" {
@@ -160,10 +193,19 @@ final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
         browser.uiDelegate = self
         window = DeskHostPanel.parked(size: size)
         park()
-        control.webView = { [weak self] in self?.web }
-        control.openWorkspace = { [weak self] _ in self?.web }
-        control.isOpen = { [weak self] in self?.web != nil }
-        control.registerFilePreview = { [weak host] path in host?.browserControl.registerFilePreview(path) ?? ["ok":false] }
+    }
+    @discardableResult
+    func wakeIfNeeded(load: Bool = true) -> Bool {
+        guard dormant, let host = hostRef else { return false }
+        attachWebView(host: host)
+        state = "正在恢复"
+        if load, !lastURL.isEmpty,
+           let safe = try? BrowserControlPolicy.validatedURL(lastURL, access: host.materialPreviewAccess) {
+            if safe.isFileURL { web?.loadFileURL(safe, allowingReadAccessTo: safe) }
+            else { web?.load(URLRequest(url: safe)) }
+        }
+        changed()
+        return true
     }
     func park() {
         guard let window, let web else { return }
@@ -193,11 +235,26 @@ final class BrowserTask: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
     func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!) { control.didStart(navigation) }
     func webView(_ webView:WKWebView,didCommit navigation:WKNavigation!) {
-        if let url = webView.url, ["http","https"].contains(url.scheme) { lastURL = url.absoluteString }
+        if let url = webView.url, ["http","https"].contains(url.scheme?.lowercased() ?? "") {
+            lastURL = url.absoluteString
+        } else if let url = webView.url, url.isFileURL,
+                  let access = hostRef?.materialPreviewAccess,
+                  (try? BrowserControlPolicy.validatedURL(url.absoluteString, access: access)) != nil {
+            lastURL = url.absoluteString
+        }
+        if let t = webView.title, !t.isEmpty { title = String(t.prefix(80)) }
         control.didCommit(navigation)
         changed()
     }
-    func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!) { control.didFinish(navigation); changed() }
+    func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!) {
+        if let url = webView.url, ["http","https"].contains(url.scheme?.lowercased() ?? "") {
+            lastURL = url.absoluteString
+        }
+        if let t = webView.title, !t.isEmpty { title = String(t.prefix(80)) }
+        if state == "正在恢复" { state = "等待操作" }
+        control.didFinish(navigation)
+        changed()
+    }
     func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error) { control.didFinish(navigation,error:error) }
     func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error) { control.didFinish(navigation,error:error) }
     func webViewWebContentProcessDidTerminate(_ webView:WKWebView) {
@@ -261,6 +318,22 @@ final class BrowserDesk {
             done(await self.collabLogin.allSavedSessions())
         }
     }
+    private struct SavedBrowserState: Codable {
+        let version: Int
+        let selectedId: String?
+        let tabs: [SavedBrowserTab]
+        let recentClosed: [SavedBrowserTab]
+    }
+    private static let allowedSavedModes: Set<String> = ["personal", "connector", "gemini", "doubao", "deepseek"]
+    private static let maxRecentClosed = 12
+    private static let maxPersistBytes = 65_536
+    private var storageURL: URL?
+    private var saveWork: DispatchWorkItem?
+    private var lastSavedData: Data?
+    private let persistQueue = DispatchQueue(label: "pinkie.browser.persist", qos: .utility)
+    private(set) var recentClosed = [SavedBrowserTab]()
+    private(set) var restoredSelectedId: String?
+    private var selectedTabId: String?
     private var collabLease = ""
     private var collabExpiry: DispatchWorkItem?
     private lazy var panel = BrowserPanel(desk:self)
@@ -275,6 +348,150 @@ final class BrowserDesk {
     func keepAbove(_ owner: NSWindow?) { panel.keepAbove(owner) }
     func hideWorkTab() { panel.hideWorkTab() }
     private func refresh() { panel.refresh() }
+    private func handleTabChanged() {
+        refresh()
+        scheduleSave()
+    }
+    func preferredInitialTab() -> BrowserTask? {
+        if let id = selectedTabId ?? restoredSelectedId,
+           let match = tabs.first(where: { $0.id == id && !$0.stopped }) {
+            return match
+        }
+        return tabs.last
+    }
+    func noteSelectedTab(_ id: String?) {
+        guard selectedTabId != id else { return }
+        selectedTabId = id
+        if id != nil { restoredSelectedId = id }
+        scheduleSave()
+    }
+    private func persistableEntry(for tab: BrowserTask) -> SavedBrowserTab? {
+        guard !tab.stopped, tab.failedTarget == nil, let host else { return nil }
+        let candidate: String
+        if let live = tab.web?.url, ["http", "https", "file"].contains(live.scheme?.lowercased() ?? "") {
+            candidate = live.absoluteString
+        } else {
+            candidate = tab.lastURL
+        }
+        guard !candidate.isEmpty, candidate.utf8.count <= 4096,
+              let safe = try? BrowserControlPolicy.validatedURL(candidate, access: host.materialPreviewAccess),
+              ["http", "https", "file"].contains(safe.scheme?.lowercased() ?? "") else { return nil }
+        let liveTitle = tab.web?.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let rawTitle = liveTitle.isEmpty ? tab.title.trimmingCharacters(in: .whitespacesAndNewlines) : liveTitle
+        let mode = tab.owner == "local-user" && Self.allowedSavedModes.contains(tab.mode) ? tab.mode : "personal"
+        return SavedBrowserTab(id: tab.id, url: safe.absoluteString, title: String(rawTitle.prefix(80)), mode: mode)
+    }
+    func enablePersistence(at url: URL) {
+        storageURL = url
+        guard let host,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? Int, size > 0, size <= Self.maxPersistBytes,
+              let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode(SavedBrowserState.self, from: data) else { return }
+        lastSavedData = data
+        var seenIds = Set(tabs.map(\.id))
+        for entry in decoded.tabs {
+            guard tabs.count < 12, !entry.url.isEmpty, entry.url.utf8.count <= 4096,
+                  let safe = try? BrowserControlPolicy.validatedURL(entry.url, access: host.materialPreviewAccess),
+                  ["http", "https", "file"].contains(safe.scheme?.lowercased() ?? "") else { continue }
+            let tabId = !entry.id.isEmpty && !seenIds.contains(entry.id) ? entry.id : UUID().uuidString.lowercased()
+            seenIds.insert(tabId)
+            let mode = Self.allowedSavedModes.contains(entry.mode) ? entry.mode : "personal"
+            let tab = BrowserTask(owner: "local-user", mode: mode, engine: "webkit", host: host, id: tabId, lazy: true)
+            tab.lastURL = safe.absoluteString
+            tab.title = String(entry.title.prefix(80))
+            tab.changed = { [weak self] in self?.handleTabChanged() }
+            tabs.append(tab)
+        }
+        var seenRecent = Set<String>()
+        var restoredRecent = [SavedBrowserTab]()
+        for entry in decoded.recentClosed {
+            guard restoredRecent.count < Self.maxRecentClosed, !entry.url.isEmpty, entry.url.utf8.count <= 4096,
+                  let safe = try? BrowserControlPolicy.validatedURL(entry.url, access: host.materialPreviewAccess),
+                  ["http", "https", "file"].contains(safe.scheme?.lowercased() ?? ""),
+                  seenRecent.insert(safe.absoluteString).inserted else { continue }
+            let mode = Self.allowedSavedModes.contains(entry.mode) ? entry.mode : "personal"
+            restoredRecent.append(SavedBrowserTab(id: entry.id, url: safe.absoluteString, title: String(entry.title.prefix(80)), mode: mode))
+        }
+        recentClosed = restoredRecent
+        if let wanted = decoded.selectedId, tabs.contains(where: { $0.id == wanted }) {
+            restoredSelectedId = wanted
+            selectedTabId = wanted
+        } else {
+            restoredSelectedId = tabs.last?.id
+            selectedTabId = restoredSelectedId
+        }
+    }
+    private func encodedPersistenceData() -> Data? {
+        let savedTabs = tabs.compactMap { persistableEntry(for: $0) }
+        let activeId = (selectedTabId ?? restoredSelectedId).flatMap { wanted in
+            savedTabs.contains(where: { $0.id == wanted }) ? wanted : nil
+        } ?? savedTabs.last?.id
+        let payload = SavedBrowserState(version: 1, selectedId: activeId, tabs: savedTabs, recentClosed: recentClosed)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try? encoder.encode(payload)
+    }
+    private static func writeState(_ data: Data, to url: URL) {
+        let dir = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+    func scheduleSave() {
+        guard storageURL != nil else { return }
+        saveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let url = self.storageURL, let data = self.encodedPersistenceData(),
+                  data != self.lastSavedData else { return }
+            self.lastSavedData = data
+            self.persistQueue.async { Self.writeState(data, to: url) }
+        }
+        saveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+    }
+    func flushPersistence() {
+        saveWork?.cancel()
+        saveWork = nil
+        guard let url = storageURL, let data = encodedPersistenceData() else { return }
+        guard data != lastSavedData || !FileManager.default.fileExists(atPath: url.path) else { return }
+        lastSavedData = data
+        persistQueue.sync { Self.writeState(data, to: url) }
+    }
+    @discardableResult
+    func reopenLastClosed() -> BrowserTask? {
+        guard !recentClosed.isEmpty else { return nil }
+        return openSavedTab(recentClosed.removeFirst())
+    }
+    @discardableResult
+    func reopenRecent(url: String) -> BrowserTask? {
+        guard let idx = recentClosed.firstIndex(where: { $0.url == url }) else { return nil }
+        return openSavedTab(recentClosed.remove(at: idx))
+    }
+    private func openSavedTab(_ entry: SavedBrowserTab) -> BrowserTask? {
+        guard let host,
+              let safe = try? BrowserControlPolicy.validatedURL(entry.url, access: host.materialPreviewAccess),
+              let tab = personalTab(Self.allowedSavedModes.contains(entry.mode) ? entry.mode : "personal") else {
+            scheduleSave()
+            refresh()
+            return nil
+        }
+        tab.lastURL = safe.absoluteString
+        tab.title = entry.title
+        if safe.isFileURL { tab.web?.loadFileURL(safe, allowingReadAccessTo: safe) }
+        else { tab.web?.load(URLRequest(url: safe)) }
+        selectedTabId = tab.id
+        restoredSelectedId = tab.id
+        scheduleSave()
+        panel.show(selecting: tab)
+        return tab
+    }
+    func clearRecentClosed() {
+        guard !recentClosed.isEmpty else { return }
+        recentClosed.removeAll()
+        scheduleSave()
+        refresh()
+    }
 
     // Native user pages are not gateway sessions. In particular, the connector must
     // never take an unrelated ChatGPT tab, or operate on a tab during takeover.
@@ -288,7 +505,7 @@ final class BrowserDesk {
             return nil
         }
         let tab = BrowserTask(owner:"local-user",mode:mode,engine:"webkit",host:host)
-        tab.changed = { [weak self] in self?.refresh() }
+        tab.changed = { [weak self] in self?.handleTabChanged() }
         tabs.append(tab)
         return tab
     }
@@ -298,13 +515,19 @@ final class BrowserDesk {
     func openLink(_ url:URL, connector:Bool = false) {
         guard let host, let safe = try? BrowserControlPolicy.validatedURL(url.absoluteString, access:host.materialPreviewAccess) else { return }
         let mode = connector ? "connector" : "personal"
-        let existing = tabs.last { $0.owner == "local-user" && $0.mode == mode && (connector || $0.web?.url == safe) }
+        let existing = tabs.last { $0.owner == "local-user" && $0.mode == mode && (connector || $0.web?.url == safe || $0.lastURL == safe.absoluteString) }
         guard let tab = existing ?? personalTab(mode) else { return }
         if existing == nil || (connector && !tab.manual && !tab.paused) {
             tab.lastURL = safe.absoluteString
+            tab.wakeIfNeeded(load: false)
             if safe.isFileURL { tab.web?.loadFileURL(safe, allowingReadAccessTo:safe) }
             else { tab.web?.load(URLRequest(url:safe)) }
+        } else {
+            tab.wakeIfNeeded(load: true)
         }
+        selectedTabId = tab.id
+        restoredSelectedId = tab.id
+        scheduleSave()
         panel.show(selecting:tab)
     }
 
@@ -344,6 +567,7 @@ final class BrowserDesk {
         return nil
     }
     func stop() {
+        flushPersistence()
         releaseCollab()
         for tab in tabs { tab.dispose() }
         tabs.removeAll()
@@ -352,11 +576,19 @@ final class BrowserDesk {
         refresh()
     }
     func remove(_ tab:BrowserTask) {
+        if let entry = persistableEntry(for: tab) {
+            recentClosed.removeAll { $0.url == entry.url }
+            recentClosed.insert(entry, at: 0)
+            if recentClosed.count > Self.maxRecentClosed { recentClosed.removeLast(recentClosed.count - Self.maxRecentClosed) }
+        }
         panel.detachIfEditing(tab)
         tabs.removeAll { $0 === tab }
         if active[tab.owner] == tab.id { active[tab.owner] = tabs.last { $0.owner == tab.owner }?.id }
+        if selectedTabId == tab.id { selectedTabId = tabs.last?.id }
+        if restoredSelectedId == tab.id { restoredSelectedId = tabs.last?.id }
         tab.dispose()
         if tab.engine == "chromium" { chromium.send(["action":"close","tabId":tab.id]) }
+        scheduleSave()
         refresh()
     }
     func pause(_ tab:BrowserTask, _ paused:Bool) {
@@ -437,7 +669,7 @@ final class BrowserDesk {
                 guard tabs.count < 12 else { fail("已有 12 个后台网页，请先关闭不用的标签页。"); return true }
                 let tab = BrowserTask(owner:owner,mode:body["deskMode"] as? String ?? "task",engine:engine,host:host)
                 tab.sharedInput = sharedInput
-                tab.changed = { [weak self] in self?.refresh() }
+                tab.changed = { [weak self] in self?.handleTabChanged() }
                 tabs.append(tab)
                 active[owner] = tab.id
                 choice = tab
@@ -604,10 +836,12 @@ extension BrowserDesk {
                 let existing = tabs.last { $0.owner == "local-user" && $0.mode == mode }
                 guard let visible = existing ?? personalTab(mode) else { return fail("请关闭不用的网页后再试") }
                 tab = visible
+                tab.wakeIfNeeded(load: false)
                 panel.show(selecting:tab)
             }
             guard let web = connector(mode) else { return fail("请先退出接管或恢复协作标签页") }
             tab.lastURL = url.absoluteString
+            scheduleSave()
             navigate(web,url)
             return done(["opened":true])
         }

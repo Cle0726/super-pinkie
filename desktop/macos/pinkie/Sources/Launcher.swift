@@ -648,6 +648,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 深色是出厂默认：没有存过偏好的设备（全新安装 / 首次启动）直接进深色。
         UserDefaults.standard.register(defaults: ["pinkie.appearanceMode": "dark"])
+        browserDesk.enablePersistence(at: PinkieAppWindow.stateRoot.appendingPathComponent("browser-tabs.json"))
         DispatchQueue.global(qos: .utility).async { PinkieAppWindow.refreshInstalled() }  // 已装到桌面的作品换上这版启动器（AppWindow.swift）
         UNUserNotificationCenter.current().delegate = self
         let appearanceMode = UserDefaults.standard.string(forKey: "pinkie.appearanceMode") ?? "system"
