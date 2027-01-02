@@ -511,17 +511,22 @@ private final class BrowserHomeView: NSView, NSTextFieldDelegate {
         let titleColor = dark
             ? NSColor(srgbRed: 0.925, green: 0.878, blue: 0.925, alpha: 0.74)
             : NSColor(srgbRed: 0.361, green: 0.267, blue: 0.361, alpha: 0.72)
+        let centerStyle = NSMutableParagraphStyle()
+        centerStyle.alignment = .center
         let attr = NSMutableAttributedString(string: "Pinkie ", attributes: [
             .font: NSFont.systemFont(ofSize: titleSize, weight: .semibold),
             .foregroundColor: titleColor,
             .kern: -0.4,
+            .paragraphStyle: centerStyle,
         ])
         attr.append(NSAttributedString(string: "浏览器", attributes: [
             .font: NSFont.systemFont(ofSize: titleSize * 0.94, weight: .medium),
             .foregroundColor: titleColor,
             .kern: 0.3,
+            .paragraphStyle: centerStyle,
         ]))
         titleLabel.attributedStringValue = attr
+        titleLabel.alignment = .center
 
         searchPill.layer?.backgroundColor = (dark
             ? NSColor(srgbRed: 0.133, green: 0.110, blue: 0.188, alpha: 0.78)
@@ -903,6 +908,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         }
         if let target, !manual, target !== selected {
             selected = target
+            desk.noteSelectedTab(target.id)
             preview.image = nil
             fetching = nil
             reviewText = nil
@@ -960,6 +966,11 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
             hint.isHidden = false
             return
         }
+        if tab.dormant {
+            tab.wakeIfNeeded()
+            preview.image = nil; hint.stringValue = "正在恢复网页…"; hint.isHidden = false
+            return
+        }
         let id = tab.id
         let request = UUID()
         fetching = request
@@ -987,18 +998,19 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     }
     private func title(_ tab:BrowserTask)->String {
         if tab.failedTarget != nil { return "页面没有加载成功" }
-        let page = tab.web?.title ?? tab.title
+        let live = tab.web?.title ?? ""
+        let page = live.isEmpty ? tab.title : live
         return page.isEmpty ? URL(string:tab.lastURL)?.host ?? "新网页" : String(page.prefix(60))
     }
     private func engine(_ tab:BrowserTask)->String { tab.engine == "webkit" ? "WebKit" : "Chromium" }
     func refresh() {
         guard window?.isVisible == true else { return }
         if selected == nil || selected?.stopped == true {
-            selected = desk.tabs.last
-            preview.image = nil
-            fetching = nil
-            reviewText = nil
+            selected = desk.preferredInitialTab()
+            preview.image = nil; fetching = nil; reviewText = nil
+            desk.noteSelectedTab(selected?.id)
         }
+        if let tab = selected, !folded, !showingHome, tab.dormant { tab.wakeIfNeeded() }
         let tab = selected
         let paused = tab?.paused == true
         let homeVisible = showingHome
@@ -1045,13 +1057,13 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     private func rebuildTabBar() {
         let sig = desk.tabs.map { tab in
             let sel = tab === selected ? "1" : "0"
-            return "\(tab.id)|\(sel)|\(tab.manual ? 1 : 0)|\(tab.paused ? 1 : 0)|\(tab.busy != nil ? 1 : 0)|\(title(tab))"
+            return "\(tab.id)|\(sel)|\(tab.manual ? 1 : 0)|\(tab.paused ? 1 : 0)|\(tab.dormant ? 1 : 0)|\(tab.busy != nil ? 1 : 0)|\(title(tab))"
         }.joined(separator: "\n")
         guard sig != tabSignature else { return }
         tabSignature = sig
         tabStrip.subviews.forEach { $0.removeFromSuperview() }
         for tab in desk.tabs {
-            let dotColor: NSColor = tab.manual ? .systemGreen : tab.paused ? .systemOrange : tab.busy == nil ? .systemGray : rose
+            let dotColor: NSColor = tab.manual ? .systemGreen : tab.paused ? .systemOrange : tab.dormant ? .secondaryLabelColor.withAlphaComponent(0.45) : tab.busy == nil ? .systemGray : rose
             let tip = "\(engine(tab)) · \(tab.web?.url?.host ?? URL(string: tab.lastURL)?.host ?? "") · \(tab.state)"
             let pill = DeskTabPill(title: title(tab), dotColor: dotColor, tooltip: tip, selected: tab === selected)
             pill.onSelect = { [weak self, weak tab] in
@@ -1086,6 +1098,8 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
             if current.web != nil { current.park() }
             desk.pause(current, current.panelPause(false))
             selected = tab
+            desk.noteSelectedTab(tab.id)
+            tab.wakeIfNeeded()
             fetching = nil
             reviewText = nil
             tab.manual = true
@@ -1106,6 +1120,8 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
             releaseTab(current, paused: false)
         }
         selected = tab
+        desk.noteSelectedTab(tab.id)
+        tab.wakeIfNeeded()
         preview.image = nil
         fetching = nil
         reviewText = nil
@@ -1186,6 +1202,18 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         _ = item(window?.level == .floating ? "取消置顶" : "始终置顶",#selector(pin),menu)
         if !manual { _ = item("打开网址…",#selector(openAddress),menu) }
         if !manual { _ = item(wide && !folded ? "恢复小窗" : "放大预览",#selector(expand),menu) }
+        if !desk.recentClosed.isEmpty {
+            menu.addItem(.separator())
+            _ = item("重新打开刚关闭的网页",#selector(reopenLastClosed),menu)
+            let recent = NSMenu()
+            for entry in desk.recentClosed {
+                let row = item(entry.menuLabel,#selector(reopenRecent(_:)),recent)
+                row.representedObject = entry.url; row.toolTip = entry.url
+            }
+            recent.addItem(.separator())
+            _ = item("清空最近记录",#selector(clearRecentClosed),recent)
+            item("最近关闭",#selector(reopenLastClosed),menu).submenu = recent
+        }
         if let tab = selected {
             let steps = NSMenu()
             _ = item("依次回放操作记录",#selector(review),steps)
@@ -1286,6 +1314,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         }
         fetching = nil
         preview.image = nil
+        tab.wakeIfNeeded()
         tab.manual = true
         tab.safeRestore = nil
         if !tab.sharedInput { desk.pause(tab,true) }
@@ -1331,10 +1360,13 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         if selected === tab && tab.manual { releaseTab(tab,paused:true) }
     }
     @objc private func stopTab() {
-        if let tab = selected {
-            desk.remove(tab)
-        }
+        if let tab = selected { desk.remove(tab) }
     }
+    @objc private func reopenLastClosed() { desk.reopenLastClosed() }
+    @objc private func reopenRecent(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? String { desk.reopenRecent(url: url) }
+    }
+    @objc private func clearRecentClosed() { desk.clearRecentClosed() }
 }
 
 /// Shared by the App toolbar and the separate WebKit test host. It does not blink.
