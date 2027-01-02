@@ -13,7 +13,7 @@
 
 | 区域 ID | 负责范围 | 根选择器 |
 |---|---|---|
-| `common` | 公共基础（主题、动效、调度、共用 DOM 观察器与第三方库） | （跨区域基础层） |
+| `common` | 公共基础（主题、外观定制 laolao-appearance.js / .css、动效、调度、共用 DOM 观察器与第三方库） | （跨区域基础层） |
 | `sidebar` | 侧栏、会话列表与角色栏 | `.sidebar-shell`, `.sidebar-brand`, `.sidebar-footer-bar`, `.laolao-sidebar` |
 | `mode-switcher` | 模式切换菜单与转场入口 | `.laolao-mode-switcher`, `.laolao-mode-menu` |
 | `model-picker` | 模型选择菜单、用途分类（laolao-model-kinds.js / .css、laolao-generation-picker.js）与思考强度滑块 | `.chat-controls__model`, `.chat-controls__inline-select-menu` |

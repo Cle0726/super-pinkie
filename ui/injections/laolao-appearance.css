@@ -1,0 +1,236 @@
+/* The two development notices remain owned by Core. Hide them even while
+   it is reattaching the rail; no click targets or keyboard stops remain. */
+html body .chat-workspace-rail > :is(#pinkie-party-entry, #pinkie-roundtable-entry),
+html[data-laolao-mode="metre"] #pinkie-appearance-entry,
+.chat-workspace-rail:not(.chat-workspace-rail--collapsed) > #pinkie-appearance-entry {
+  display: none;
+}
+
+#pinkie-appearance-entry {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 34px;
+  min-height: 58px;
+  margin: 2px auto;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 13px;
+  cursor: pointer;
+  color: #8d546b;
+  background: #fffafd75;
+}
+#pinkie-appearance-entry span {
+  width: 24px;
+  white-space: normal;
+  word-break: break-all;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 1px;
+  text-align: center;
+  line-height: 1.15;
+}
+#pinkie-appearance-entry svg { width: 17px; height: 17px; color: #58818e; }
+#pinkie-appearance-entry:hover { background: #fffafd; }
+#pinkie-appearance-entry:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+html[data-pinkie-night] #pinkie-appearance-entry { color: #ecdce5; }
+html[data-pinkie-night] #pinkie-appearance-entry svg { color: #9fc3cd; }
+
+/* Pinkie is part of the original wallpaper, not a swappable asset. Put
+   personal backgrounds UNDER body::before (-1) and the unchanged fog layer.
+   Fade the new layer toward the portraits on the right. */
+#pinkie-appearance-wall {
+  position: fixed;
+  z-index: -2;
+  inset: 0;
+  pointer-events: none;
+  mask-image: linear-gradient(to right, black 32%, transparent 64%);
+}
+html[data-laolao-mode="project"] #pinkie-appearance-wall { mask-image: linear-gradient(to right, black 27%, transparent 53%); }
+html[data-pinkie-appearance-background] #pinkie-appearance-wall::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--pa-image, none) center / var(--pa-fit) no-repeat var(--pa-color, transparent);
+  opacity: var(--pa-opacity);
+}
+html[data-pinkie-night][data-pinkie-appearance-background] #pinkie-appearance-wall::before { opacity: calc(var(--pa-opacity) * .64); }
+html[data-laolao-mode="metre"] #pinkie-appearance-wall { display: none; }
+
+#pinkie-appearance-wall, #pinkie-appearance {
+  --pa-sun: linear-gradient(120deg, transparent 5%, #ffca727a 11%, transparent 18%, #ffc1635c 27%, transparent 34%, #ffd98655 39%, transparent 53%),
+    radial-gradient(ellipse at 20% 0, #ffe4a98f, transparent 55%);
+  --pa-aurora: radial-gradient(ellipse 62% 78% at 8% 88%, #41dcca9e, transparent 90%),
+    radial-gradient(ellipse 74% 72% at 55% 8%, #a18bfe96, transparent 82%),
+    radial-gradient(ellipse at 97% 85%, #ffa1ca88, transparent 62%);
+  --pa-stars: radial-gradient(circle at 25% 38%, #fff 1px, transparent 2px) 0 0 / 101px 147px,
+    radial-gradient(circle at 75% 64%, #fffccb 1.5px, transparent 3px) 0 0 / 181px 139px,
+    radial-gradient(circle at 45% 35%, #fffc 1px, transparent 1.5px) 0 0 / 77px 69px,
+    linear-gradient(150deg, #182a7abd, #6458ac80 48%, #fbafcf66);
+}
+html[data-pinkie-ambience="sun"] #pinkie-appearance-wall { --pa-effect: var(--pa-sun); }
+html[data-pinkie-ambience="aurora"] #pinkie-appearance-wall { --pa-effect: var(--pa-aurora); }
+html[data-pinkie-ambience="stars"] #pinkie-appearance-wall { --pa-effect: var(--pa-stars); }
+#pinkie-appearance-wall::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--pa-effect, none);
+  opacity: var(--pa-light);
+}
+
+/* Right-hand preview panel. No blur of the live page. */
+#pinkie-appearance {
+  --pa-ink: #352b40;
+  --pa-muted: #74677b;
+  --pa-panel: #fffcfe;
+  --pa-surface: #f5f0f6;
+  --pa-line: #eadfe9;
+  --pa-mark: #a43269;
+  --pa-soft: #ffe6f1;
+  --pa-tick: white;
+  position: fixed;
+  inset: 0 56px 0 auto;
+  margin: auto 0;
+  box-sizing: border-box;
+  width: min(374px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--pa-line);
+  border-radius: 24px;
+  color: var(--pa-ink);
+  background: var(--pa-panel);
+  box-shadow: 0 14px 60px #29193230, 0 2px 8px #29193214;
+  font: 13px/1.45 -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  text-align: left;
+  overflow: hidden;
+}
+#pinkie-appearance[open] { display: flex; flex-direction: column; }
+#pinkie-appearance::backdrop { background: #2113330a; }
+html[data-pinkie-night] #pinkie-appearance {
+  --pa-ink: #fff4fc;
+  --pa-muted: #c0b0c5;
+  --pa-panel: #261f2a;
+  --pa-surface: #39303e;
+  --pa-line: #4a3c50;
+  --pa-mark: #ffadd4;
+  --pa-soft: #522f47;
+  --pa-tick: #3e2235;
+  box-shadow: 0 12px 52px #0006;
+}
+#pinkie-appearance .pa-body [hidden] { display: none; }
+#pinkie-appearance button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 10px;
+  line-height: 1.45;
+  box-shadow: none;
+}
+#pinkie-appearance button:hover { color: var(--pa-mark); background-color: var(--pa-soft); }
+#pinkie-appearance button:disabled { cursor: default; opacity: .5; }
+#pinkie-appearance :is(button, input):focus-visible { outline: 2px solid var(--pa-mark); outline-offset: 2px; }
+#pinkie-appearance header, #pinkie-appearance footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 17px 20px;
+}
+#pinkie-appearance header {
+  background: linear-gradient(115deg, var(--pa-soft), transparent 88%);
+}
+#pinkie-appearance :is(h2, h3) { margin: 0; color: inherit; font: inherit; font-weight: 680; }
+#pinkie-appearance h2 { font-size: 18px; letter-spacing: .04em; }
+#pinkie-appearance h3 { font-size: 14px; margin-bottom: 10px; }
+#pinkie-appearance small { display: block; color: var(--pa-muted); font-size: 11.5px; }
+#pinkie-appearance .pa-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  color: var(--pa-mark);
+  background: var(--pa-panel);
+}
+#pinkie-appearance .pa-icon svg { width: 24px; height: 24px; }
+#pinkie-appearance header button { margin-left: auto; width: 28px; height: 28px; display: grid; place-items: center; }
+#pinkie-appearance header button svg { width: 18px; height: 18px; }
+#pinkie-appearance .pa-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 20px; }
+#pinkie-appearance section { padding: 15px 0; }
+#pinkie-appearance section + section { border-top: 1px solid var(--pa-line); }
+#pinkie-appearance .pa-tiles { display: grid; gap: 7px; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
+#pinkie-appearance .pa-tiles button {
+  display: grid;
+  gap: 6px;
+  padding: 4px 4px 5px;
+  font-size: 12px;
+  justify-items: stretch;
+  box-shadow: inset 0 0 0 1px var(--pa-line);
+}
+#pinkie-appearance .pa-tiles i {
+  height: 48px;
+  display: block;
+  border-radius: 7px;
+  background: var(--pa-surface) center / cover no-repeat;
+}
+#pinkie-appearance .pa-tiles button[aria-pressed=true] {
+  color: var(--pa-mark);
+  background-color: var(--pa-soft);
+  box-shadow: inset 0 0 0 1.5px var(--pa-mark);
+  font-weight: 650;
+}
+#pinkie-appearance .pa-background [data-value=mode] i { background-image: var(--laolao-wallpaper-image); }
+#pinkie-appearance .pa-background [data-value=photo] i:not(.has-photo) {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--pa-muted);
+}
+#pinkie-appearance .pa-background [data-value=photo] i:not(.has-photo)::before {
+  content: "+";
+  font: 300 23px/1 system-ui;
+  color: var(--pa-muted);
+}
+#pinkie-appearance .pa-lights i { height: 34px; }
+#pinkie-appearance .pa-lights [data-value=mode] i { background: linear-gradient(125deg, #ffcee1, #dbe3ff, #b6edd8); }
+#pinkie-appearance .pa-lights [data-value=sun] i { background: var(--pa-sun), #fff6dd; }
+#pinkie-appearance .pa-lights [data-value=aurora] i { background: var(--pa-aurora), #a591ca; }
+#pinkie-appearance .pa-lights [data-value=stars] i {
+  background: var(--pa-stars), #242663;
+  background-size: 23px 29px, 41px 29px, 17px 14px, cover;
+}
+#pinkie-appearance .pa-lights [data-value=off] i { background: linear-gradient(145deg, transparent 48%, var(--pa-line) 49% 51%, transparent 52%), var(--pa-surface); }
+#pinkie-appearance .pa-hint { margin-top: 8px; }
+#pinkie-appearance .pa-row, #pinkie-appearance .pa-range {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+  margin-top: 9px;
+}
+#pinkie-appearance .pa-range input { accent-color: var(--pa-mark); flex: 1; min-width: 0; margin: 0 6px; cursor: pointer; }
+#pinkie-appearance .pa-range output { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; color: var(--pa-muted); }
+#pinkie-appearance input[type=color] { width: 62px; height: 30px; border: 0; background: var(--pa-surface); border-radius: 8px; cursor: pointer; }
+#pinkie-appearance .pa-photo button[data-action] { padding: 6px; color: var(--pa-mark); }
+#pinkie-appearance .pa-group { display: flex; align-items: stretch; border-radius: 10px; padding: 3px; background: var(--pa-surface); }
+#pinkie-appearance .pa-group button { font-size: 12px; padding: 5px 9px; min-width: 32px; border-radius: 7px; }
+#pinkie-appearance .pa-group button[aria-pressed=true] { font-weight: 650; color: var(--pa-mark); background: var(--pa-panel); box-shadow: 0 1px 3px #2415391c; }
+#pinkie-appearance .pa-status:not(:empty) { padding: 4px 20px 10px; font-size: 12px; color: var(--pa-mark); }
+#pinkie-appearance footer { padding: 12px 16px; border-top: 1px solid var(--pa-line); gap: 6px; }
+#pinkie-appearance footer button { padding: 8px 16px; font-weight: 600; }
+#pinkie-appearance [data-action=reset] { margin-right: auto; font-weight: 400; color: var(--pa-muted); padding-inline: 5px; }
+#pinkie-appearance [data-action=save] { color: var(--pa-tick); background: var(--pa-mark); min-width: 76px; }
+@media (max-width: 490px) {
+  #pinkie-appearance { inset: 0; margin: auto; }
+  #pinkie-appearance .pa-body { padding-inline: 12px; }
+  #pinkie-appearance .pa-group button { padding-inline: 5px; }
+}

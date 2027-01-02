@@ -11,7 +11,7 @@ const css = read('ui/roundtable/roundtable.css');
 const sceneCss = read('ui/roundtable/roundtable-scene.css');
 const server = read('services/roundtable/server.py');
 
-test('roundtable keeps its independent native entry, ranked rail and development-only activation', {timeout:180000}, async () => {
+test('roundtable stays hidden day and night, preserving native rail order and service guard', {timeout:180000}, async () => {
   const {checkNativeRoundtable}=await import('./helpers/native-roundtable-check.mjs');
   const report=await checkNativeRoundtable();
   assert.deepEqual(report.map(row=>row.theme),['day','night']);

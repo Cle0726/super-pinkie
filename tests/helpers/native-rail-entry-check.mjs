@@ -17,8 +17,9 @@ export async function withNativeRail(run, {scene = 'home-learning', theme = 'day
     server = await startRealUiServer({...installed, controlUiDir, ports: [0]});
     browser = await launchRealBrowser();
     session = await openRealScenePage(browser, server.origin, scene, theme, {withHistory: true});
-    await session.page.waitForSelector('#pinkie-party-entry');
-    await session.page.waitForSelector('#pinkie-roundtable-entry');
+    await session.page.waitForSelector('#pinkie-party-entry', {state: 'attached'});
+    await session.page.waitForSelector('#pinkie-roundtable-entry', {state: 'attached'});
+    await session.page.waitForSelector('#pinkie-appearance-entry');
     return await run(session, server.origin);
   } finally {
     try { await session?.context.close(); } finally {

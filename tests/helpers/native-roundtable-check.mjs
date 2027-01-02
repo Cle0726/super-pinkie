@@ -27,7 +27,10 @@ export async function checkNativeRoundtable(){
         const {context,page,pageErrors}=await openRealScenePage(browser,server.origin,'home-learning',theme,{withHistory:true});
         try{
           const entry=page.locator('#pinkie-roundtable-entry');
-          await entry.waitFor({state:'visible'});
+          await entry.waitFor({state:'attached'});
+          assert.ok(await entry.isHidden());
+          assert.equal(await page.getByRole('button',{name:'灵感圆桌'}).count(),0);
+          await page.locator('#pinkie-appearance-entry').waitFor();
           const shape=await entry.evaluate(el=>({parent:el.parentElement.classList.contains('chat-workspace-rail'),tag:el.tagName,type:el.type,title:el.title,href:el.getAttribute('href'),text:el.textContent,icon:el.querySelector('svg.pinkie-ic')?.getAttribute('data-pinkie-ic'),images:el.querySelectorAll('img').length,modeOption:!!el.closest('.mode-option,.mode-switcher')}));
           assert.deepEqual(shape,{parent:true,tag:'BUTTON',type:'button',title:'灵感圆桌（开发中）',href:null,text:'灵感圆桌',icon:'roundtable',images:0,modeOption:false});
           const order=()=>page.evaluate(ids=>[...document.querySelector('.chat-workspace-rail').children].map(el=>el.id).filter(id=>ids.includes(id)),ENTRY_ORDER);
@@ -46,14 +49,11 @@ export async function checkNativeRoundtable(){
             window.__testOriginalWebkit=Object.getOwnPropertyDescriptor(window,'webkit');
             Object.defineProperty(window,'webkit',{value:{messageHandlers:{laolaoRoundtable:{postMessage:()=>window.__testRoundtableBridgeCalls.push('laolaoRoundtable')}}},configurable:true});
           });
-          for(const action of [()=>entry.click(),()=>entry.press('Enter')]){
-            await page.evaluate(()=>document.querySelector('.laolao-toast')?.classList.remove('laolao-toast--show'));
-            await action();
-            await page.getByText(ENTRY_NOTICE,{exact:true}).waitFor({state:'visible'});
-            assert.equal(page.url(),url);assert.equal(context.pages().length,1);
-            assert.equal(await page.locator('html').getAttribute('data-laolao-mode'),'learning');
-            assert.equal(await composer.inputValue(),draft);
-          }
+          await entry.dispatchEvent('click');
+          await page.getByText(ENTRY_NOTICE,{exact:true}).waitFor({state:'visible'});
+          assert.equal(page.url(),url);assert.equal(context.pages().length,1);
+          assert.equal(await page.locator('html').getAttribute('data-laolao-mode'),'learning');
+          assert.equal(await composer.inputValue(),draft);
           assert.deepEqual(outbound,[]);
           assert.deepEqual(await page.evaluate(()=>window.__testRoundtableBridgeCalls),[]);
           await context.unroute(roundtableTarget,rejectRoundtable);
@@ -102,12 +102,16 @@ export async function checkNativeRoundtable(){
             });
             await entry.waitFor({state:'detached'});
             await page.locator('#pinkie-party-entry').waitFor({state:'detached'});
+            await page.locator('#pinkie-appearance-entry').waitFor({state:'detached'});
             await page.evaluate(()=>{
               document.documentElement.setAttribute('data-laolao-mode','learning');
               window.dispatchEvent(new Event('laolao:modechange'));
             });
-            await entry.waitFor({state:'visible'});
-            await page.locator('#pinkie-party-entry').waitFor({state:'visible'});
+            await entry.waitFor({state:'attached'});
+            await page.locator('#pinkie-party-entry').waitFor({state:'attached'});
+            await page.locator('#pinkie-appearance-entry').waitFor();
+            assert.ok(await entry.isHidden());
+            assert.ok(await page.locator('#pinkie-party-entry').isHidden());
             assert.equal(await page.locator('#pinkie-party-entry').count(),1);
             assert.equal(await entry.count(),1);
           }

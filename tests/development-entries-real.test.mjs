@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
-import {withNativeRail, ENTRY_NOTICE} from './helpers/native-rail-entry-check.mjs';
+import {withNativeRail} from './helpers/native-rail-entry-check.mjs';
 
 const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
 
@@ -107,25 +107,27 @@ test('学习台开发中入口：点击、键盘和分屏均不跳转；不挂�
   assert.deepEqual(pageErrors, []);
 });
 
-test('学习聊天真实内核的派对和圆桌入口只显示开发中提示，保留草稿与当前模式', {timeout:180000}, async () => {
+test('外观定制替代开发中的两个入口；点击和键盘预览均保留草稿与当前模式', {timeout:180000}, async () => {
   await withNativeRail(async ({page,context,pageErrors}) => {
     const initialUrl=page.url();
     const composer=page.locator('.agent-chat__composer-combobox textarea:visible, .agent-chat__input textarea:visible').first();
     const draft='这段学习草稿应保留';
     await composer.fill(draft);
-    for(const [id,label] of [['#pinkie-party-entry','派对空间'],['#pinkie-roundtable-entry','灵感圆桌']]){
-      const entry=page.locator(id);
-      assert.equal(await entry.textContent(),label);
-      assert.equal(await entry.getAttribute('href'),null);
-      for(const action of [()=>entry.click(),()=>entry.press('Enter')]){
-        await page.evaluate(()=>document.querySelector('.laolao-toast')?.classList.remove('laolao-toast--show'));
-        await action();
-        await page.getByText(ENTRY_NOTICE,{exact:true}).waitFor({state:'visible'});
-        assert.equal(page.url(),initialUrl);
-        assert.equal(context.pages().length,1);
-        assert.equal(await page.locator('html').getAttribute('data-laolao-mode'),'learning');
-        assert.equal(await composer.inputValue(),draft);
-      }
+    const entry=page.getByRole('button',{name:'外观定制',exact:true});
+    const panel=page.getByRole('dialog',{name:'外观定制'});
+    assert.equal(await entry.count(),1);
+    assert.equal(await page.locator('#pinkie-party-entry:visible,#pinkie-roundtable-entry:visible').count(),0);
+    for(const action of [()=>entry.click(),()=>entry.press('Enter')]){
+      await action();
+      await panel.waitFor();
+      await panel.getByRole('button',{name:'极光'}).click();
+      await page.keyboard.press('Escape');
+      await panel.waitFor({state:'detached'});
+      await page.waitForSelector('#pinkie-appearance-wall',{state:'detached'});
+      assert.equal(page.url(),initialUrl);
+      assert.equal(context.pages().length,1);
+      assert.equal(await page.locator('html').getAttribute('data-laolao-mode'),'learning');
+      assert.equal(await composer.inputValue(),draft);
     }
     assert.deepEqual(pageErrors,[]);
   });
