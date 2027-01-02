@@ -191,7 +191,7 @@ extension AppDelegate {
                 self?.whiteboardWindows.removeValue(forKey: id)
             }
             whiteboardWindows[id] = board
-            board.window.makeKeyAndOrderFront(nil)
+            board.present()
             return board.canvas
         }
         guard navigationAction.targetFrame == nil,
@@ -992,12 +992,15 @@ extension AppDelegate {
 
 // The opener moves its live editor here. No second dashboard, gateway or native JS bridge.
 @MainActor
-final class WhiteboardWindow: NSObject, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate {
+final class WhiteboardWindow: NSObject, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+    static let readyHandlerName = "pinkieWhiteboardReady"
     let window: NSWindow
     let canvas: WKWebView
     private weak var downloads: AppDelegate?
     private let onClose: () -> Void
     private var closing = false
+    private var revealed = false
+    private var fallbackReveal: DispatchWorkItem?
 
     static func matches(_ url: URL?) -> Bool {
         // WebKit may escape the fragment separator when bridging about: URLs to NSURL.
@@ -1005,23 +1008,53 @@ final class WhiteboardWindow: NSObject, NSWindowDelegate, WKUIDelegate, WKNaviga
         url?.absoluteString == "about:blank%23pinkie-whiteboard"
     }
 
+    private static let readyWatcherScript = #"""
+    (() => {
+      let sent = false;
+      const notify = () => {
+        if (sent) return;
+        sent = true;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          window.webkit?.messageHandlers?.pinkieWhiteboardReady?.postMessage("ready");
+        }));
+      };
+      const check = () => {
+        if (document.querySelector(".pk-whiteboard")) { notify(); return true; }
+        return false;
+      };
+      if (!check()) {
+        const obs = new MutationObserver(() => { if (check()) obs.disconnect(); });
+        obs.observe(document.documentElement || document, { childList: true, subtree: true });
+      }
+    })();
+    """#
+
     init(configuration: WKWebViewConfiguration, downloads: AppDelegate, owner: NSWindow? = nil, onClose: @escaping () -> Void) {
         self.downloads = downloads
         self.onClose = onClose
-        configuration.userContentController = WKUserContentController()
+        let controller = WKUserContentController()
+        controller.addUserScript(WKUserScript(source: Self.readyWatcherScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        configuration.userContentController = controller
         let size = NSRect(x: 0, y: 0, width: 920, height: 680)
         canvas = WKWebView(frame: size, configuration: configuration)
         window = NSWindow(contentRect: size, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         super.init()
+        let dark = downloads.nightAppearance
+        let paper = dark
+            ? NSColor(srgbRed: 0.137, green: 0.137, blue: 0.149, alpha: 1)
+            : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1)
+        controller.add(self, name: Self.readyHandlerName)
         window.isReleasedWhenClosed = false
         window.title = "白板"
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = .windowBackgroundColor
+        window.backgroundColor = paper
         window.tabbingMode = .disallowed
         window.level = .floating
         window.collectionBehavior.insert([.moveToActiveSpace, .fullScreenAuxiliary])
         window.contentMinSize = NSSize(width: 420, height: 320)
+        canvas.setValue(false, forKey: "drawsBackground")
+        if #available(macOS 12.0, *) { canvas.underPageBackgroundColor = paper }
         window.contentView = canvas
         if !window.setFrameUsingName("PinkieWhiteboard") {
             Self.placeBeside(window: window, owner: owner)
@@ -1030,6 +1063,33 @@ final class WhiteboardWindow: NSObject, NSWindowDelegate, WKUIDelegate, WKNaviga
         window.delegate = self
         canvas.uiDelegate = self
         canvas.navigationDelegate = self
+    }
+
+    func present() {
+        // Hide the initial blank frame until the opener injects the whiteboard stylesheet and DOM.
+        revealed = false
+        window.alphaValue = 0
+        window.makeKeyAndOrderFront(nil)
+        fallbackReveal?.cancel()
+        let fallback = DispatchWorkItem { [weak self] in self?.reveal() }
+        fallbackReveal = fallback
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: fallback)
+    }
+
+    private func reveal() {
+        guard !revealed, !closing else { return }
+        revealed = true
+        fallbackReveal?.cancel()
+        fallbackReveal = nil
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = PinkieMotion.reduce ? 0 : 0.11
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            window.animator().alphaValue = 1
+        }
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == Self.readyHandlerName { reveal() }
     }
 
     private static func placeBeside(window: NSWindow, owner: NSWindow?) {
@@ -1093,6 +1153,9 @@ final class WhiteboardWindow: NSObject, NSWindowDelegate, WKUIDelegate, WKNaviga
     }
 
     func windowWillClose(_ notification: Notification) {
+        fallbackReveal?.cancel()
+        fallbackReveal = nil
+        canvas.configuration.userContentController.removeScriptMessageHandler(forName: Self.readyHandlerName)
         window.delegate = nil
         canvas.stopLoading()
         canvas.uiDelegate = nil
