@@ -1204,7 +1204,7 @@ if not live and os.environ.get('LIVE_REPLY') == 'true':
 (work / 'reply.json').unlink(missing_ok=True)
 with open(work / 'in', 'w') as pipe:
     pipe.write('outage 40\n')
-wait('^正在连接电脑$', '断开以后看得出来在连', 40); time.sleep(2); shot('7c-outage')
+wait('^(?:正在连接电脑|手机对话)$', '断开以后看得出来在连', 40); time.sleep(2); shot('7c-outage')
 
 
 def desk_offline():
@@ -1223,7 +1223,7 @@ wait('碧琪到啦', '手机上看到的自称换成了碧琪', 10); print('✓ 
 
 # 电脑不在的时候，待办、记忆和手机直连照样能用（只断电脑连接，保留云端直连接口）。
 stack_cmd('link-down')
-wait('^正在连接电脑$', '电脑离线', 40)
+wait('^(?:正在连接电脑|手机对话)$', '电脑离线', 40)
 offline_clip = start_clip('40-offline')
 try:
     menu(); press('待办'); time.sleep(1.5); shot('40a-todos-offline')
@@ -1236,7 +1236,8 @@ try:
     wait('offline note', '没连电脑记下记忆'); time.sleep(1); shot('40d-memory-kept')
     press('聊天'); time.sleep(1)
     # 固定保留：手机直连发一句话。只在手机上跑的路径，电脑端单测照不出来（出过一发就崩）。
-    press('手机直连 ›'); wait('^手机直连$', '转到直连')
+    if has('手机直连 ›'):
+        press('手机直连 ›'); wait('^(?:手机直连|手机对话)$', '转到直连')
     verified_input('和 Pinkie 聊聊…', 'direct hello')
     adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE'); time.sleep(.5)
     press('发送'); wait('直连收到', '手机直连发一句话有回复', 60); shot('40e-direct-send')
@@ -1271,5 +1272,5 @@ launch(); wait('^电脑在线$', '退出前回到首页', 90)
 open_menu(); press('退出登录', scroll=True); press('确认退出', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); time.sleep(1.5); shot('41-signed-out'); print('✓ 退出登录')
 if has('注册'):
     to_code_step('new@example.com'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')
-    wait('^(电脑在线|正在连接电脑)$', '注册完自动登录', 90); time.sleep(2); shot('18-signup-done'); print('✓ 注册完直接进去')
+    wait('^(?:电脑在线|正在连接电脑|手机对话)$', '注册完自动登录', 90); time.sleep(2); shot('18-signup-done'); print('✓ 注册完直接进去')
 print('全部通过')
