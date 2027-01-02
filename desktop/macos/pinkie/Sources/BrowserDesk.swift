@@ -322,9 +322,26 @@ final class BrowserDesk {
         }
     }
 
-    func openAddress(_ text:String) {
-        guard let url = host?.browserURL(from:text), ["http","https"].contains(url.scheme?.lowercased() ?? "") else { return }
+    @discardableResult
+    func openAddress(_ text:String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "请输入网址或搜索词" }
+        let lower = trimmed.lowercased()
+        let normalized: String
+        if !trimmed.contains("://") && !lower.hasPrefix("about:")
+            && (lower == "localhost" || lower.hasPrefix("localhost:") || lower.hasPrefix("localhost/")
+                || lower == "127.0.0.1" || lower.hasPrefix("127.0.0.1:") || lower.hasPrefix("127.0.0.1/")) {
+            normalized = "http://" + trimmed
+        } else {
+            normalized = trimmed
+        }
+        guard let host, let url = host.browserURL(from: normalized),
+              ["http","https"].contains(url.scheme?.lowercased() ?? ""),
+              (try? BrowserControlPolicy.validatedURL(url.absoluteString, access: host.materialPreviewAccess)) != nil else {
+            return "请输入有效的网址或搜索词"
+        }
         openLink(url)
+        return nil
     }
     func stop() {
         releaseCollab()

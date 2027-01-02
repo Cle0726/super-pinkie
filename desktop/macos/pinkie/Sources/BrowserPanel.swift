@@ -28,6 +28,26 @@ private func glassSurface(radius: CGFloat, content: NSView) -> NSView {
 private var deskMotion: Bool { !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 private let rose = NSColor(srgbRed:0.96,green:0.27,blue:0.56,alpha:1)
 
+/// Local C1 Pinkie Browser artwork loaded once from bundled ui/assets/pinkie-browser.
+enum PinkieBrowserArt {
+    private static let folder: URL? = {
+        let candidates: [URL?] = [
+            BundledRuntime.resourceRoot?.appendingPathComponent("ui/assets/pinkie-browser", isDirectory: true),
+            Bundle.main.resourceURL?.appendingPathComponent("SuperPinkie/ui/assets/pinkie-browser", isDirectory: true),
+        ]
+        return candidates.compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0.path) }
+    }()
+    private static func load(_ name: String) -> NSImage? {
+        guard let url = folder?.appendingPathComponent(name) else { return nil }
+        return NSImage(contentsOf: url)
+    }
+    static let badge: NSImage? = load("badge.png")
+    static let logo: NSImage? = load("logo.png") ?? badge
+    static let daySky: NSImage? = load("day.webp")
+    static let nightSky: NSImage? = load("night.webp")
+    static let pointer: NSImage? = load("pointer.png")
+}
+
 private class DeskButton: NSButton {
     private var tracking: NSTrackingArea?
     private var inside = false
@@ -125,6 +145,12 @@ final class DeskCardWindow: NSPanel {
         editing = true
         becomesKeyOnlyIfNeeded = false
         makeKeyAndOrderFront(nil)
+    }
+
+    func endInputSilently() {
+        editing = false
+        becomesKeyOnlyIfNeeded = true
+        previousKey = nil
     }
 
     func endTakeover(closing: Bool) {
@@ -242,6 +268,333 @@ private final class CardContent:NSView {
     var onDoubleClick:()->Void = {}
 }
 
+private final class SkyCoverView: NSView {
+    var image: NSImage? { didSet { needsDisplay = true } }
+    var fallbackColor: NSColor = NSColor(srgbRed: 0.875, green: 0.929, blue: 1, alpha: 1) { didSet { needsDisplay = true } }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        fallbackColor.setFill()
+        dirtyRect.fill()
+        guard let image, image.size.width > 0, image.size.height > 0, bounds.width > 0, bounds.height > 0 else { return }
+        let scale = max(bounds.width / image.size.width, bounds.height / image.size.height)
+        let w = image.size.width * scale
+        let h = image.size.height * scale
+        let rect = NSRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
+        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+    }
+}
+
+private final class FocusRequestTextField: NSTextField {
+    var onRequestFocus: () -> Void = {}
+    override func mouseDown(with event: NSEvent) {
+        onRequestFocus()
+        super.mouseDown(with: event)
+    }
+}
+
+private final class GradientCircleButton: NSButton {
+    private let gradient = CAGradientLayer()
+    private var tracking: NSTrackingArea?
+    private var inside = false
+    override var acceptsFirstResponder: Bool { false }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isBordered = false
+        bezelStyle = .regularSquare
+        focusRingType = .none
+        title = ""
+        wantsLayer = true
+        gradient.colors = [
+            NSColor(srgbRed: 1.0, green: 0.459, blue: 0.690, alpha: 1).cgColor,
+            NSColor(srgbRed: 0.863, green: 0.125, blue: 0.424, alpha: 1).cgColor,
+        ]
+        gradient.startPoint = CGPoint(x: 0.15, y: 0.15)
+        gradient.endPoint = CGPoint(x: 0.88, y: 0.88)
+        layer?.insertSublayer(gradient, at: 0)
+        layer?.shadowColor = NSColor(srgbRed: 0.839, green: 0.2, blue: 0.467, alpha: 0.24).cgColor
+        layer?.shadowRadius = 4
+        layer?.shadowOpacity = 1
+        layer?.shadowOffset = CGSize(width: 0, height: -2)
+        image = NSImage(systemSymbolName: "arrow.right", accessibilityDescription: "前往")?
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold))
+        imagePosition = .imageOnly
+        contentTintColor = .white
+        toolTip = "前往"
+        setAccessibilityLabel("前往")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layout() {
+        super.layout()
+        let r = bounds.height / 2
+        layer?.cornerRadius = r
+        gradient.frame = bounds
+        gradient.cornerRadius = r
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+    override func mouseEntered(with event: NSEvent) { inside = true; alphaValue = 0.92 }
+    override func mouseExited(with event: NSEvent) { inside = false; alphaValue = 1.0 }
+}
+
+private final class BrowserHomeView: NSView, NSTextFieldDelegate {
+    override var isFlipped: Bool { true }
+    private let sky = SkyCoverView()
+    private let logoView = NSImageView()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let searchPill = NSView()
+    private let searchIcon = NSImageView()
+    let queryField = FocusRequestTextField()
+    private let goButton = GradientCircleButton(frame: .zero)
+    private let backButton = NSButton()
+    private let feedbackPill = NSView()
+    private let feedbackLabel = NSTextField(labelWithString: "")
+    private var focused = false
+    private var lastStyleKey = ""
+    var showBackButton = false { didSet { backButton.isHidden = !showBackButton; needsLayout = true } }
+    var onSubmit: (String) -> Void = { _ in }
+    var onDismiss: () -> Void = {}
+    var onRequestFocus: () -> Void = {}
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        addSubview(sky)
+
+        logoView.image = PinkieBrowserArt.logo
+        logoView.imageScaling = .scaleProportionallyUpOrDown
+        logoView.wantsLayer = true
+        logoView.layer?.shadowColor = NSColor(srgbRed: 0.271, green: 0.212, blue: 0.502, alpha: 0.16).cgColor
+        logoView.layer?.shadowRadius = 7
+        logoView.layer?.shadowOpacity = 1
+        logoView.layer?.shadowOffset = CGSize(width: 0, height: -4)
+        addSubview(logoView)
+
+        titleLabel.alignment = .center
+        titleLabel.isSelectable = false
+        addSubview(titleLabel)
+
+        searchPill.wantsLayer = true
+        searchPill.layer?.shadowRadius = 16
+        searchPill.layer?.shadowOpacity = 1
+        searchPill.layer?.shadowOffset = CGSize(width: 0, height: -6)
+        addSubview(searchPill)
+
+        searchIcon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 15, weight: .medium))
+        searchIcon.imageScaling = .scaleProportionallyDown
+        searchPill.addSubview(searchIcon)
+
+        queryField.isBordered = false
+        queryField.drawsBackground = false
+        queryField.focusRingType = .none
+        queryField.usesSingleLineMode = true
+        queryField.lineBreakMode = .byClipping
+        queryField.delegate = self
+        queryField.onRequestFocus = { [weak self] in self?.onRequestFocus() }
+        queryField.setAccessibilityLabel("搜索或输入网址")
+        searchPill.addSubview(queryField)
+
+        goButton.target = self
+        goButton.action = #selector(submitTapped)
+        searchPill.addSubview(goButton)
+
+        backButton.isBordered = false
+        backButton.bezelStyle = .regularSquare
+        backButton.focusRingType = .none
+        backButton.wantsLayer = true
+        backButton.title = "返回"
+        backButton.font = .systemFont(ofSize: 12, weight: .semibold)
+        backButton.target = self
+        backButton.action = #selector(backTapped)
+        backButton.isHidden = true
+        addSubview(backButton)
+
+        feedbackPill.wantsLayer = true
+        feedbackPill.layer?.cornerRadius = 12
+        feedbackPill.isHidden = true
+        feedbackLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        feedbackLabel.alignment = .center
+        feedbackLabel.lineBreakMode = .byTruncatingTail
+        feedbackPill.addSubview(feedbackLabel)
+        addSubview(feedbackPill)
+
+        applyAppearance()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func clearInput() {
+        queryField.stringValue = ""
+        setFeedback(nil)
+    }
+
+    func setFeedback(_ message: String?) {
+        let text = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        feedbackLabel.stringValue = text
+        feedbackPill.isHidden = text.isEmpty
+        needsLayout = true
+    }
+
+    func setFocused(_ value: Bool) {
+        guard focused != value else { return }
+        focused = value
+        applyAppearance()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyAppearance()
+    }
+
+    private func applyAppearance() {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let compact = bounds.width < 580 || bounds.height < 440
+        let short = bounds.height < 190
+        let titleSize: CGFloat = short ? 16 : compact ? 20 : min(36, max(22, bounds.height * 0.058))
+        let styleKey = "\(dark)|\(focused)|\(compact)|\(short)|\(Int(titleSize.rounded()))"
+        guard styleKey != lastStyleKey else { return }
+        lastStyleKey = styleKey
+        sky.fallbackColor = dark
+            ? NSColor(srgbRed: 0.090, green: 0.133, blue: 0.325, alpha: 1)
+            : NSColor(srgbRed: 0.875, green: 0.929, blue: 1.0, alpha: 1)
+        sky.image = dark ? (PinkieBrowserArt.nightSky ?? PinkieBrowserArt.daySky) : (PinkieBrowserArt.daySky ?? PinkieBrowserArt.nightSky)
+
+        let titleColor = dark ? NSColor.white : NSColor(srgbRed: 0.145, green: 0.137, blue: 0.259, alpha: 1)
+        let attr = NSMutableAttributedString(string: "Pinkie ", attributes: [
+            .font: NSFont.systemFont(ofSize: titleSize, weight: .bold),
+            .foregroundColor: titleColor,
+            .kern: -0.5,
+        ])
+        attr.append(NSAttributedString(string: "浏览器", attributes: [
+            .font: NSFont.systemFont(ofSize: titleSize * 0.94, weight: .semibold),
+            .foregroundColor: titleColor,
+            .kern: 0.3,
+        ]))
+        titleLabel.attributedStringValue = attr
+
+        searchPill.layer?.backgroundColor = (dark
+            ? NSColor(srgbRed: 0.086, green: 0.098, blue: 0.212, alpha: 0.86)
+            : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.93)).cgColor
+        searchPill.layer?.borderWidth = focused ? 2.0 : 1.0
+        searchPill.layer?.borderColor = (focused
+            ? NSColor(srgbRed: 1.0, green: 0.392, blue: 0.659, alpha: 0.65)
+            : dark ? NSColor.white.withAlphaComponent(0.38) : NSColor.white).cgColor
+        searchPill.layer?.shadowColor = (dark
+            ? NSColor.black.withAlphaComponent(0.34)
+            : NSColor(srgbRed: 0.286, green: 0.322, blue: 0.475, alpha: 0.17)).cgColor
+
+        let placeholderColor = dark
+            ? NSColor(srgbRed: 0.859, green: 0.855, blue: 0.937, alpha: 1)
+            : NSColor(srgbRed: 0.443, green: 0.427, blue: 0.506, alpha: 1)
+        let inputFont = NSFont.systemFont(ofSize: compact ? 13.5 : 15.5, weight: .regular)
+        queryField.font = inputFont
+        queryField.textColor = titleColor
+        queryField.placeholderAttributedString = NSAttributedString(string: "搜索或输入网址", attributes: [
+            .font: inputFont,
+            .foregroundColor: placeholderColor,
+        ])
+        searchIcon.contentTintColor = titleColor.withAlphaComponent(0.75)
+
+        backButton.layer?.backgroundColor = (dark
+            ? NSColor(srgbRed: 0.384, green: 0.196, blue: 0.310, alpha: 0.92)
+            : NSColor(srgbRed: 0.973, green: 0.898, blue: 0.945, alpha: 0.94)).cgColor
+        backButton.contentTintColor = dark
+            ? NSColor(srgbRed: 1.0, green: 0.710, blue: 0.831, alpha: 1)
+            : NSColor(srgbRed: 0.624, green: 0.141, blue: 0.361, alpha: 1)
+
+        feedbackPill.layer?.backgroundColor = (dark
+            ? NSColor(srgbRed: 0.227, green: 0.188, blue: 0.255, alpha: 0.94)
+            : NSColor(srgbRed: 1.0, green: 0.984, blue: 0.996, alpha: 0.94)).cgColor
+        feedbackLabel.textColor = dark
+            ? NSColor(srgbRed: 1.0, green: 0.678, blue: 0.733, alpha: 1)
+            : NSColor(srgbRed: 0.624, green: 0.129, blue: 0.282, alpha: 1)
+    }
+
+    override func layout() {
+        super.layout()
+        sky.frame = bounds
+        applyAppearance()
+        let w = bounds.width, h = bounds.height
+        let compact = w < 580 || h < 440
+        let short = h < 190
+        let logoSize: CGFloat = short || logoView.image == nil ? 0 : compact ? min(64, max(42, h * 0.19)) : min(106, max(56, h * 0.18))
+        let titleH: CGFloat = short ? 22 : compact ? 28 : 46
+        let pillH: CGFloat = short ? 36 : compact ? 40 : 54
+        let pillW: CGFloat = compact ? min(380, max(210, w * 0.84)) : min(540, max(260, w * 0.86))
+        let gap1: CGFloat = logoSize > 0 ? (compact ? 6 : max(10, h * 0.017)) : 0
+        let gap2: CGFloat = short ? 8 : compact ? 14 : max(18, h * 0.036)
+        let totalH = logoSize + gap1 + titleH + gap2 + pillH
+        let topOffset = max(12, (h - totalH) / 2 - (short ? 0 : h * 0.04))
+
+        logoView.isHidden = logoSize <= 0
+        logoView.frame = NSRect(x: (w - logoSize) / 2, y: topOffset, width: logoSize, height: logoSize)
+        let titleY = topOffset + logoSize + gap1
+        titleLabel.frame = NSRect(x: 12, y: titleY, width: max(0, w - 24), height: titleH)
+
+        let pillY = titleY + titleH + gap2
+        searchPill.frame = NSRect(x: (w - pillW) / 2, y: pillY, width: pillW, height: pillH)
+        searchPill.layer?.cornerRadius = pillH / 2
+
+        let iconSize: CGFloat = compact ? 16 : 20
+        let padL: CGFloat = compact ? 13 : 18
+        let goSize: CGFloat = short ? 28 : compact ? 30 : 40
+        let padR: CGFloat = (pillH - goSize) / 2
+        searchIcon.frame = NSRect(x: padL, y: (pillH - iconSize) / 2, width: iconSize, height: iconSize)
+        goButton.frame = NSRect(x: pillW - padR - goSize, y: (pillH - goSize) / 2, width: goSize, height: goSize)
+        let fieldX = padL + iconSize + (compact ? 7 : 11)
+        let fieldH: CGFloat = compact ? 20 : 24
+        queryField.frame = NSRect(x: fieldX, y: (pillH - fieldH) / 2, width: max(40, goButton.frame.minX - fieldX - 8), height: fieldH)
+
+        backButton.frame = NSRect(x: max(10, w - 64), y: 10, width: 54, height: 26)
+        backButton.layer?.cornerRadius = 13
+
+        if !feedbackPill.isHidden {
+            let textW = ceil((feedbackLabel.stringValue as NSString).size(withAttributes: [.font: feedbackLabel.font!]).width)
+            let boxW = min(max(120, textW + 24), max(120, w - 24))
+            feedbackPill.frame = NSRect(x: (w - boxW) / 2, y: max(pillY + pillH + 8, h - 36), width: boxW, height: 26)
+            feedbackLabel.frame = NSRect(x: 10, y: 4, width: boxW - 20, height: 18)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if searchPill.frame.contains(p) {
+            onRequestFocus()
+            return
+        }
+        window?.performDrag(with: event)
+    }
+
+    @objc private func submitTapped() {
+        let value = queryField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.isEmpty {
+            onRequestFocus()
+        } else {
+            onSubmit(value)
+        }
+    }
+    @objc private func backTapped() { onDismiss() }
+
+    func controlTextDidBeginEditing(_ obj: Notification) { setFocused(true) }
+    func controlTextDidEndEditing(_ obj: Notification) { setFocused(false) }
+    func controlTextDidChange(_ obj: Notification) { setFeedback(nil) }
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            submitTapped()
+            return true
+        }
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+            onDismiss()
+            return true
+        }
+        return false
+    }
+}
+
 final class BrowserPanel:NSObject, NSWindowDelegate {
     private unowned let desk:BrowserDesk
     private var window:DeskCardWindow?
@@ -269,6 +622,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     private let addTab = DeskButton("新建标签页",symbol:"plus")
     private var tabSignature = ""
     private let preview = DeskPreview()
+    private let homeView = BrowserHomeView()
     private let canvas = NSView()
     private let hint = NSTextField(labelWithString:"")
     private weak var selected:BrowserTask?
@@ -276,10 +630,13 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     private var fetching: UUID?
     private var folded = false
     private var wide = false
+    private var addressOverlay = false
+    private var homeEditing = false
     private var reviewText:String?
     private let header:CGFloat = 44
     private let inset:CGFloat = 4
     private var manual:Bool { selected?.manual == true }
+    private var showingHome:Bool { !folded && (addressOverlay || selected == nil) }
     init(desk:BrowserDesk) { self.desk = desk; super.init() }
 
     // Match the page aspect without letterboxing or shrinking the chat.
@@ -297,7 +654,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
             styleMask:[.borderless,.nonactivatingPanel,.resizable],backing:.buffered,defer:false)
         window = panel
         panel.isReleasedWhenClosed = false
-        panel.title = "碧琪的网页"
+        panel.title = "Pinkie 浏览器"
         panel.delegate = self
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -312,7 +669,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         chrome.resize = { [weak self] rect in self?.layout(rect) }
         chrome.onDoubleClick = { [weak self] in self?.expand() }
         toolbar.onDoubleClick = chrome.onDoubleClick
-        avatar.image = NSApp.applicationIconImage
+        avatar.image = PinkieBrowserArt.badge ?? NSApp.applicationIconImage
         avatar.imageScaling = .scaleProportionallyUpOrDown
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 4
@@ -335,8 +692,15 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         hint.textColor = .secondaryLabelColor
         hint.alignment = .center
         hint.font = .systemFont(ofSize:13,weight:.medium)
+        homeView.autoresizingMask = [.width,.height]
+        homeView.frame = canvas.bounds
+        homeView.isHidden = true
+        homeView.onRequestFocus = { [weak self] in self?.beginHomeInput() }
+        homeView.onDismiss = { [weak self] in self?.dismissAddressOverlay() }
+        homeView.onSubmit = { [weak self] query in self?.submitAddress(query) }
         canvas.addSubview(hint)
         canvas.addSubview(preview)
+        canvas.addSubview(homeView)
         tabScroll.drawsBackground = false
         tabScroll.borderType = .noBorder
         tabScroll.hasHorizontalScroller = false
@@ -371,6 +735,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         tabBar.needsLayout = true
         canvas.frame = NSRect(x:inset,y:pageTop,width:rect.width-inset*2,height:max(0,rect.height-pageTop-inset))
         hint.frame = NSRect(x:0,y:canvas.bounds.midY-10,width:canvas.bounds.width,height:22)
+        homeView.frame = canvas.bounds
     }
     private func layoutTabBar(_ rect:NSRect) {
         guard !folded, rect.width > 0 else { return }
@@ -454,6 +819,10 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     }
     func show(selecting target:BrowserTask? = nil) {
         if window == nil { build() }
+        if target != nil {
+            addressOverlay = false
+            endHomeInput(closing: false)
+        }
         if let target, !manual, target !== selected {
             selected = target
             preview.image = nil
@@ -488,6 +857,9 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     @objc private func hide() { window?.close() }
     func windowWillClose(_ notification:Notification) {
         presented = false
+        addressOverlay = false
+        homeView.clearInput()
+        endHomeInput(closing: true)
         if let window { window.parent?.removeChildWindow(window) }
         if let tab = selected, tab.manual { releaseTab(tab,paused:true,closing:true) }
         timer?.invalidate()
@@ -496,8 +868,14 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         preview.image = nil
         fetching = nil
     }
+    func windowDidResignKey(_ notification: Notification) {
+        guard homeEditing, !manual else { return }
+        homeEditing = false
+        homeView.setFocused(false)
+        window?.endInputSilently()
+    }
     private func capture() {
-        guard window?.isVisible == true, !folded, let tab = selected, fetching == nil, !tab.stopped else { return }
+        guard window?.isVisible == true, !folded, !showingHome, let tab = selected, fetching == nil, !tab.stopped else { return }
         if tab.failedTarget != nil {
             preview.image = nil
             hint.stringValue = "加载失败，检查网络或本地服务后重试"
@@ -545,22 +923,23 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         }
         let tab = selected
         let paused = tab?.paused == true
+        let homeVisible = showingHome
         let canBack = tab.map { $0.web != nil ? ($0.web?.canGoBack == true) : ($0.busy == nil) } ?? false
         let canForward = tab.map { $0.web != nil ? ($0.web?.canGoForward == true) : false } ?? false
-        back.isHidden = folded || tab == nil
+        back.isHidden = folded || tab == nil || homeVisible
         back.isEnabled = canBack
-        forward.isHidden = folded || tab == nil || !canForward
+        forward.isHidden = folded || tab == nil || homeVisible || !canForward
         forward.isEnabled = canForward
-        picker.isEnabled = !manual && tab != nil
-        picker.title = reviewText ?? tab.map { (manual ? ($0.sharedInput ? "共同操作 · " : "接管中 · ") : paused ? "已暂停 · " : "") + title($0) } ?? "碧琪的网页"
-        picker.toolTip = tab.map { engine($0) + " · " + ($0.web?.url?.host ?? URL(string:$0.lastURL)?.host ?? "") + " · " + $0.state }
+        picker.isEnabled = !manual && tab != nil && !homeVisible
+        picker.title = reviewText ?? tab.map { (manual ? ($0.sharedInput ? "共同操作 · " : "接管中 · ") : paused ? "已暂停 · " : "") + title($0) } ?? "Pinkie 的网页"
+        picker.toolTip = tab.map { engine($0) + " · " + ($0.web?.url?.host ?? URL(string:$0.lastURL)?.host ?? "") + " · " + $0.state } ?? "Pinkie 浏览器"
         dot.layer?.backgroundColor = (manual ? NSColor.systemGreen : paused ? .systemOrange : tab?.busy == nil ? .systemGray : rose).cgColor
-        take.isEnabled = tab?.busy == nil && (tab?.failedTarget == nil || !paused)
+        take.isEnabled = homeVisible || (tab?.busy == nil && (tab?.failedTarget == nil || !paused))
         take.isHidden = folded
-        take.title = tab == nil ? "打开" : manual ? "交还" : tab?.failedTarget != nil ? "重试" : "接管"
+        take.title = tab == nil ? "打开" : addressOverlay ? "返回" : manual ? "交还" : tab?.failedTarget != nil ? "重试" : "接管"
         take.setAccessibilityLabel(take.title)
-        take.toolTip = tab == nil ? "打开网址" : manual ? "交还给碧琪" : tab?.failedTarget != nil ? "重新加载原始网址" : "放大网页，由你操作"
-        pause.isHidden = manual || tab == nil
+        take.toolTip = tab == nil ? "打开网址" : addressOverlay ? "返回当前网页" : manual ? "交还给碧琪" : tab?.failedTarget != nil ? "重新加载原始网址" : "放大网页，由你操作"
+        pause.isHidden = manual || tab == nil || homeVisible
         pause.icon(paused ? "play.fill" : "pause.fill")
         pause.toolTip = paused ? "继续" : "暂停"
         pause.setAccessibilityLabel(paused ? "继续" : "暂停")
@@ -570,8 +949,18 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         fold.setAccessibilityLabel(folded ? "展开网页" : "收起网页")
         canvas.isHidden = folded
         tabBar.isHidden = folded
+        homeView.isHidden = !homeVisible
+        homeView.showBackButton = addressOverlay && tab != nil
+        if homeVisible {
+            if canvas.subviews.last !== homeView { canvas.addSubview(homeView, positioned: .above, relativeTo: nil) }
+            preview.isHidden = true
+            hint.isHidden = true
+        } else {
+            preview.isHidden = false
+            homeView.clearInput()
+            if homeEditing && !manual { endHomeInput(closing: false) }
+        }
         rebuildTabBar()
-        if tab == nil { hint.stringValue = "让碧琪打开网页，或点上方「打开」输入网址"; hint.isHidden = false }
         chrome.needsLayout = true
         toolbar.needsLayout = true
     }
@@ -600,7 +989,15 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         tabBar.needsLayout = true
     }
     private func switchToTab(_ tab: BrowserTask) {
-        if tab === selected { return }
+        if addressOverlay {
+            addressOverlay = false
+            endHomeInput(closing: false)
+        }
+        if tab === selected {
+            refresh()
+            capture()
+            return
+        }
         let keepLiveManual = selected?.manual == true && selected?.owner == "local-user"
             && tab.owner == "local-user" && tab.busy == nil && tab.failedTarget == nil
         if keepLiveManual, let current = selected {
@@ -746,18 +1143,59 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         window.hidesOnDeactivate = !pinned
         window.level = pinned ? .floating : .normal
     }
+    private func beginHomeInput() {
+        guard let window, showingHome, !manual else { return }
+        if !homeEditing {
+            homeEditing = true
+            window.beginTakeover()
+        } else if !window.isKeyWindow {
+            window.makeKeyAndOrderFront(nil)
+        }
+        homeView.setFocused(true)
+        window.makeFirstResponder(homeView.queryField)
+    }
+    private func endHomeInput(closing: Bool) {
+        guard homeEditing else { return }
+        homeEditing = false
+        homeView.setFocused(false)
+        if !manual { window?.endTakeover(closing: closing) }
+    }
+    private func dismissAddressOverlay() {
+        if addressOverlay {
+            addressOverlay = false
+            homeView.clearInput()
+            endHomeInput(closing: false)
+            refresh()
+            capture()
+        } else {
+            endHomeInput(closing: false)
+        }
+    }
+    private func submitAddress(_ query: String) {
+        if let error = desk.openAddress(query) {
+            homeView.setFeedback(error)
+            beginHomeInput()
+        } else {
+            addressOverlay = false
+            homeView.clearInput()
+            endHomeInput(closing: false)
+        }
+    }
     @objc private func openAddress() {
-        let dialog = NSAlert()
-        dialog.messageText = "打开网址"
-        let field = NSTextField(frame:NSRect(x:0,y:0,width:320,height:26))
-        field.placeholderString = "输入网址或搜索词"
-        dialog.accessoryView = field
-        dialog.window.initialFirstResponder = field
-        dialog.addButton(withTitle:"打开")
-        dialog.addButton(withTitle:"取消")
-        if dialog.runModal() == .alertFirstButtonReturn { desk.openAddress(field.stringValue) }
+        if let current = selected, current.manual {
+            releaseTab(current, paused: false)
+        }
+        if folded {
+            folded = false
+            applySize(animate: false)
+        }
+        addressOverlay = selected != nil
+        homeView.clearInput()
+        refresh()
+        beginHomeInput()
     }
     @objc private func takeOver() {
+        if addressOverlay { dismissAddressOverlay(); return }
         if selected == nil { openAddress(); return }
         guard let tab = selected, tab.busy == nil else { return }
         if tab.manual { releaseTab(tab,paused:false); return }
