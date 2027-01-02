@@ -14,6 +14,7 @@ final class LauncherWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     var onOrderedFront: (() -> Void)?
+    private(set) var lastLeftMouseDown: NSEvent?
 
     override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
         super.order(place, relativeTo: otherWin)
@@ -21,6 +22,7 @@ final class LauncherWindow: NSWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown { lastLeftMouseDown = event }
         super.sendEvent(event)
         if event.type == .leftMouseDown || event.type == .rightMouseDown {
             onOrderedFront?()
@@ -43,32 +45,61 @@ final class LauncherWindow: NSWindow {
 }
 
 /* A transparent native overlay must never turn page buttons into window
-   dragging targets. Only small, explicitly reported blank toolbar regions
-   accept input; the rest of the overlay passes straight through to WebKit. */
+   dragging targets. Blank top-bar regions and the top border rim (below the
+   outermost 5pt resize edge) accept input across both primary and split panes;
+   the rest of the overlay passes straight through to WebKit. */
 final class WindowDragArea: NSView {
+    private struct PaneRegions {
+        weak var webView: WKWebView?
+        var regions: [NSRect]
+        var viewport: NSSize
+    }
     weak var sourceWebView: WKWebView?
-    private var regions: [NSRect] = []
-    private var viewport = NSSize.zero
+    private var panes: [ObjectIdentifier: PaneRegions] = [:]
 
-    func update(regions: [NSRect], viewport: NSSize) {
-        self.regions = regions
-        self.viewport = viewport
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func update(for webView: WKWebView? = nil, regions: [NSRect], viewport: NSSize) {
+        guard let target = webView ?? sourceWebView else { return }
+        panes[ObjectIdentifier(target)] = PaneRegions(webView: target, regions: regions, viewport: viewport)
     }
 
-    func invalidateRegions() { regions.removeAll() }
+    func invalidateRegions(for webView: WKWebView? = nil) {
+        if let webView {
+            panes.removeValue(forKey: ObjectIdentifier(webView))
+        } else {
+            panes.removeAll()
+        }
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard !isHidden, let source = sourceWebView, source.superview != nil,
-              viewport.width > 0, viewport.height > 0,
-              source.bounds.width > 0, source.bounds.height > 0 else { return nil }
-        let local = source.convert(point, from: superview)
-        guard source.bounds.contains(local) else { return nil }
-        let cssPoint = NSPoint(
-            x: (local.x - source.bounds.minX) * viewport.width / source.bounds.width,
-            y: (source.isFlipped ? local.y - source.bounds.minY : source.bounds.maxY - local.y) * viewport.height / source.bounds.height
-        )
-        guard regions.contains(where: { $0.contains(cssPoint) }) else { return nil }
-        return super.hitTest(point)
+        guard !isHidden, window != nil else { return nil }
+        var hasReportedPane = false
+        for entry in panes.values {
+            guard let source = entry.webView, source.superview != nil, !source.isHidden,
+                  entry.viewport.width > 0, entry.viewport.height > 0,
+                  source.bounds.width > 0, source.bounds.height > 0 else { continue }
+            if !entry.regions.isEmpty { hasReportedPane = true }
+            let local = source.convert(point, from: superview)
+            guard source.bounds.contains(local) else { continue }
+            let cssPoint = NSPoint(
+                x: (local.x - source.bounds.minX) * entry.viewport.width / source.bounds.width,
+                y: (source.isFlipped ? local.y - source.bounds.minY : source.bounds.maxY - local.y) * entry.viewport.height / source.bounds.height
+            )
+            if entry.regions.contains(where: { $0.contains(cssPoint) }) {
+                return super.hitTest(point)
+            }
+        }
+        // Before a page reports its header layout (e.g. startup/loading), keep the
+        // thin top rim below the 5pt north resize edge draggable across the window.
+        if !hasReportedPane {
+            let local = convert(point, from: superview)
+            let topDist = bounds.maxY - local.y
+            if topDist >= 5, topDist <= 13, local.x >= 18, local.x <= bounds.width - 18 {
+                return super.hitTest(point)
+            }
+        }
+        return nil
     }
 
     override func mouseDown(with event: NSEvent) {

@@ -460,7 +460,10 @@ extension AppDelegate {
         guard companionPanel?.superview != nil else { return }
         companionDictation.stop()
         companionLiveSpeech.stop()
-        if let companionWebView { whiteboardWindows[ObjectIdentifier(companionWebView)]?.window.close() }
+        if let companionWebView {
+            windowDragArea?.invalidateRegions(for: companionWebView)
+            whiteboardWindows[ObjectIdentifier(companionWebView)]?.window.close()
+        }
         companionWebView?.stopLoading()
         companionWebView?.navigationDelegate = nil
         companionWebView?.uiDelegate = nil

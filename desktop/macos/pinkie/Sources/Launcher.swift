@@ -395,7 +395,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func windowDidResize(_ notification: Notification) {
-        windowDragArea?.invalidateRegions()
         updateBrowserWorkspaceWidth()
     }
 
@@ -862,10 +861,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))
-        if !docked {
-            controller.addUserScript(WKUserScript(source: nativeWindowDragBridge,
-                injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        }
+        controller.addUserScript(WKUserScript(source: nativeWindowDragBridge,
+            injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         // Mark only the native shell. The web UI uses this to avoid whole-page
         // opacity animation while keeping its decorative motion intact.
         controller.addUserScript(WKUserScript(
