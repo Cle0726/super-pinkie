@@ -997,7 +997,8 @@ final class WhiteboardWindow: NSObject, NSWindowDelegate, WKUIDelegate, WKNaviga
         window.titlebarAppearsTransparent = true
         window.backgroundColor = .windowBackgroundColor
         window.tabbingMode = .disallowed
-        window.collectionBehavior.insert(.moveToActiveSpace)
+        window.level = .floating
+        window.collectionBehavior.insert([.moveToActiveSpace, .fullScreenAuxiliary])
         window.contentMinSize = NSSize(width: 420, height: 320)
         window.contentView = canvas
         if !window.setFrameUsingName("PinkieWhiteboard") {
