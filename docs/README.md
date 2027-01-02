@@ -10,6 +10,7 @@
 | [`FULL_APP.md`](FULL_APP.md) | macOS 独立桌面 App 打包与运行说明 |
 | [`WINDOWS.md`](WINDOWS.md) | Windows 桌面 App 架构、打包与 Mac 快照说明 |
 | [`WINDOWS-UI-PARITY.md`](WINDOWS-UI-PARITY.md) | Mac / Windows 双端共享 Control UI 校验规范 |
+| [`NO-LAG.md`](NO-LAG.md) | **动界面、动启动之前必读**：八条防卡规矩、自测怎么跑、没过怎么改 |
 | [`SECURITY.md`](SECURITY.md) | 安全边界、签名与本地防护说明 |
 | [`RELEASE-NOTES.md`](RELEASE-NOTES.md) | 历史版本发布说明 |
 

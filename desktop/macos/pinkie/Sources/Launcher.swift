@@ -88,6 +88,7 @@ struct LauncherMain {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate, UNUserNotificationCenterDelegate {
     var window: NSWindow?
     var webView: WKWebView?
+    var whiteboardWindows: [ObjectIdentifier: WhiteboardWindow] = [:]
     var windowDragArea: WindowDragArea?
     lazy var pinkieNative: PinkieNativeBridge = {
         let bridge = PinkieNativeBridge()
@@ -288,6 +289,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window?.toggleFullScreen(sender)
     }
 
+    func windowWillClose(_ notification: Notification) {
+        if let closing = notification.object as? NSWindow, closing === window {
+            for board in Array(whiteboardWindows.values) { board.window.close() }
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         gatewayMonitor?.invalidate()
         gatewayMonitor = nil
@@ -315,23 +322,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         notifyWebView("pinkie:app-background")
     }
 
+    private func keepWhiteboardsAbove(_ owner: NSWindow?) {
+        for board in whiteboardWindows.values { board.keepAbove(owner) }
+    }
+
     func applicationDidBecomeActive(_ notification: Notification) {
         clampWindowToVisibleScreen()
         notifyWebView("pinkie:app-foreground")
         browserDesk.keepAbove(window)
+        keepWhiteboardsAbove(window)
         DispatchQueue.main.async { [weak self] in
             self?.browserDesk.keepAbove(self?.window)
+            self?.keepWhiteboardsAbove(self?.window)
         }
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
         guard (notification.object as? NSWindow) === window else { return }
         browserDesk.keepAbove(window)
+        keepWhiteboardsAbove(window)
     }
 
     func windowDidBecomeMain(_ notification: Notification) {
         guard (notification.object as? NSWindow) === window else { return }
         browserDesk.keepAbove(window)
+        keepWhiteboardsAbove(window)
     }
 
     private func setFullScreenChrome(_ active: Bool) {
@@ -833,6 +848,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         controller.add(self, name: "laolaoParty")
         controller.add(self, name: "laolaoRoundtable")
         controller.add(self, name: "pinkieMotion")
+        controller.addUserScript(WKUserScript(
+            source: "document.documentElement.setAttribute('data-pinkie-whiteboard-window', '1')",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true
+        ))
         controller.add(self, name: PinkieNativeBridge.handlerName)
         controller.addUserScript(WKUserScript(
             source: nativeDictationBridge,

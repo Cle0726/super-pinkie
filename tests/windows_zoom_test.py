@@ -80,8 +80,11 @@ class TextSizeTest(unittest.TestCase):
 
     def test_keys_change_it_and_the_choice_survives_a_restart(self):
         window, _ = self.page()
+        companion = View()
+        window._pinkie_companion_view = companion
         self.assertTrue(self.press(window, 187))
         self.assertAlmostEqual(window.native.webview.ZoomFactor, 1.485, 3)
+        self.assertAlmostEqual(companion.ZoomFactor, 1.485, 3)
         again, _ = self.page()
         self.assertAlmostEqual(again.native.webview.ZoomFactor, 1.485, 3)
         self.press(again, 48)

@@ -243,7 +243,8 @@ describe('真浏览器（server / browser 全文件复用一次）', () => {
           t.diagnostic(`${theme} footer hover left=${hovered.left} n=${hovered.count}; reading+away left=${away.left} n=${away.count} ts=${away.ts}`);
           assert.equal(away.left, hovered.left, `${theme}: 念的时候鼠标移开，按键行从 x=${hovered.left} 跳到 x=${away.left}`);
           assert.equal(away.count, hovered.count, `${theme}: 念的时候鼠标移开，看得见的按键从 ${hovered.count} 个变成 ${away.count} 个`);
-          assert.ok(away.ts > 0.3, `${theme}: 念的时候时间戳不见了（透明度 ${away.ts}）`);
+          // cle-core#1872 移除气泡底部时间戳；存在时间戳时仍断言朗读期间保持可见。
+          if (hovered.ts !== null) assert.ok(away.ts > 0.3, `${theme}: 念的时候时间戳不见了（透明度 ${away.ts}）`);
           const stop = await page.evaluate(() => {
             const b = [...document.querySelectorAll('.chat-group.assistant')].pop().querySelector('.pk-mread');
             return {label: b.getAttribute('aria-label'), pressed: b.getAttribute('aria-pressed'), filled: !!b.querySelector('svg rect[fill="currentColor"]'), tip: getComputedStyle(b, '::after').content};
@@ -296,7 +297,7 @@ describe('真浏览器（server / browser 全文件复用一次）', () => {
           const bad = await footerState(page);
           // 跳位看三样之一：最左可见键挪了、可见键变少（左边三键没了）、时间戳不见了。只看最左键不够：
           // 页脚元信息排在按键区前面时（cle-core#593），最左可见的是元信息里的「置顶」键（:focus-within 下常显），删规则它也不动。
-          assert.ok(bad.left !== hovered.left || bad.count < hovered.count || bad.ts < 0.3, `反例没生效：删掉规则后按键行仍从 x=${bad.left} 开始、可见键 ${bad.count} 个（悬停时 ${hovered.count}）、时间戳透明度 ${bad.ts}`);
+          assert.ok(bad.left !== hovered.left || bad.count < hovered.count || (hovered.ts !== null && bad.ts < 0.3), `反例没生效：删掉规则后按键行仍从 x=${bad.left} 开始、可见键 ${bad.count} 个（悬停时 ${hovered.count}）、时间戳透明度 ${bad.ts}`);
         } finally {
           await context.close();
         }

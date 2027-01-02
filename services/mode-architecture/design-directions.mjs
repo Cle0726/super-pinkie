@@ -101,8 +101,7 @@ const describe = (item, index) => `${index + 1}. 「${item.name}」${item.feel}�
 
 export function designDirectionBlock(kinds = [], prompt = '', {mode = '', sessionKey = '', random = Math.random} = {}) {
   if (mode === 'none' || !wantsDesign(kinds, prompt)) return '';
-  const ideas = mode === 'ideas', formal = formalDeck(prompt);
-  const count = ideas ? 4 : 3;
+  const formal = formalDeck(prompt), count = formal ? 3 : 4;
   const seen = recentBySession.get(sessionKey) || [];
   const picked = pickDirections(prompt, {count, avoid: [...seen, ...recentGlobal], random});
   if (sessionKey) {
@@ -123,12 +122,12 @@ export function designDirectionBlock(kinds = [], prompt = '', {mode = '', sessio
       '- 至少有一处别人没见过的记忆点（上面每个方向都给了，照着做出来，不是写在说明里）；至少一张真的图（image_generate 生成或真实照片），不用灰块和 emoji 顶替；至少一处有意思的动效或交互（进场、悬停、滚动里选一处做到位），不是全页统一的淡入。',
       '- 细节要有层次：背景不是一块平的纯色（纸纹、颗粒、渐层的光、图案里选一样），字有大小悬殊的对比（标题至少是正文的 4 倍），间距有松有紧。字体下到本地再用，系统里没有就用最接近的那款并说明。',
     ]),
-    '- 做完截图打开亲眼看，问自己：把 logo 遮住，这像不像随便哪个模板？像，就回到方向里把记忆点和字再做足一轮。自己觉得不到 8 分的不交。',
+    // 下面两条原来只给想法模式：同一句「做个网页」，技能、步骤、卡片四个模式都一样，差的主要就是这两条和多一个方向。
+    // 1-1 用户：「想法模式前端做的还行，其他就不行了」，所以都给。
+    '- 第一版就按主方向做到完整、能直接拿给别人看，内容也要丰富：真实可信的文案和数据（编的用【】标出），该有的区块都有，每一屏都有东西可看；不交一个只有标题和三句话的空架子。',
+    '- 交付时另外用两三句话各描述两个差别很大的备选方向（就是上面没选的），让用户一句话就能换。用户说「换一个」「不够新」时，换的是整个方向（字、色、构图都换），不是在原样上调颜色。',
+    '- 做完截图打开亲眼看，把 logo 遮住问一句：这像不像随便哪个模板？再用 pinkie_critique 挑最难看的几处，改完和上一版比，最多三轮，交最好的那版。',
   ];
-  if (ideas) {
-    lines.push('- 想法模式的要求再高一级：第一版就按主方向做到完整、能直接拿给别人看；交付时另外用两三句话各描述两个差别很大的备选方向（就是上面没选的），让用户一句话就能换。用户说「换一个」「不够新」时，换的是整个方向（字、色、构图都换），不是在原样上调颜色。');
-    lines.push('- 内容也要丰富：真实可信的文案和数据（编的用【】标出），该有的区块都有，每一屏都有东西可看；不交一个只有标题和三句话的空架子。');
-  }
   lines.push('完整的看法和改法：playbooks/design-review.md');
   return lines.join('\n');
 }

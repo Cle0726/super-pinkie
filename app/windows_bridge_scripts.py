@@ -55,17 +55,39 @@ BRIDGE_SCRIPT = r"""
   // The Mac shell stamps the dock state on <html> before the page runs. Mirror
   // the same attributes here: the shared CSS and the mode switcher both read
   // them to lay out the split and to offer the way back out.
+  const isDockPage = () => {
+    const root = document.documentElement;
+    return new URLSearchParams(location.search).get('laolao-dock') === '1'
+      || root.getAttribute?.('data-laolao-workspace-dock') === '1';
+  };
+  const setAttrFlag = (root, name, on) => {
+    if (on) root.setAttribute(name, '1');
+    else if (typeof root.removeAttribute === 'function') root.removeAttribute(name);
+    else root.toggleAttribute?.(name, false);
+  };
   const dockState = state => {
     const root = document.documentElement;
-    root.toggleAttribute('data-laolao-workspace-split', Boolean(state?.open));
+    const docked = isDockPage();
+    const open = Boolean(state?.open) && !docked;
+    setAttrFlag(root, 'data-laolao-workspace-split', open);
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        if (open) sessionStorage.setItem('laolao-primary-workspace-split', '1');
+        else sessionStorage.removeItem('laolao-primary-workspace-split');
+      }
+    } catch {}
     // `data-laolao-workspace-dock` marks the *companion* pane, which is this
     // document only when it was opened with laolao-dock=1.
-    if (new URLSearchParams(location.search).get('laolao-dock') === '1') {
-      root.setAttribute('data-laolao-workspace-dock', '1');
-    }
+    if (docked) root.setAttribute('data-laolao-workspace-dock', '1');
+    window.__pinkieNativeDragLayout?.update?.();
   };
   window.__pinkieWorkspaceDockState = dockState;
-  dockState({open: false});
+  let restoredSplit = false;
+  try {
+    restoredSplit = typeof sessionStorage !== 'undefined'
+      && sessionStorage.getItem('laolao-primary-workspace-split') === '1';
+  } catch {}
+  dockState({open: restoredSplit});
 
   handlers.laolaoNativeDictation = { postMessage(payload) {
     if (payload?.action === 'stop') call('stop_dictation');
@@ -161,10 +183,32 @@ BRIDGE_SCRIPT = r"""
     drag.className = 'pywebview-drag-region';
     drag.id = 'pinkie-native-drag-strip';
     drag.setAttribute('aria-label','拖动窗口；双击可最大化');
+    drag.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || event.detail >= 2 || !isDockPage()) return;
+      const startX = event.clientX, startY = event.clientY;
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove, true);
+        window.removeEventListener('pointerup', cleanup, true);
+        window.removeEventListener('pointercancel', cleanup, true);
+      };
+      const onMove = move => {
+        if (!(move.buttons & 1)) { cleanup(); return; }
+        if (Math.hypot(move.clientX - startX, move.clientY - startY) < 3) return;
+        cleanup();
+        call('begin_move');
+      };
+      window.addEventListener('pointermove', onMove, true);
+      window.addEventListener('pointerup', cleanup, true);
+      window.addEventListener('pointercancel', cleanup, true);
+    });
     drag.addEventListener('dblclick', event => {
       event.preventDefault(); call('toggle_maximize');
     });
     document.body.append(drag);
+    const seam = document.createElement('div');
+    seam.id = 'pinkie-native-split-seam';
+    seam.setAttribute('aria-hidden', 'true');
+    document.body.append(seam);
     const resize = document.createElement('div');
     resize.id = 'pinkie-native-resize-handles';
     resize.innerHTML = ['n','ne','e','se','s','sw','w','nw']
@@ -551,10 +595,24 @@ BRIDGE_SCRIPT = r"""
         html[data-pinkie-platform="windows"] #pinkie-native-drag-strip { left:54px;right:var(--pinkie-caption-reserve,204px) }
         html[data-pinkie-platform="windows"] #pinkie-native-window-controls { top:4px;right:10px }
       }
+      /* Single-window 50/50 split: keep one caption cluster at the unified window's outer top-right
+         (right companion pane), hide inner seam resize handles, and restore full width on the left pane. */
+      html[data-pinkie-platform="windows"][data-laolao-workspace-split="1"] #pinkie-native-window-controls { display:none!important }
+      html[data-pinkie-platform="windows"][data-laolao-workspace-split="1"] #pinkie-native-resize-handles :is([data-edge="e"],[data-edge="ne"],[data-edge="se"]) { display:none!important }
+      html[data-pinkie-platform="windows"][data-laolao-workspace-dock="1"] #pinkie-native-resize-handles :is([data-edge="w"],[data-edge="nw"],[data-edge="sw"]) { display:none!important }
+      html[data-pinkie-platform="windows"][data-laolao-workspace-split="1"][data-laolao-classic-shell="1"] body .chat-pane__header,
+      html[data-pinkie-platform="windows"][data-laolao-workspace-split="1"][data-pinkie-wb="on"] body .pk-workspace-header,
+      html[data-pinkie-platform="windows"][data-laolao-workspace-split="1"][data-pinkie-wb="on"][data-pk-wb-narrow="1"][data-pk-wb-view="code"] body .pk-wb-tabs { padding-right:12px!important }
+      html[data-pinkie-platform="windows"][data-laolao-workspace-split="1"] #pinkie-native-drag-strip { left:54px;right:12px }
+      html[data-pinkie-platform="windows"][data-laolao-workspace-dock="1"] #pinkie-native-drag-strip { left:54px;right:var(--pinkie-caption-reserve,204px) }
+      #pinkie-native-split-seam { display:none;position:fixed;inset:0 auto 0 0;width:1px;z-index:2147482999;pointer-events:none;background:rgba(116,76,98,.14) }
+      html[data-pinkie-platform="windows"][data-laolao-workspace-dock="1"] #pinkie-native-split-seam { display:block }
+      html[data-pinkie-platform="windows"][data-laolao-workspace-dock="1"]:is([data-pinkie-night],[data-theme="dark"],[data-theme-mode="dark"]) #pinkie-native-split-seam { background:rgba(255,255,255,.1) }
     `;
     // The shared renderer uses .topbar, not the retired .chat-pane__header.
     // Reserve native caption-button space so link/cost chips remain readable.
-    style.textContent += 'html[data-pinkie-platform="windows"]:not(#pinkie-native-header-specificity) body .topbar{padding-right:var(--pinkie-caption-reserve,204px)!important}';
+    style.textContent += 'html[data-pinkie-platform="windows"]:not(#pinkie-native-header-specificity) body .topbar{padding-right:var(--pinkie-caption-reserve,204px)!important}'
+      + 'html[data-pinkie-platform="windows"][data-laolao-workspace-split="1"]:not(#pinkie-native-header-specificity) body .topbar{padding-right:12px!important}';
     document.head.append(style);
     // Keep the native drag surface away from every visible header action.
     (() => {
@@ -580,7 +638,10 @@ BRIDGE_SCRIPT = r"""
       const headers='.topbar,.pk-wb-tabs,.pk-workspace-header,.sidebar-brand,.chat-pane__header';
       const update = () => {
         if(!drag.isConnected || !controls.isConnected)return;
-        const left=innerWidth<=900?54:264;
+        const root = document.documentElement;
+        const inSplit = root.getAttribute?.('data-laolao-workspace-split') === '1'
+          || root.getAttribute?.('data-laolao-workspace-dock') === '1';
+        const left = (inSplit || innerWidth <= 900) ? 54 : 264;
         const caption=controls.getBoundingClientRect();
         // Headers reserve the caption cluster's real width (five buttons now,
         // and it grows with any added later) plus a 14px breathing gap, instead
@@ -643,6 +704,7 @@ BRIDGE_SCRIPT = r"""
       return update();
     })();
     window.__pinkieCheckForUpdates = () => inspectUpdate(false);
+    if (isDockPage()) return true;
     if (pinkie.releaseChecks === false) {
       setInterval(() => inspectUpdate(false), 7200000);
       return true;
@@ -725,5 +787,57 @@ NATIVE_READING_SCRIPT = r"""
     return true;
   };
   if (!install()) document.addEventListener('DOMContentLoaded', install, {once:true});
+})();
+"""
+
+
+COMPANION_INIT_SCRIPT = r"""
+(() => {
+  // Document-start setup for the right-hand companion WebView2 inside the main
+  // window: stamp split attributes before first paint (matching macOS
+  // WKUserScript(.atDocumentStart)) and bridge window.pywebview.api over
+  // WebView2's native postMessage channel.
+  const root = document.documentElement;
+  if (root) {
+    root.setAttribute('data-laolao-workspace-dock', '1');
+    root.setAttribute('data-pinkie-platform', 'windows');
+    root.setAttribute('data-pinkie-native-glass', '1');
+  }
+  if (window.__pinkieCompanionRpcInstalled) return;
+  window.__pinkieCompanionRpcInstalled = true;
+  let seq = 0;
+  const pending = new Map();
+  window.__pinkieCompanionRpcReply = (id, ok, value, error) => {
+    const slot = pending.get(id);
+    if (!slot) return;
+    pending.delete(id);
+    if (ok) slot.resolve(value);
+    else slot.reject(new Error(error || 'native call failed'));
+  };
+  const invoke = (method, args) => new Promise((resolve, reject) => {
+    const host = window.chrome?.webview;
+    if (!host || typeof host.postMessage !== 'function') {
+      resolve(undefined);
+      return;
+    }
+    const id = ++seq;
+    pending.set(id, {resolve, reject});
+    try {
+      host.postMessage(JSON.stringify({__pinkieCompanionRpc: true, id, method, args}));
+    } catch (err) {
+      pending.delete(id);
+      reject(err);
+    }
+  });
+  const api = new Proxy({}, {
+    has(_target, prop) {
+      return typeof prop === 'string' && !prop.startsWith('_') && prop !== 'then';
+    },
+    get(_target, prop) {
+      if (typeof prop !== 'string' || prop.startsWith('_') || prop === 'then') return undefined;
+      return (...args) => invoke(prop, args);
+    }
+  });
+  window.pywebview = Object.assign(window.pywebview || {}, {api});
 })();
 """
