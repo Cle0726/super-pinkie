@@ -42,7 +42,9 @@ extension AppDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation?) {
         whiteboardWindows[ObjectIdentifier(webView)]?.window.close()
-        if webView === self.webView { windowDragArea?.invalidateRegions() }
+        if webView === self.webView || webView === self.companionWebView {
+            windowDragArea?.invalidateRegions(for: webView)
+        }
         if webView === browserWebView {
             browserFitWork?.cancel()
             browserFitWidth = nil
@@ -304,22 +306,36 @@ extension AppDelegate {
             return
         }
         if message.name == windowControlHandlerName,
-           message.webView === webView, message.frameInfo.isMainFrame,
+           let senderWebView = message.webView,
+           (senderWebView === webView || senderWebView === companionWebView),
+           message.frameInfo.isMainFrame,
            let body = message.body as? [String: Any], body["action"] as? String == "window-drag-regions" {
             guard let width = body["width"] as? Double, let height = body["height"] as? Double,
                   width.isFinite, height.isFinite, width > 0, height > 0,
                   width < 100_000, height < 100_000,
-                  let reported = body["regions"] as? [[String: Double]], reported.count <= 12 else {
-                windowDragArea?.invalidateRegions(); return
+                  let reported = body["regions"] as? [[String: Double]], reported.count <= 32 else {
+                windowDragArea?.invalidateRegions(for: senderWebView); return
             }
             let regions: [NSRect] = reported.compactMap { entry in
                 guard let x = entry["x"], let y = entry["y"], let w = entry["width"], let h = entry["height"],
                       [x,y,w,h].allSatisfy({ $0.isFinite }), x >= 0, y >= 0,
-                      w >= 24, w <= 120, h > 0, h <= 20,
-                      x+w <= width, y+h <= min(height,96) else { return nil }
+                      w >= 12, w <= width + 1, h >= 5, h <= 96,
+                      x + w <= width + 1, y + h <= min(height, 112) else { return nil }
                 return NSRect(x:x,y:y,width:w,height:h)
             }
-            windowDragArea?.update(regions: regions, viewport: NSSize(width:width,height:height))
+            windowDragArea?.update(for: senderWebView, regions: regions, viewport: NSSize(width:width,height:height))
+            return
+        }
+        if message.name == windowControlHandlerName,
+           let senderWebView = message.webView,
+           (senderWebView === webView || senderWebView === companionWebView),
+           message.frameInfo.isMainFrame,
+           let body = message.body as? [String: Any], body["action"] as? String == "start-drag" {
+            if (NSEvent.pressedMouseButtons & 1) != 0,
+               let win = window as? LauncherWindow,
+               let dragEvent = win.lastLeftMouseDown ?? NSApp.currentEvent {
+                win.performDrag(with: dragEvent)
+            }
             return
         }
         if message.name == "laolaoParty" { openParty(in: sourceWebView); return }
@@ -773,8 +789,9 @@ extension AppDelegate {
         (() => {
           const bridge = window.webkit?.messageHandlers?.laolaoWindowControl;
           if (!bridge) return;
-          const headers = '.topbar, .pk-workspace-header, .pk-wb-tabs';
-          const interactive = 'button,a,input,textarea,select,summary,details,[role="button"],[role="tab"],[role="menuitem"],[tabindex],[contenteditable],[onclick],[draggable="true"],.pk-wb-tabs__list,.pk-workspace-header__identity';
+          const headers = '.topbar, .dashboard-header, .chat-pane__header, .pinkie-tabs, .content-header, .pk-workspace-header, .pk-wb-tabs, .sidebar-header, .sidebar-brand, .nav-header, [data-pinkie-drag-region]';
+          const interactive = 'button,a,input,textarea,select,summary,details,[role="button"],[role="tab"],[role="menuitem"],[role="combobox"],[tabindex],[contenteditable],[onclick],[draggable="true"],.pinkie-tab,.pinkie-tab-add,.pk-wb-tabs__list,.pk-workspace-header__identity,[data-action]';
+          const overlayMask = '[role="menu"],[role="dialog"],.popover,[data-popover]';
           const observed = new Set();
           let timer = 0, previous = '';
           const visible = node => {
@@ -782,48 +799,91 @@ extension AppDelegate {
             return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility === 'visible' && Number(s.opacity) !== 0;
           };
           const resize = new ResizeObserver(() => schedule());
+          const subtract = (intervals, left, right) => intervals.flatMap(([a, b]) =>
+            right <= a || left >= b ? [[a, b]] : [[a, Math.min(b, left)], [Math.max(a, right), b]].filter(([x, y]) => y - x >= 16)
+          );
+          const isClearPoint = (px, py, container) => {
+            const hit = document.elementFromPoint(px, py);
+            if (!hit) return false;
+            if (hit.closest(interactive) || hit.closest(overlayMask)) return false;
+            if (container && hit !== container && !container.contains(hit)) {
+              const s = getComputedStyle(hit);
+              if (s.cursor === 'pointer' || s.cursor === 'text') return false;
+            }
+            return true;
+          };
+          const pushIntervals = (regions, intervals, top, bottom, container) => {
+            const height = bottom - top;
+            if (height < 5 || top < 5 || bottom > Math.min(innerHeight, 108)) return;
+            for (const [a, b] of intervals) {
+              const width = b - a;
+              if (width < 16) continue;
+              const xs = width <= 60 ? [a + 2, a + width / 2, b - 2] : [a + 3, a + width * 0.33, a + width * 0.67, b - 3];
+              const ys = height <= 10 ? [top + height / 2] : [top + 2, top + height / 2, bottom - 2];
+              if (xs.every(px => ys.every(py => isClearPoint(px, py, container)))) {
+                regions.push({ x: Math.round(a), y: Math.round(top), width: Math.round(width), height: Math.round(height) });
+              }
+            }
+          };
           const report = () => {
             timer = 0;
             const regions = [], current = new Set();
+            // 1. Continuous top-border rim (y = 5..11px, just below the 5pt macOS resize edge)
+            //    excluding only interactive controls that actually intrude into y < 11.
+            let rim = innerWidth > 48 ? [[16, innerWidth - 16]] : [];
+            if (rim.length) {
+              for (const el of document.querySelectorAll(interactive)) {
+                if (!visible(el)) continue;
+                const c = el.getBoundingClientRect();
+                if (c.bottom < 4 || c.top >= 11) continue;
+                rim = subtract(rim, c.left - 3, c.right + 3);
+                if (!rim.length) break;
+              }
+              pushIntervals(regions, rim, 5, 11, null);
+            }
+            // 2. Full blank intervals across every visible top header bar (tabs, chat header, sidebar top).
             for (const header of document.querySelectorAll(headers)) {
               current.add(header);
               if (!observed.has(header)) { observed.add(header); resize.observe(header); }
               if (!visible(header)) continue;
               const r = header.getBoundingClientRect();
-              if (r.top < 0 || r.top > 72 || r.height > 80) continue;
-              let intervals = [[Math.max(0,r.left)+8,Math.min(innerWidth,r.right)-8]];
-              // Reserve each control's entire column, including its corners.
+              if (r.top < -4 || r.top > 76 || r.height > 92) continue;
+              const top = Math.max(5, r.top);
+              const bottom = Math.min(r.bottom - 2, 104);
+              if (bottom - top < 8) continue;
+              let intervals = [[Math.max(14, r.left + 4), Math.min(innerWidth - 14, r.right - 4)]].filter(([a, b]) => b - a >= 16);
+              if (!intervals.length) continue;
               for (const control of header.querySelectorAll(interactive)) {
                 if (!visible(control)) continue;
-                const c = control.getBoundingClientRect(), left = c.left-6, right = c.right+6;
-                intervals = intervals.flatMap(([a,b]) => right <= a || left >= b ? [[a,b]] : [[a,Math.min(b,left)],[Math.max(a,right),b]].filter(([x,y]) => y-x >= 24));
+                const c = control.getBoundingClientRect();
+                if (c.bottom <= top || c.top >= bottom) continue;
+                intervals = subtract(intervals, c.left - 4, c.right + 4);
+                if (!intervals.length) break;
               }
-              const height = Math.min(16,r.height-12), y = r.top+(r.height-height)/2;
-              if (height <= 0 || y+height > Math.min(innerHeight,96)) continue;
-              // A small positive target avoids an invisible all-width drag strip.
-              for (const [a,b] of intervals.sort((a,b) => (b[1]-b[0])-(a[1]-a[0]))) {
-                const width = Math.min(120,b-a);
-                if (width < 24) continue;
-                const x = a+(b-a-width)/2;
-                const clear = [x+1,x+width/2,x+width-1].every(px => [y+1,y+height/2,y+height-1].every(py => {
-                  const hit = document.elementFromPoint(px,py);
-                  return hit && (hit === header || header.contains(hit)) && !hit.closest(interactive);
-                }));
-                if (clear) { regions.push({x,y,width,height}); break; }
-              }
+              pushIntervals(regions, intervals, top, bottom, header);
             }
             for (const node of observed) if (!current.has(node)) { resize.unobserve(node); observed.delete(node); }
-            const payload = {action:'window-drag-regions',width:innerWidth,height:innerHeight,regions:regions.slice(0,12)};
+            const payload = { action: 'window-drag-regions', width: innerWidth, height: innerHeight, regions: regions.slice(0, 32) };
             const signature = JSON.stringify(payload);
             if (signature !== previous) { previous = signature; bridge.postMessage(payload); }
           };
-          function schedule() { if (!timer) timer = setTimeout(report,40); }
+          function schedule() { if (!timer) timer = setTimeout(report, 40); }
+          // 3. Fallback: dragging any blank non-interactive spot in the top 72px triggers native performDrag.
+          document.addEventListener('mousedown', (e) => {
+            if (e.button !== 0 || e.defaultPrevented) return;
+            if (e.clientY < 5 || e.clientY > 72 || e.clientX < 14 || e.clientX > innerWidth - 14) return;
+            const target = e.target instanceof Element ? e.target : null;
+            if (!target || target.closest(interactive) || target.closest(overlayMask)) return;
+            const style = getComputedStyle(target);
+            if (style.cursor === 'pointer' || style.cursor === 'text') return;
+            bridge.postMessage({ action: 'start-drag' });
+          }, { passive: true });
           new MutationObserver(records => {
-            if (records.some(record => record.type === 'childList' || record.target === document.documentElement || record.target === document.body || record.target.closest?.(headers+', [role="menu"], [role="dialog"], .popover'))) schedule();
-          }).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden','open','data-pinkie-wb','data-pinkie-sidebar-auto','data-pk-wb-view']});
-          addEventListener('resize',() => { previous = ''; schedule(); });
-          addEventListener('scroll',schedule,true);
-          addEventListener('pageshow',() => { previous = ''; schedule(); });
+            if (records.some(record => record.type === 'childList' || record.target === document.documentElement || record.target === document.body || record.target.closest?.(headers + ', ' + overlayMask))) schedule();
+          }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open', 'data-pinkie-wb', 'data-pinkie-sidebar-auto', 'data-pk-wb-view'] });
+          addEventListener('resize', () => { previous = ''; schedule(); });
+          addEventListener('scroll', schedule, true);
+          addEventListener('pageshow', () => { previous = ''; schedule(); });
           schedule();
         })();
         """#
