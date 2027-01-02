@@ -183,10 +183,11 @@ extension AppDelegate {
                   origin.host == Gateway.url.host, origin.port == Gateway.url.port else { return nil }
             let id = ObjectIdentifier(webView)
             if let existing = whiteboardWindows[id] {
+                if existing.window.isMiniaturized { existing.window.deminiaturize(nil) }
                 existing.window.makeKeyAndOrderFront(nil)
                 return nil
             }
-            let board = WhiteboardWindow(configuration: configuration, downloads: self) { [weak self] in
+            let board = WhiteboardWindow(configuration: configuration, downloads: self, owner: window) { [weak self] in
                 self?.whiteboardWindows.removeValue(forKey: id)
             }
             whiteboardWindows[id] = board
@@ -982,25 +983,63 @@ final class WhiteboardWindow: NSObject, NSWindowDelegate, WKUIDelegate, WKNaviga
         url?.absoluteString == "about:blank%23pinkie-whiteboard"
     }
 
-    init(configuration: WKWebViewConfiguration, downloads: AppDelegate, onClose: @escaping () -> Void) {
+    init(configuration: WKWebViewConfiguration, downloads: AppDelegate, owner: NSWindow? = nil, onClose: @escaping () -> Void) {
         self.downloads = downloads
         self.onClose = onClose
         configuration.userContentController = WKUserContentController()
-        let size = NSRect(x: 0, y: 0, width: 1000, height: 680)
+        let size = NSRect(x: 0, y: 0, width: 920, height: 680)
         canvas = WKWebView(frame: size, configuration: configuration)
         window = NSWindow(contentRect: size, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         super.init()
         window.isReleasedWhenClosed = false
         window.title = "白板"
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = .windowBackgroundColor
         window.tabbingMode = .disallowed
+        window.collectionBehavior.insert(.moveToActiveSpace)
         window.contentMinSize = NSSize(width: 420, height: 320)
         window.contentView = canvas
-        window.center()
+        if !window.setFrameUsingName("PinkieWhiteboard") {
+            Self.placeBeside(window: window, owner: owner)
+        }
         window.setFrameAutosaveName("PinkieWhiteboard")
         window.delegate = self
         canvas.uiDelegate = self
         canvas.navigationDelegate = self
+    }
+
+    private static func placeBeside(window: NSWindow, owner: NSWindow?) {
+        guard let screen = owner?.screen ?? NSScreen.main else { window.center(); return }
+        let visible = screen.visibleFrame
+        let width = min(window.frame.width, max(420, visible.width - 32))
+        let height = min(window.frame.height, max(320, visible.height - 32))
+        var x = visible.midX - width / 2
+        var y = visible.midY - height / 2
+        if let owner {
+            let of = owner.frame
+            if of.maxX + 16 + width <= visible.maxX {
+                x = of.maxX + 16
+            } else if of.minX - 16 - width >= visible.minX {
+                x = of.minX - 16 - width
+            } else {
+                x = min(visible.maxX - width - 16, of.maxX - width * 0.45)
+            }
+            y = min(visible.maxY - height - 16, of.maxY - height)
+        }
+        x = max(visible.minX + 16, min(x, visible.maxX - width - 16))
+        y = max(visible.minY + 16, min(y, visible.maxY - height - 16))
+        window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: false)
+    }
+
+    /// Keeps the popped-out whiteboard visible above Pinkie's own main window while
+    /// chatting, without raising its level above other apps or stealing keyboard focus.
+    func keepAbove(_ owner: NSWindow?) {
+        guard window.isVisible, !window.isMiniaturized,
+              let owner, owner !== window, owner.isVisible, !owner.isMiniaturized,
+              window.level == owner.level, window.parent == nil,
+              NSApp.isActive, window.isOnActiveSpace else { return }
+        window.order(.above, relativeTo: owner.windowNumber)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,

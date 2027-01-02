@@ -322,9 +322,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         notifyWebView("pinkie:app-background")
     }
 
+    private func keepWhiteboardsAbove(_ owner: NSWindow?) {
+        for board in whiteboardWindows.values { board.keepAbove(owner) }
+    }
+
     func applicationDidBecomeActive(_ notification: Notification) {
         clampWindowToVisibleScreen()
         notifyWebView("pinkie:app-foreground")
+        keepWhiteboardsAbove(window)
+        DispatchQueue.main.async { [weak self] in
+            self?.keepWhiteboardsAbove(self?.window)
+        }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === window else { return }
+        keepWhiteboardsAbove(window)
+    }
+
+    func windowDidBecomeMain(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === window else { return }
+        keepWhiteboardsAbove(window)
     }
 
     private func setFullScreenChrome(_ active: Bool) {
