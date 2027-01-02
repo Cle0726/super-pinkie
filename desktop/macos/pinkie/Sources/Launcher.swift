@@ -88,6 +88,7 @@ struct LauncherMain {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate, UNUserNotificationCenterDelegate {
     var window: NSWindow?
     var webView: WKWebView?
+    var whiteboardWindows: [ObjectIdentifier: WhiteboardWindow] = [:]
     var windowDragArea: WindowDragArea?
     lazy var pinkieNative: PinkieNativeBridge = {
         let bridge = PinkieNativeBridge()
@@ -286,6 +287,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     @objc func toggleFullScreen(_ sender: Any?) {
         window?.toggleFullScreen(sender)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let closing = notification.object as? NSWindow, closing === window {
+            for board in Array(whiteboardWindows.values) { board.window.close() }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -814,6 +821,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         controller.add(self, name: "laolaoParty")
         controller.add(self, name: "laolaoRoundtable")
         controller.add(self, name: "pinkieMotion")
+        controller.addUserScript(WKUserScript(
+            source: "document.documentElement.setAttribute('data-pinkie-whiteboard-window', '1')",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true
+        ))
         controller.add(self, name: PinkieNativeBridge.handlerName)
         controller.addUserScript(WKUserScript(
             source: nativeDictationBridge,
