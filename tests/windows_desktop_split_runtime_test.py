@@ -364,40 +364,246 @@ class WindowsDesktopSplitRuntimeTest(unittest.TestCase):
             [str(node_bin), "--stack-size=8192", "--max-old-space-size=384", "--max-semi-space-size=8", str(entry)],
         )
 
-    def test_dock_window_before_show_calls_native_glass_and_corners_without_error(self):
-        fake_dock = _FakeDockWindow()
-        fake_webview = types.ModuleType("webview")
-        fake_webview.create_window = lambda *args, **kwargs: fake_dock
+    def test_dock_window_mounts_embedded_split_pane_in_main_window(self):
+        class _Event:
+            def __init__(self):
+                self.handlers = []
+
+            def __iadd__(self, fn):
+                self.handlers.append(fn)
+                return self
+
+            def __isub__(self, fn):
+                if fn in self.handlers:
+                    self.handlers.remove(fn)
+                return self
+
+            def fire(self, *args):
+                for fn in list(self.handlers):
+                    fn(*args)
+
+        class _Size:
+            def __init__(self, width, height):
+                self.Width = width
+                self.Height = height
+
+        class _Rect:
+            def __init__(self, x, y, width, height):
+                self.X, self.Y, self.Width, self.Height = x, y, width, height
+
+            def as_tuple(self):
+                return (self.X, self.Y, self.Width, self.Height)
+
+        class _Area:
+            def __init__(self, left, top, width, height):
+                self.Left, self.Top, self.Width, self.Height = left, top, width, height
+
+        class _Controls(list):
+            def Add(self, item):
+                self.append(item)
+
+            def Remove(self, item):
+                if item in self:
+                    self.remove(item)
+
+        class _Awaiter:
+            def OnCompleted(self, fn):
+                fn()
+
+        class _Task:
+            def GetAwaiter(self):
+                return _Awaiter()
+
+        class _Core:
+            def __init__(self, env):
+                self.Environment = env
+                self.Settings = types.SimpleNamespace(
+                    IsStatusBarEnabled=True,
+                    AreDevToolsEnabled=False,
+                    AreDefaultContextMenusEnabled=True,
+                    IsZoomControlEnabled=True,
+                )
+                self.WebMessageReceived = _Event()
+                self.NavigationCompleted = _Event()
+                self.doc_scripts = []
+                self.exec_scripts = []
+                self.navigated = []
+
+            def AddScriptToExecuteOnDocumentCreatedAsync(self, script):
+                self.doc_scripts.append(script)
+                return _Task()
+
+            def Navigate(self, url):
+                self.navigated.append(url)
+
+            def ExecuteScriptAsync(self, script):
+                self.exec_scripts.append(script)
+
+        created_views = []
+        shared_env = object()
+
+        class _FakeWebView2:
+            def __init__(self):
+                self.DefaultBackgroundColor = None
+                self.Dock = None
+                self.Visible = False
+                self.ZoomFactor = 1.0
+                self.Bounds = None
+                self.KeyDown = _Event()
+                self.CoreWebView2InitializationCompleted = _Event()
+                self.CoreWebView2 = _Core(shared_env)
+                self.ensure_envs = []
+                self.disposed = False
+                self.focused = 0
+                created_views.append(self)
+
+            def BringToFront(self):
+                pass
+
+            def Focus(self):
+                self.focused += 1
+
+            def Dispose(self):
+                self.disposed = True
+
+            def EnsureCoreWebView2Async(self, env):
+                self.ensure_envs.append(env)
+
+        dock_style = types.SimpleNamespace(Fill="Fill")
+        setattr(dock_style, "None", "None")
+        form_state = types.SimpleNamespace(Normal="Normal", Maximized="Maximized")
+        color_type = types.SimpleNamespace(Transparent="Transparent")
+
+        class _FakeForm:
+            def __init__(self):
+                self.InvokeRequired = False
+                self.IsDisposed = False
+                self.Left = 50
+                self.Top = 40
+                self.Width = 900
+                self.Height = 600
+                self.ClientSize = _Size(900, 600)
+                self.MinimumSize = _Size(760, 500)
+                self.WindowState = form_state.Normal
+                self.Controls = _Controls()
+                self.Resize = _Event()
+                self.webview = types.SimpleNamespace(
+                    Parent=None,
+                    Dock=dock_style.Fill,
+                    Bounds=_Rect(0, 0, 900, 600),
+                    CoreWebView2=types.SimpleNamespace(
+                        Environment=shared_env,
+                        Settings=types.SimpleNamespace(
+                            IsStatusBarEnabled=False,
+                            AreDevToolsEnabled=False,
+                            AreDefaultContextMenusEnabled=True,
+                            IsZoomControlEnabled=True,
+                        ),
+                    ),
+                    Focus=lambda: None,
+                )
+                self.webview.Parent = self
+
+            def SetBounds(self, x, y, width, height):
+                self.Left, self.Top, self.Width, self.Height = x, y, width, height
+                self.ClientSize = _Size(width, height)
+
+        class _FakeMainWindow:
+            def __init__(self, native):
+                self.native = native
+                self._pinkie_zoom = 1.25
+                self.js = []
+
+            def evaluate_js(self, script):
+                self.js.append(script)
+
+        fake_form = _FakeForm()
+        fake_main = _FakeMainWindow(fake_form)
+        fake_webview_mod = types.ModuleType("webview")
+        popup_calls = []
+        fake_webview_mod.create_window = lambda *args, **kwargs: popup_calls.append((args, kwargs))
+
+        screen_type = types.SimpleNamespace(FromControl=lambda _ctrl: types.SimpleNamespace(WorkingArea=_Area(0, 0, 1920, 1040)))
+        fake_modules = {
+            "webview": fake_webview_mod,
+            "Microsoft.Web.WebView2.WinForms": types.SimpleNamespace(WebView2=_FakeWebView2),
+            "System.Drawing": types.SimpleNamespace(Color=color_type, Rectangle=_Rect, Size=_Size),
+            "System.Windows.Forms": types.SimpleNamespace(DockStyle=dock_style, FormWindowState=form_state, Screen=screen_type),
+        }
 
         logs = []
-        called = []
         bridge = desktop.NativeBridge(None)
+        bridge.attach(fake_main)
+        target_url = "http://127.0.0.1:18789/chat?session=agent%3Alearning%3Amain&laolao-dock=1"
         with (
-            mock.patch.dict(sys.modules, {"webview": fake_webview}),
+            mock.patch.dict(sys.modules, fake_modules),
             mock.patch.object(desktop, "append_log", side_effect=lambda name, msg: logs.append((name, msg))),
-            mock.patch.object(desktop, "configure_native_glass", side_effect=lambda w: called.append(("glass", w))),
-            mock.patch.object(desktop, "configure_native_corners", side_effect=lambda w: called.append(("corners", w))),
         ):
-            bridge._create_dock_window("http://127.0.0.1:18789/chat?laolao-dock=1")
-            self.assertEqual(len(fake_dock.events.before_show.handlers), 1)
-            fake_dock.events.before_show.fire()
+            bridge._create_dock_window(target_url)
 
-        self.assertEqual(called, [("glass", fake_dock), ("corners", fake_dock)])
-        self.assertFalse(any("setup failed" in msg for _, msg in logs), f"unexpected logs: {logs}")
+            # Never opens a separate floating window; mounts directly into main Form.
+            self.assertEqual(popup_calls, [])
+            self.assertEqual(len(created_views), 1)
+            companion = created_views[0]
+            self.assertIn(companion, fake_form.Controls)
+            self.assertIs(companion.DefaultBackgroundColor, color_type.Transparent)
+            self.assertEqual(companion.ZoomFactor, 1.25)
+            self.assertEqual(companion.ensure_envs, [shared_env])
+            self.assertIs(fake_main._pinkie_companion_view, companion)
 
-        # Also invoke before_show without stubbing configure_native_glass / configure_native_corners
-        # (real implementations handle dock.native=None safely without NameError).
-        fake_dock2 = _FakeDockWindow()
-        fake_webview.create_window = lambda *args, **kwargs: fake_dock2
-        logs2 = []
-        with (
-            mock.patch.dict(sys.modules, {"webview": fake_webview}),
-            mock.patch.object(desktop, "append_log", side_effect=lambda name, msg: logs2.append((name, msg))),
-        ):
-            bridge2 = desktop.NativeBridge(None)
-            bridge2._create_dock_window("http://127.0.0.1:18789/chat?laolao-dock=1")
-            fake_dock2.events.before_show.fire()
-        self.assertFalse(any("NameError" in msg for _, msg in logs2), f"unexpected NameError: {logs2}")
+            # Small 900x600 window expands to Mac split minimum (1180x650) with 50/50 split & 1px seam.
+            self.assertEqual((fake_form.Width, fake_form.Height), (1180, 650))
+            self.assertEqual((fake_form.MinimumSize.Width, fake_form.MinimumSize.Height), (1180, 650))
+            self.assertEqual(fake_form.webview.Bounds.as_tuple(), (0, 0, 590, 650))
+            self.assertEqual(companion.Bounds.as_tuple(), (589, 0, 591, 650))
+
+            # Window resize keeps exact 50/50 split even on odd widths.
+            fake_form.ClientSize = _Size(1501, 900)
+            fake_form.Resize.fire(fake_form, None)
+            self.assertEqual(fake_form.webview.Bounds.as_tuple(), (0, 0, 750, 900))
+            self.assertEqual(companion.Bounds.as_tuple(), (749, 0, 752, 900))
+
+            # CoreWebView2 init registers document-start script & navigates companion only.
+            companion.CoreWebView2InitializationCompleted.fire(companion, types.SimpleNamespace(IsSuccess=True))
+            self.assertEqual(len(companion.CoreWebView2.doc_scripts), 1)
+            self.assertIn("data-laolao-workspace-dock", companion.CoreWebView2.doc_scripts[0])
+            self.assertEqual(companion.CoreWebView2.navigated, [target_url])
+            self.assertFalse(companion.CoreWebView2.Settings.IsStatusBarEnabled)
+
+            # NavigationCompleted injects reading + bridge scripts into companion.
+            companion.CoreWebView2.NavigationCompleted.fire(companion, types.SimpleNamespace(IsSuccess=True))
+            self.assertEqual(len(companion.CoreWebView2.exec_scripts), 1)
+            self.assertIn("laolaoWorkspaceDock", companion.CoreWebView2.exec_scripts[0])
+
+            # Companion RPC dispatches close_workspace_dock cleanly back to host.
+            done = threading.Event()
+            orig_close = bridge.close_workspace_dock
+
+            def tracked_close(*args, **kwargs):
+                try:
+                    return orig_close(*args, **kwargs)
+                finally:
+                    done.set()
+
+            with mock.patch.object(bridge, "close_workspace_dock", side_effect=tracked_close):
+                msg_args = types.SimpleNamespace(
+                    TryGetWebMessageAsString=lambda: json.dumps(
+                        {"__pinkieCompanionRpc": True, "id": 7, "method": "close_workspace_dock", "args": []}
+                    )
+                )
+                companion.CoreWebView2.WebMessageReceived.fire(companion.CoreWebView2, msg_args)
+                self.assertTrue(done.wait(3.0))
+
+            # Close removes/disposes companion, restores primary DockStyle.Fill and pre-split MinimumSize.
+            self.assertIsNone(bridge._dock_window)
+            self.assertIsNone(fake_main._pinkie_companion_view)
+            self.assertNotIn(companion, fake_form.Controls)
+            self.assertTrue(companion.disposed)
+            self.assertEqual(fake_form.webview.Dock, dock_style.Fill)
+            self.assertEqual((fake_form.MinimumSize.Width, fake_form.MinimumSize.Height), (760, 500))
+            self.assertTrue(any('"open": false' in call for call in fake_main.js))
+
+        self.assertFalse(any("failed" in msg for _, msg in logs), f"unexpected logs: {logs}")
 
     def test_local_services_exception_branch_logs_traceback_without_secondary_error(self):
         install = self.root / "install"
@@ -601,6 +807,7 @@ print("FROZEN_OK")
             "windows_update_guard",
             "windows_runtime",
             "windows_gateway",
+            "windows_workspace_split",
             "windows_bridge",
             "windows_updater",
         ]

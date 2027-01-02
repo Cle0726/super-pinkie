@@ -124,6 +124,15 @@ class BeginResizeTests(unittest.TestCase):
             self.assertTrue(bridge.begin_resize("e"))
         thread.assert_not_called()
 
+    def test_split_resize_enforces_split_minimum_size(self):
+        bridge = self.bridge()
+        bridge._dock_window = object()
+        with mock.patch.object(windows_desktop, "follow_native_resize") as follow:
+            self.assertTrue(bridge.begin_resize("e"))
+            for thread in [t for t in windows_desktop.threading.enumerate() if t.name == "pinkie-resize"]:
+                thread.join(2)
+        follow.assert_called_once_with(0x1234, "e", minimum_size=windows_desktop.SPLIT_WINDOW_MIN_SIZE)
+
 
 if __name__ == "__main__":
     unittest.main()
