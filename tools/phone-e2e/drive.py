@@ -1248,7 +1248,7 @@ wait('^电脑在线$', '离线走查后自动连回', 65); print('✓ 没连电�
 
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); time.sleep(2); shot('8-reopened'); print('✓ 重开 App 直接就能用')
-press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
+press('电脑在线'); wait('^(?:新对话|开始新手机对话)$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
 def two_computers():
     add_computer('书房电脑')
     menu(); press('电脑', scroll=True); wait('书房电脑', '第二台电脑'); time.sleep(1.5); shot('10b-computers-two'); press('返回'); time.sleep(1.5)
