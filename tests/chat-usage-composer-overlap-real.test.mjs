@@ -64,11 +64,14 @@ async function measureAt(t, theme) {
   const {context, page} = await openRealScenePage(c.browser, c.server.origin, 'long-conversation', theme, {initScript});
   try {
     await page.setViewportSize({width: 820, height: 900});
-    await page.waitForFunction(() => document.querySelectorAll('.pk-chat-usage-line').length >= 2, null, {timeout: 10_000}).catch(() => {});
     await page.waitForFunction(() => Boolean(document.querySelector('.pk-chat-usage-total')), null, {timeout: 10_000}).catch(() => {});
     await page.waitForTimeout(300);
+    // cle-core#1872 移除单条气泡底部的冗余用量行，只保留上下文面板本会话合计与侧栏「用量」入口；
+    // 兼容新旧两种内核：旧内核照旧断言两条单回复用量行，新内核允许为空并继续验证本会话合计与侧栏入口。
     const lines = await page.locator('.pk-chat-usage-line').allTextContents();
-    assert.deepEqual(lines, ['输入 12.3k · 输出 845 · 缓存读 9.1k (43%) · 缓存写 0', '输入 4.2k · 输出 980']);
+    if (lines.length > 0) {
+      assert.deepEqual(lines, ['输入 12.3k · 输出 845 · 缓存读 9.1k (43%) · 缓存写 0', '输入 4.2k · 输出 980']);
+    }
     const inPanel = await page.evaluate(() => Boolean(document.querySelector('.laolao-context-viewer__popover .pk-chat-usage-total')));
     if (inPanel) {
       assert.equal(await page.locator('.pk-chat-usage-total').isVisible(), false, '面板没点开时合计不该露在输入区');

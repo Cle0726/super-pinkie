@@ -714,7 +714,7 @@ export default {
     // Metre 批 6（PLAN 2.13 后端）：Metre 是当前模式、别的模式没在跑时，心跳、学习提醒、学习资料的排队轮询都停；渠道看设置。
     registerHomeLines(toolApi, {config: pluginConfig, memory, health: modelHealth, lock: getActiveMetreLock, file: path.join(pinkieStateRoot(), 'home-lines.json')});
     architecture.aboutYou = registerAboutYou(toolApi, {config: pluginConfig, memory, health: modelHealth, base: officialBase()});
-    architecture.autoMemory = registerAutoMemory(toolApi, {config: pluginConfig, memory, about: () => architecture.aboutYou, project: () => architecture.projectSettings, health: modelHealth, file: path.join(pinkieStateRoot(), 'memory-auto.json')});
+    architecture.autoMemory = registerAutoMemory(toolApi, {config: pluginConfig, memory, about: () => architecture.aboutYou, project: () => architecture.projectSettings, health: modelHealth, file: path.join(pinkieStateRoot(), 'memory-auto.json'), parentOf: key => architecture.resolveParent?.(key) || key});
     const quietMode = registerQuietMode(toolApi, {root: pinkieStateRoot(), nudge: prompt => Boolean(nudgeKindFromPrompt(prompt))});
     quietMode.register('learning-materials', {pause: () => globalThis.__pinkieMaterialsJobs?.pause?.(), resume: () => globalThis.__pinkieMaterialsJobs?.resume?.()});
     // 状态词「创建」和读图小框（PLAN 2.8、2.9）：写入前查路径、记下工具读过的图片
