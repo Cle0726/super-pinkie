@@ -41,6 +41,8 @@ class BrowserArt(unittest.TestCase):
         self.assertIn("rgba(24,20,42,.56)", art.SKY_STYLE)
         self.assertNotIn("#ff75b0", art.SKY_STYLE)
         self.assertIn("#d38ba8", art.SKY_STYLE)
+        self.assertIn("opacity:.62", art.SKY_STYLE)
+        self.assertIn("saturate(.52)", art.SKY_STYLE)
         self.assertIn('id="lookup"', TOOLBAR)
         self.assertNotIn("碧琪", TOOLBAR)
         self.assertNotIn("Pinkie Browser", TOOLBAR)

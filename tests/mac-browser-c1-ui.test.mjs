@@ -27,7 +27,8 @@ test('macOS Pinkie Browser C1 assets exist and are wired into BrowserPanel, Brow
   assert.match(panel, /load\("night\.webp"\)/);
   assert.match(panel, /load\("pointer\.png"\)/);
   assert.match(panel, /panel\.title = "Pinkie 浏览器"/);
-  assert.match(panel, /avatar\.image = PinkieBrowserArt\.badge \?\? NSApp\.applicationIconImage/);
+  assert.match(panel, /avatar\.image = PinkieBrowserArt\.softBadge \?\? PinkieBrowserArt\.badge \?\? NSApp\.applicationIconImage/);
+  assert.match(panel, /softLogoDay/);
   assert.match(panel, /class BrowserHomeView/);
   assert.match(panel, /NSGradient\(colorsAndLocations:/, 'macOS C1 sky home should render a high-dilution mist veil');
   assert.match(panel, /fraction:\s*dark \? 0\.50 : 0\.46/);

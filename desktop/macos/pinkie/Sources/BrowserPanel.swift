@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import WebKit
 
 // Use the system material rather than a picture of glass. Keep older SDKs buildable.
@@ -41,8 +42,24 @@ enum PinkieBrowserArt {
         guard let url = folder?.appendingPathComponent(name) else { return nil }
         return NSImage(contentsOf: url)
     }
+    private static func softened(_ image: NSImage?, saturation: CGFloat, contrast: CGFloat) -> NSImage? {
+        guard let image, let data = image.tiffRepresentation,
+              let ci = CIImage(data: data),
+              let filter = CIFilter(name: "CIColorControls") else { return image }
+        filter.setValue(ci, forKey: kCIInputImageKey)
+        filter.setValue(saturation, forKey: kCIInputSaturationKey)
+        filter.setValue(contrast, forKey: kCIInputContrastKey)
+        guard let output = filter.outputImage else { return image }
+        let rep = NSCIImageRep(ciImage: output)
+        let result = NSImage(size: image.size)
+        result.addRepresentation(rep)
+        return result
+    }
     static let badge: NSImage? = load("badge.png")
+    static let softBadge: NSImage? = softened(badge, saturation: 0.72, contrast: 0.95)
     static let logo: NSImage? = load("logo.png") ?? badge
+    static let softLogoDay: NSImage? = softened(logo, saturation: 0.52, contrast: 0.90)
+    static let softLogoNight: NSImage? = softened(logo, saturation: 0.58, contrast: 0.92)
     static let daySky: NSImage? = load("day.webp")
     static let nightSky: NSImage? = load("night.webp")
     static let pointer: NSImage? = load("pointer.png")
@@ -388,13 +405,13 @@ private final class BrowserHomeView: NSView, NSTextFieldDelegate {
         wantsLayer = true
         addSubview(sky)
 
-        logoView.image = PinkieBrowserArt.logo
+        logoView.image = PinkieBrowserArt.softLogoDay ?? PinkieBrowserArt.logo
         logoView.imageScaling = .scaleProportionallyUpOrDown
         logoView.wantsLayer = true
-        logoView.layer?.shadowColor = NSColor(srgbRed: 0.271, green: 0.212, blue: 0.502, alpha: 0.16).cgColor
-        logoView.layer?.shadowRadius = 7
+        logoView.layer?.shadowColor = NSColor(srgbRed: 0.271, green: 0.212, blue: 0.502, alpha: 0.08).cgColor
+        logoView.layer?.shadowRadius = 5
         logoView.layer?.shadowOpacity = 1
-        logoView.layer?.shadowOffset = CGSize(width: 0, height: -4)
+        logoView.layer?.shadowOffset = CGSize(width: 0, height: -3)
         addSubview(logoView)
 
         titleLabel.alignment = .center
@@ -487,14 +504,21 @@ private final class BrowserHomeView: NSView, NSTextFieldDelegate {
             : NSColor(srgbRed: 0.992, green: 0.965, blue: 0.980, alpha: 1)
         sky.image = dark ? (PinkieBrowserArt.nightSky ?? PinkieBrowserArt.daySky) : (PinkieBrowserArt.daySky ?? PinkieBrowserArt.nightSky)
 
-        let titleColor = dark ? NSColor(srgbRed: 0.973, green: 0.937, blue: 0.961, alpha: 1) : NSColor(srgbRed: 0.227, green: 0.157, blue: 0.235, alpha: 1)
+        logoView.image = dark
+            ? (PinkieBrowserArt.softLogoNight ?? PinkieBrowserArt.logo)
+            : (PinkieBrowserArt.softLogoDay ?? PinkieBrowserArt.logo)
+        logoView.alphaValue = dark ? 0.72 : 0.62
+
+        let titleColor = dark
+            ? NSColor(srgbRed: 0.925, green: 0.878, blue: 0.925, alpha: 0.74)
+            : NSColor(srgbRed: 0.361, green: 0.267, blue: 0.361, alpha: 0.72)
         let attr = NSMutableAttributedString(string: "Pinkie ", attributes: [
-            .font: NSFont.systemFont(ofSize: titleSize, weight: .bold),
+            .font: NSFont.systemFont(ofSize: titleSize, weight: .semibold),
             .foregroundColor: titleColor,
-            .kern: -0.5,
+            .kern: -0.4,
         ])
         attr.append(NSAttributedString(string: "浏览器", attributes: [
-            .font: NSFont.systemFont(ofSize: titleSize * 0.94, weight: .semibold),
+            .font: NSFont.systemFont(ofSize: titleSize * 0.94, weight: .medium),
             .foregroundColor: titleColor,
             .kern: 0.3,
         ]))
@@ -512,17 +536,20 @@ private final class BrowserHomeView: NSView, NSTextFieldDelegate {
             : NSColor(srgbRed: 0.451, green: 0.302, blue: 0.396, alpha: 0.10)).cgColor
         goButton.setDark(dark)
 
+        let inputColor = dark
+            ? NSColor(srgbRed: 0.973, green: 0.937, blue: 0.961, alpha: 1)
+            : NSColor(srgbRed: 0.227, green: 0.157, blue: 0.235, alpha: 1)
         let placeholderColor = dark
-            ? NSColor(srgbRed: 0.859, green: 0.855, blue: 0.937, alpha: 1)
-            : NSColor(srgbRed: 0.443, green: 0.427, blue: 0.506, alpha: 1)
+            ? NSColor(srgbRed: 0.859, green: 0.855, blue: 0.937, alpha: 0.78)
+            : NSColor(srgbRed: 0.443, green: 0.427, blue: 0.506, alpha: 0.82)
         let inputFont = NSFont.systemFont(ofSize: compact ? 13.5 : 15.5, weight: .regular)
         queryField.font = inputFont
-        queryField.textColor = titleColor
+        queryField.textColor = inputColor
         queryField.placeholderAttributedString = NSAttributedString(string: "搜索或输入网址", attributes: [
             .font: inputFont,
             .foregroundColor: placeholderColor,
         ])
-        searchIcon.contentTintColor = titleColor.withAlphaComponent(0.75)
+        searchIcon.contentTintColor = inputColor.withAlphaComponent(0.56)
 
         backButton.layer?.backgroundColor = (dark
             ? NSColor(srgbRed: 0.384, green: 0.196, blue: 0.310, alpha: 0.92)
@@ -694,7 +721,8 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         chrome.resize = { [weak self] rect in self?.layout(rect) }
         chrome.onDoubleClick = { [weak self] in self?.expand() }
         toolbar.onDoubleClick = chrome.onDoubleClick
-        avatar.image = PinkieBrowserArt.badge ?? NSApp.applicationIconImage
+        avatar.image = PinkieBrowserArt.softBadge ?? PinkieBrowserArt.badge ?? NSApp.applicationIconImage
+        avatar.alphaValue = 0.84
         avatar.imageScaling = .scaleProportionallyUpOrDown
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 4

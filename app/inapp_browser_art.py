@@ -54,18 +54,20 @@ def wallpaper(name):
 # The trusted panel hosts its own empty state and address form. Both skies must
 # fit into the same WebView2 NavigateToString document.
 SKY_STYLE = r"""
+.face img{opacity:.84;filter:saturate(.72) contrast(.95)}
 .sky{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;
- height:100vh;min-height:0;padding:0 15px 5vh;color:#3a283c;text-align:center;
+ height:100vh;min-height:0;padding:0 15px 5vh;color:rgba(92,68,92,.74);text-align:center;
  font:400 15px/1.4 "Segoe UI","Microsoft YaHei UI",sans-serif;
  background:#fdf6fa;
  background-image:linear-gradient(180deg,rgba(255,252,254,.62) 0%,rgba(255,246,251,.74) 52%,rgba(251,236,245,.85) 100%),SKY_DAY;
  background-position:center;background-size:cover;background-repeat:no-repeat}
-.sky .brand{display:block;width:clamp(56px,18vh,112px);height:auto;filter:drop-shadow(0 6px 8px #45368020)}
-.sky h1{font-size:clamp(20px,5.8vh,37px);line-height:1.3;letter-spacing:-.035em;margin:1.7vh 0 4vh;font-weight:700}
-.sky h1 span{font-size:.94em;font-weight:600;letter-spacing:.015em}
+.sky .brand{display:block;width:clamp(56px,18vh,112px);height:auto;opacity:.62;
+ filter:saturate(.52) contrast(.90) drop-shadow(0 4px 6px rgba(69,54,128,.08))}
+.sky h1{font-size:clamp(20px,5.8vh,37px);line-height:1.3;letter-spacing:-.03em;margin:1.7vh 0 4vh;font-weight:600}
+.sky h1 span{font-size:.94em;font-weight:500;letter-spacing:.015em}
 .sky form{box-sizing:border-box;display:flex;align-items:center;gap:12px;width:min(570px,86%);
  background:rgba(255,253,254,.82);border:1px solid rgba(218,190,206,.64);border-radius:48px;padding:7px 8px 7px 20px;
- box-shadow:0 8px 24px -10px rgba(115,77,101,.14),0 2px 5px rgba(87,74,115,.06)}
+ box-shadow:0 8px 24px -10px rgba(115,77,101,.14),0 2px 5px rgba(87,74,115,.06);color:#3a283c}
 .sky form:focus-within{outline:2px solid rgba(198,114,148,.42)}
 .sky input{font:inherit;font-size:16px;min-width:0;flex:1;color:inherit;background:none;border:0;outline:none;user-select:text}
 .sky input::placeholder{color:#716d81}
@@ -76,8 +78,9 @@ SKY_STYLE = r"""
 .sky button:focus-visible{outline:2px solid currentColor;outline-offset:1px}
 @media(prefers-color-scheme:dark){
  .sky{background-color:#1b1728;
-  background-image:linear-gradient(180deg,rgba(24,20,42,.56) 0%,rgba(30,23,48,.68) 52%,rgba(38,26,54,.80) 100%),SKY_NIGHT;color:#f8eff5}
- .sky form{background:rgba(34,28,48,.78);border-color:rgba(255,255,255,.22)}
+  background-image:linear-gradient(180deg,rgba(24,20,42,.56) 0%,rgba(30,23,48,.68) 52%,rgba(38,26,54,.80) 100%),SKY_NIGHT;color:rgba(236,224,236,.74)}
+ .sky .brand{opacity:.72;filter:saturate(.58) contrast(.92) drop-shadow(0 4px 8px rgba(0,0,0,.22))}
+ .sky form{background:rgba(34,28,48,.78);border-color:rgba(255,255,255,.22);color:#f8eff5}
  .sky button{color:#f9eef4;background:linear-gradient(145deg,#9d5e7a,#824763);box-shadow:0 2px 6px rgba(0,0,0,.24)}
  .sky input::placeholder{color:#dbdaef}
 }
