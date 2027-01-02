@@ -172,6 +172,9 @@ test('想法模式整段走一遍：找方向时喜好和旧作品都不带，�
 test('挑定方向以后，满意过的旧作品只拿来比做工，不照搬；没挑之前问一句价钱，还算在找方向', async t => {
   const f = await scene(t, 'ideas'), {before} = talksOf('ideas');
   seed(f, before);
+  // 做完自己挑毛病那一步（polish.mjs）拿到的也一样：找方向时没有旧作品，挑定了只比做工。
+  f.card.samples = {find: id => `/samples/${id}.html`, keep() {}};
+  const picky = []; f.runtime.polish = {begin: given => { picky.push([Boolean(given.sample), given.loose]); return ''; }};
   const ask = await f.say('a', {said: '做一张开业海报，先给我几个方向', reply: '1. **出逃的杯子**：长腿往外跑。\n2. **夜市招牌**：热闹。'});
   assert.doesNotMatch(ask.beside, /中秋|手写体/);
   assert.match((await f.say('a', {said: '第一个大概要多少钱', reply: '几十块。'})).beside, /先放开想/);
@@ -179,6 +182,7 @@ test('挑定方向以后，满意过的旧作品只拿来比做工，不照搬�
   assert.match(made.beside, /【用户的喜好 · 海报和图片】[\s\S]*标题用手写体/);
   assert.match(made.beside, /中秋活动海报[\s\S]*只拿它比做工[\s\S]*照这次挑定的方向，不照它/);
   assert.match(used(f)[0], /选了出逃的杯子/);
+  assert.deepEqual(picky, [[false, false], [false, false], [true, true]]);
 });
 
 test('提问卡里挑的也算挑；换个方向、都不行又回到找方向；说的是标题太普通就还是在改', async t => {

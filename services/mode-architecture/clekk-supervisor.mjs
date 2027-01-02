@@ -539,7 +539,17 @@ export class CleKkSupervisor {
     if (this.isHousekeepingRun(event, ctx)) return;
     const bound = this.boundContext(event, ctx);
     if (!bound) return;
-    return this.remindOnce(this.integrity.finalize(bound.event, bound.ctx, options), bound.event, bound.ctx);
+    return this.remindOnce(this.integrity.finalize(bound.event, bound.ctx, options) || this.unpolished(bound.event, bound.ctx), bound.event, bound.ctx);
+  }
+
+  /* 新做的样子还没挑过就要交（polish.mjs）。和真实性提醒共用那一次：这一轮已经提醒过别的，就不再加一条。 */
+  unpolished(event = {}, ctx = {}) {
+    const reply = String(event.lastAssistantMessage || assistantTextFromMessages(event.messages) || '').trim();
+    const seen = this.turns.get(this.key(event, ctx))?.reminded;
+    if (seen && seen.reply !== hashForAudit(reply)) return undefined;
+    let reason = '';
+    try { reason = this.polish?.missing(String(ctx.sessionKey || event.sessionKey || ''), reply) || ''; } catch {}
+    return reason ? {action: 'revise', reason, polish: true, retry: {idempotencyKey: `pinkie-polish-${this.key(event, ctx)}`}} : undefined;
   }
 
   /* 交付核验只提醒、不拦截（2026-10-08 用户选定）。
@@ -592,7 +602,7 @@ export class CleKkSupervisor {
       ...decision,
       retry: {
         ...(decision.retry || {}),
-        instruction: `交付前提醒（只提醒这一次）：${reason}。如果确实还没核对，就只补做最必要的一两步检查（运行测试、读回文件、用 curl 测接口之类），不要重做已经完成的工作，也不要去翻看本应用或插件的源代码；如果已经核对过，或者这条提醒不适用（比如只是转述、翻译别人的内容），就直接给出最终回复。这一版最终回复会替代上一版，所以要完整：保留上一版里用户要求汇报的全部内容（结果、数字、原因说明等），再补上新的核对结果。回复里不要提这条提醒。${reply ? `上一版最终回复草稿：<<<${reply.slice(0, DRAFT_KEEP)}>>>` : ''}`,
+        instruction: decision.polish ? `交付前提醒（只提醒这一次）：${reason.replace(/。$/, '')}。做完再给最终回复：它会替代上一版，所以要完整，该交代的都在，不提这条提醒。${reply ? `上一版最终回复草稿：<<<${reply.slice(0, DRAFT_KEEP)}>>>` : ''}` : `交付前提醒（只提醒这一次）：${reason}。如果确实还没核对，就只补做最必要的一两步检查（运行测试、读回文件、用 curl 测接口之类），不要重做已经完成的工作，也不要去翻看本应用或插件的源代码；如果已经核对过，或者这条提醒不适用（比如只是转述、翻译别人的内容），就直接给出最终回复。这一版最终回复会替代上一版，所以要完整：保留上一版里用户要求汇报的全部内容（结果、数字、原因说明等），再补上新的核对结果。回复里不要提这条提醒。${reply ? `上一版最终回复草稿：<<<${reply.slice(0, DRAFT_KEEP)}>>>` : ''}`,
         maxAttempts: 1,
       },
     };

@@ -56,7 +56,7 @@ import {cleanReplyText, sanitizeAssistantMessage} from './reply-hygiene.mjs';
 import {APP_GUIDE_RULES} from './app-guide.mjs';
 import {registerModelSync} from './model-sync.mjs';
 import {registerOfficialGeneration} from './official-generation.mjs';
-import {createModelCapabilityTool, registerModelSetup} from './model-setup.mjs'; import {officialBase, registerOfficialService} from './official-service.mjs'; import {registerAboutYou} from './about-you-sync.mjs'; import {registerAutoMemory} from './memory-auto.mjs'; import {registerTaste} from './taste.mjs'; import {metreDrawer, registerMemoryGateway} from './memory-gateway.mjs'; import {registerTrust} from './trust.mjs';
+import {createModelCapabilityTool, registerModelSetup} from './model-setup.mjs'; import {officialBase, registerOfficialService} from './official-service.mjs'; import {registerAboutYou} from './about-you-sync.mjs'; import {registerAutoMemory} from './memory-auto.mjs'; import {registerTaste} from './taste.mjs'; import {registerPolish} from './polish.mjs'; import {metreDrawer, registerMemoryGateway} from './memory-gateway.mjs'; import {registerTrust} from './trust.mjs';
 import {transfers} from './file-transfer.mjs';
 import {registerAppBrowserLifecycle} from './app-browser.mjs';
 import {createFileDelivery} from './file-delivery.mjs';
@@ -721,6 +721,7 @@ export default {
     registerToolTrace(api, {root: path.join(pinkieStateRoot(), 'tool-trace'), baseFor: ctx => agentWorkspaceDir(ctx)});
     const artifacts = registerArtifacts(toolApi, {phoneAllowed: () => officialService?.phone?.screenAllowed(), root: path.join(pinkieStateRoot(), 'artifacts'), bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json')});
     architecture.taste = registerTaste(toolApi, {about: () => architecture.aboutYou, artifacts: () => artifacts, auto: () => architecture.autoMemory, file: path.join(pinkieStateRoot(), 'taste.json')});
+    architecture.polish = cleKk.polish = registerPolish(toolApi, {root: path.join(pinkieStateRoot(), 'polish'), artifacts: () => artifacts, locked: ctx => isMetreTurnLocked(null, ctx)});
     // 作品装成桌面独立应用（PR①）：拷副本、记清单；入口和窗口归原生端。
     registerDesktopApps(toolApi, {root: path.join(pinkieStateRoot(), 'apps'), artifacts});
     architecture.projectSettings = registerProjectSettings(toolApi, {root: path.join(pinkieStateRoot(), 'projects'), bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json')});
@@ -879,6 +880,7 @@ export default {
         workflow: tier.workflow || null,
         continuations: {tier: Number(run?.retryAttempts) || 0, integrity: Number(turn?.retryAttempts) || 0},
         missing: Array.isArray(tier.missing) ? tier.missing : [],
+        polish: architecture.polish?.status(sessionKey) || null,
         review: {phase: review.phase || 'idle', round: Number(review.round) || 0, requestId: review.requestId || '', runId: review.runId || ''},
         contract: buildContract({
           level: reviewActive ? level : '',
@@ -1073,6 +1075,7 @@ export default {
         runId: String(ctx.runId || event.runId || ''),
       });
       cleKk.receiveUserMessage(event, ctx);
+      try { architecture.polish?.heard(rawSession, String(event.content ?? event.body ?? event.prompt ?? '')); } catch {}
       fileDelivery.noteTurn(event, ctx);
       planState.userMessage(sessionKey);
       await Promise.all([

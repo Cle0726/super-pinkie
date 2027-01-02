@@ -432,9 +432,15 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     // 平常说的话也会记：先排进队，这一轮答完再由轻量模型提炼（memory-auto.mjs），不占这次回答。
     // 做东西的喜好：看用户上一轮以后动了什么手、这是在做什么东西，把有关的几条和满意过的样子带上（taste.mjs）。
     let taste = null;
+    // 想法模式挑定了方向（memory-ideas.mjs）：满意过的旧作品只比做工，样子不照搬；用户自己说照上次的，就照。
+    const loose = Boolean(opening) && !opening.open && !opening.same;
     if (realTurn && !metre) try {
-      taste = this.taste?.begin({mode, sessionKey, prompt: request, work: creative.prompt || request, messages: event.messages, trigger: ctx.trigger, phone: phoneTurn, background: runningBackgroundJobs(sessionKey).length > 0, open: Boolean(opening?.open), loose: Boolean(opening) && !opening.open && !opening.same});
+      taste = this.taste?.begin({mode, sessionKey, prompt: request, work: creative.prompt || request, messages: event.messages, trigger: ctx.trigger, phone: phoneTurn, background: runningBackgroundJobs(sessionKey).length > 0, open: Boolean(opening?.open), loose});
       turnContext.push(taste?.block || '');
+    } catch {}
+    // 新做的看得见的东西：记下这件，交之前要挑过样子；上一件挑到一半被用户打断的，从这句话接着（polish.mjs）。
+    if (realTurn && !metre) try {
+      turnContext.push(this.polish?.begin({mode, sessionKey, prompt: request, work: creative.prompt || request, sample: taste?.sample ? this.aboutYou?.samples?.find(taste.sample) : '', loose, phone: phoneTurn}) || '');
     } catch {}
     if (realTurn && !phoneTurn) { this.autoMemory?.note({mode, sessionKey, prompt: request, messages: event.messages, trigger: ctx.trigger, ...(taste ? {scene: taste.scene, occasion: taste.occasion, pick: taste.pick, did: taste.did} : {})}); turnContext.push(this.autoMemory?.notice?.(sessionKey, request) || '', this.autoMemory?.beside?.({mode, sessionKey, opening, held: held + (taste?.held || 0)}) || ''); }
     if (creative.hint) turnContext.push(creative.hint);

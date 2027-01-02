@@ -135,6 +135,13 @@ class PageZoom:
         self.window._pinkie_zoom = self.zoom
         if abs(self.view.ZoomFactor - self.zoom) > 0.004:
             self.view.ZoomFactor = self.zoom
+        companion = getattr(self.window, "_pinkie_companion_view", None)
+        if companion is not None:
+            try:
+                if abs(float(companion.ZoomFactor) - self.zoom) > 0.004:
+                    companion.ZoomFactor = self.zoom
+            except Exception:
+                pass
         corners = getattr(self.window, "_pinkie_corner_handler", None)
         if corners:
             corners()
