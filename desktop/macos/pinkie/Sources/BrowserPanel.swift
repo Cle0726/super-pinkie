@@ -184,7 +184,7 @@ final class DeskCardWindow: NSPanel {
         // A nonactivating panel may also have taken input over another app.
         if !closing, isVisible, isKeyWindow || NSApp.keyWindow === self {
             orderOut(nil)
-            orderFront(nil)
+            if level == .floating && !hidesOnDeactivate { orderFrontRegardless() } else { orderFront(nil) }
         }
     }
 }
@@ -681,22 +681,30 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     private var fetching: UUID?
     private var folded = false
     private var wide = false
+    private var userSize: NSSize?
+    private var programmaticResize = false
     private var addressOverlay = false
     private var homeEditing = false
     private var reviewText:String?
     private let header:CGFloat = 44
     private let inset:CGFloat = 4
+    private var minUnfoldedHeight:CGFloat { pageTop + inset + 220 }
     private var manual:Bool { selected?.manual == true }
     private var showingHome:Bool { !folded && (addressOverlay || selected == nil) }
     init(desk:BrowserDesk) { self.desk = desk; super.init() }
 
-    // Match the page aspect without letterboxing or shrinking the chat.
+    // Default aspect ratio for presets; users can still resize width and height freely.
     private func size(_ width:CGFloat) -> NSSize {
         NSSize(width:width,height:folded ? header : pageTop + inset + round((width - inset*2)*740/1100))
     }
     private var desiredSize:NSSize {
         let screen = window?.screen ?? NSScreen.main
         let bounds = screen?.visibleFrame.size ?? NSSize(width:1280,height:800)
+        if !folded, !manual, !wide, let custom = userSize {
+            let maxW = max(374, min(1600, bounds.width - 12))
+            let maxH = max(minUnfoldedHeight, min(1400, bounds.height - 12))
+            return NSSize(width: min(maxW, max(374, custom.width)), height: min(maxH, max(minUnfoldedHeight, custom.height)))
+        }
         let maxWidth = min(bounds.width-24,(bounds.height-90)*1100/740)
         return size(min(maxWidth,folded ? 302 : manual || wide ? 830 : 458))
     }
@@ -710,12 +718,12 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.hidesOnDeactivate = true
+        panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
-        panel.level = .normal
+        panel.level = .floating
         panel.isExcludedFromWindowsMenu = true
         panel.acceptsMouseMovedEvents = true
-        panel.collectionBehavior = [.fullScreenAuxiliary]
+        panel.collectionBehavior = [.moveToActiveSpace,.fullScreenAuxiliary]
         panel.contentView = glassSurface(radius:22,content:chrome)
         chrome.resize = { [weak self] rect in self?.layout(rect) }
         chrome.onDoubleClick = { [weak self] in self?.expand() }
@@ -787,6 +795,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         canvas.frame = NSRect(x:inset,y:pageTop,width:rect.width-inset*2,height:max(0,rect.height-pageTop-inset))
         hint.frame = NSRect(x:0,y:canvas.bounds.midY-10,width:canvas.bounds.width,height:22)
         homeView.frame = canvas.bounds
+        if let web = selected?.web, web.superview === canvas { web.frame = canvas.bounds }
     }
     private func layoutTabBar(_ rect:NSRect) {
         guard !folded, rect.width > 0 else { return }
@@ -829,18 +838,32 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         let x = max(visible.minX,min(frame.maxX-size.width,visible.maxX-size.width))
         let y = max(visible.minY,min(frame.maxY-size.height,visible.maxY-size.height))
         let target = NSRect(origin:NSPoint(x:x,y:y),size:size)
-        window.minSize = folded ? size : self.size(374)
-        window.maxSize = folded ? size : self.size(1600)
+        window.minSize = folded ? size : NSSize(width: 374, height: minUnfoldedHeight)
+        window.maxSize = folded ? size : NSSize(width: max(374, min(1600, visible.width)), height: max(minUnfoldedHeight, min(1400, visible.height)))
         refresh()
+        programmaticResize = true
         if animate && deskMotion {
-            NSAnimationContext.runAnimationGroup { context in
+            NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.21
                 context.timingFunction = CAMediaTimingFunction(name:.easeInEaseOut)
                 window.animator().setFrame(target,display:true)
-            }
-        } else { window.setFrame(target,display:true) }
+            }, completionHandler: { [weak self] in self?.programmaticResize = false })
+        } else {
+            window.setFrame(target,display:true)
+            programmaticResize = false
+        }
     }
-    func windowWillResize(_ sender:NSWindow,to frameSize:NSSize)->NSSize { folded ? desiredSize : size(frameSize.width) }
+    func windowWillResize(_ sender:NSWindow,to frameSize:NSSize)->NSSize {
+        if folded { return desiredSize }
+        let visible = (sender.screen ?? NSScreen.main)?.visibleFrame.size ?? NSSize(width: 1600, height: 1400)
+        let maxW = max(374, min(1600, visible.width))
+        let maxH = max(minUnfoldedHeight, min(1400, visible.height))
+        return NSSize(width: min(maxW, max(374, frameSize.width)), height: min(maxH, max(minUnfoldedHeight, frameSize.height)))
+    }
+    func windowDidResize(_ notification: Notification) {
+        guard !folded, !programmaticResize, let window else { return }
+        if !manual && !wide { userSize = window.frame.size }
+    }
     // Only the visible preview follows the main window to its full-screen Space.
     // Never attach the background WebKit hosts or broadcast them to all Spaces.
     func followFullScreen(_ owner: NSWindow?) {
@@ -858,14 +881,18 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
             if frame.origin != window.frame.origin { window.setFrameOrigin(frame.origin) }
         }
     }
-    /// Keeps the visible browser card above Pinkie's own main window without
-    /// stealing keyboard focus, elevating window level, or lingering over other apps.
+    /// Keeps the visible browser card on top without stealing keyboard focus or
+    /// vanishing when focus moves between windows or apps.
     func keepAbove(_ owner: NSWindow?) {
-        guard presented, let window, window.isVisible, !window.isMiniaturized,
-              let owner, owner !== window, owner.isVisible, !owner.isMiniaturized,
-              window.level == owner.level, window.parent == nil,
-              NSApp.isActive, window.isOnActiveSpace else { return }
+        guard presented, let window, window.isVisible, !window.isMiniaturized else { return }
         if window.alphaValue < 1 { window.alphaValue = 1 }
+        guard window.parent == nil, NSApp.isActive, window.isOnActiveSpace else { return }
+        if window.level == .floating {
+            window.orderFront(nil)
+            return
+        }
+        guard let owner, owner !== window, owner.isVisible, !owner.isMiniaturized,
+              window.level == owner.level else { return }
         window.order(.above, relativeTo: owner.windowNumber)
     }
     func show(selecting target:BrowserTask? = nil) {
@@ -887,7 +914,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         else if !entering && window.alphaValue < 1 { window.alphaValue = 1 }
         presented = true
         if let fullScreenOwner { followFullScreen(fullScreenOwner) }
-        window.orderFront(nil)
+        if window.level == .floating { window.orderFrontRegardless() } else { window.orderFront(nil) }
         if fullScreenOwner == nil { keepAbove(desk.host?.window) }
         if entering {
             NSAnimationContext.runAnimationGroup { context in
@@ -1123,6 +1150,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     @objc private func expand() {
         guard !manual else { return }
         if folded { collapse(); return }
+        userSize = nil
         wide.toggle()
         applySize()
     }
@@ -1191,8 +1219,10 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     @objc private func pin() {
         guard let window else { return }
         let pinned = window.level != .floating
-        window.hidesOnDeactivate = !pinned
+        window.hidesOnDeactivate = false
         window.level = pinned ? .floating : .normal
+        if pinned { window.orderFrontRegardless() }
+        else if fullScreenOwner == nil { keepAbove(desk.host?.window) }
     }
     private func beginHomeInput() {
         guard let window, showingHome, !manual else { return }
