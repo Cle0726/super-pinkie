@@ -242,7 +242,8 @@ test('an interrupted run says so, names the step it stopped at, and offers no st
   assert.match(read(JS), /hasActiveRun !== false\) return/, '读不到原生记录时不下结论');
 });
 
-test('non-Metre modes keep the floating .pk-run bar hidden while Metre keeps it visible', () => {
+// A small fake page: enough DOM for the bar to mount, place itself and take a click.
+function page({request} = {}) {
   const classes = new Set();
   const makeEl = (tag) => {
     const attrs = new Map();
@@ -260,13 +261,15 @@ test('non-Metre modes keep the floating .pk-run bar hidden while Metre keeps it 
       getAttribute(k) { return attrs.get(k) ?? null; },
       append(...nodes) { this.children.push(...nodes); },
       replaceChildren(...nodes) { this.children = nodes; },
-      addEventListener() {},
+      addEventListener(type, fn) { this['on' + type] = fn; },
       closest() { return null; },
       getBoundingClientRect() { return {left: 100, top: 600, width: 640, height: 60}; },
     };
   };
   const body = makeEl('body');
   const anchor = makeEl('div');
+  const box = Object.assign(makeEl('textarea'), {placeholder: '给 碧琪 发消息'});
+  anchor.querySelector = (sel) => (sel === 'textarea' ? box : null);
   const rootEl = {
     dataset: {laolaoMode: 'project'},
     getAttribute(name) { return name === 'data-laolao-mode' ? this.dataset.laolaoMode : null; },
@@ -294,6 +297,7 @@ test('non-Metre modes keep the floating .pk-run bar hidden while Metre keeps it 
     innerWidth: 1280, innerHeight: 820,
     location: {href: 'http://127.0.0.1/chat?session=agent%3Aproject%3Adashboard%3Ax'},
     localStorage: {getItem: () => null, setItem() {}, removeItem() {}},
+    __laolaoSidebar: request && {gwRequest: request},
   };
   const document = {
     readyState: 'complete', hidden: false, body, documentElement: rootEl,
@@ -308,6 +312,11 @@ test('non-Metre modes keep the floating .pk-run bar hidden while Metre keeps it 
     HTMLElement: class {}, requestAnimationFrame: window.requestAnimationFrame, setTimeout: window.setTimeout, clearTimeout: window.clearTimeout,
     console, URL, Map, Set, WeakMap, Date, Math, JSON, Promise, CustomEvent,
   }, {filename: 'laolao-run-status.js'});
+  return {window, body, box, classes, rootEl, dispatched, CustomEvent};
+}
+
+test('non-Metre modes keep the floating .pk-run bar hidden while Metre keeps it visible', () => {
+  const {window, body, classes, rootEl, dispatched, CustomEvent} = page();
   // Trigger a visible run-status state (ask_user) in project mode.
   window.dispatchEvent(new CustomEvent('pinkie:gateway-event', {detail: {
     event: 'agent',
@@ -326,6 +335,76 @@ test('non-Metre modes keep the floating .pk-run bar hidden while Metre keeps it 
   window.__pinkieRunStatus.render();
   assert.equal(body.children[0].hidden, true);
   assert.equal(classes.has('pk-run-on'), false);
+});
+
+const polishing = (round = 1, phase = 'polishing') => ({active: true, phase: 'running', missing: [], continuations: {tier: 0}, review: {phase: 'idle'}, polish: {phase, round, max: 3}});
+
+test('while she picks at her own work the bar says so and offers one button', () => {
+  const {api} = load();
+  const plan = {items: [{id: 'a', text: '写页面', status: 'in_progress'}, {id: 'b', text: '交付', status: 'pending'}]};
+  const view = api.describe(base({status: polishing(2), plan}));
+  assert.equal(view.text, '碧琪在挑自己的毛病，第 2 轮');
+  assert.equal(view.meta, '最多 3 轮');
+  assert.equal(view.hint, '哪里不满意直接说，碧琪马上改');
+  assert.deepEqual(JSON.parse(JSON.stringify(view.actions)), [{id: 'finish', label: '就用这版'}]);
+  const closing = api.describe(base({status: polishing(2, 'closing'), plan}));
+  assert.match(closing.text, /就用这版/);
+  assert.equal(closing.actions.length, 0, '点过以后按钮收起');
+  assert.equal(closing.hint, '', '收尾时不再请人提意见');
+  const metre = api.describe(base({status: polishing(), metre: true}));
+  assert.doesNotMatch(metre.text + metre.hint, /碧琪/);
+  assert.equal(['run', 'done', 'ask', 'idle'].includes(metre.tone), false, 'Metre 的样式会把这几种色调的字和按钮藏起来');
+  // 等确认、断线、没在跑时，照旧说那件更要紧的事；挑完了就和从前一样。
+  assert.equal(api.describe(base({status: polishing(), live: {active: true, state: 'asking', startedAt: T0}})).kind, 'ask');
+  assert.equal(api.describe(base({status: polishing(), conn: {online: false, attempt: 1}})).kind, 'offline');
+  assert.equal(api.describe(base({status: {...polishing(), active: false}, live: {}})).visible, false);
+  assert.equal(api.describe(base({status: {...polishing(), polish: null}, plan})).kind, 'steps');
+});
+
+test('the hint and the button show only while she polishes, and the button reaches the gateway', async () => {
+  const calls = [];
+  let status = polishing(), refuse = true;
+  const {window, body, box, rootEl} = page({request: async (method, params) => {
+    calls.push([method, params?.sessionKey]);
+    if (method === 'pinkie.run.status') return status;
+    if (method !== 'pinkie.polish.finish') return {};
+    if (refuse) throw new Error('offline');
+    status = polishing(1, 'closing');
+    return {ok: true};
+  }});
+  const settle = () => new Promise((done) => setImmediate(done));
+  const find = (node, test) => test(node) ? node : node.children.map((child) => find(child, test)).find(Boolean);
+  const button = () => find(body, (node) => node.dataset.act === 'finish');
+  const refresh = async () => { await window.__pinkieRunStatus.refresh(); await settle(); window.__pinkieRunStatus.render(); };
+  for (const mode of ['chat', 'project', 'thinking', 'learning']) {
+    rootEl.dataset.laolaoMode = mode;
+    await refresh();
+    assert.equal(body.children[0].hidden, false, mode);
+    assert.equal(body.children[0].dataset.layout, 'bar', '窄窗口也不收成圆点：按钮要一直看得见');
+    assert.equal(button().textContent, '就用这版', mode);
+    assert.equal(box.placeholder, '哪里不满意直接说，碧琪马上改', mode);
+  }
+  // 原生自己把输入框的字换了（比如加了附件）：再盖一次，还原时还给它最新的那句。
+  box.placeholder = '添加消息或继续粘贴图片...';
+  window.__pinkieRunStatus.render();
+  assert.equal(box.placeholder, '哪里不满意直接说，碧琪马上改');
+
+  button().onclick();
+  assert.equal(button().disabled, true, '按下马上有反应，不会连点');
+  await settle();
+  assert.equal(button().textContent, '没点上，再点一次');
+  assert.equal(button().disabled, false);
+  refuse = false;
+  button().onclick();
+  await settle(); await settle();
+  window.__pinkieRunStatus.render();
+  assert.deepEqual(calls.filter(([method]) => method === 'pinkie.polish.finish').map(([, key]) => key), Array(2).fill('agent:project:dashboard:x'));
+  assert.equal(button(), undefined, '点过就收起');
+  assert.equal(box.placeholder, '添加消息或继续粘贴图片...', '提示还原');
+
+  status = {...polishing(), polish: null};
+  await refresh();
+  assert.equal(body.children[0].hidden, true, '挑完了，普通模式的状态条照旧不出现');
 });
 
 test('run-status and native cle-stage normalize default /chat and ?session=main to agent:main:main', async t => {
