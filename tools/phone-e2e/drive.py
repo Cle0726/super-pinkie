@@ -460,7 +460,7 @@ def attachment_tour():
         adb('push', str(local), remote)
         adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file://' + remote)
         time.sleep(2)
-        press('加图片或文件'); press('文件')
+        press('^(?:加图片或文件|添加文件和常用工具)$'); press('文件')
         stem = filename.split('.')[0]
         prefix = stem[:8]
         # Wait for the system file picker to open before checking whether the file is in Recent.
@@ -538,7 +538,7 @@ if not CARDS_ONLY and COMPACT and os.environ.get('NIGHT') == 'true':
 
 if not CARDS_ONLY:
     letter_tour()
-    press('加图片或文件'); time.sleep(2.5); shot('37-attachments')
+    press('^(?:加图片或文件|添加文件和常用工具)$'); time.sleep(2.5); shot('37-attachments')
     key('KEYCODE_BACK'); time.sleep(1)
 
 
