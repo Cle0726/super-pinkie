@@ -4964,7 +4964,7 @@ html:not([data-laolao-plain-composer]) .sidebar-recent-session:hover {
   border-radius: 12px !important;
 }
 
-/* ── 顶栏：只留模式名；用量只露链路和累计，悬停看完整提示，不再展开挤溢标签栏 ─────── */
+/* ── 顶栏：只留模式名与标签栏，去掉顶栏用量胶囊（避免挤溢标签栏） ───────── */
 html:not([data-laolao-plain-composer]) .topbar {
   background: linear-gradient(180deg, rgba(255,255,255,.42), rgba(255,255,255,.12)) !important;
   border-bottom: 1px solid var(--fog-line-soft) !important;
@@ -4974,7 +4974,7 @@ html:not([data-laolao-plain-composer]) .dashboard-header__breadcrumb-segment,
 html:not([data-laolao-plain-composer]) .dashboard-header__breadcrumb-current {
   display: none !important;
 }
-html:not([data-laolao-plain-composer]) .laolao-usage__chip:not(.laolao-usage__chip--runtime):not(.laolao-usage__chip--cost) {
+html:not([data-laolao-plain-composer]) .dashboard-header > .laolao-usage, html:not([data-laolao-plain-composer]) .laolao-usage__chip:not(.laolao-usage__chip--runtime):not(.laolao-usage__chip--cost) {
   display: none !important;
 }
 html:not([data-laolao-plain-composer]) .laolao-usage__chip {
