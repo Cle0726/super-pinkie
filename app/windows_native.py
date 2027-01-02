@@ -36,7 +36,7 @@ WM_CONTEXTMENU = 0x007B
 NIN_BALLOONUSERCLICK = 0x0405
 NIM_ADD, NIM_MODIFY, NIM_DELETE, NIM_SETVERSION = 0, 1, 2, 4
 NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_INFO = 0x1, 0x2, 0x4, 0x10
-NIIF_INFO = 0x1
+NIIF_INFO, NIIF_USER, NIIF_LARGE_ICON = 0x1, 0x4, 0x20
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
 HOTKEY_ID = 0x504B
 DEFAULT_HOTKEY = "Ctrl+Alt+Space"
@@ -217,6 +217,13 @@ class QuickAskApi:
 
     def close(self):
         self._native.quick_close()
+
+
+def _set_balloon_icon(data, app_icon):
+    """Use the original large app icon, not the tray's small rendering or the blue info glyph."""
+    # ExtractIconW returns 1 for an unsupported file, not an HICON.
+    data.hBalloonIcon = app_icon if app_icon and app_icon != 1 else None
+    data.dwInfoFlags = (NIIF_USER | NIIF_LARGE_ICON) if data.hBalloonIcon else NIIF_INFO
 
 
 class WindowsNative:
@@ -656,6 +663,7 @@ class WindowsNative:
         user32.SetForegroundWindow.argtypes = [wintypes.HWND]
         user32.LoadIconW.restype = wintypes.HICON
         user32.LoadIconW.argtypes = [wintypes.HINSTANCE, ctypes.c_void_p]
+        user32.DestroyIcon.argtypes = [wintypes.HICON]
         kernel32.GetModuleHandleW.restype = wintypes.HMODULE
         shell32.ExtractIconW.restype = wintypes.HICON
         shell32.ExtractIconW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT]
@@ -709,7 +717,7 @@ class WindowsNative:
             data = icon_data(NIF_INFO)
             data.szInfoTitle = title[:63]
             data.szInfo = body[:255]
-            data.dwInfoFlags = NIIF_INFO
+            _set_balloon_icon(data, app_icon)
             shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(data))
             if not self._menubar:
                 # The balloon needs an icon; hide it again once the toast is in the action center.
@@ -815,17 +823,25 @@ class WindowsNative:
         klass.lpszClassName = "PinkieTrayWindow"
         user32.RegisterClassW(ctypes.byref(klass))
         self._hwnd = user32.CreateWindowExW(0, "PinkieTrayWindow", "碧琪", 0, 0, 0, 0, 0, None, None, instance, None)
-        self._icon = shell32.ExtractIconW(instance, sys_executable(), 0) or user32.LoadIconW(None, ctypes.c_void_p(32512))
-        if self._menubar:
-            add_icon()
-        if self._hotkey:
-            register(self._hotkey)
-        ready.set()
-        message = wintypes.MSG()
-        while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
-            user32.TranslateMessage(ctypes.byref(message))
-            user32.DispatchMessageW(ctypes.byref(message))
-        remove_icon()
+        app_icon = shell32.ExtractIconW(instance, sys_executable(), 0)
+        if app_icon == 1:
+            app_icon = None
+        self._icon = app_icon or user32.LoadIconW(None, ctypes.c_void_p(32512))
+        try:
+            if self._menubar:
+                add_icon()
+            if self._hotkey:
+                register(self._hotkey)
+            ready.set()
+            message = wintypes.MSG()
+            while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
+                user32.TranslateMessage(ctypes.byref(message))
+                user32.DispatchMessageW(ctypes.byref(message))
+        finally:
+            remove_icon()
+            if app_icon:
+                user32.DestroyIcon(app_icon)  # Never destroy the shared LoadIconW fallback.
+            self._icon = None
 
 
 def sys_executable():

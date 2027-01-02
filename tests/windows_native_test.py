@@ -154,6 +154,33 @@ class WindowsNativeTests(unittest.TestCase):
         self.assertTrue(self.native.handle(message).get("skipped"))
         self.assertEqual(posted, [("balloon", ("碧琪 · 测试", "做完了"))])
 
+    def test_balloon_uses_the_app_icon_without_overwriting_the_tray_icon(self):
+        data = types.SimpleNamespace(hIcon=123)
+        handle = 0x100000042
+        windows_native._set_balloon_icon(data, handle)
+        self.assertEqual(data.hBalloonIcon, handle)
+        self.assertEqual(data.dwInfoFlags, 0x04 | 0x20)
+        self.assertEqual(data.hIcon, 123)
+        for missing in (None, 0, 1):
+            windows_native._set_balloon_icon(data, missing)
+            self.assertFalse(data.hBalloonIcon)
+            self.assertEqual(data.dwInfoFlags, windows_native.NIIF_INFO)
+
+    def test_desktop_icon_sources_preserve_a_full_square_portrait(self):
+        import struct
+        from xml.etree import ElementTree
+
+        assets = Path(__file__).resolve().parents[1] / "ui" / "assets"
+        png = (assets / "PinkieAppIcon.png").read_bytes()
+        self.assertEqual(struct.unpack_from(">II", png, 16), (1024, 1024))
+        image = ElementTree.parse(assets / "favicon.svg").getroot()[0]
+        self.assertEqual(image.get("href"), "./PinkieAppIcon.png")
+        self.assertEqual(image.get("preserveAspectRatio"), "xMidYMid meet")
+        ico = (assets / "favicon.ico").read_bytes()
+        count = struct.unpack_from("<H", ico, 4)[0]
+        sizes = {(ico[6 + i * 16] or 256, ico[7 + i * 16] or 256) for i in range(count)}
+        self.assertTrue({(16, 16), (32, 32), (48, 48), (256, 256)} <= sizes)
+
     def test_unknown_and_context(self):
         self.assertFalse(self.native.handle({"type": "nope"})["ok"])
         self.native.handle({"type": "context", "mode": "project", "modeLabel": "项目",
