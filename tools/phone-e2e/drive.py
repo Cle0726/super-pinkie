@@ -246,7 +246,21 @@ def launch():
     adb('shell', 'am', 'start', '-W', '-n', HOME)
 
 
+def ensure_computer_chat():
+    # cle-core#1862 defaults HomeScreen to phone direct chat even when the computer is online.
+    # Switch into the computer chat before running computer-gateway / approval / live-screen flows.
+    if any(re.search(r'和 Pinkie 聊聊|电脑在处理，可以继续聊', label(n)) for n in nodes()) and has('电脑在线'):
+        press('电脑在线')
+        wait('^(?:查看电脑对话记录|新对话)$', '对话弹窗')
+        if has('查看电脑对话记录'):
+            press('查看电脑对话记录')
+            wait('^(?:让碧琪做点什么|让 Pinkie 做点什么)$', '切到电脑对话')
+        else:
+            adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
+
+
 def say(words):
+    ensure_computer_chat()
     fill('(?:让碧琪做点什么|让 Pinkie 做点什么)', words)
     press('发送')
 
@@ -446,6 +460,7 @@ def small_night_tour():
 
 
 def attachment_tour():
+    ensure_computer_chat()
     # Give the app real content URIs from this disposable emulator. The drafts are never sent.
     image = next(Path('cle-core/apps/android/app/src/main/res').glob('*/charm_haze.png'))
     for filename, data in [('Sky.png', image.read_bytes()),
@@ -460,7 +475,7 @@ def attachment_tour():
         adb('push', str(local), remote)
         adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file://' + remote)
         time.sleep(2)
-        press('加图片或文件'); press('文件')
+        press('^(?:加图片或文件|添加文件和常用工具)$'); press('文件')
         stem = filename.split('.')[0]
         prefix = stem[:8]
         # Wait for the system file picker to open before checking whether the file is in Recent.
@@ -538,7 +553,7 @@ if not CARDS_ONLY and COMPACT and os.environ.get('NIGHT') == 'true':
 
 if not CARDS_ONLY:
     letter_tour()
-    press('加图片或文件'); time.sleep(2.5); shot('37-attachments')
+    press('^(?:加图片或文件|添加文件和常用工具)$'); time.sleep(2.5); shot('37-attachments')
     key('KEYCODE_BACK'); time.sleep(1)
 
 
@@ -587,6 +602,7 @@ def todo_tour():
 
 
 def gesture_tour():
+    ensure_computer_chat()
     # 真 App、真连接服务、真内核，模型回答由 stack.mjs 的隔离假模型提供。
     print('手势走查（假模型）', flush=True)
     width, height = map(int, re.findall(r'(\d+)x(\d+)', adb('shell', 'wm', 'size'))[-1])
@@ -1047,6 +1063,11 @@ until(lambda: pc_state().get('button', [0, 0]) != [0, 0], '电脑上的测试窗
 state = pc_state()
 print('电脑屏幕：', state)
 press('接管'); wait('^交还$', '接管成功'); print('✓ 接管')
+# 新版默认进入「鼠标·触控板」模式（点按触发当前虚拟指针而非手指坐标）；
+# 确认虚拟鼠标控制栏出现后切到「直点屏幕」，继续做精确坐标点按与输入回归。
+if has('鼠标·触控板'):
+    wait('^左键$', '虚拟鼠标控制栏')
+    press('鼠标·触控板'); wait('^直点屏幕$', '切到直点屏幕'); print('✓ 虚拟鼠标控制栏→直点切换')
 
 
 def on_screen(point):
@@ -1199,7 +1220,7 @@ if not live and os.environ.get('LIVE_REPLY') == 'true':
 (work / 'reply.json').unlink(missing_ok=True)
 with open(work / 'in', 'w') as pipe:
     pipe.write('outage 40\n')
-wait('^正在连接电脑$', '断开以后看得出来在连', 40); time.sleep(2); shot('7c-outage')
+wait('^(?:正在连接电脑|手机对话)$', '断开以后看得出来在连', 40); time.sleep(2); shot('7c-outage')
 
 
 def desk_offline():
@@ -1218,7 +1239,7 @@ wait('碧琪到啦', '手机上看到的自称换成了碧琪', 10); print('✓ 
 
 # 电脑不在的时候，待办、记忆和手机直连照样能用（只断电脑连接，保留云端直连接口）。
 stack_cmd('link-down')
-wait('^正在连接电脑$', '电脑离线', 40)
+wait('^(?:正在连接电脑|手机对话)$', '电脑离线', 40)
 offline_clip = start_clip('40-offline')
 try:
     menu(); press('待办'); time.sleep(1.5); shot('40a-todos-offline')
@@ -1231,7 +1252,8 @@ try:
     wait('offline note', '没连电脑记下记忆'); time.sleep(1); shot('40d-memory-kept')
     press('聊天'); time.sleep(1)
     # 固定保留：手机直连发一句话。只在手机上跑的路径，电脑端单测照不出来（出过一发就崩）。
-    press('手机直连 ›'); wait('^手机直连$', '转到直连')
+    if has('手机直连 ›'):
+        press('手机直连 ›'); wait('^(?:手机直连|手机对话)$', '转到直连')
     verified_input('和 Pinkie 聊聊…', 'direct hello')
     adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE'); time.sleep(.5)
     press('发送'); wait('直连收到', '手机直连发一句话有回复', 60); shot('40e-direct-send')
@@ -1242,7 +1264,7 @@ wait('^电脑在线$', '离线走查后自动连回', 65); print('✓ 没连电�
 
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); time.sleep(2); shot('8-reopened'); print('✓ 重开 App 直接就能用')
-press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
+press('电脑在线'); wait('^(?:新对话|开始新手机对话)$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
 def two_computers():
     add_computer('书房电脑')
     menu(); press('电脑', scroll=True); wait('书房电脑', '第二台电脑'); time.sleep(1.5); shot('10b-computers-two'); press('返回'); time.sleep(1.5)
@@ -1266,5 +1288,5 @@ launch(); wait('^电脑在线$', '退出前回到首页', 90)
 open_menu(); press('退出登录', scroll=True); press('确认退出', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); time.sleep(1.5); shot('41-signed-out'); print('✓ 退出登录')
 if has('注册'):
     to_code_step('new@example.com'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')
-    wait('^(电脑在线|正在连接电脑)$', '注册完自动登录', 90); time.sleep(2); shot('18-signup-done'); print('✓ 注册完直接进去')
+    wait('^(?:电脑在线|正在连接电脑|手机对话)$', '注册完自动登录', 90); time.sleep(2); shot('18-signup-done'); print('✓ 注册完直接进去')
 print('全部通过')
