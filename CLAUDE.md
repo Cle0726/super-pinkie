@@ -14,6 +14,18 @@
 - **不新增 `!important`、观察器与旧全局变量**：全页只保留 1 个子树 `MutationObserver`（`ui/injections/laolao-dom-watch.js`，通过 `window.__pinkieDom.watch` 注册）；新全局变量一律挂 `window.Pinkie.<region>`，不再新增 `window.__*`。
 - **不破坏外观**：严禁为了测试通过而擅自更新 `tests/visual/baseline/` 截图基线（除非用户明确点头的文案/外观改动）。
 
+## 不许变卡（动界面、动启动之前先看）
+碧琪卡过一次，修了十几轮。卡主要不是因为效果多，是电脑反复干没用的活。写之前对照这八条，原因和改法见 [`docs/NO-LAG.md`](docs/NO-LAG.md)：
+1. 出字、多一步命令时，只动正在变的那一块；写完的内容不再重读、重画。
+2. 样式只圈自己那一块：不写 `html:has()`、不带范围的 `:has()` 和 `::highlight`；常变的状态不往 `html` / `body` 上写。
+3. 出字、滚动、逐帧里不读页面尺寸；用 `ResizeObserver` 给的，存起来。
+4. 监听只用共用的 `window.Pinkie.domWatch.watch`，范围写最窄；值没变就不写。
+5. 动画看不见就停、做完就停；装饰动画每秒 12 到 20 次，CSS 无限动画用 `steps()`。
+6. 用到才加载，同一份数据只要一次，有事件就不轮询。
+7. 后台进程用到才启动，没活了自己退；启动时先让窗口出来。
+8. 长对话先画看得见的，往上翻再补。
+- **做完自测**：推送前跑 `node tools/perf/lag-check.mjs`，结果贴进 PR。没过就改代码，`tools/perf/limits.json` 只许往下调；要放宽或要砍效果，先问用户。
+
 ## 3. 代码体量与补丁边界（M0 / M4 / 内核）
 - **1500 行上限**：新文件不得超过 1500 行；已有超限文件只许变小，改善后同步 `tools/health/baseline.json`。
 - 拆出 `services/mode-architecture/*.mjs` 新模块须同步 `setup.py` 与 `installer/macos/apply-theme.sh`；`app/windows_*.py` 须使用顶层导入优先 + `from app.<mod>` 兜底。
