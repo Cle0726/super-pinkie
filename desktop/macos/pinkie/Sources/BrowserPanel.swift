@@ -56,7 +56,6 @@ enum PinkieBrowserArt {
         return result
     }
     static let badge: NSImage? = load("badge.png")
-    static let softBadge: NSImage? = softened(badge, saturation: 0.72, contrast: 0.95)
     static let logo: NSImage? = load("logo.png") ?? badge
     static let softLogoDay: NSImage? = softened(logo, saturation: 0.52, contrast: 0.90)
     static let softLogoNight: NSImage? = softened(logo, saturation: 0.58, contrast: 0.92)
@@ -721,8 +720,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         chrome.resize = { [weak self] rect in self?.layout(rect) }
         chrome.onDoubleClick = { [weak self] in self?.expand() }
         toolbar.onDoubleClick = chrome.onDoubleClick
-        avatar.image = PinkieBrowserArt.softBadge ?? PinkieBrowserArt.badge ?? NSApp.applicationIconImage
-        avatar.alphaValue = 0.84
+        avatar.image = PinkieBrowserArt.badge ?? NSApp.applicationIconImage
         avatar.imageScaling = .scaleProportionallyUpOrDown
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 4

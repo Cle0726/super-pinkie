@@ -54,7 +54,6 @@ def wallpaper(name):
 # The trusted panel hosts its own empty state and address form. Both skies must
 # fit into the same WebView2 NavigateToString document.
 SKY_STYLE = r"""
-.face img{opacity:.84;filter:saturate(.72) contrast(.95)}
 .sky{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;
  height:100vh;min-height:0;padding:0 15px 5vh;color:rgba(92,68,92,.74);text-align:center;
  font:400 15px/1.4 "Segoe UI","Microsoft YaHei UI",sans-serif;
