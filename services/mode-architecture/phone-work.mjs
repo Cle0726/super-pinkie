@@ -184,8 +184,25 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner,
   });
   api.registerTool?.(ctx => (userSession(ctx) && platform === 'win32' ? createWatchTool(watches, userSession(ctx)) : null), {name: WATCH_TOOL});
   const mine = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) && !/:(?:cron|heartbeat):/.test(key) ? key : ''; };
-  api.on?.('before_agent_run', (event, ctx) => { const key = mine(ctx); if (key) { ledger.began(key, event?.prompt); rooms.began(key, event?.runId || ctx?.runId); } }, {priority: -90000});
-  api.on?.('agent_end', (event, ctx) => { const key = mine(ctx); if (key) { ledger.ended(key); rooms.ended(key, event, event?.runId || ctx?.runId); } });
+  // before_agent_run 收到的是拼了 prependContext / appendContext 的模型 prompt；
+  // 先在 before_prompt_build 记下干净的用户原话，免得续跑把工作台/清单/长期记忆回灌进用户消息。
+  const rawPrompts = new Map();
+  api.on?.('before_prompt_build', (event, ctx) => {
+    const key = mine(ctx);
+    if (!key || ['memory', 'heartbeat', 'cron'].includes(ctx?.trigger)) return;
+    if (typeof event?.prompt === 'string') rawPrompts.set(key, event.prompt);
+  }, {priority: 90000});
+  api.on?.('before_agent_run', (event, ctx) => {
+    const key = mine(ctx);
+    if (!key) return;
+    const rawPrompt = rawPrompts.get(key);
+    rawPrompts.delete(key);
+    const runId = event?.runId || ctx?.runId;
+    const automated = isWatchRun({runId}) || isBriefingRun({runId}) || isRoomRun({runId}) || /^pinkie-session-wake-/.test(String(runId || '')) || ['memory', 'heartbeat', 'cron'].includes(ctx?.trigger);
+    if (!automated) ledger.began(key, rawPrompt ?? event?.prompt);
+    rooms.began(key, runId);
+  }, {priority: -90000});
+  api.on?.('agent_end', (event, ctx) => { const key = mine(ctx); if (key) { rawPrompts.delete(key); ledger.ended(key); rooms.ended(key, event, event?.runId || ctx?.runId); } });
   api.on?.('after_tool_call', (event, ctx) => {
     const key = String(ctx?.sessionKey || event?.sessionKey || '');
     if (!key || (event?.toolName || event?.name) !== ASK_USER_TOOL || event.error || event.isError || event.result?.isError || isInternalExecutionSession(key) || !phone.status().enabled) return;
