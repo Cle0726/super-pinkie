@@ -685,7 +685,7 @@ def install(home=None) -> bool:
     installed_version = _package_version(extension)
     if installed_version <= source_version:
         for name in (
-            "index.mjs", "build-report.mjs", "thread-runtime.mjs", "thread-events.mjs", "thread-lifecycle.mjs", "pending-requests.mjs", "session-replacement.mjs", "mode-architecture-core.mjs", "deliberation-audit.mjs", "watchdog-runtime.mjs", "clekk-supervisor.mjs", "completion-integrity.mjs", "evidence-rules.mjs", "mode-constants.mjs", "memory.mjs", "memory-auto.mjs", "taste.mjs", "taste-looks.mjs", "memory-gateway.mjs", "learning.mjs", "learning-visuals.mjs",
+            "index.mjs", "build-report.mjs", "thread-runtime.mjs", "thread-events.mjs", "thread-lifecycle.mjs", "pending-requests.mjs", "session-replacement.mjs", "mode-architecture-core.mjs", "deliberation-audit.mjs", "watchdog-runtime.mjs", "clekk-supervisor.mjs", "completion-integrity.mjs", "evidence-rules.mjs", "mode-constants.mjs", "memory.mjs", "memory-auto.mjs", "memory-project.mjs", "taste.mjs", "taste-looks.mjs", "memory-gateway.mjs", "learning.mjs", "learning-visuals.mjs",
             "learning-explore.mjs", "learning-devices.mjs", "learning-labs.mjs",
             "learning-practice.mjs", "learning-compute.mjs", "learning-c-trace.mjs",
             "learning-engine.py", "learning-requirements.txt", "learning-pact.mjs", "monthly-recap.mjs", "shell-run.mjs",

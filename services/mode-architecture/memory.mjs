@@ -115,6 +115,10 @@ const MERGE_KINDS = new Set(['identity', 'preference', 'feedback']);
 const ALWAYS_CHARACTERS = 800;
 // 自动记（memory-auto.mjs）写的是模型的概括，不能盖掉用户亲口说的和在记忆匣里手写的。
 export const AUTO_SOURCE = 'auto';
+// 项目模式里碧琪自己踩过的坑（memory-project.mjs）：每轮另带一份，不占用户那几条的位置。
+export const LESSON_SOURCE = 'lesson';
+const LESSON_SHARE = Object.freeze({count: 8, characters: 500});
+const isLesson = record => record.source === LESSON_SOURCE;
 const SAID_SOURCES = new Set(['explicit-user', 'memory-ui']);
 /** 用户亲口说的（宿主当场记的）或自己在记忆匣里写的。 */
 export const saidByUser = record => SAID_SOURCES.has(record?.source);
@@ -290,10 +294,12 @@ export class LongTermMemoryStore {
         characters += entry.record.text.length;
       }
     };
-    take(scored.filter(related), limit, maxCharacters);
-    const others = scored.filter(entry => !related(entry)), personal = entry => MERGE_KINDS.has(entry.record.kind);
+    const pits = options.relatedOnly === true ? [] : scored.filter(entry => isLesson(entry.record));
+    take(scored.filter(entry => related(entry) && !pits.includes(entry)), limit, maxCharacters);
+    const others = scored.filter(entry => !related(entry) && !pits.includes(entry)), personal = entry => MERGE_KINDS.has(entry.record.kind);
     const budget = Math.min(maxCharacters, characters + ALWAYS_CHARACTERS);
     if (options.relatedOnly !== true) { take(others.filter(personal), 12, budget); take(others.filter(entry => !personal(entry)), 12, budget); }
+    if (options.lessons !== false) take(pits, selected.length + LESSON_SHARE.count, characters + LESSON_SHARE.characters);
     return {mode: scope.mode, namespace: scope.namespace, records: selected, total: available.length};
   }
 
@@ -322,11 +328,11 @@ export class LongTermMemoryStore {
     let merged = false;
     const autoKey = !input.key || /^explicit:/.test(String(input.key));
     if (!record && !requestedId && autoKey) {
-      const best = live.map(item => ({item, score: sameSubject(item, text, kind)}))
+      const best = live.filter(item => input.source !== LESSON_SOURCE || isLesson(item)).map(item => ({item, score: sameSubject(item, text, kind)}))
         .filter(entry => entry.score > 0).sort((x, y) => y.score - x.score)[0];
       if (best) { record = best.item; merged = true; }
     }
-    if (record && input.source === AUTO_SOURCE && saidByUser(record)) return {mode: scope.mode, namespace: scope.namespace, record, kept: true};
+    if (record && (input.source === AUTO_SOURCE || input.source === LESSON_SOURCE) && saidByUser(record)) return {mode: scope.mode, namespace: scope.namespace, record, kept: true};
     if (record) {
       record.text = text;
       record.kind = kind;
