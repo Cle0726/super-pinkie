@@ -5,6 +5,7 @@
 //
 //   node tools/perf/lag-check.mjs                     量当前工作区
 //   node tools/perf/lag-check.mjs --core ../cle-core  换成本机编好的内核界面（dist/control-ui）
+//   node tools/perf/lag-check.mjs --browser msedge    指定用本机的哪个浏览器（chrome、msedge）
 //   node tools/perf/lag-check.mjs --json out.json     另存全部数字
 //   node tools/perf/lag-check.mjs --report out.md     另存那张结果表
 //
@@ -53,14 +54,13 @@ function longReply(sections = 14) {
   return `${parts.join('\n\n')}\n\n以上就是全部。`;
 }
 
-// 用本机编好的内核界面，套上当前工作区的碧琪文件。
+// 用本机编好的内核界面，套上当前工作区的碧琪文件。摆法和正式包一样，安装脚本要看旁边的两个清单。
 function installLocalCore(coreDir) {
-  const built = path.join(path.resolve(coreDir), 'dist', 'control-ui');
-  if (!fs.existsSync(path.join(built, 'index.html'))) throw new Error(`${built} 还没编出来：先在内核仓库跑 pnpm ui:build`);
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-lag-core-'));
-  const controlUiDir = path.join(runDir, 'control-ui');
-  fs.cpSync(built, controlUiDir, {recursive: true});
-  const python = process.platform === 'win32' ? 'python' : 'python3';
+  const core = path.resolve(coreDir), ui = path.join('dist', 'control-ui');
+  if (!fs.existsSync(path.join(core, ui, 'index.html'))) throw new Error(`${path.join(core, ui)} 还没编出来：先在内核仓库跑 pnpm ui:build`);
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-lag-core-')), pack = path.join(runDir, 'openclaw');
+  for (const part of ['package.json', 'pinkie-patches.json', ui]) fs.cpSync(path.join(core, part), path.join(pack, part), {recursive: true});
+  const controlUiDir = path.join(pack, ui), python = process.platform === 'win32' ? 'python' : 'python3';
   execFileSync(python, [path.join(REPO_ROOT, 'tools/ui-parity/bundle.py'), 'install', '--root', REPO_ROOT, '--control-ui', controlUiDir], {stdio: 'pipe'});
   execFileSync(process.execPath, [path.join(REPO_ROOT, 'tools/assets/stamp.mjs'), '--root', REPO_ROOT, '--control-ui', controlUiDir], {stdio: 'pipe'});
   return {controlUiDir, runDir: undefined, cleanup: () => fs.rmSync(runDir, {recursive: true, force: true})};
@@ -75,7 +75,7 @@ async function launch() {
   for (const channel of channels) {
     try { return await chromium.launch({headless: true, args, ...(channel ? {channel} : {})}); } catch (error) { failure = error; }
   }
-  throw failure;
+  throw new Error(`没有能用的浏览器。装一个：npx playwright install chromium-headless-shell，或用 --browser chrome / msedge 指定本机的。\n${failure.message}`);
 }
 
 // 浏览器自己记的账：每次重算样式算了几个元素，每次排版动了几块，是不是被脚本逼着当场排版。
