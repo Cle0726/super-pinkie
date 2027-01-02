@@ -1,0 +1,64 @@
+name: No lag
+
+# 卡顿自测的兜底：规矩和改法在 docs/NO-LAG.md，平时应该由写代码的 AI 在推送前自己跑。
+# 只在 PR 上跑，发版流程不跑它；和别的检查同时跑，不让谁等它。
+# 只有真的量出变卡才算没过；机器出问题、跑超时只提醒，不拦合并。
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  no-lag:
+    if: github.event.pull_request.draft != true || startsWith(github.event.pull_request.title, '[full-ci]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # 没动界面、内核版本和自测本身，就不用量。
+      - name: Did this PR touch the page
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename' || echo ui/unknown)"
+          if printf '%s\n' "$files" | grep -qE '^(ui/|core-manifest\.json$|app/windows_bridge_scripts\.py$|scripts/chat-ui-harness/|tests/visual/lib/|tools/(perf|ui-parity|assets|core)/|\.github/workflows/no-lag\.yml$)'; then
+            echo "measure=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No page files changed; nothing to measure."
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.scope.outputs.measure == 'true'
+        continue-on-error: true
+        with:
+          node-version: "24.20.0"
+      - name: Get the core and a browser
+        if: steps.scope.outputs.measure == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
+        run: |
+          tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
+          echo "PINKIE_CLE_CORE_TARBALL=$tgz" >> "$GITHUB_ENV"
+          deps="$RUNNER_TEMP/no-lag-deps"
+          version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
+          npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version"
+          "$deps/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+          echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
+      - name: Measure
+        if: steps.scope.outputs.measure == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: bash tools/perf/ci.sh

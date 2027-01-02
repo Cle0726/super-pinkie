@@ -23,6 +23,8 @@ import {sessionHintBlock} from '../services/mode-architecture/session-hints.mjs'
 import {registerMetreMemory} from '../services/mode-architecture/metre-memory.mjs';
 import modeArchitecturePlugin, {CompletionIntegrityGuard, modeForContext} from '../services/mode-architecture/index.mjs';
 import crypto from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {REPLY_SHAPE} from '../services/mode-architecture/rich-runtime.mjs';
 import {memorySystemRules} from '../services/mode-architecture/memory.mjs';
 import {collect, collectBaseline, portableBaselineSample, verifyBaseline} from '../tools/metre/inject-inventory.mjs';
@@ -1133,7 +1135,17 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
     // 12-30：按钮指南按现在的按钮名重写，三个没开放的功能标明别让人去点。
     ['- 输入框下方：「+」加照片、文件或拍照；「手动整理上下文」在对话太长、回复变慢时压缩早先内容；「选择思考强度」给难题开多代理审议；模型名处换模型；「打开拆分视图」左右同时开两个会话；「网页 GPT 协作」按钮单击开启、双击管理。\n- 右侧栏：「打开浏览器」；「派对空间」让多个模型一起热闹地聊；「灵感圆桌」让多个模型围坐讨论方案、分工做项目。\n- 左栏：顶部切换五个模式；「新会话」；「选择文件夹并建立项目」把项目文件夹交给碧琪；底部「演示工具」有激光笔、画笔、荧光笔、聚光灯、放大镜，讲解或录屏时好用。',
      '- 输入框下方：左边「工具」里能添加照片、文件或拍照，开关联网搜索、深度研究、网页 GPT 协作，换回答风格，拆分视图左右同时开两个会话；上下文百分比圆圈点开有「现在整理上下文」，对话太长、回复变慢时用；「极致思考」（星光图标）里选思考强度，给难题开多代理审议；模型名处换模型。\n- 右侧栏：「打开浏览器」；「演示工具」有激光笔、画笔、荧光笔、聚光灯、放大镜，讲解或录屏时好用。\n- 左栏：顶部切换模式；「新会话」；「选择文件夹并建立项目」把项目文件夹交给碧琪。\n- 「派对空间」「灵感圆桌」「学习台」还在开发中，现在点了只有一句提示：别说它们能用，也别让对方去点。'],
+    // 1-2：看成品时挑毛病（pinkie_critique），网页卡片的这一步跟着改。
+    ['按 playbooks/design-review.md 的看法至少改一轮；自己看着别扭的不交。', '新做或大改的，用 pinkie_critique 挑最难看的几处，改完再比，最多三轮；小改看一眼就行。看法照 playbooks/design-review.md。'],
   ];
+  // 1-2：想法模式原来独有的两条给了四个模式，方向都抽四个，所以每次抽到的也跟着变：整段换成现在的，正文钉死。
+  const directionBlock = /【这次的视觉方向】[\s\S]*?完整的看法和改法：playbooks\/design-review\.md/;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'metre-renamed-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  // 另开一个进程取：同一个进程里取两遍，第二遍的「最近用过的方向」会带进来。
+  execFileSync(process.execPath, [fileURLToPath(new URL('../tools/metre/inject-inventory.mjs', import.meta.url)), '--save-baseline', path.join(dir, 'now.json')], {stdio: 'ignore'});
+  const directionNow = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(path.join(dir, 'now.json'), 'utf8')).modes).map(([mode, entry]) => [mode, entry.samples.map(sample => sample.text.match(directionBlock)?.[0] || '')]));
+  assert.equal(sha(JSON.stringify(directionNow)), 'd15a7b55b9c8ed6eb91be1706a33b3106482f4670b0ff0b849000c47fa0e0be2', 'design directions changed: look at real pages again, then update this digest');
   const planBlock = '\n【干活先列计划】要动手做两步以上的活（改文件、做出成品、跑命令、操作电脑、查几处资料再整理），动手前先调 plan_update 列出步骤：2 到 8 步，每步写清做什么、怎样算做完。列完直接开工（当前设置要求先等用户点头时除外）。做完一项、核对过就马上标完成，下一项标进行中；做的过程中和清单对不上（多出要做的事、某步走不通要换办法），或用户追加、改了要求：先用 plan_update 改清单再接着干，新事加成新步骤，走不通的改写成新办法，不用做的删掉，做完的保留。收尾前不能留着做完了却没勾的项。步骤只写进清单，不在回复里再抄一遍。聊天、回答问题、查一下就能答的不列。';
   // 12-28：五个模式每轮末尾加「这条怎么回」，Metre 不加。正文也钉死，免得以后改动混过去。
   assert.equal(sha(REPLY_SHAPE), '7730b8faabfa3e27068d8235bfb8c3ff5adf3aa78ce3b0f35771c3a6745a8bdc', 'REPLY_SHAPE changed: compare real replies again, then update this digest');
@@ -1147,9 +1159,10 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
   ];
   const richEnd = /先读来源、核对关键结论，交付带来源的报告。(?:\n无限模式只用组件展示结果[^\n]*)?/;
   for (const [mode, entry] of [...Object.entries(expected.modes), ['metre', expected.metre]].filter(pair => pair[1])) {
-    for (const sample of entry.samples) {
+    for (const [index, sample] of entry.samples.entries()) {
       let text = reworded.reduce((out, [from, to]) => out.replaceAll(from, to),
         sample.text.replaceAll('碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）'));
+      text = text.replace(directionBlock, () => directionNow[mode][index]);
       if (['main', 'project', 'thinking', 'learning'].includes(mode)) text = text.replace('聊天已支持富回复', `${planBlock}\n聊天已支持富回复`);
       text = text.replace(richEnd, end => entry === expected.metre ? end : end + REPLY_SHAPE);
       text = text.replace('- 用户明确要求“记住”时，', start => correctionRule + start);
@@ -1165,8 +1178,6 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
   }
   expected.overallSha256 = sha(JSON.stringify(expected.modes));
   if (expected.metre) expected.metreSha256 = sha(JSON.stringify(expected.metre));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'metre-renamed-'));
-  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
   const renamed = path.join(dir, 'baseline.json');
   fs.writeFileSync(renamed, JSON.stringify(expected));
   const res = await verifyBaseline(renamed);

@@ -70,7 +70,7 @@ test('R1 day .pk-run__meta reaches 4.5:1 on the bar glass, including the ask ton
 });
 
 test('R2 white text on the day answer / skip buttons reaches 4.5:1, at rest and on hover', () => {
-  for (const act of ['answer', 'skip']) {
+  for (const act of ['answer', 'skip', 'finish']) {
     atLeast('#ffffff', [prop(`.pk-run__btn[data-act="${act}"]`, 'background')], 4.5, act);
     atLeast('#ffffff', [prop(`.pk-run__btn[data-act="${act}"]:hover`, 'background')], 4.5, `${act}:hover`);
   }
@@ -78,7 +78,7 @@ test('R2 white text on the day answer / skip buttons reaches 4.5:1, at rest and 
 
 test('night meta and answer / skip keep their 4.5:1', () => {
   const night = 'html[data-pinkie-night]:not(#_n) ';
-  const btn = night + '.pk-run__btn:is([data-act="answer"], [data-act="skip"])';
+  const btn = night + '.pk-run__btn:is([data-act="answer"], [data-act="skip"], [data-act="finish"])';
   atLeast(prop(btn, 'color'), [prop(btn, 'background')], 4.5, 'night answer / skip');
   const meta = rules().find((r) => r.sel === night + '.pk-run__meta');
   assert.ok(meta, 'night .pk-run__meta not found');
