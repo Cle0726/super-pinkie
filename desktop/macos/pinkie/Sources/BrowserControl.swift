@@ -39,6 +39,7 @@ final class BrowserAgentPointer: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     private let arrow = CAShapeLayer()
+    private let art = CALayer()
     private let target = CAShapeLayer()
     private let trail = CAShapeLayer()
     private var last: CGPoint?
@@ -56,10 +57,15 @@ final class BrowserAgentPointer: NSView {
         path.addLine(to: CGPoint(x:14.2,y:10.6)); path.closeSubpath()
         arrow.path = path; arrow.shadowPath=path; arrow.lineWidth = 0.8; arrow.lineJoin = .round
         arrow.shadowOpacity = 0.14; arrow.shadowRadius = 1.6; arrow.shadowOffset = CGSize(width: 0, height: 1)
+        if let pointer = PinkieBrowserArt.pointer {
+            art.contents = pointer; art.bounds = CGRect(x: 0, y: 0, width: 22, height: 22); art.anchorPoint = CGPoint(x: 0.06, y: 0.06)
+            art.shadowOpacity = 0.22; art.shadowRadius = 1.8; art.shadowOffset = CGSize(width: 0, height: 1)
+            arrow.isHidden = true
+        } else { art.isHidden = true }
         target.fillColor = NSColor.clear.cgColor; target.lineWidth = 1
         trail.fillColor = NSColor.clear.cgColor; trail.lineWidth = 1; trail.lineCap = .round
         target.opacity = 0
-        layer?.addSublayer(target); layer?.addSublayer(trail); layer?.addSublayer(arrow)
+        layer?.addSublayer(target); layer?.addSublayer(trail); layer?.addSublayer(arrow); layer?.addSublayer(art)
         isHidden = true
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -75,15 +81,17 @@ final class BrowserAgentPointer: NSView {
         let accent = night
             ? NSColor(srgbRed: 0.714, green: 0.608, blue: 0.792, alpha: 1)
             : NSColor(srgbRed: 0.741, green: 0.549, blue: 0.655, alpha: 1)
-        for shape in [arrow,target,trail] {shape.contentsScale=browser.window?.backingScaleFactor ?? 2}
+        let scale = browser.window?.backingScaleFactor ?? 2
+        for shape in [arrow,art,target,trail] {shape.contentsScale = scale}
         generation += 1; let ticket = generation
         isHidden = false
         layer?.removeAnimation(forKey:"idle-fade")
-        let from=arrow.presentation()?.position ?? last
+        let cursor = art.isHidden ? arrow : art
+        let from = cursor.presentation()?.position ?? last
         CATransaction.begin(); CATransaction.setDisableActions(true)
         arrow.fillColor = NSColor(srgbRed:night ? 0.97:1,green:night ? 0.94:0.98,blue:night ? 1:0.98,alpha:1).cgColor
         arrow.strokeColor = accent.withAlphaComponent(0.9).cgColor
-        arrow.position = point
+        arrow.position = point; art.position = point
         target.path = CGPath(ellipseIn:CGRect(x:-6,y:-6,width:12,height:12),transform:nil)
         target.position = point; target.strokeColor = accent.withAlphaComponent(0.6).cgColor
         if phase == "drag", let last, !PinkieMotion.reduce {
@@ -93,7 +101,7 @@ final class BrowserAgentPointer: NSView {
         } else { recent.removeAll(keepingCapacity:true); trail.path = nil }
         CATransaction.commit()
         if phase != "drag",let from,!PinkieMotion.reduce,from != point {
-            let motion=CABasicAnimation(keyPath:"position");motion.fromValue=NSValue(point:from);motion.toValue=NSValue(point:point);motion.duration=0.09;motion.timingFunction=CAMediaTimingFunction(name:.easeOut);arrow.add(motion,forKey:"travel")
+            let motion=CABasicAnimation(keyPath:"position");motion.fromValue=NSValue(point:from);motion.toValue=NSValue(point:point);motion.duration=0.09;motion.timingFunction=CAMediaTimingFunction(name:.easeOut);cursor.add(motion,forKey:"travel")
         }
         if phase == "click", !PinkieMotion.reduce {
             let fade = CABasicAnimation(keyPath:"opacity");fade.fromValue=0.65;fade.toValue=0
