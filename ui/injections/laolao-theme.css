@@ -4763,7 +4763,7 @@ html[data-pinkie-night] .chat-controls__model { --pinkie-brand-mono: #f5f5f5; }
 .chat-controls__model .pinkie-model-brand-tab[data-pinkie-brand]::before { flex: 0 0 14px; width: 14px; height: 14px; }
 
 /* Two small SVG marks float gently; no timers, canvases or extra library. */
-:where(html:not([data-pinkie-platform="windows"])) .chat-controls__model > .chat-controls__inline-select-trigger[data-pinkie-brand]::before,
+:where(html:not([data-pinkie-platform="windows"]):not([data-pinkie-platform="macos"])) .chat-controls__model > .chat-controls__inline-select-trigger[data-pinkie-brand]::before,
 .chat-controls__model[open] .pinkie-model-current[data-pinkie-brand]::before {
   animation: pinkie-brand-float 3.8s ease-in-out infinite;
 }
@@ -4964,7 +4964,7 @@ html:not([data-laolao-plain-composer]) .sidebar-recent-session:hover {
   border-radius: 12px !important;
 }
 
-/* ── 顶栏：只留模式名；用量只露链路和累计，悬停再展开 ─────────────────── */
+/* ── 顶栏：只留模式名与标签栏，去掉顶栏用量胶囊（避免挤溢标签栏） ───────── */
 html:not([data-laolao-plain-composer]) .topbar {
   background: linear-gradient(180deg, rgba(255,255,255,.42), rgba(255,255,255,.12)) !important;
   border-bottom: 1px solid var(--fog-line-soft) !important;
@@ -4974,11 +4974,8 @@ html:not([data-laolao-plain-composer]) .dashboard-header__breadcrumb-segment,
 html:not([data-laolao-plain-composer]) .dashboard-header__breadcrumb-current {
   display: none !important;
 }
-html:not([data-laolao-plain-composer]) .laolao-usage__chip:not(.laolao-usage__chip--runtime):not(.laolao-usage__chip--cost) {
+html:not([data-laolao-plain-composer]) .dashboard-header > .laolao-usage, html:not([data-laolao-plain-composer]) .laolao-usage__chip:not(.laolao-usage__chip--runtime):not(.laolao-usage__chip--cost) {
   display: none !important;
-}
-html:not([data-laolao-plain-composer]) .laolao-usage:hover > .laolao-usage__chip {
-  display: inline-flex !important;
 }
 html:not([data-laolao-plain-composer]) .laolao-usage__chip {
   background: rgba(255,255,255,.58) !important;

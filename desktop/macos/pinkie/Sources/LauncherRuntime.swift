@@ -651,7 +651,7 @@ enum Gateway {
            let entry = BundledRuntime.openClawEntryURL,
            FileManager.default.fileExists(atPath: entry.path) {
             task.executableURL = node
-            task.arguments = [entry.path, "gateway", "run", "--port", String(url.port ?? 18789), "--allow-unconfigured"]
+            task.arguments = ["--max-old-space-size=768", "--max-semi-space-size=16", entry.path, "gateway", "run", "--port", String(url.port ?? 18789), "--allow-unconfigured"]
         } else if let external = ["/opt/homebrew/bin/openclaw", "/usr/local/bin/openclaw"]
             .map(URL.init(fileURLWithPath:))
             .first(where: { BundledRuntime.exists($0) }) {

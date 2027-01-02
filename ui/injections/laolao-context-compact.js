@@ -730,7 +730,7 @@ html[data-pinkie-night]:not(#_n) .laolao-context-viewer__popover .lcv-muted,html
 html[data-pinkie-night]:not(#_n) .lcv-note{border-top-color:rgba(255,255,255,.08)}
 @media(prefers-reduced-motion:reduce){.lcv-bar i,.laolao-context-viewer__compact{transition:none}.laolao-context-viewer__popover.is-floating,.laolao-context-viewer.is-live-tick summary{animation:none}}
 .agent-chat__composer-meta:has(> .laolao-context-viewer) > .context-usage{display:none!important}
-.compaction-indicator--active:not(.laolao-compaction-notice),.compaction-indicator--complete:not(.laolao-compaction-notice){display:none!important}
+.compaction-indicator--active:not(.laolao-compaction-notice),.compaction-indicator--complete:not(.laolao-compaction-notice){display:none!important}.agent-chat__composer-status-stack:not(:has(.fallback-indicator,.agent-chat__goal,.compaction-indicator--fallback,.compaction-indicator--fallback-cleared)){display:none}
 .pinkie-chat-compaction:empty{display:none}
 /* Context compaction: a borderless divider in the timeline. The knot canvas
    spans the row; status and timer sit centred beneath it. */

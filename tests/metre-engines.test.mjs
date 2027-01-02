@@ -5,7 +5,7 @@ import {EventEmitter} from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {EngineService, adoptSharedEngineFiles, archiveListCommand, archiveMemberEscapes, assetName, engineRoot, engineUserKey, sharedEngineRoot, errorLine, isAscii, parseJsonOutput, parseSums, readProviders} from '../services/mode-architecture/engines.mjs';
+import {EngineService, T3_VERSION, adoptSharedEngineFiles, archiveListCommand, archiveMemberEscapes, assetName, engineRoot, engineUserKey, sharedEngineRoot, errorLine, isAscii, parseJsonOutput, parseSums, readProviders} from '../services/mode-architecture/engines.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pk-engines-'));
 
@@ -96,7 +96,7 @@ function fakeInstall(root, {corrupt = false, entries = ['t3-win/', 't3-win/t3.ex
       const out = args[args.indexOf('-o') + 1];
       if (out.endsWith('SHA256SUMS')) {
         const digest = crypto.createHash('sha256').update(corrupt ? Buffer.from('other') : payload).digest('hex');
-        fs.writeFileSync(out, `${digest}  t3-0.1.11-win32-x64.zip\n`);
+        fs.writeFileSync(out, `${digest}  t3-${T3_VERSION}-win32-x64.zip\n`);
       } else fs.writeFileSync(out, payload);
       return {code: 0, stdout: '', stderr: ''};
     }
@@ -122,7 +122,7 @@ test('install downloads through the local proxy, verifies SHA-256, extracts itse
   const curls = calls.filter(call => call[0] === 'curl');
   assert.equal(curls.length, 2);
   assert.ok(curls.every(call => call.includes('-x') && call.includes('http://127.0.0.1:7897')));
-  assert.ok(curls[0].at(-1).startsWith('https://github.com/pingdotgg/t3code/releases/download/v0.1.11/'));
+  assert.ok(curls[0].at(-1).startsWith(`https://github.com/pingdotgg/t3code/releases/download/v${T3_VERSION}/`));
   assert.equal(fs.readdirSync(path.join(root, 'downloads')).length, 0, 'staging removed');
   assert.deepEqual(await service.install(), {ok: true, already: true});
 });
@@ -184,7 +184,7 @@ test('the listing command is PowerShell ZipFile on Windows and tar -tf elsewhere
 function linuxDownload(root, onTar) {
   const calls = [];
   const payload = Buffer.from('fake release');
-  const name = 't3-0.1.11-linux-x64.tar.gz';
+  const name = `t3-${T3_VERSION}-linux-x64.tar.gz`;
   const exec = async (file, args) => {
     calls.push([file, ...args]);
     if (file === 'curl') {
@@ -325,7 +325,7 @@ test('gateway methods: off by default, the switch is remembered, nothing starts 
   const methods = {};
   const register = (api, name, fn) => { methods[name] = fn; };
   const service = registerEngines({logger: null}, {base, register});
-  assert.deepEqual(Object.keys(methods).sort(), ['account', 'catalog', 'choose', 'delete', 'diff', 'enable', 'install', 'open', 'organize', 'players', 'registry', 'respond', 'say', 'session', 'setup', 'signin', 'status', 'stop', 'thread', 'threads', 'turnOn'].map(name => 'pinkie.engines.' + name));
+  assert.deepEqual(Object.keys(methods).sort(), ['account', 'catalog', 'choose', 'delete', 'diff', 'enable', 'install', 'open', 'organize', 'players', 'registry', 'respond', 'say', 'session', 'setup', 'signin', 'status', 'stop', 'thread', 'threads', 'turnOn', 'update'].map(name => 'pinkie.engines.' + name));
   assert.equal(service.root, path.join(base, 'engines'));
   const first = await methods['pinkie.engines.status']();
   assert.equal(first.enabled, false);

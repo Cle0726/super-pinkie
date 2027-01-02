@@ -167,7 +167,7 @@
     }, 350);
   };
   const warm = (srcs) => {
-    if (typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows") return;
+    if (typeof window.chrome?.webview !== "undefined" || typeof window.webkit?.messageHandlers !== "undefined" || ["windows", "macos"].includes(document.documentElement.dataset?.pinkiePlatform)) return;
     for (const src of srcs) if (!cache.has(src) && !warmQueue.includes(src)) warmQueue.push(src);
     if (!warming) warmNext();
   };

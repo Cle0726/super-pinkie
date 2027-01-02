@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {WhiteboardStore, registerWhiteboard, boardAllowed, cleanItem} from '../services/mode-architecture/whiteboard-store.mjs';
+import {WhiteboardStore, registerWhiteboard, boardAllowed, cleanItem, LIMITS} from '../services/mode-architecture/whiteboard-store.mjs';
 
 const KEY = 'agent:thinking:main';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'whiteboard-'));
@@ -88,7 +88,7 @@ test('反例：格式不对整批不写', () => {
     {id: 'n00001', kind: 'image', x: 0, y: 0, w: 100, h: 100},
     {id: 'n00001', kind: 'note', x: Infinity, y: 0, w: 100, h: 100},
     {id: 'n00001', kind: 'note', x: 0, y: 0, w: 2, h: 100},
-    {id: 'n00001', kind: 'note', x: 0, y: 0, w: 100, h: 100, text: 'x'.repeat(2001)},
+    {id: 'n00001', kind: 'note', x: 0, y: 0, w: 100, h: 100, text: 'x'.repeat(LIMITS.text + 1)},
     {id: 'i00001', kind: 'ink', points: [[1, 2]]},
     {id: 'l00001', kind: 'link', from: 'n00001', to: 'n00001'},
   ]) assert.throws(() => cleanItem(bad), Error, JSON.stringify(bad).slice(0, 60));
@@ -104,7 +104,20 @@ test('网关方法：界面改动一律记成 user，客户端送 by / actor 不
   const methods = {};
   const api = {registerGatewayMethod: (name, fn) => { methods[name] = fn; }};
   registerWhiteboard(api, {root: tmp()});
-  assert.deepEqual(Object.keys(methods).sort(), ['pinkie.whiteboard.apply', 'pinkie.whiteboard.get']);
+  assert.deepEqual(Object.keys(methods).sort(), [
+    'pinkie.whiteboard.apply',
+    'pinkie.whiteboard.archive.delete',
+    'pinkie.whiteboard.archive.get',
+    'pinkie.whiteboard.archive.list',
+    'pinkie.whiteboard.archive.load',
+    'pinkie.whiteboard.archive.rename',
+    'pinkie.whiteboard.archive.save',
+    'pinkie.whiteboard.get',
+    'pinkie.whiteboard.pages.create',
+    'pinkie.whiteboard.pages.delete',
+    'pinkie.whiteboard.pages.list',
+    'pinkie.whiteboard.pages.rename',
+  ]);
   const call = (name, params) => new Promise(resolve => methods[name]({params, respond: (ok, value, error) => resolve({ok, value, error})}));
   const r = await call('pinkie.whiteboard.apply', {key: KEY, actor: 'pinkie', ops: [put(note('n00001', {by: 'pinkie', rev: 99}))]});
   assert.equal(r.ok, true);
@@ -115,4 +128,80 @@ test('网关方法：界面改动一律记成 user，客户端送 by / actor 不
   const no = await call('pinkie.whiteboard.get', {key: 'agent:main:main'});
   assert.equal(no.ok, false);
   assert.match(no.error.message, /不能开白板/);
+});
+
+test('白板存档：保存、跨会话载入（自动备份覆盖前内容）、追加合并、改名与删除', () => {
+  const root = tmp();
+  const store = new WhiteboardStore(root);
+  const OTHER = 'agent:learning:other';
+
+  assert.throws(() => store.saveArchive(KEY, {}), /空的/);
+  store.apply(KEY, [
+    put(note('n00001', {text: 'T6 汇报结构\n第二行'})),
+    put({id: 'b00001', kind: 'box', x: 0, y: 0, w: 300, h: 200, label: '核心'}),
+    put({id: 'l00001', kind: 'link', from: 'n00001', to: 'b00001', label: '包含'}),
+  ], 'user');
+
+  // Auto-title uses first note line
+  const saved = store.saveArchive(KEY, {});
+  assert.equal(saved.ok, true);
+  assert.equal(saved.archive.title, 'T6 汇报结构');
+  assert.deepEqual(saved.archive.counts, {note: 1, box: 1, ink: 0, link: 1, total: 3});
+
+  // Other session already has content; replace creates automatic backup
+  store.apply(OTHER, [put(note('n99999', {text: '另一份草稿', x: 10, y: 10}))], 'user');
+  const loaded = store.loadArchive(OTHER, {id: saved.archive.id, mode: 'replace'});
+  assert.equal(loaded.ok, true);
+  assert.equal(loaded.backupCreated, true);
+  assert.deepEqual(loaded.items.map(it => it.id).sort(), ['b00001', 'l00001', 'n00001']);
+
+  const listed = store.listArchives().archives;
+  assert.equal(listed.length, 2);
+  assert.equal(listed[0].autoBackup, true);
+  assert.equal(listed[0].title, '覆盖前自动备份');
+
+  // Append merges beside existing items and remaps link endpoints
+  const appended = store.loadArchive(OTHER, {id: saved.archive.id, mode: 'append'});
+  assert.equal(appended.ok, true);
+  assert.equal(appended.added, 3);
+  assert.equal(appended.items.length, 6);
+  const links = appended.items.filter(it => it.kind === 'link');
+  assert.equal(links.length, 2);
+  const ids = new Set(appended.items.map(it => it.id));
+  assert.ok(links.every(l => ids.has(l.from) && ids.has(l.to)));
+  assert.notEqual(links[0].from, links[1].from);
+
+  // Rename and delete
+  const renamed = store.renameArchive(saved.archive.id, '终版汇报');
+  assert.equal(renamed.archive.title, '终版汇报');
+  assert.equal(store.getArchive(saved.archive.id).archive.items.length, 3);
+  const removed = store.deleteArchive(saved.archive.id);
+  assert.equal(removed.deleted, true);
+  assert.equal(store.listArchives().archives.length, 1);
+});
+
+test('白板标签页：默认主白板 + 新建草稿页独立存储 + 改名 + 删除', () => {
+  const store = new WhiteboardStore(tmp());
+  const initial = store.listPages(KEY).pages;
+  assert.equal(initial.length, 1);
+  assert.equal(initial[0].id, 'main');
+  assert.equal(initial[0].title, '主白板');
+
+  const created = store.createPage(KEY, {});
+  assert.equal(created.page.title, '草稿 1');
+  assert.equal(created.pages.length, 2);
+
+  // Draft page has its own isolated board items
+  store.apply(KEY, [put(note('n_main01', {text: '主白板内容'}))], 'user');
+  store.apply(created.page.key, [put(note('n_drft01', {text: '草稿页内容'}))], 'user');
+  assert.deepEqual(store.get(KEY).items.map(it => it.id), ['n_main01']);
+  assert.deepEqual(store.get(created.page.key).items.map(it => it.id), ['n_drft01']);
+
+  // Rename and delete
+  const renamed = store.renamePage(KEY, {id: created.page.id, title: 'T6 草稿'});
+  assert.equal(renamed.page.title, 'T6 草稿');
+  assert.throws(() => store.deletePage(KEY, {id: 'main'}), /不能删除/);
+  const deleted = store.deletePage(KEY, {id: created.page.id});
+  assert.equal(deleted.pages.length, 1);
+  assert.deepEqual(store.get(created.page.key).items, []);
 });

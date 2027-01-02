@@ -329,19 +329,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func applicationDidBecomeActive(_ notification: Notification) {
         clampWindowToVisibleScreen()
         notifyWebView("pinkie:app-foreground")
+        browserDesk.keepAbove(window)
         keepWhiteboardsAbove(window)
         DispatchQueue.main.async { [weak self] in
+            self?.browserDesk.keepAbove(self?.window)
             self?.keepWhiteboardsAbove(self?.window)
         }
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
         guard (notification.object as? NSWindow) === window else { return }
+        browserDesk.keepAbove(window)
         keepWhiteboardsAbove(window)
     }
 
     func windowDidBecomeMain(_ notification: Notification) {
         guard (notification.object as? NSWindow) === window else { return }
+        browserDesk.keepAbove(window)
         keepWhiteboardsAbove(window)
     }
 
@@ -688,6 +692,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window.hasShadow = false
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.delegate = self
+        window.onOrderedFront = { [weak self] in
+            self?.browserDesk.keepAbove(self?.window)
+        }
         window.minSize = primaryMinimumSize
         window.setFrame(window.constrainFrameRect(rect, to: NSScreen.main), display: false)
         window.center()
@@ -833,6 +840,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         controller.add(self, name: updateHandlerName)
         controller.add(self, name: workspaceDockHandlerName)
         controller.add(self, name: browserWorkspaceHandlerName)
+        controller.add(self, name: "pinkieWebCollabLogin")
         controller.add(self, name: windowControlHandlerName)
         controller.add(self, name: materialPreviewHandlerName)
         controller.add(self, name: runNotifyHandlerName)
@@ -861,7 +869,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         // Mark only the native shell. The web UI uses this to avoid whole-page
         // opacity animation while keeping its decorative motion intact.
         controller.addUserScript(WKUserScript(
-            source: "window.__pinkieMacUpdaterV2 = \(docked ? "false" : "true"); window.__pinkieBootNight = \(nightAppearance ? "true" : "false"); document.documentElement.setAttribute('data-pinkie-native-glass', '1')",
+            source: "window.__pinkieMacUpdaterV2 = \(docked ? "false" : "true"); window.__pinkieBootNight = \(nightAppearance ? "true" : "false"); document.documentElement.setAttribute('data-pinkie-native-glass', '1'); document.documentElement.setAttribute('data-pinkie-platform', 'macos')",
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))

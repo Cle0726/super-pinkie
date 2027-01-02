@@ -374,6 +374,23 @@ extension AppDelegate {
             }
             return
         }
+        if message.name == "pinkieWebCollabLogin",
+           let body = message.body as? [String: Any] {
+            let action = body["action"] as? String ?? "login"
+            if action == "status" {
+                browserDesk.allSignedInSessions { [weak self] sessions in
+                    self?.notifyWebCollabAuthStatus(sessions: sessions, justSignedIn: nil)
+                }
+                return
+            }
+            guard let provider = body["provider"] as? String, !provider.isEmpty else { return }
+            if action == "ensure-login" {
+                browserDesk.ensureSignedIn(provider)
+            } else {
+                browserDesk.signIn(provider, autoClose: body["autoClose"] as? Bool ?? false)
+            }
+            return
+        }
         if message.name == browserWorkspaceHandlerName,
            let body = message.body as? [String: Any] {
             if body["action"] as? String == "hide-work-tab" {
@@ -556,6 +573,11 @@ extension AppDelegate {
 
         case "open", "preview":
             var payload = materialPreview.register(path: path)
+            payload["requestId"] = requestId
+            sendMaterialPreviewResult(payload, to: sourceWebView)
+
+        case "workspace":
+            var payload = materialPreview.registerWorkspacePreview(path: path, enhancedMarkdown: true)
             payload["requestId"] = requestId
             sendMaterialPreviewResult(payload, to: sourceWebView)
 

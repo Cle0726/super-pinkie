@@ -73,6 +73,28 @@ enum MaterialPreviewNativeTests {
         try FileManager.default.createSymbolicLink(at: escape, withDestinationURL: outsideFile)
         try expectDenied(access, escape.path, message: "越出主目录的符号链接不应可读")
 
+        // Bound project directories outside $HOME (e.g. external volumes or shared folders)
+        // must be readable while still refusing symlink escapes and system volume symlinks.
+        let boundProject = root.appendingPathComponent("bound-project", isDirectory: true)
+        try FileManager.default.createDirectory(at: boundProject, withIntermediateDirectories: true)
+        let boundNote = boundProject.appendingPathComponent("T6汇报讲稿_优化版v2.md")
+        try Data("# 讲稿".utf8).write(to: boundNote)
+        let boundEscape = boundProject.appendingPathComponent("escape.txt")
+        try FileManager.default.createSymbolicLink(at: boundEscape, withDestinationURL: outsideFile)
+        let bindingsURL = root.appendingPathComponent("bindings.json")
+        let bindingsPayload: [String: Any] = [
+            "agent:learning:dashboard:test": [
+                "root": boundProject.path,
+                "name": "技能大赛",
+            ]
+        ]
+        try JSONSerialization.data(withJSONObject: bindingsPayload).write(to: bindingsURL)
+        let boundAccess = MaterialPreviewFileAccess(homeDirectory: home, bindingsFile: bindingsURL)
+        let checkedBound = try boundAccess.validatedFile(path: boundNote.path)
+        try expect(checkedBound == boundNote.resolvingSymlinksInPath().standardizedFileURL, "已绑定项目目录下的文件应可打开")
+        try expectDenied(boundAccess, boundEscape.path, message: "绑定项目内越界符号链接不应可读")
+        try expectDenied(boundAccess, "/Volumes/Macintosh HD/etc/passwd", message: "系统卷符号链接指向 /etc 不应可读")
+
         let rangePlan = MaterialPreviewResponsePlan.make(fileSize: 10, rangeHeader: "bytes=1-4")
         try expect(rangePlan.statusCode == 206, "Range 请求应返回 206")
         try expect(rangePlan.offset == 1 && rangePlan.length == 4, "Range 响应长度和起点应正确")
