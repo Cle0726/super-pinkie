@@ -61,7 +61,7 @@ export function registerMemoryGateway(api, {memory, lock, metre = null, metreFol
     if (params.confirm !== 'CLEAR_CURRENT_MEMORY') throw new Error('缺少清空确认');
     if (inMetre(key)) return metre.clear(key);
     const ctx = memory.contextForSession(key), result = memory.clear(ctx);
-    auto()?.clear(ctx.mode);
+    auto()?.clear(ctx.mode, ctx);
     return result;
   });
   method('auto', () => auto()?.status() || {on: false}, {scope: 'operator.read'});
