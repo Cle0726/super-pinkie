@@ -82,6 +82,15 @@ class Live(unittest.TestCase):
                 self.assertFalse(manager.request({"action": "status"})["result"]["open"])
                 tabs = manager.request({"action": "tab", "op": "list", "deskOwner": "session"})["result"]["tabs"]
                 self.assertEqual(len(tabs), 1)
+                # Exercise the real restart path without a node or external traffic.
+                manager.restart_host(0)
+                self.assertIsNot(manager.host_process, original)
+                status = manager.request({"action": "status"})["result"]
+                self.assertTrue(status["deskOpen"])
+                self.assertFalse(status["open"])
+                self.assertEqual(status["tabs"], 0)
+                self.assertFalse(manager.request({"action": "window", "mode": "full"})["ok"])
+                self.assertTrue(manager.request({"action": "status"})["result"]["deskOpen"])
             finally:
                 manager.shutdown()
                 server.shutdown()

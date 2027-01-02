@@ -46,7 +46,7 @@ class NodePanel(unittest.TestCase):
             manager.request = Mock(return_value={"ok": True, "result": {"deskOpen": True, "tabs": 0, "open": False}})
             manager._spawn_host = Mock()
             manager.restart_host(12345)
-            manager._spawn_host.assert_called_once_with(12345, hidden=True, restore=False)
+            manager._spawn_host.assert_called_once_with(12345)
             manager.request.assert_called_with({"action": "deskShow"}, launch=False)
 
     @unittest.skipUnless(os.name == "nt" and os.getenv("PINKIE_TEST_WIN_DESK"), "requires WebView2 desktop")
@@ -107,12 +107,43 @@ def hidden_show(panel):
 
         try:
             wait(lambda: panel.ready, "toolbar not ready")
+            # One browser UI: the host only has a non-window message dispatcher.
+            import ctypes
+            import inapp_browser_art as art
+            app_id = ctypes.c_wchar_p()
+            shell = ctypes.windll.shell32
+            assert shell.GetCurrentProcessExplicitAppUserModelID(ctypes.byref(app_id)) == 0
+            try:
+                assert app_id.value == art.APP_ID
+            finally:
+                ctypes.windll.ole32.CoTaskMemFree(app_id)
+            assert not hasattr(host, "form") and not hasattr(host, "chrome")
+            assert host._on_ui(lambda: not isinstance(host.dispatcher, host.WinForms.Form))
+            assert host._on_ui(lambda: panel.form.ShowIcon and panel.form.Icon.Width == 48), "missing C1 icon"
+            assert host._on_ui(lambda: panel.form.Text == "Pinkie 浏览器")
+            assert script("document.querySelector('h1').textContent") == "Pinkie 浏览器"
+            assert script("btn('pick').querySelector('span').textContent") == "Pinkie 的网页"
+            wait(lambda: script("!btn('welcome').hidden && document.querySelector('.brand').naturalWidth===256"),
+                 "C1 home image missing")
+            assert script("getComputedStyle(btn('welcome')).backgroundImage.startsWith('url(')")
+            script("btn('more').click()")
+            wait(lambda: script("!btn('tools').hidden"), "menu missing")
+            script("btn('choices').querySelector('[title=打开网址]').click()")
+            wait(lambda: script("!btn('backToPage').hidden"), "address view missing")
+            script("btn('query').value='file:///invalid';btn('lookup').requestSubmit()")
+            wait(lambda: script("btn('feedback').textContent.length>0"), "invalid address was not handled inline")
+            script("btn('backToPage').click()")
+            wait(lambda: script("btn('backToPage').hidden"), "return failed")
             assert script("document.body.scrollWidth<=innerWidth && btn('network').offsetWidth>0"), "button clipped"
             script("btn('network').click()")
             wait(lambda: script("!btn('sheet').hidden && btn('source').offsetWidth>50"), "import field hidden")
             script("btn('source').value='trojan://fixture-secret@example.invalid:443#Offline';btn('add').click()")
             wait(lambda: script("btn('nodes').textContent.includes('Offline') && !btn('source').value"), "import failed")
             assert script("!btn('sheet').textContent.includes('fixture-secret') && btn('sheet').scrollWidth<=innerWidth")
+            script("btn('subscriptions').querySelector('button:last-child').click()")
+            wait(lambda: script("!btn('question').hidden"), "inline confirmation missing")
+            script("btn('cancel').click()")
+            assert script("btn('question').hidden && btn('nodes').textContent.includes('Offline')")
             script("btn('done').click()")
             wait(lambda: script("btn('sheet').hidden"), "done failed")
             script("btn('network').click()")

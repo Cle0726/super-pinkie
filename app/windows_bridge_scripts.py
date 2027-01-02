@@ -608,31 +608,38 @@ BRIDGE_SCRIPT = r"""
         }else drag.style.pointerEvents='none';
         return {interval,occupiedCount:occupied.length};
       };
-      let timer=0;
+      let timer=0, raf=0;
       const schedule = (event) => {
         if(event?.type==='scroll' && event.target!==document && event.target!==window && !event.target?.closest?.(headers))return;
-        if(!timer)timer=setTimeout(()=>{timer=0;update();},80);
+        if(!timer)timer=setTimeout(()=>{timer=0;if(!raf)raf=requestAnimationFrame(()=>{raf=0;update();});},180);
       };
       const observed=new WeakSet();
+      const touchesHeader = (records) => Array.isArray(records) && records.some(r=>{
+        const e=r.target.nodeType===1?r.target:r.target.parentElement;
+        if(e?.closest?.(headers))return r.type==='attributes'||[...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&(n.matches?.(selector)||n.querySelector?.(selector)));
+        return [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&(n.matches?.(headers)||n.querySelector?.(headers)));
+      });
       const observer=typeof MutationObserver === 'function' ? new MutationObserver(records=>{
-        if(records.some(r=>{
-          const e=r.target.nodeType===1?r.target:r.target.parentElement;
-          if(e?.closest?.(headers))return true;
-          return [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&(n.matches?.(headers)||n.querySelector?.(headers)));
-        })) { attach(); schedule(); }
+        if(touchesHeader(records)) { attach(); schedule(); }
       }) : null;
       const attach = () => {
-        if(!observer)return;
+        if(!observer)return false;
+        let added=false;
         for(const h of document.querySelectorAll(headers)){
-          if(!observed.has(h)){observed.add(h);observer.observe(h,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','aria-hidden','aria-expanded','class']});}
+          if(!observed.has(h)){observed.add(h);added=true;observer.observe(h,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','aria-hidden','aria-expanded']});}
         }
+        return added;
       };
       attach();
-      const watchSub=window.Pinkie?.domWatch?.watch?.(headers,()=>{attach();schedule();},{attributes:false,characterData:false});
+      const watchSub=window.Pinkie?.domWatch?.watch?.(headers,(nodes,batch)=>{
+        const hasNew=Array.isArray(nodes)&&nodes.some(h=>!observed.has(h));
+        if(!hasNew && !touchesHeader(batch))return;
+        attach(); schedule();
+      },{attributes:false,characterData:false});
       if(!watchSub) observer?.observe(document.body,{subtree:true,childList:true});
       window.addEventListener('resize',schedule,{passive:true});
       document.addEventListener('scroll',schedule,{passive:true,capture:true});
-      window.__pinkieNativeDragLayout={update,dispose(){clearTimeout(timer);observer?.disconnect();watchSub?.disconnect?.();window.removeEventListener('resize',schedule);document.removeEventListener('scroll',schedule,true);}};
+      window.__pinkieNativeDragLayout={update,dispose(){clearTimeout(timer);if(raf)cancelAnimationFrame(raf);observer?.disconnect();watchSub?.disconnect?.();window.removeEventListener('resize',schedule);document.removeEventListener('scroll',schedule,true);}};
       return update();
     })();
     window.__pinkieCheckForUpdates = () => inspectUpdate(false);

@@ -9,7 +9,7 @@ import {agentOf, channelTitle, isInternalMessage, isInternalSessionKey, isPerson
 // keeps (id + parentId). Moving the persisted leaf changes both chat.history and
 // the context of the next run, without copying the session (PLAN §4.1 spike).
 export const BUSY = '这轮跑完再改';
-const MAX_TEXT = 100_000;
+const MAX_TEXT = 100_000, DESKTOP = /^agent:[^:]+:(?:main$|dashboard:)/;
 const RESTORE_FILE = 'session-branch-restore.json';
 
 const isUserMessage = entry => entry?.type === 'message' && entry.message?.role === 'user'
@@ -76,6 +76,12 @@ export function latestLeafUnder(entries, rootId) {
   return best;
 }
 
+// 这一轮的回答：分叉点后面，到用户下一句之前，碧琪说的话。
+function answerBelow(branch, anchor) {
+  const rows = branch.slice(branch.findIndex(entry => entry.id === anchor) + 1).filter(isChatMessage), next = rows.findIndex((entry, index) => index > 0 && isUserMessage(entry));
+  return rows.slice(0, next < 0 ? undefined : next).filter(entry => entry.message.role === 'assistant').map(entry => userTextOf(entry.message)).join('\n').trim();
+}
+
 export function userTextOf(message) {
   const content = message?.content;
   if (typeof content === 'string') return content;
@@ -117,11 +123,12 @@ export class SessionBranches {
   #variants;
   #feedback;
 
-  constructor(api, {access, root, lineage, isBusy = () => false, now = Date.now}) {
+  constructor(api, {access, root, lineage, isBusy = () => false, taste = () => null, now = Date.now}) {
     this.api = api;
     this.access = access;
     this.lineage = lineage;
     this.isBusy = isBusy;
+    this.taste = taste;
     this.now = now;
     this.root = root;
     this.restoreFile = path.join(root, RESTORE_FILE);
@@ -241,10 +248,31 @@ export class SessionBranches {
         // Only a sibling of a user message on the current path is reachable.
         const reachable = anchor === null || branchIds.has(anchor);
         if (!reachable) throw new Error('找不到这个版本');
-        this.moveLeaf(session, latestLeafUnder(entries, entryId));
+        const leaf = latestLeafUnder(entries, entryId), dropped = answerBelow(session.getBranch(), anchor);
+        this.moveLeaf(session, leaf);
+        this.learn({key, dropped, kept: answerBelow(session.getBranch(), anchor)});
         return {ok: true};
       });
     });
+  }
+
+  // 换掉的是哪版、留下的是哪版，告诉学喜好的那边（taste.mjs）。学不学得到都不影响换版本。
+  learn(pick) { try { this.taste()?.replaced(pick); } catch {} }
+
+  // 点赞点踩的那条是什么时候答的：从用户上一句到下一句，这中间交的作品就是被评价的。
+  async rated(params) {
+    const taste = this.taste();
+    if (!taste || !DESKTOP.test(params.key || '')) return;
+    const entry = await this.entryFor(params.key);
+    const when = row => Date.parse(row.timestamp) || Number(row.message?.timestamp) || 0;
+    let from = 0, to = 0;
+    for (const line of (await fs.promises.readFile(entry.transcript, 'utf8')).split('\n')) {
+      if (!line.includes('"message"')) continue;
+      let row; try { row = JSON.parse(line); } catch { continue; }
+      if (isUserMessage(row)) { if (to) { to = when(row); break; } from = when(row); }
+      if (row.id === params.entryId) to = Infinity;
+    }
+    taste.rated({...params, from: to ? from : 0, to});
   }
 
   // Move the leaf to just before `entryId` and send `message` as a new sibling.
@@ -257,6 +285,7 @@ export class SessionBranches {
         const target = this.userOnBranch(session, entryId);
         const previousLeaf = session.getLeafId();
         const request = build(target);
+        if (request.again) this.learn({key, dropped: answerBelow(session.getBranch(), messageAnchor(new Map(session.getEntries().map(item => [item.id, item])), target))});
         this.moveLeaf(session, target.parentId || null);
         return {previousLeaf, request};
       });
@@ -295,7 +324,7 @@ export class SessionBranches {
       return Promise.reject(new Error('模型名称不对'));
     }
     return this.resend(key, entryId, target => ({
-      text: userTextOf(target.message), attachments: imageAttachmentsOf(target.message), model: model || undefined,
+      text: userTextOf(target.message), attachments: imageAttachmentsOf(target.message), model: model || undefined, again: true,
     }));
   }
 
@@ -360,8 +389,8 @@ export function feedbackState(root, key) {
 const EXPECTED = /^(?:这轮跑完再改|找不到|分身会话不能改|渠道会话|已归档的会话不能改|请写点内容|内容太长|模型名称不对|没有发出去|暂时不能改这条消息)/u;
 const failure = error => ({ok: false, error: EXPECTED.test(String(error?.message || '')) ? error.message : '没改成，请稍后再试'});
 
-export function registerSessionBranches(api, {titles, root, lineage, isBusy}) {
-  const branches = new SessionBranches(api, {access: titles.access, root, lineage, isBusy});
+export function registerSessionBranches(api, {titles, root, lineage, isBusy, taste}) {
+  const branches = new SessionBranches(api, {access: titles.access, root, lineage, isBusy, taste});
   api.on?.('gateway_start', () => { try { branches.restorePending(); } catch {} });
   const method = (name, fn) => registerSessionMethod(api, name, async params => {
     try { return await fn(params); } catch (error) { return failure(error); }
@@ -370,7 +399,7 @@ export function registerSessionBranches(api, {titles, root, lineage, isBusy}) {
   method('pinkie.chat.regenerate', ({key, entryId, model}) => branches.regenerate(key, entryId, model));
   method('pinkie.chat.variants', ({key}) => branches.variants(key));
   method('pinkie.chat.switch', ({key, entryId}) => branches.switchTo(key, entryId));
-  method('pinkie.feedback.record', params => recordFeedback(root, params));
+  method('pinkie.feedback.record', params => { const done = recordFeedback(root, params); void branches.rated(params).catch(() => {}); return done; });
   method('pinkie.feedback.get', ({key}) => branches.feedback(key));
   return branches;
 }

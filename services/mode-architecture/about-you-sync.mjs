@@ -2,7 +2,8 @@
 //
 //   pinkie.about.get / save / forget / undo / clear / set
 //
-// 同步走连接服务的 /about-you，凭这台电脑的连接凭证；没登录、没开会员、服务器没开通时只存本机。
+// 同步走连接服务的 /about-you，凭这台电脑的连接凭证；登录了就跟着账号走，不分会员免费（1-1 用户：「所有人都同步」），
+// 设置里能关。没登录、关掉了、服务器没开通时只存本机。喜好和样子放在 doc.tastes：还没更新的服务器和旧版电脑不认识它，照旧能用。
 // 每天整理用账号里轻量的模型（算在用户自己的周用量里），只能改语气和习惯里「推测的」那部分。
 import fs from 'node:fs';
 import {createHash, randomUUID} from 'node:crypto';
@@ -10,9 +11,10 @@ import path from 'node:path';
 import {OFFICIAL_ID} from './model-setup.mjs';
 import {listModels} from './metre-models.mjs';
 import {readStream} from './home-lines.mjs';
-import {ABOUT_RULES, AboutYouStore, DONT_ASK_SIGNAL, KINDS, LIMITS, capture, forget, merge, rejectReason, remember, render, sanitizeItems} from './about-you.mjs';
+import {ABOUT_RULES, AboutYouStore, DONT_ASK_SIGNAL, KINDS, SampleFiles, capture, forget, isTaste, merge, rejectReason, remember, render, sanitizeItems, sceneName, settled} from './about-you.mjs';
 
 const MODES = new Set(['chat', 'project', 'ideas', 'learning']);
+const order = [...KINDS, 'like', 'sample'];
 const SYNC_EVERY = 6 * 3600_000, TIDY_EVERY = 24 * 3600_000, PUSH_AFTER = 3000, LOOK_AGAIN = 15_000;
 const fail = message => Object.assign(new Error(message), {plain: true});
 
@@ -21,11 +23,13 @@ export const aboutEligible = (mode, sessionKey = '') => MODES.has(mode) && !/:(?
 const isChild = sessionKey => /:(?:subagent|pinkie-child):/.test(sessionKey);
 
 // The server needs deletion IDs, never deleted text or short word fingerprints.
-const wire = items => items.map(item => item.gone
+const wire = items => items.map(({last, ...item}) => item.gone
   ? {id:item.id, kind:item.kind, at:item.at, said:item.said, gone:true, sig:[]}
   : item);
-const same = (a, b) => {
-  const flat = items => JSON.stringify(wire(items).sort((x, y) => x.id.localeCompare(y.id)));
+const asDoc = (items, tastes) => ({v: 1, items: wire(items.filter(item => !isTaste(item))), ...(tastes ? {tastes: wire(items.filter(isTaste))} : {})});
+const same = (a, b, tastes = true) => {
+  const sorted = value => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value;
+  const flat = items => JSON.stringify(wire(items.filter(item => tastes || !isTaste(item))).sort((x, y) => x.id.localeCompare(y.id)).map(sorted));
   return flat(a) === flat(b);
 };
 
@@ -67,23 +71,26 @@ export class AboutYouSync {
     // 等回应的工夫换了账号：这份回应不能写进新账号的卡片。
     if (this.account().owner !== owner || this.account().linkToken !== linkToken || !this.store.data().cloud) return;
     const local = this.store.data();
-    const remote = sanitizeItems(got.json.doc?.items), merged = merge(local.items, remote);
+    // 服务器还没更新时不认识喜好：先留在本机，等它更新了再传。
+    const tastes = got.json.tastes === true;
+    const remote = sanitizeItems([...(got.json.doc?.items || []), ...(tastes ? got.json.doc?.tastes || [] : [])]), merged = merge(local.items, remote);
     if (local.off && !local.items.some(item => item.gone)) return;
     // 撤销记录只记这台电脑上做过的步子，不跟着服务器走。
     this.store.settle({items: merged, version: got.json.version});
     const writable = got.json.writable === true;
-    // 没有会员只把删除传上去，新记的留在本机。
+    // 关掉了「记住这些」、或服务器还是只让会员写的旧版：只把删除传上去，新记的留在本机。
     const upload = writable && !local.off ? merged : remote.map(item => merged.find(entry => entry.id === item.id && entry.gone) ?? item);
-    if (!same(upload, remote)) {
-      const put = await this.request('PUT', linkToken, {version: got.json.version, doc: {v: 1, items: wire(upload)}});
+    if (!same(upload, remote, tastes)) {
+      const put = await this.request('PUT', linkToken, {version: got.json.version, doc: asDoc(upload, tastes)});
       if (put.status === 409 && retry) return this.once(false);
       if (put.status !== 200) { this.state = put.json?.error?.code === 'NOT_MEMBER' ? 'member' : 'offline'; return; }
       if (this.account().owner !== owner || this.account().linkToken !== linkToken || !this.store.data().cloud) return;
       this.store.settle({version: put.json.version});
     }
     // 传的这会儿又有新改动，就仍然算没传完。
-    this.store.settle({dirty: !same(this.store.data().items, upload)});
-    this.state = writable ? 'synced' : 'member';
+    const kept = this.store.data().items, waiting = !tastes && kept.some(item => isTaste(item) && !item.gone);
+    this.store.settle({dirty: waiting || !same(kept, upload, tastes)});
+    this.state = !writable ? 'member' : waiting ? 'partly' : 'synced';
   }
 }
 
@@ -157,7 +164,7 @@ export class AboutYouTidy {
     const notes = this.notes(data.tidiedAt, data.tidyScope);
     if (!notes.length) { this.store.settle({tidiedAt: started}); return false; }
     const input = {
-      card: data.items.filter(item => !item.gone).map(({id, kind, text, said}) => ({id, kind, text, said})),
+      card: data.items.filter(item => !item.gone && !isTaste(item)).map(({id, kind, text, said}) => ({id, kind, text, said})),
       notes,
     };
     const answer = await this.ask(target, input);
@@ -196,8 +203,10 @@ export function createDesktopCard({stateDir, config, memory, health = null, base
   const store = new AboutYouStore({file: path.join(stateDir, 'pinkie-about-you.json'), account, now});
   const sync = new AboutYouSync({store, account, base, fetchImpl, now});
   const tidy = new AboutYouTidy({store, memory, config, base, health, fetchImpl, now});
+  const samples = new SampleFiles({dir: path.join(stateDir, 'pinkie-samples'), store});
   let timer = null;
   store.onChange = () => {
+    samples.sweep();
     clearTimeout(timer);
     timer = setTimeout(() => { void sync.sync(); }, PUSH_AFTER);
     timer.unref?.();
@@ -209,10 +218,18 @@ export function createDesktopCard({stateDir, config, memory, health = null, base
     return last && last.owner === account().owner ? last : undefined;
   };
 
+  // 刚登录、换了账号马上取一次，新电脑的头几句话就用得上；平时隔一阵子看一眼。
+  let synced = null;
+  const follow = () => {
+    const {owner} = account();
+    if (owner === synced && now() - sync.at <= SYNC_EVERY) return;
+    synced = owner; sync.at = now(); void sync.sync().then(() => samples.sweep());
+  };
+
   /** 每一轮开始：当场记下该记的，回要塞给模型的三段。不适用的会话回 null。 */
   function turn({mode, sessionKey = '', prompt = '', messages}) {
     if (!aboutEligible(mode, sessionKey) || isChild(sessionKey) || store.data().off) return null;
-    if (now() - sync.at > SYNC_EVERY) { sync.at = now(); void sync.sync(); }
+    follow();
     if (!prompt) turns.delete(sessionKey);
     let last = currentTurn(sessionKey);
     const digest = prompt && createHash('sha256').update(String(prompt)).digest('hex');
@@ -238,7 +255,7 @@ export function createDesktopCard({stateDir, config, memory, health = null, base
     if (!aboutEligible(mode, sessionKey)) throw fail('这个会话不读写记忆小卡片');
     if (store.data().off) throw fail('用户在设置里关掉了「记住的你」');
     if (isChild(sessionKey)) throw fail('子代理不读写记忆小卡片');
-    if (action === 'about_list') return {ok: true, items: store.data().items.filter(item => !item.gone)};
+    if (action === 'about_list') return {ok: true, items: store.data().items.filter(item => !item.gone).map(({id, kind, text, said, scene, look}) => ({id, kind, text, said, ...(scene ? {scene: sceneName(scene)} : {}), ...(look ? {look} : {})}))};
     let result;
     if (action === 'about_forget') result = store.change(items => forget(items, String(params.id || ''), now()));
     else if (action === 'about_remember') {
@@ -254,8 +271,9 @@ export function createDesktopCard({stateDir, config, memory, health = null, base
     const data = store.data();
     return {
       on: !data.off, cloud: data.cloud, loggedIn: Boolean(account().owner), sync: data.cloud ? sync.state : 'local', canUndo: data.history.length > 0,
-      items: data.items.filter(item => !item.gone).sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || b.at - a.at)
-        .map(({id, kind, text, said}) => ({id, kind, text, said})),
+      // 喜好带上是做什么东西时的；还没攒够次数的标「猜的」。
+      items: data.items.filter(item => !item.gone).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || String(a.scene || '').localeCompare(String(b.scene || '')) || Number(settled(b)) - Number(settled(a)) || b.at - a.at)
+        .map(item => ({id: item.id, kind: item.kind, text: item.text, said: isTaste(item) ? settled(item) : item.said, ...(item.scene ? {scene: sceneName(item.scene)} : {}), ...(item.look ? {look: item.look} : {})})),
     };
   };
   const checked = result => { if (result?.error) throw fail(result.error); return view(); };
@@ -268,7 +286,7 @@ export function createDesktopCard({stateDir, config, memory, health = null, base
     cloud: ({on} = {}) => {
       if (!store.data().owner || typeof on !== 'boolean') throw fail('请先登录并选择同步开关');
       const data = store.data();
-      store.settle({cloud:on, tidyScope:on ? data.tidyScope || randomUUID() : ''});
+      store.settle({cloud:on, picked:true, tidyScope:on ? data.tidyScope || randomUUID() : ''});
       sync.state = 'local';
       if (on) store.onChange();
       return view();
@@ -285,7 +303,7 @@ export function createDesktopCard({stateDir, config, memory, health = null, base
     const data = store.data();
     return data.cloud && !data.off && data.owner ? data.tidyScope : '';
   };
-  return {store, sync, tidy, tidyScope, turn, tool, methods, stop: () => clearTimeout(timer)};
+  return {store, samples, sync, tidy, tidyScope, turn, tool, methods, follow, stop: () => clearTimeout(timer)};
 }
 
 export function registerAboutYou(api, {config, memory, health, base, ...options}) {
@@ -299,7 +317,7 @@ export function registerAboutYou(api, {config, memory, health, base, ...options}
       catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '操作没有完成，请稍后再试。'}); }
     }, {scope: 'operator.admin'});
   }
-  api.on?.('gateway_start', () => { void about.sync.sync(); });
+  api.on?.('gateway_start', () => about.follow());
   api.on?.('gateway_stop', () => about.stop());
   api.on?.('agent_end', () => { void about.tidy.run(); });
   return about;

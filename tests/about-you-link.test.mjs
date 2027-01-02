@@ -1,4 +1,4 @@
-// 记忆小卡片的服务器端：加密落盘、会员才能写、到期只能删、版本冲突、别人读不到。
+// 记忆小卡片的服务器端：加密落盘、登录了就能写（不分会员免费）、喜好和旧版电脑互不干扰、版本冲突、别人读不到。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createLinkServer, createRelay, openStore} from '../services/cloud-link/server.mjs';
@@ -36,9 +36,9 @@ const item = (id, text, extra = {}) => ({id, kind: 'habit', at: 1, said: true, t
 const gone = id => ({id, kind: 'habit', at: 2, said: true, gone: true, sig: ['0123abcd']});
 const doc = (...items) => ({v: 1, items});
 
-test('会员写得进、读得回，落盘的是密文；别人读到的是自己的空卡片', async t => {
+test('写得进、读得回，落盘的是密文；别人读到的是自己的空卡片', async t => {
   const {api, store} = await rig(t);
-  assert.deepEqual((await api('GET')).body, {version: 0, doc: null, history: [], updated_at: null, writable: true});
+  assert.deepEqual((await api('GET')).body, {version: 0, doc: null, history: [], updated_at: null, writable: true, tastes: true});
   assert.deepEqual((await api('PUT', {body: {version: 0, doc: doc(item('a', '回答先说结论', {extra: 'x'}))}})).body, {version: 1});
   const read = (await api('GET')).body;
   assert.deepEqual(read.doc, doc(item('a', '回答先说结论')), '不认识的字段不留');
@@ -71,18 +71,48 @@ test('删掉的条目连旧版里的原文一起清掉', async t => {
   assert.ok(JSON.stringify(read.history).includes('留下的话'));
 });
 
-test('会员到期：读得到、删得掉，加不进也改不了', async t => {
+const like = (id, text, extra = {}) => ({id, kind: 'like', scene: 'slides', at: 1, said: false, text, by: {a1b2c3: 3}, ...extra});
+const sample = (id, text, look = ['底色：#F7F5F0']) => ({id, kind: 'sample', scene: 'slides', at: 1, said: false, text, look});
+
+test('免费档、会员到期都照样能写：同步不分会员', async t => {
   const {api, plan} = await rig(t);
-  await api('PUT', {body: {version: 0, doc: doc(item('a', '一'), item('b', '二'))}});
+  assert.equal((await api('PUT', {user: 'bob', body: {version: 0, doc: doc(item('x', '免费档记的'))}})).status, 200);
+  await api('PUT', {body: {version: 0, doc: doc(item('a', '一'))}});
   plan[7] = 1;
-  assert.equal((await api('GET')).body.writable, false);
-  for (const next of [doc(item('a', '一'), item('b', '二'), item('c', '三')), doc(item('a', '改了'), item('b', '二'))]) {
-    const refused = await api('PUT', {body: {version: 1, doc: next}});
-    assert.equal(refused.status, 403);
-    assert.equal(refused.body.error.code, 'NOT_MEMBER');
+  assert.equal((await api('GET')).body.writable, true);
+  assert.equal((await api('PUT', {body: {version: 1, doc: doc(item('a', '改了'), item('b', '二'))}})).status, 200);
+});
+
+test('喜好和样子存得下、读得回，认不得的字段和格式不收；删掉的不留原文', async t => {
+  const {api} = await rig(t);
+  const tastes = [like('l1', '标题不用渐变', {not: 'l2', last: 'deadbeef'}), sample('s1', '三季度汇报')];
+  assert.equal((await api('PUT', {body: {version: 0, doc: {...doc(item('a', '一')), tastes}}})).status, 200);
+  const saved = (await api('GET')).body.doc.tastes;
+  assert.deepEqual(saved, [{id: 'l1', kind: 'like', scene: 'slides', at: 1, said: false, text: '标题不用渐变', by: {a1b2c3: 3}, not: 'l2'}, sample('s1', '三季度汇报')]);
+  for (const bad of ['no', [like('l1', '一'), like('l1', '二')], [{...like('l1', '一'), scene: '../x'}], [{...like('l1', '一'), by: {a: -1}}], [sample('s', '没有样子', [])], [{...like('l1', '一'), kind: 'habit'}], Array.from({length: 141}, (_, index) => like(`n${index}`, '多'))]) {
+    assert.equal((await api('PUT', {body: {version: 1, doc: {...doc(item('a', '一')), tastes: bad}}})).status, 400);
   }
-  assert.equal((await api('PUT', {body: {version: 1, doc: doc(gone('a'), item('b', '二'))}})).status, 200);
-  assert.equal((await api('PUT', {user: 'bob', body: {version: 0, doc: doc(item('x', '免费档'))}})).status, 403);
+  const gone = {id: 'l1', kind: 'like', at: 2, said: true, gone: true, sig: [], text: '夹带的原文'};
+  await api('PUT', {body: {version: 1, doc: {...doc(item('a', '一')), tastes: [gone]}}});
+  const after = JSON.stringify((await api('GET')).body);
+  assert.ok(!after.includes('渐变') && !after.includes('三季度') && !after.includes('夹带'), '旧版里也不留');
+});
+
+test('旧版电脑传上来时不带喜好：服务器上的原样留着', async t => {
+  const {api} = await rig(t);
+  await api('PUT', {body: {version: 0, doc: {...doc(item('a', '一')), tastes: [like('l1', '标题不用渐变')]}}});
+  assert.equal((await api('PUT', {body: {version: 1, doc: doc(item('a', '旧版电脑改的'))}})).status, 200);
+  const read = (await api('GET')).body.doc;
+  assert.equal(read.items[0].text, '旧版电脑改的');
+  assert.equal(read.tastes[0].text, '标题不用渐变');
+});
+
+test('记满了也传得上去', async t => {
+  const {api} = await rig(t);
+  const long = '字'.repeat(60), tastes = [...Array.from({length: 60}, (_, index) => like(`l${index}`, long, {by: Object.fromEntries(Array.from({length: 8}, (_, device) => [`abcde${device}`, 999]))})),
+    ...Array.from({length: 12}, (_, index) => sample(`s${index}`, long, Array.from({length: 8}, () => '样'.repeat(90)))), ...Array.from({length: 60}, (_, index) => ({id: `g${index}`, kind: 'like', at: 1, said: false, gone: true}))];
+  const full = {...doc(...Array.from({length: 30}, (_, index) => item(`i${index}`, '字'.repeat(80)))), tastes};
+  assert.equal((await api('PUT', {body: {version: 0, doc: full}})).status, 200, `${Buffer.byteLength(JSON.stringify(full))} 字节`);
 });
 
 test('没配密钥整个关掉；换过密钥读不出来时不许覆盖', async t => {

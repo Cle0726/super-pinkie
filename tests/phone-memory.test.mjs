@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {LongTermMemoryStore} from '../services/mode-architecture/memory.mjs';
 import {ModeArchitecture} from '../services/mode-architecture/mode-architecture-core.mjs';
-import {createPhoneMemory, isPhoneSessionKey, scopePhoneBootstrap, phoneMemorySystemRules, renderPhoneMemory} from '../services/mode-architecture/phone-memory.mjs';
+import {createPhoneMemory, isPhoneSessionKey, scopePhoneBootstrap, phoneMemorySystemRules, renderPhoneMemory, PHONE_LITE_GUIDE} from '../services/mode-architecture/phone-memory.mjs';
 import {listPhonePlaybooks, phonePlaybookBlock, phoneReplyRules} from '../services/mode-architecture/phone-playbooks.mjs';
 import {FlowStore} from '../services/mode-architecture/desk.mjs';
 import {registerPhoneWork} from '../services/mode-architecture/phone-work.mjs';
@@ -220,13 +220,19 @@ test('owner comes from the computer; switched accounts and corrupt files cannot 
   assert.equal(fs.readFileSync(file, 'utf8'), '{truncated');
 });
 
-test('phone answers lead with the result, and brevity never hides a failure', () => {
+test('phone answers lead with the result, acknowledge before tool work, and update plan progress', () => {
   const rules = phoneReplyRules();
   assert.match(rules, /第一句就是结论/);
   assert.match(rules, /必须说[^\n]*没做成[^\n]*没核实[^\n]*有风险/);
   assert.match(rules, /明说要详细/);
-  // The task guidance must not ask for the running commentary the reply rules forbid.
+  assert.match(rules, /先简短回一句/);
+  assert.match(rules, /plan_update/);
+  assert.match(rules, /pinkieStatus/);
+  assert.match(PHONE_LITE_GUIDE, /先简短回一句/);
   const task = phonePlaybookBlock('帮我打开学习通检查未完成任务点', {isPhone: true, store: {list: () => []}, platform: 'win32'});
+  assert.match(task, /直接调用工具开工/);
+  assert.match(task, /plan_update/);
+  assert.match(task, /pinkieStatus/);
   assert.doesNotMatch(task, /先发一句|补真实进展/);
 });
 

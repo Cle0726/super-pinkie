@@ -778,31 +778,31 @@
     if (ta && ta.value.trim()) onSend();
   }, true);
 
-  /* 视线：碧琪在写回复时看着回复，你在打字时看你打的字，刚发出去时抬头看一眼聊天 */
-  let lookUpUntil = 0;
+  /* 视线：缓存 .chat-thread 与输入框矩形，仅尺寸变化或转场结束刷新，避免流式输出同步重排 */
+  let lookUpUntil = 0, cachedThreadEl = null, cachedThreadRect = null, cachedTaEl = null, cachedTaRect = null;
+  const clearGazeCache = () => { cachedThreadRect = null; cachedTaRect = null; };
+  const gazeRo = typeof ResizeObserver === "function" ? new ResizeObserver(clearGazeCache) : null;
+  const readCachedRect = (el, isT) => {
+    if (!el || !el.isConnected) return null;
+    if ((isT ? cachedThreadEl : cachedTaEl) !== el) { const prev = isT ? cachedThreadEl : cachedTaEl; if (prev) gazeRo?.unobserve(prev); if (isT) { cachedThreadEl = el; cachedThreadRect = null; } else { cachedTaEl = el; cachedTaRect = null; } gazeRo?.observe(el); }
+    let r = isT ? cachedThreadRect : cachedTaRect;
+    if (!r) { const b = el.getBoundingClientRect(); if (b.width > 0 && b.height > 0) { r = {left: b.left, top: b.top, width: b.width, height: b.height, bottom: b.bottom}; if (isT) cachedThreadRect = r; else cachedTaRect = r; } }
+    return r;
+  };
+  window.addEventListener("resize", clearGazeCache, {passive: true}); window.addEventListener("laolao:modechange", clearGazeCache);
   const gaze = (run, typing, ta) => {
-    if (!rig) return;
-    if (Date.now() < lookUpUntil) return;
-    if (run) {
-      const bubbles = document.querySelectorAll(".chat-thread .chat-group.assistant .chat-bubble");
-      const r = bubbles[bubbles.length - 1]?.getBoundingClientRect();
-      if (r && r.bottom > 0 && r.top < innerHeight) { rig.attend(r.left + Math.min(r.width * .4, 420), Math.min(r.bottom, innerHeight - 160) - 30); return; }
-    }
-    if (typing && ta) { const r = ta.getBoundingClientRect(); rig.attend(r.left + r.width * .3, r.top + r.height / 2); return; }
+    if (!rig || Date.now() < lookUpUntil) return;
+    if (run) { const r = readCachedRect(cachedThreadEl?.isConnected ? cachedThreadEl : document.querySelector(".chat-thread"), true); if (r && r.bottom > 0 && r.top < innerHeight) { rig.attend(r.left + Math.min(r.width * .4, 420), Math.min(r.bottom, innerHeight - 160) - 30); return; } }
+    if (typing && ta) { const r = readCachedRect(ta, false); if (r) { rig.attend(r.left + r.width * .3, r.top + r.height / 2); return; } }
     rig.attend(null);
   };
   const lookUpAtThread = () => {
-    if (!rig) return;
-    const r = document.querySelector(".chat-thread")?.getBoundingClientRect();
-    if (!r) return;
-    lookUpUntil = Date.now() + 1500;
-    rig.attend(r.left + r.width * .45, r.bottom - 260, 1500);
-    rig.impulse("pulse");
+    if (!rig) return; const r = readCachedRect(cachedThreadEl?.isConnected ? cachedThreadEl : document.querySelector(".chat-thread"), true); if (!r) return;
+    lookUpUntil = Date.now() + 1500; rig.attend(r.left + r.width * .45, r.bottom - 260, 1500); rig.impulse("pulse");
   };
-  // 转场失败时不会发 finished，最多停 15 秒就自己恢复
   let rigResume = 0;
-  window.addEventListener("laolao:mode-transition-start", () => { rig?.pause(true); clearTimeout(rigResume); rigResume = setTimeout(() => rig?.pause(false), 15000); });
-  window.addEventListener("laolao:mode-transition-finished", () => { clearTimeout(rigResume); rig?.pause(false); });
+  window.addEventListener("laolao:mode-transition-start", () => { rig?.pause(true); clearTimeout(rigResume); rigResume = setTimeout(() => rig?.pause(false), 15000); clearGazeCache(); });
+  window.addEventListener("laolao:mode-transition-finished", () => { clearTimeout(rigResume); clearGazeCache(); rig?.pause(false); });
 
   /* 滚动聊天时头发跟着惯性晃 */
   let scrollSum = 0, scrollPending = false;
@@ -1103,15 +1103,15 @@
         x.stroke();
       }
     };
-    const resize = () => {
-      const r = canvas.parentElement?.getBoundingClientRect();
+    const resize = (observedRect = null) => {
+      const r = observedRect && observedRect.width > 0 && observedRect.height > 0 ? observedRect : canvas.parentElement?.getBoundingClientRect();
       if (!r) return;
       // 柔光类（学习、想法、无限制）糊糊的，一倍分辨率看不出差别，像素少一半多；气球和网格保留高清
       const soft = ["learning", "thinking", "unrestricted"].includes(currentMode);
       // 「渲染清晰度」：标准 keeps exactly this rule; 低 is 1×; 原生 is the screen's own density.
       const pick = window.PinkieTuning?.get("render.pixelRatio", "standard") || "standard";
       const d = (typeof window.webkit?.messageHandlers !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "macos" || typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows") ? Math.min(1, canvasRatio(1.5)) : (pick === "standard" ? (soft ? 1 : Math.min(1.5, devicePixelRatio || 1)) : canvasRatio(1.5));
-      w = r.width; h = r.height; canvas.width = Math.round(w * d); canvas.height = Math.round(h * d);
+      const nw = Math.round(r.width * d), nh = Math.round(r.height * d); if (canvas.width === nw && canvas.height === nh && w === r.width && h === r.height && layer !== null) return; w = r.width; h = r.height; canvas.width = nw; canvas.height = nh;
       if (!canvas.width || !canvas.height) { layer = null; parts = []; return; }
       ctx.setTransform(d, 0, 0, d, 0, 0);
       seed(); bakeLayer(d); if (!raf && canvas.classList.contains("is-on")) { if (timer) { typeof clearTimeout === "function" && clearTimeout(timer); timer = 0; } last = performance.now(); raf = requestAnimationFrame(draw); }
@@ -1180,18 +1180,21 @@
       if (!want) { stop(); canvas?.classList.remove("is-on"); if (canvas && (canvas.width || canvas.height)) { canvas.width = 0; canvas.height = 0; currentMode = ""; } layer = null; sprites.clear(); return; }
       // 没人在看（窗口在后台、很久没动）：停在当前这一帧，不消失；回来就接着动。见 laolao-rest.js。
       if ((window.__pinkieRest?.away || document.documentElement.hasAttribute("data-pinkie-minimized")) && canvas && canvas.parentElement === card && currentMode === mode()) { stop(); return; }
-      if (!canvas || canvas.parentElement !== card) { canvas?.remove(); canvas = el("canvas", "pinkie-ambient"); ctx = canvas.getContext("2d"); card.prepend(canvas); currentMode = ""; sizer?.disconnect(); sizer = new ResizeObserver(() => canvas && resize()); sizer.observe(card); }
-      if (currentMode !== mode()) { currentMode = mode(); resize(); }
+      if (!canvas || canvas.parentElement !== card) { canvas?.remove(); canvas = el("canvas", "pinkie-ambient"); ctx = canvas.getContext("2d"); card.prepend(canvas); currentMode = ""; sizer ??= new ResizeObserver((entries) => canvas && currentMode && resize(entries?.[0]?.contentRect)); }
+      if (currentMode !== mode()) {
+        // 转场遮盖时等布局后的首个尺寸回调，复用卡片也重新订阅。
+        currentMode = mode(); sizer.disconnect?.(); sizer.observe(card);
+        if (document.querySelector(".laolao-mode-transition--fx:not(.is-leaving)")) canvas.width = canvas.height = 0;
+        else resize();
+      }
       if (!canvas.classList.contains("is-on")) canvas.classList.add("is-on");
       if (!raf && !timer) { last = performance.now(); raf = requestAnimationFrame(draw); }
     };
     document.addEventListener("visibilitychange", sync);
-    window.addEventListener("pinkie:rest-change", sync); window.addEventListener("pinkie:window-state", sync);
-    window.addEventListener("pinkie:tuning-change", (event) => {
-      const keys = event.detail?.keys || [];
-      if (canvas && keys.some((key) => key === "effects.particles" || key === "render.pixelRatio")) resize();
+    window.addEventListener("pinkie:rest-change", sync); window.addEventListener("pinkie:window-state", sync); window.addEventListener("laolao:modechange", sync);
+    window.addEventListener("pinkie:tuning-change", ({detail}) => {
+      if (canvas && detail?.keys?.some(key => key === "effects.particles" || key === "render.pixelRatio")) resize();
     });
-    window.addEventListener("laolao:modechange", sync);
     window.addEventListener("laolao:mode-transition-start", () => { stop(); canvas?.classList.remove("is-on"); });
     window.addEventListener("laolao:mode-transition-finished", () => setTimeout(sync, 300));
     return {sync};
@@ -1203,13 +1206,10 @@
   // Metre 里小碧琪整个停下（批 6）：不跑状态循环，画布和 WebGL 上下文释放掉；离开 Metre 再建回来。
   window.__pinkieQuiet?.register("companion", {
     suspend() {
-      clearInterval(loopTimer); loopTimer = 0;
-      ambient.sync();
-      dropRig();
+      clearInterval(loopTimer); loopTimer = 0; ambient.sync(); dropRig();
     },
     resume() {
-      if (!loopTimer) loopTimer = setInterval(beat, 400);
-      beat();
+      if (!loopTimer) loopTimer = setInterval(beat, 400); beat();
     },
   });
   window.__pinkieBuddy = {get rig() { return rig; }, say: (t) => say(esc(t)), setState, explain, startFocus, stopFocus, ambient, prefs, quotes, burst: (k) => burstFrom(figure, k), onSend, toggleMenu, openSettings};

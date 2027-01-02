@@ -114,7 +114,7 @@ class ManagerScopeTest(unittest.TestCase):
 
     def test_enabling_a_node_only_relaunches_the_browser_with_a_proxy(self):
         launches = []
-        self.manager._spawn_host = lambda port, hidden, restore: launches.append(port)
+        self.manager._spawn_host = lambda port: launches.append(port)
         vpn = self.manager.vpn
         vpn.restart_browser = lambda port: launches.append(("restart", port))
         before = {k: os.environ.get(k) for k in PROXY_KEYS}
@@ -149,15 +149,15 @@ class ManagerScopeTest(unittest.TestCase):
             return Process()
 
         with mock.patch.object(inapp_browser.subprocess, "Popen", popen), mock.patch.object(inapp_browser, "assign_to_kill_job"):
-            self.manager._spawn_host(0, hidden=True, restore=False)
+            self.manager._spawn_host(0)
             self.assertNotIn("--proxy-port", captured["command"])
             self.assertNotIn(inapp_browser.ENDPOINT_ENV, captured["env"])
             # The browser is a window: an SW_HIDE STARTUPINFO would swallow its first Show().
             self.assertIsNone(captured["startupinfo"])
-            self.manager._spawn_host(50000, hidden=True, restore=True)
+            self.manager._spawn_host(50000)
             command = captured["command"]
             self.assertEqual(command[command.index("--proxy-port") + 1], "50000")
-            self.assertIn("--restore", command)
+            self.assertFalse({"--restore", "--hidden", "--owner"}.intersection(command))
             self.assertEqual(command[command.index("--profile") + 1], str(self.root / "inapp-browser" / "profile"))
         self.manager.host_process = None
 

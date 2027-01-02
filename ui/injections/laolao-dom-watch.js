@@ -34,108 +34,102 @@
     };
   }
 
+  // Only an empty result is reusable. For these selectors new matches can
+  // only come from an insertion or a class/id/data change, not text or scroll.
+  function missCheck(selector) {
+    const parts = (typeof selector === 'string' ? selector : '').split(/,\s*|\s+/);
+    if (!parts.every(s => /^(?:[.#][\w-]+|\[data-[a-z0-9-]+\])$/.test(s))) return null;
+    const triggers = parts.join(',');
+    return r => {
+      if (r.type === 'childList') {
+        for (const n of r.addedNodes) if (n.nodeType === 1 && (n.matches(selector) || n.querySelector(selector))) return true;
+        return false;
+      }
+      const name = r.attributeName;
+      // Changing an ancestor can enable a descendant selector.
+      return (name === 'class' || name === 'id' || parts.includes('[' + name + ']')) && r.target.matches(triggers);
+    };
+  }
+
+  function collect(records) {
+    if (!records.length) return;
+    for (const entry of watchEntries) {
+      for (const r of records) {
+        if ((r.type === 'attributes' && !entry.attributes) || (r.type === 'characterData' && !entry.characterData)) continue;
+        (entry.pending ||= []).push(r);
+      }
+      if (entry.pending) scheduleWatchHub();
+    }
+  }
+
+  const fastQuery = (s) => { const id = /^#[\w-]+$/.test(s) && typeof document.getElementById === 'function' ? document.getElementById(s.slice(1)) : undefined;
+    return id !== undefined ? (id ? [id] : []) : Array.from(/^(?:\.[\w-]+)+$/.test(s) && typeof document.getElementsByClassName === 'function' ? document.getElementsByClassName(s.slice(1).replace(/\./g, ' ')) : /^[a-z][a-z0-9-]*$/i.test(s) && typeof document.getElementsByTagName === 'function' ? document.getElementsByTagName(s) : document.querySelectorAll(s)); };
   function flushWatchHub() {
     watchRafScheduled = false;
-    if (watchEntries.size === 0) return;
-    const snapshot = Array.from(watchEntries), queryCache = new Map();
-    for (let i = 0; i < snapshot.length; i += 1) {
-      const entry = snapshot[i];
-      if (!entry.active || !entry.dirty) continue;
-      const batch = entry.pending;
-      entry.pending = []; entry.dirty = false;
+    const batches = new Map(), queryCache = new Map();
+    for (const entry of watchEntries) { if (entry.pending) batches.set(entry, entry.pending); entry.pending = null; }
+    for (const [entry, batch] of batches) {
+      if (!watchEntries.has(entry)) continue;
+      const {selector} = entry;
       let nodes = null;
-      if (typeof entry.selector === 'string' && entry.selector) {
-        nodes = queryCache.get(entry.selector);
-        if (!nodes) { nodes = Array.from(document.querySelectorAll(entry.selector)); queryCache.set(entry.selector, nodes); }
+      if (typeof selector === 'string' && selector) {
+        // A preceding handler can mount a menu synchronously: invalidate before skipping, deliver next batch.
+        if (!(nodes = queryCache.get(selector))) {
+          if (entry.empty) collect(watchObserver.takeRecords());
+          const absent = entry.empty && !batch.some(entry.check) && !entry.pending?.some(entry.check);
+          queryCache.set(selector, nodes = absent ? [] : fastQuery(selector));
+        }
+        entry.empty = !!entry.check && !nodes.length && !!watchObserver?.takeRecords;
       }
-      if (!nodes || nodes.length > 0 || entry.always) { try { entry.handler(nodes ? nodes.slice() : [], batch); } catch (err) { console.error('[dom-watch]', err); } }
+      if (!nodes || nodes.length || entry.always) try { entry.handler(nodes ? nodes.slice() : [], batch); } catch (err) { console.error('[dom-watch]', err); }
     }
   }
 
   function scheduleWatchHub() {
-    if (watchRafScheduled || watchEntries.size === 0) return;
+    if (watchRafScheduled || !watchEntries.size) return;
     watchRafScheduled = true;
     if (typeof requestAnimationFrame === 'function' && !document.hidden) requestAnimationFrame(flushWatchHub);
     else Promise.resolve().then(flushWatchHub);
   }
 
   function syncWatchHubObserver() {
-    if (watchEntries.size === 0) {
-      if (watchObserver) { watchObserver.disconnect(); watchObserver = null; }
-      watchAttrs = false; watchChar = false;
+    const entries = [...watchEntries];
+    if (!entries.length) { watchObserver?.disconnect(); watchObserver = null; return; }
+    if (!document.documentElement) {
+      if (!watchDomReadyBound) document.addEventListener('DOMContentLoaded', syncWatchHubObserver, {once: true});
+      watchDomReadyBound = true;
       return;
     }
-    let needAttrs = false, needChar = false;
-    for (const entry of watchEntries) { if (entry.attributes) needAttrs = true; if (entry.characterData) needChar = true; }
-    const start = () => {
-      if (watchEntries.size === 0 || !document.documentElement) return;
-      if (!watchObserver) {
-        watchObserver = createObserver((records) => {
-          if (watchEntries.size === 0) return;
-          let anyDirty = false;
-          for (const entry of watchEntries) {
-            if (!entry.active) continue;
-            for (let i = 0; i < records.length; i += 1) {
-              const r = records[i];
-              if (!r.type || r.type === 'childList' || (r.type === 'attributes' && entry.attributes) || (r.type === 'characterData' && entry.characterData)) {
-                entry.pending.push(r); entry.dirty = true; anyDirty = true;
-              }
-            }
-          }
-          if (anyDirty) scheduleWatchHub();
-        });
-      } else if (watchAttrs === needAttrs && watchChar === needChar) return;
-      else watchObserver.disconnect();
-      watchAttrs = needAttrs; watchChar = needChar;
-      watchObserver.watch(document.documentElement, {childList: true, attributes: needAttrs, characterData: needChar});
-    };
-    if (document.documentElement) start();
-    else if (!watchDomReadyBound) {
-      watchDomReadyBound = true;
-      document.addEventListener('DOMContentLoaded', () => { watchDomReadyBound = false; syncWatchHubObserver(); }, {once: true});
-    }
+    const attributes = entries.some(e => e.attributes), characterData = entries.some(e => e.characterData);
+    if (watchObserver && watchAttrs === attributes && watchChar === characterData) return;
+    watchObserver ||= createObserver(collect);
+    watchAttrs = attributes; watchChar = characterData;
+    watchObserver.watch(document.documentElement, {childList: true, attributes, characterData});
   }
 
   function watch(selector, handler, options = {}) {
+    const attributes = options?.attributes !== false;
     const entry = {
-      selector, handler, always: Boolean(options && options.always),
-      attributes: !(options && options.attributes === false), characterData: !(options && options.characterData === false),
-      pending: [], dirty: Boolean(options && options.immediate), active: true,
+      selector, handler, attributes, always: Boolean(options?.always), characterData: options?.characterData !== false,
+      pending: options?.immediate ? [] : null,
+      check: attributes && missCheck(selector),
     };
     watchEntries.add(entry);
     syncWatchHubObserver();
-    if (options && options.immediate) scheduleWatchHub();
-    return {
-      disconnect() {
-        if (!entry.active) return;
-        entry.active = false; entry.dirty = false; entry.pending = [];
-        watchEntries.delete(entry);
-        syncWatchHubObserver();
-      },
-    };
+    if (entry.pending) scheduleWatchHub();
+    return {disconnect() { entry.pending = null; if (watchEntries.delete(entry)) syncWatchHubObserver(); }};
   }
 
   function every(ms, handler, options = {}) {
-    const pauseWhenHidden = Boolean(options && options.pauseWhenHidden === true);
-    const fn = pauseWhenHidden ? () => { if (!document.hidden) handler(); } : handler;
-    let active = true;
+    const fn = options?.pauseWhenHidden === true ? () => { if (!document.hidden) handler(); } : handler;
     const id = window.setInterval(fn, ms);
-    const entry = {
-      stop() {
-        if (!active) return;
-        active = false;
-        window.clearInterval(id);
-        timers.delete(entry);
-      },
-    };
+    const entry = {stop() { if (timers.delete(entry)) window.clearInterval(id); }};
     timers.add(entry);
     return entry;
   }
 
-  function poll(handler, ms, options = {}) { return every(ms, handler, options); }
-
   rootNs.domWatch = {
-    createObserver, observe, watchTree, watch, every, poll,
+    createObserver, observe, watchTree, watch, every, poll: (handler, ms, options) => every(ms, handler, options),
     placeInRail: (rail, el) => { const order = ['pinkie-night-rail-entry', 'pinkie-laser-rail-entry', 'laolao-browser-workspace-entry', 'pinkie-whiteboard-entry', 'pinkie-party-entry', 'pinkie-roundtable-entry', 'pinkie-power-entry']; return rail.insertBefore(el, [...rail.children].find((n) => order.indexOf(n.id) > order.indexOf(el.id)) || null); }, // 右栏入口固定顺序，谁先挂上都一样（各自只认自己的锚点时，先挂的会被挤到尾巴）
     stats() { return {createdObservers, timerCount: timers.size}; },
   };

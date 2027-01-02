@@ -56,7 +56,7 @@ import {cleanReplyText, sanitizeAssistantMessage} from './reply-hygiene.mjs';
 import {APP_GUIDE_RULES} from './app-guide.mjs';
 import {registerModelSync} from './model-sync.mjs';
 import {registerOfficialGeneration} from './official-generation.mjs';
-import {createModelCapabilityTool, registerModelSetup} from './model-setup.mjs'; import {officialBase, registerOfficialService} from './official-service.mjs'; import {registerAboutYou} from './about-you-sync.mjs'; import {registerAutoMemory} from './memory-auto.mjs'; import {metreDrawer, registerMemoryGateway} from './memory-gateway.mjs'; import {registerTrust} from './trust.mjs';
+import {createModelCapabilityTool, registerModelSetup} from './model-setup.mjs'; import {officialBase, registerOfficialService} from './official-service.mjs'; import {registerAboutYou} from './about-you-sync.mjs'; import {registerAutoMemory} from './memory-auto.mjs'; import {registerTaste} from './taste.mjs'; import {metreDrawer, registerMemoryGateway} from './memory-gateway.mjs'; import {registerTrust} from './trust.mjs';
 import {transfers} from './file-transfer.mjs';
 import {registerAppBrowserLifecycle} from './app-browser.mjs';
 import {createFileDelivery} from './file-delivery.mjs';
@@ -692,7 +692,7 @@ export default {
     registerMetreRolesTool(toolApi, sessionLineage, {lock: metreLock});
     registerSessionBranches(toolApi, {
       titles: sessionTitles, root: path.join(pinkieStateRoot(), 'sessions'), lineage: sessionLineage,
-      isBusy: key => architecture.activityFor(key).parentRunning,
+      isBusy: key => architecture.activityFor(key).parentRunning, taste: () => architecture.taste,
     });
     registerTurnCheckpoints(toolApi, {onOutputs: result => artifacts.recordDelivery(result), access: sessionTitles.access, isBusy: key => architecture.activityFor(key).parentRunning, isLocked: isMetreTurnLocked});
     const sessionPrefs = registerSessionPrefs(toolApi, {root: path.join(pinkieStateRoot(), 'sessions')});
@@ -720,6 +720,7 @@ export default {
     // 状态词「创建」和读图小框（PLAN 2.8、2.9）：写入前查路径、记下工具读过的图片
     registerToolTrace(api, {root: path.join(pinkieStateRoot(), 'tool-trace'), baseFor: ctx => agentWorkspaceDir(ctx)});
     const artifacts = registerArtifacts(toolApi, {phoneAllowed: () => officialService?.phone?.screenAllowed(), root: path.join(pinkieStateRoot(), 'artifacts'), bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json')});
+    architecture.taste = registerTaste(toolApi, {about: () => architecture.aboutYou, artifacts: () => artifacts, auto: () => architecture.autoMemory, file: path.join(pinkieStateRoot(), 'taste.json')});
     // 作品装成桌面独立应用（PR①）：拷副本、记清单；入口和窗口归原生端。
     registerDesktopApps(toolApi, {root: path.join(pinkieStateRoot(), 'apps'), artifacts});
     architecture.projectSettings = registerProjectSettings(toolApi, {root: path.join(pinkieStateRoot(), 'projects'), bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json')});
@@ -756,7 +757,7 @@ export default {
     registerWorkGateway(toolApi, {reasoning, architecture, background});
     registerOfficialGeneration(api);
     const modelSync = registerModelSync(toolApi);
-    const trust = registerTrust(toolApi, {file: path.join(pinkieStateRoot(), 'trust.json'), rpc: (...args) => gatewayAccess.rpc(...args), managed: (key, full) => Boolean(key) && !key.startsWith('agent:unrestricted:') && (!key.startsWith('agent:metre:') || full) && !isInternalExecutionSession(key), lessDefault: process.env.PINKIE_BROWSER_DESK === '1'}); const modelSetup = registerModelSetup(toolApi, modelSync); officialService = registerOfficialService(toolApi, modelSetup, {work: {settled: record => trust.settle(record), trusted: () => trust.full, access: {...gatewayAccess, fileManager: sessionManager}, sharedDir: pinkieStateRoot(), isBusy: key => architecture.activityFor(key).parentRunning}});
+    const trust = registerTrust(toolApi, {file: path.join(pinkieStateRoot(), 'trust.json'), rpc: (...args) => gatewayAccess.rpc(...args), managed: (key, full) => Boolean(key) && !key.startsWith('agent:unrestricted:') && (!key.startsWith('agent:metre:') || full) && !isInternalExecutionSession(key), lessDefault: process.env.PINKIE_BROWSER_DESK === '1'}); const modelSetup = registerModelSetup(toolApi, modelSync); officialService = registerOfficialService(toolApi, modelSetup, {signedIn: () => architecture.aboutYou?.follow(), work: {settled: record => trust.settle(record), trusted: () => trust.full, access: {...gatewayAccess, fileManager: sessionManager}, sharedDir: pinkieStateRoot(), isBusy: key => architecture.activityFor(key).parentRunning}});
     transfers.bind(fileDelivery,sessionManager,trust);
     architecture.phoneMemory = officialService?.phoneMemory || null;
     toolApi.registerTool?.((ctx) => (isMetreTurnLocked(null, ctx) ? null : createModelCapabilityTool(modelSetup, ctx)), {name: 'pinkie_model_capability'});
