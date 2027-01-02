@@ -37,10 +37,13 @@ test('macOS Pinkie Browser C1 assets exist and are wired into BrowserPanel, Brow
   assert.match(panel, /Pinkie 的网页/);
   assert.doesNotMatch(panel, /dialog\.messageText = "打开网址"/, 'old NSAlert popup should be replaced by inline C1 home overlay');
 
-  // Preserve macOS glass tabs, back/forward, keepAbove
+  // Preserve macOS glass tabs, back/forward, keepAbove, default floating pin & vertical resize
   assert.match(panel, /DeskTabPill/);
   assert.match(panel, /返回上一页/);
   assert.match(panel, /func keepAbove\(/);
+  assert.match(panel, /panel\.level = \.floating/);
+  assert.match(panel, /panel\.hidesOnDeactivate = false/);
+  assert.match(panel, /frameSize\.height/);
 
   // Curled pink agent pointer uses C1 pointer.png with fallback
   assert.match(control, /PinkieBrowserArt\.pointer/);

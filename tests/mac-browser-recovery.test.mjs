@@ -129,7 +129,9 @@ import WebKit
         precondition(!parked.isVisible && parked.alphaValue == 0, "parked browser was ordered in")
         parked.setFrameOrigin(NSPoint(x: 30, y: 30))
         precondition(!parked.isVisible && !parked.canBecomeKey && !parked.canBecomeMain)
-        precondition(desk.level == .normal && desk.hidesOnDeactivate)
+        precondition(desk.level == .floating && !desk.hidesOnDeactivate)
+        let taller = desk.delegate!.windowWillResize!(desk, to: NSSize(width: desk.frame.width, height: 620))
+        precondition(taller.width == desk.frame.width && taller.height == 620, "vertical resize must not lock height to width")
         // Exercise the real delegate callbacks without switching the CI desktop's Space.
         let owner = LauncherWindow(contentRect:NSRect(x:50,y:50,width:800,height:520),
                                    styleMask:[.borderless,.resizable],backing:.buffered,defer:false)
