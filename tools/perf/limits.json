@@ -1,0 +1,30 @@
+{
+  "说明": "卡顿自测的上限，由 tools/perf/lag-check.mjs 读取。只许往下调；要调高，先问用户，并在 PR 里写清原因。",
+  "limits": {
+    "open.files": 165,
+    "open.megabytes": 36,
+    "open.styled": 30000,
+    "open.built": 8000,
+    "open.lookups": 75000,
+    "idle.frames": 80,
+    "idle.timers": 120,
+    "idle.restyles": 10,
+    "idle.lookups": 700,
+    "type.styled": 60,
+    "type.forced": 6,
+    "steps.styled": 9000,
+    "steps.built": 120,
+    "steps.forced": 65,
+    "steps.lookups": 50000,
+    "reply.styled": 520,
+    "reply.built": 14,
+    "reply.forced": 2.5,
+    "reply.lookups": 6000,
+    "after.frames": 80,
+    "after.timers": 140,
+    "after.lookups": 800,
+    "hidden.frames": 8,
+    "hidden.timers": 22,
+    "hidden.lookups": 300
+  }
+}

@@ -1,6 +1,6 @@
 {
   "injectionTotals": {
-    "important": 3836,
+    "important": 3835,
     "importantIndirect": 2,
     "mutationObserverRefs": 7,
     "mutationObservers": 7,
@@ -1015,9 +1015,9 @@
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-theme.css": {
-      "important": 556,
+      "important": 555,
       "importantIndirect": 0,
-      "lines": 5387,
+      "lines": 5384,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1090,7 +1090,7 @@
     "ui/injections/laolao-resume.js": 2611,
     "ui/injections/laolao-settings-user.js": 1630,
     "ui/injections/laolao-sidebar.js": 2120,
-    "ui/injections/laolao-theme.css": 5387
+    "ui/injections/laolao-theme.css": 5384
   },
   "manualVersions": {
     "counts": {

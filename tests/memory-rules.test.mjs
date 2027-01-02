@@ -42,7 +42,7 @@ function fixture(t, answer = () => ({save: []}), bound = [P, Q]) {
   return {home, folder, project, memory, card, asked, auto, say, lines, kept};
 }
 /** 按语料作答的整理模型：该留的留，改主意的带上旧那行的编号。 */
-const ideal = input => ({save: input.said.map(row => all.find(line => line.said === row.said)).filter(line => line?.to).map(line => ({
+const ideal = input => ({save: input.said.map(row => all.find(line => line.said === row.said)).filter(line => line?.to && line.to !== 'way').map(line => ({
   kind: line.to === 'card' ? line.kind : line.to, text: line.text, quote: line.quote,
   id: input.rules?.find(rule => rule.text === line.replaces)?.id}))});
 

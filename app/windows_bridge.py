@@ -27,13 +27,17 @@ if "_PINKIE_DESKTOP_PART" not in globals():
     except ImportError:  # imported as app.windows_bridge (tests)
         from app.inapp_browser import InAppBrowserBridge
     try:
-        from windows_bridge_scripts import BRIDGE_SCRIPT
+        from windows_bridge_scripts import BRIDGE_SCRIPT, COMPANION_INIT_SCRIPT, NATIVE_READING_SCRIPT
     except ImportError:  # imported as app.windows_bridge (tests)
-        from app.windows_bridge_scripts import BRIDGE_SCRIPT
+        from app.windows_bridge_scripts import BRIDGE_SCRIPT, COMPANION_INIT_SCRIPT, NATIVE_READING_SCRIPT
     try:
-        from windows_elevated import RESIZE_EDGES
+        from windows_elevated import RESIZE_EDGES, SPLIT_WINDOW_MIN_SIZE
     except ImportError:  # imported as app.windows_bridge (tests)
-        from app.windows_elevated import RESIZE_EDGES
+        from app.windows_elevated import RESIZE_EDGES, SPLIT_WINDOW_MIN_SIZE
+    try:
+        from windows_workspace_split import _EmbeddedWorkspacePane, _on_ui_thread, _primary_webview
+    except ImportError:  # imported as app.windows_bridge (tests)
+        from app.windows_workspace_split import _EmbeddedWorkspacePane, _on_ui_thread, _primary_webview
 
     DEFAULT_APP_DOCUMENT_EXTENSIONS = frozenset({
         "pdf", "txt", "md", "markdown", "rtf", "csv", "tsv", "json", "log",
@@ -180,6 +184,7 @@ class NativeBridge(InAppBrowserBridge):
         self.fullscreen = False
         self._dock_window = None
         self._dock_opening = False
+        self._dock_generation = 0
         self._dock_lock = threading.RLock()
         self.appearance_dark = False
         self.reduce_motion = False
@@ -187,9 +192,15 @@ class NativeBridge(InAppBrowserBridge):
         self.dictation_stop = threading.Event()
         self.dictation_thread = None
         self.dictation_text = ""
+        self._dictation_target = "primary"
 
     def attach(self, window):
         self._window = window
+        if window is not None:
+            try:
+                window._pinkie_bridge = self
+            except Exception:
+                pass
 
     def _pinkie_native(self):
         native = getattr(self, "_native_bridge", None)
@@ -217,9 +228,10 @@ class NativeBridge(InAppBrowserBridge):
     def open_chat(self):
         self._window.load_url(gateway_ui_url())
 
-    def _show_development_notice(self):
-        if self._window is not None:
-            self._window.evaluate_js("window.__laolaoToast?.('这个模式还在开发中，碧琪先陪你在这里聊吧。')")
+    def _show_development_notice(self, target=None):
+        pane = target if target is not None else self._window
+        if pane is not None:
+            pane.evaluate_js("window.__laolaoToast?.('这个模式还在开发中，碧琪先陪你在这里聊吧。')")
 
     def open_party(self):
         self._show_development_notice()
@@ -509,8 +521,13 @@ class NativeBridge(InAppBrowserBridge):
             payload["transcript"] = transcript
         if message:
             payload["message"] = message
+        target = self._window
+        if getattr(self, "_dictation_target", "primary") == "companion" and self._dock_window is not None:
+            target = self._dock_window
+        if target is None:
+            return
         try:
-            self._window.evaluate_js(
+            target.evaluate_js(
                 "window.__laolaoNativeDictationUpdate?.(" + json.dumps(payload, ensure_ascii=False) + ")"
             )
         except Exception:
@@ -706,6 +723,10 @@ class NativeBridge(InAppBrowserBridge):
     def start_dictation(self):
         if self.dictation_thread and self.dictation_thread.is_alive():
             return
+        if getattr(self, "_rpc_source", None) == "companion":
+            self._dictation_target = "companion"
+        else:
+            self._dictation_target = "primary"
         self.dictation_stop.clear()
         self.dictation_text = ""
 
@@ -856,6 +877,24 @@ class NativeBridge(InAppBrowserBridge):
         except (AttributeError, OSError, TypeError, ValueError):
             return False
 
+    def begin_move(self):
+        """Start a native borderless window drag (used by the companion split pane)."""
+        if self.maximized:
+            return False
+        native = getattr(self._window, "native", None)
+        if native is None:
+            return False
+
+        def start():
+            self._begin_nonclient_action(2)  # HTCAPTION
+
+        try:
+            _on_ui_thread(native, start, wait=False)
+            return True
+        except Exception as error:
+            append_log("launcher", f"window move failed: {error}")
+            return False
+
     def begin_resize(self, direction):
         """Resize the borderless window by following the pointer ourselves.
 
@@ -875,9 +914,13 @@ class NativeBridge(InAppBrowserBridge):
             if self._resize_active:
                 return True
             self._resize_active = True
+        split_open = self._dock_window is not None
         def run():
             try:
-                follow_native_resize(handle, edge)
+                if split_open:
+                    follow_native_resize(handle, edge, minimum_size=SPLIT_WINDOW_MIN_SIZE)
+                else:
+                    follow_native_resize(handle, edge)
             except Exception as error:
                 append_log("launcher", f"window resize failed: {error}")
             finally:
@@ -901,6 +944,7 @@ class NativeBridge(InAppBrowserBridge):
         except Exception:
             self.maximized = previous
             raise
+        self._broadcast_window_state({"maximized": self.maximized}, primary=False)
         return {"maximized": self.maximized}
 
     def toggle_fullscreen(self):
@@ -926,6 +970,7 @@ class NativeBridge(InAppBrowserBridge):
             # SW_MAXIMIZE restores the pre-maximise frame when SW_RESTORE is used.
             user32.ShowWindow(ctypes.c_void_p(handle), 3 if target else 9)
             self.fullscreen = target
+            self._broadcast_window_state({"fullscreen": self.fullscreen})
             return {"fullscreen": self.fullscreen}
         except Exception as error:
             append_log("launcher", f"toggle_fullscreen failed: {error}")
@@ -967,11 +1012,10 @@ class NativeBridge(InAppBrowserBridge):
         return {"dark": dark}
 
     # ── 分屏工作区 ──
-    # The Mac shell hosts a second WKWebView beside the primary one. Windows
-    # did not have that shell, so the dock button quietly disappeared. A
-    # separate window that shares the same gateway session is the honest
-    # equivalent here: independent scroll, independent mode, no overlay
-    # covering the primary chat, and the real 退出分屏 control the page draws.
+    # Match the Mac shell (LauncherWorkspace.swift): host a second WebView2
+    # side-by-side inside the SAME main window (50/50 split, 1 px inner seam,
+    # shared CoreWebView2 environment, unified outer rounded corners & glass),
+    # rather than opening a detached floating small window.
     WORKSPACE_SESSIONS = {
         "chat": "agent:main:main",
         "project": "agent:project:main",
@@ -981,8 +1025,22 @@ class NativeBridge(InAppBrowserBridge):
         "metre": "agent:metre:main",
     }
 
+    @classmethod
+    def _is_workspace_session(cls, session_key, mode):
+        canonical = cls.WORKSPACE_SESSIONS.get(mode, "")
+        if not canonical or not session_key:
+            return False
+        prefix = canonical.rsplit(":", 1)[0] + ":"
+        return session_key.startswith(prefix) and ":subagent:" not in session_key
+
     def _dock_url(self, mode, session_key):
-        session = session_key or self.WORKSPACE_SESSIONS.get(mode, "")
+        requested = str(session_key or "").strip()
+        if requested:
+            if not self._is_workspace_session(requested, mode):
+                return ""
+            session = requested
+        else:
+            session = self.WORKSPACE_SESSIONS.get(mode, "")
         if not session:
             return ""
         base = gateway_ui_url()
@@ -996,14 +1054,50 @@ class NativeBridge(InAppBrowserBridge):
             query = urllib.parse.parse_qs(url.query)
             session = (query.get("session") or [""])[0]
             for mode, key in self.WORKSPACE_SESSIONS.items():
-                if key == session:
+                if key == session or self._is_workspace_session(session, mode):
                     return mode
         except Exception:
             pass
         return "project"
 
+    def _companion_page_script(self):
+        development = getattr(self._updater, "release_build", None) is False
+        options = "(window.Pinkie ||= {}).releaseChecks = false;\n" if development else ""
+        state = json.dumps(
+            {"maximized": bool(self.maximized), "fullscreen": bool(getattr(self, "fullscreen", False))},
+            ensure_ascii=False,
+        )
+        return (
+            COMPANION_INIT_SCRIPT
+            + "\n"
+            + NATIVE_READING_SCRIPT
+            + "\n"
+            + options
+            + BRIDGE_SCRIPT
+            + "\nwindow.__pinkieNativeWindowState?.("
+            + state
+            + ");"
+        )
+
+    def _invoke_companion_rpc(self, method_name, args):
+        if not method_name or method_name.startswith("_") or method_name == "attach":
+            raise PermissionError(f"blocked companion bridge method: {method_name}")
+        target = getattr(type(self), method_name, None)
+        if not callable(target):
+            raise AttributeError(f"unknown companion bridge method: {method_name}")
+        bound = getattr(self, method_name)
+        if method_name in ("open_party", "open_roundtable"):
+            self._show_development_notice(target=self._dock_window or self._window)
+            return None
+        previous = getattr(self, "_rpc_source", None)
+        self._rpc_source = "companion"
+        try:
+            return bound(*args)
+        finally:
+            self._rpc_source = previous
+
     def open_workspace_dock(self, payload=None):
-        """Open (or refocus) the companion chat that the split control asks for."""
+        """Open (or retarget) the right-hand companion pane inside the main window."""
         payload = payload if isinstance(payload, dict) else {}
         mode = str(payload.get("mode") or "")
         if mode not in self.WORKSPACE_SESSIONS:
@@ -1023,63 +1117,70 @@ class NativeBridge(InAppBrowserBridge):
                     return {"ok": True, "reused": True}
                 except Exception as error:
                     append_log("launcher", f"dock reuse failed: {error}")
+                    try:
+                        dock.destroy()
+                    except Exception:
+                        pass
                     self._dock_window = None
             # Claim the slot before the worker starts. Two quick clicks used to
-            # both see None here and open two companion windows.
+            # both see None here and spawn duplicate split panes.
             if self._dock_opening:
                 return {"ok": True, "pending": True}
             self._dock_opening = True
-        threading.Thread(target=self._create_dock_window, args=(target,), name="pinkie-dock", daemon=True).start()
+            generation = getattr(self, "_dock_generation", 0) + 1
+            self._dock_generation = generation
+        threading.Thread(
+            target=self._create_dock_window,
+            args=(target, generation),
+            name="pinkie-dock",
+            daemon=True,
+        ).start()
         return {"ok": True}
 
-    def _create_dock_window(self, target):
-        import webview
-
-        try:
-            dock = webview.create_window(
-                "分屏工作区", target, width=620, height=760, min_size=(420, 420),
-                frameless=True, easy_drag=False, shadow=False, background_color="#000000",
-                transparent=True,
-                # The companion page draws the same 退出分屏 control as the
-                # primary one; without js_api that click has nowhere to go.
-                js_api=self,
-            )
-        except Exception as error:
-            append_log("launcher", f"dock window failed: {error}")
+    def _create_dock_window(self, target, generation=None):
+        window = self._window
+        if window is None or _primary_webview(window) is None:
+            append_log("launcher", "workspace split skipped: primary WebView2 is unavailable")
             with self._dock_lock:
                 self._dock_opening = False
+            self._notify_dock_state()
             return
-        with self._dock_lock:
-            self._dock_opening = False
-        self._dock_window = dock
-        dock.events.closed += self._dock_closed
-        dock.events.loaded += self._dock_loaded
-
-        # The companion is frameless and transparent like the primary window,
-        # so it needs the same DWM glass treatment. Without it WebView2 paints
-        # an opaque rectangle where the primary window shows the desktop.
-        def dress(*_):
-            for label, configure in (("text size", configure_page_zoom), ("glass", configure_native_glass), ("corners", configure_native_corners)):
-                try:
-                    configure(dock)
-                except Exception as error:
-                    append_log("launcher", f"dock {label} setup failed: {error}")
-
-        dock.events.before_show += dress
+        pane = _EmbeddedWorkspacePane(window, self, target)
         try:
-            dock.evaluate_js(BRIDGE_SCRIPT)
+            pane.mount()
         except Exception as error:
-            append_log("launcher", f"dock bridge injection skipped: {error}")
+            append_log("launcher", f"workspace split mount failed: {error}")
+            try:
+                pane.destroy()
+            except Exception:
+                pass
+            with self._dock_lock:
+                self._dock_opening = False
+            self._notify_dock_state()
+            return
+        stale = False
+        with self._dock_lock:
+            if generation is not None and generation != getattr(self, "_dock_generation", generation):
+                stale = True
+            else:
+                self._dock_opening = False
+                self._dock_window = pane
+        if stale:
+            try:
+                pane.destroy()
+            except Exception:
+                pass
+            return
         self._notify_dock_state()
-
-    def _dock_loaded(self, *_):
-        try:
-            self._dock_window.evaluate_js(BRIDGE_SCRIPT)
-        except Exception:
-            pass
+        self._broadcast_window_state(
+            {"maximized": bool(self.maximized), "fullscreen": bool(getattr(self, "fullscreen", False))},
+            primary=False,
+        )
 
     def _dock_closed(self, *_):
-        self._dock_window = None
+        with self._dock_lock:
+            self._dock_window = None
+            self._dock_opening = False
         self._notify_dock_state()
 
     def close_workspace_dock(self, payload=None):
@@ -1087,6 +1188,7 @@ class NativeBridge(InAppBrowserBridge):
             dock = self._dock_window
             self._dock_window = None
             self._dock_opening = False
+            self._dock_generation = getattr(self, "_dock_generation", 0) + 1
         if dock is not None:
             try:
                 dock.destroy()
@@ -1094,6 +1196,19 @@ class NativeBridge(InAppBrowserBridge):
                 append_log("launcher", f"dock close failed: {error}")
         self._notify_dock_state()
         return {"ok": True}
+
+    def _broadcast_window_state(self, state, primary=True, companion=True):
+        script = "window.__pinkieNativeWindowState?.(" + json.dumps(state, ensure_ascii=False) + ")"
+        targets = []
+        if primary and self._window is not None:
+            targets.append(self._window)
+        if companion and self._dock_window is not None and hasattr(self._dock_window, "evaluate_js"):
+            targets.append(self._dock_window)
+        for target in targets:
+            try:
+                target.evaluate_js(script)
+            except Exception:
+                pass
 
     def _notify_dock_state(self):
         window = self._window
@@ -1131,11 +1246,13 @@ class NativeBridge(InAppBrowserBridge):
         return info
 
     def _update_status(self, event):
-        if self._window:
-            try:
-                self._window.evaluate_js("window.Pinkie?.updateStatus?.(" + json.dumps(event) + ")")
-            except Exception:
-                pass  # A navigation must not interrupt staging.
+        script = "window.Pinkie?.updateStatus?.(" + json.dumps(event) + ")"
+        for target in (self._window, self._dock_window):
+            if target is not None and hasattr(target, "evaluate_js"):
+                try:
+                    target.evaluate_js(script)
+                except Exception:
+                    pass  # A navigation must not interrupt staging.
 
     def prepare_update(self, route=None):
         signed = getattr(self._updater, "release_build", False) is True
@@ -1154,10 +1271,15 @@ class NativeBridge(InAppBrowserBridge):
                 pass
         try:
             def progress(event):
-                if self._window:
-                    data = json.dumps(event)
-                    status = "window.Pinkie?.updateStatus?.(" + data + ");" if signed else ""
-                    self._window.evaluate_js(status + "window.__pinkieUpdateProgress?.(" + data + ")")
+                data = json.dumps(event)
+                status = "window.Pinkie?.updateStatus?.(" + data + ");" if signed else ""
+                script = status + "window.__pinkieUpdateProgress?.(" + data + ")"
+                for target in (self._window, self._dock_window):
+                    if target is not None and hasattr(target, "evaluate_js"):
+                        try:
+                            target.evaluate_js(script)
+                        except Exception:
+                            pass
             result = self._updater.prepare(progress=progress, route=preferred)
         except Exception as error:
             append_log("updater", f"update preparation failed: {error}")

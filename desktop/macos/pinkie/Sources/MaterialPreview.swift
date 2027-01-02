@@ -127,7 +127,7 @@ enum MaterialPreviewFileError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidPath: return "文件路径无效。"
-        case .outsideHome: return "为保护系统文件，只能打开用户主目录里的文件。"
+        case .outsideHome: return "为保护系统文件，只能打开用户主目录、外接磁盘或已绑定项目里的文件。"
         case .sensitivePath: return "这个位置包含密钥或 C.le. 配置，不能从聊天里打开。"
         case .missing: return "这个文件已经不在原来的位置了。"
         case .notRegularFile: return "这里只能打开文件，不能打开文件夹。"
@@ -162,10 +162,74 @@ enum MaterialPreviewUserMessage {
 }
 
 final class MaterialPreviewFileAccess {
-    private let home: URL
+    private static let blockedVolumeRoots: Set<String> = [
+        ".trashes", ".spotlight-v100", ".fseventsd", ".documentrevisions-v100",
+        ".temporaryitems", ".vol", ".ssh",
+    ]
+    private static let blockedBoundRoots: Set<String> = [
+        "", "/", "/System", "/private", "/etc", "/var", "/bin", "/sbin", "/usr", "/Library",
+    ]
 
-    init(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
+    private let home: URL
+    private let bindingsFile: URL?
+
+    init(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        bindingsFile: URL? = nil,
+        useDefaultBindings: Bool = true
+    ) {
         self.home = homeDirectory.resolvingSymlinksInPath().standardizedFileURL
+        if let bindingsFile {
+            self.bindingsFile = bindingsFile
+        } else if useDefaultBindings {
+            let envRoot = ProcessInfo.processInfo.environment["PINKIE_STATE_ROOT"]?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let isRealHome = self.home == FileManager.default.homeDirectoryForCurrentUser
+                .resolvingSymlinksInPath().standardizedFileURL
+            let stateRoot: URL
+            if let envRoot, !envRoot.isEmpty, isRealHome {
+                stateRoot = URL(fileURLWithPath: envRoot, isDirectory: true)
+            } else {
+                stateRoot = self.home.appendingPathComponent("Library/Application Support/SuperPinkie", isDirectory: true)
+            }
+            self.bindingsFile = stateRoot.appendingPathComponent("project-scope/bindings.json", isDirectory: false)
+        } else {
+            self.bindingsFile = nil
+        }
+    }
+
+    private func boundProjectRoots() -> [String] {
+        guard let bindingsFile,
+              let data = try? Data(contentsOf: bindingsFile),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return []
+        }
+        var roots: [String] = []
+        for value in object.values {
+            guard let entry = value as? [String: Any],
+                  let rawRoot = entry["root"] as? String,
+                  rawRoot.hasPrefix("/"),
+                  !rawRoot.contains("\0") else { continue }
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: rawRoot, isDirectory: &isDir), isDir.boolValue else { continue }
+            let resolvedRoot = URL(fileURLWithPath: rawRoot).resolvingSymlinksInPath().standardizedFileURL.path
+            let clean = resolvedRoot.hasSuffix("/") ? String(resolvedRoot.dropLast()) : resolvedRoot
+            if Self.blockedBoundRoots.contains(clean) { continue }
+            roots.append(clean)
+        }
+        return roots
+    }
+
+    private func isAllowedExternalVolume(_ resolved: URL) -> Bool {
+        // Because `resolved` has already passed resolvingSymlinksInPath(),
+        // `/Volumes/Macintosh HD/...` resolves to `/...` rather than `/Volumes/...`,
+        // leaving only genuinely mounted external volumes here.
+        guard resolved.path.hasPrefix("/Volumes/") else { return false }
+        let rest = resolved.path.dropFirst("/Volumes/".count)
+        let components = rest.split(separator: "/").map(String.init)
+        guard components.count >= 2 else { return false }
+        if Self.blockedVolumeRoots.contains(components[1].lowercased()) { return false }
+        return true
     }
 
     func validatedFile(path rawPath: String) throws -> URL {
@@ -182,18 +246,28 @@ final class MaterialPreviewFileAccess {
         let requested = URL(fileURLWithPath: expanded).standardizedFileURL
         let resolved = requested.resolvingSymlinksInPath().standardizedFileURL
         let homePath = home.path.hasSuffix("/") ? String(home.path.dropLast()) : home.path
-        guard resolved.path.hasPrefix(homePath + "/") else { throw MaterialPreviewFileError.outsideHome }
+        let inHome = resolved.path.hasPrefix(homePath + "/")
+        let inVolume = !inHome && isAllowedExternalVolume(resolved)
+        let inBoundProject = !inHome && !inVolume && boundProjectRoots().contains { resolved.path.hasPrefix($0 + "/") }
+        guard inHome || inVolume || inBoundProject else { throw MaterialPreviewFileError.outsideHome }
 
-        let relative = String(resolved.path.dropFirst(homePath.count + 1))
-            .split(separator: "/")
-            .map(String.init)
-        let lower = relative.map { $0.lowercased() }
-        let isOpenClawWorkspace = lower.count >= 2 && lower[0] == ".openclaw"
-            && (lower[1] == "workspace" || lower[1].hasPrefix("workspace-"))
-        if lower.first == ".ssh"
-            || (lower.count >= 2 && lower[0] == "library" && lower[1] == "keychains")
-            || (lower.first == ".openclaw" && !isOpenClawWorkspace) {
-            throw MaterialPreviewFileError.sensitivePath
+        if inHome {
+            let relative = String(resolved.path.dropFirst(homePath.count + 1))
+                .split(separator: "/")
+                .map(String.init)
+            let lower = relative.map { $0.lowercased() }
+            let isOpenClawWorkspace = lower.count >= 2 && lower[0] == ".openclaw"
+                && (lower[1] == "workspace" || lower[1].hasPrefix("workspace-"))
+            if lower.first == ".ssh"
+                || (lower.count >= 2 && lower[0] == "library" && lower[1] == "keychains")
+                || (lower.first == ".openclaw" && !isOpenClawWorkspace) {
+                throw MaterialPreviewFileError.sensitivePath
+            }
+        } else {
+            let lowerParts = resolved.path.split(separator: "/").map { $0.lowercased() }
+            if lowerParts.contains(".ssh") {
+                throw MaterialPreviewFileError.sensitivePath
+            }
         }
 
         guard FileManager.default.fileExists(atPath: resolved.path) else { throw MaterialPreviewFileError.missing }

@@ -13,6 +13,19 @@ final class LauncherWindow: NSWindow {
     // dashboard contains text inputs, so it must be able to receive focus.
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    var onOrderedFront: (() -> Void)?
+
+    override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+        super.order(place, relativeTo: otherWin)
+        if place == .above { onOrderedFront?() }
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        super.sendEvent(event)
+        if event.type == .leftMouseDown || event.type == .rightMouseDown {
+            onOrderedFront?()
+        }
+    }
 
     // A borderless window can otherwise be dragged completely off-screen;
     // AppKit then keeps rendering a valid 1280px page while the user only sees

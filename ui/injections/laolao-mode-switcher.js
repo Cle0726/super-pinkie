@@ -386,7 +386,7 @@
       || document.documentElement.hasAttribute('data-laolao-splash-metre')) return;
     preloading = true;
     // Windows WebView2: skip eager 5-mode GPU + 6MB PNG warm-up (~200MB); hover/click loads on demand.
-    if (typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows") return;
+    if (typeof window.chrome?.webview !== "undefined" || typeof window.webkit?.messageHandlers !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows" || document.documentElement.dataset?.pinkiePlatform === "macos") return;
     const decorated = modes.filter((mode) => !mode.plain);
     decorated.forEach((mode) => window.PinkieModeTransitionFx?.warm?.(mode.id));
     await Promise.all(decorated.map(mode => motion.preload(mode.transition)));

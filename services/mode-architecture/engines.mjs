@@ -15,8 +15,10 @@ import {registerEngineRegistry} from './engines-registry.mjs';
 import {EngineTasks, registerEngineTasks} from './engines-task.mjs';
 import {Players, registerPlayers} from './engines-players.mjs';
 import {registerEngineDispatch} from './engines-dispatch.mjs';
+import {registerEngineBrowser} from './engines-browser.mjs';
+import {EngineUpdater, compareSemver, enrichedPath} from './engines-updater.mjs';
 
-export const T3_VERSION = '0.1.11';
+export const T3_VERSION = '0.1.18';
 export const RELEASE_BASE = 'https://github.com/pingdotgg/t3code/releases/download';
 const READY = /T3 Code server is ready/;
 const MAX_RESTARTS = 3;
@@ -232,7 +234,17 @@ export class EngineService {
   async env() {
     const url = await this.proxy();
     const proxyVars = url ? {HTTPS_PROXY: url, HTTP_PROXY: url, https_proxy: url, http_proxy: url} : {};
-    return {...process.env, ...proxyVars, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1', T3CODE_HOME: this.home};
+    const pathVar = enrichedPath(process.env, {platform: this.platform});
+    return {...process.env, ...(pathVar ? {PATH: pathVar} : {}), ...proxyVars, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1', T3CODE_HOME: this.home};
+  }
+
+  applyPreferredVersion(preferred) {
+    const ver = String(preferred || '').trim();
+    if (!ver || compareSemver(ver, this.version) <= 0) return false;
+    const candidate = path.join(this.root, 'versions', ver, this.platform === 'win32' ? 't3.exe' : 't3');
+    if (!fs.existsSync(candidate)) return false;
+    this.version = ver;
+    return true;
   }
 
   async install() {
@@ -413,7 +425,7 @@ export class EngineService {
 const SHARED = Symbol.for('pinkie.engines.v1');
 // lineage：Metre 的血缘（metre-board.mjs 传进来），有了它才提供 pinkie_engine_task（Metre 派活给外部引擎，engines-task.mjs）。
 // modelHealth：碧琪的模型健康（metre-board.mjs 传进来），「碧琪模型」那条路把能用的模型排在前面。
-export function registerEngines(api, {base = '', register, lineage = null, modelHealth = null, threadEvents} = {}) {
+export function registerEngines(api, {base = '', register, lineage = null, modelHealth = null, threadEvents, appBrowserTool = null} = {}) {
   const shared = globalThis[SHARED] ||= (() => {
     const root = engineRoot({base});
     const adopted = adoptSharedEngineFiles(root);
@@ -430,11 +442,15 @@ export function registerEngines(api, {base = '', register, lineage = null, model
     fs.renameSync(prefsFile + '.tmp', prefsFile);
     return next;
   };
-  const status = () => ({...service.status(), enabled: prefs().enabled === true, providers: service.providers()});
+  const status = () => ({...service.status(), enabled: prefs().enabled === true, autoUpdate: prefs().autoUpdate !== false, providers: service.providers()});
+  service.applyPreferredVersion(prefs().preferredVersion);
   register(api, 'pinkie.engines.status', () => status());
   register(api, 'pinkie.engines.enable', async ({on} = {}) => {
     savePrefs({enabled: on === true});
-    if (on === true) await service.start(); else service.stop();
+    if (on === true) {
+      service.applyPreferredVersion(prefs().preferredVersion);
+      await service.start();
+    } else service.stop();
     return status();
   });
   register(api, 'pinkie.engines.threads', async ({folder} = {}) => {
@@ -458,10 +474,16 @@ export function registerEngines(api, {base = '', register, lineage = null, model
     await service.start();
   };
   // pinkieConfig：「碧琪模型」那条路每次现读碧琪的配置（模型目录和上游钥匙），钥匙不留在引擎桥上。
-  shared.bridge ||= registerEngineBridge(api, {service, register, stateRoot: base, isEnabled: () => prefs().enabled === true, ensureRunning,
-    pinkieConfig: () => api.runtime?.config?.current?.() || api.config || {}, health: modelHealth, threadEvents});
+  // 插件热重载会传入新的 api 注册表：桥与注册表复用单例，但网关方法必须每次重新挂到当前 api 上。
+  shared.bridge = registerEngineBridge(api, {bridge: shared.bridge, service, register, stateRoot: base, isEnabled: () => prefs().enabled === true, ensureRunning,
+    pinkieConfig: () => api.runtime?.config?.current?.() || api.config || {}, health: modelHealth, threadEvents, sessionAccess: lineage?.access || null});
+  // 从外部引擎切回碧琪/Metre 继续同一会话时，给原生模型一条精简接力说明（历史已写入会话记录）。
+  api.on?.('before_prompt_build', (_event, ctx) => {
+    const note = shared.bridge?.pinkieSystemNote?.(ctx?.sessionKey);
+    return note ? {appendSystemContext: `\n${note}\n`} : undefined;
+  }, {priority: -10850});
   // 「更多引擎」：从公开的 ACP 注册表里加别家的引擎（engines-registry.mjs），和桥注册在同一处。
-  shared.registry ||= registerEngineRegistry(api, {bridge: shared.bridge, register, ensureRunning, status: () => ({...service.status(), enabled: prefs().enabled === true})});
+  shared.registry = registerEngineRegistry(api, {registry: shared.registry, bridge: shared.bridge, register, ensureRunning, status: () => ({...service.status(), enabled: prefs().enabled === true})});
   shared.players ||= new Players(path.join(service.root, 'players.json'));
   registerPlayers(api, {players: shared.players, register, roles: () => {
     const registry = lineage?.metreRolesEnabled?.() === false ? null : lineage?.rolesRegistry?.();
@@ -474,14 +496,51 @@ export function registerEngines(api, {base = '', register, lineage = null, model
     // 用户在 Metre 里选的外部引擎当主脑：它也能派活，走同一条路（engines-dispatch.mjs）。
     shared.dispatch ||= registerEngineDispatch(api, {bridge: shared.bridge, lineage, tasks: shared.tasks, service, isEnabled: () => prefs().enabled === true});
   }
+  // 外部引擎复用碧琪自己的内置浏览器（app_browser），而不是另开系统浏览器或无头 Chrome。
+  if (typeof appBrowserTool === 'function' || shared.browser) {
+    shared.browser = registerEngineBrowser(api, {existing: shared.browser, bridge: shared.bridge, appBrowserTool, service, isEnabled: () => prefs().enabled === true});
+  }
   service.isBusy = () => Boolean(shared.tasks?.busyKeys?.size || shared.bridge?.hasActiveWork?.());
+  shared.updater ||= new EngineUpdater({
+    service,
+    prefs,
+    savePrefs,
+    createService: version => new EngineService({root: service.root, version, logger: api.logger}),
+    logger: api.logger,
+  });
+  register(api, 'pinkie.engines.update', async ({force = false, checkOnly = false, autoUpdate} = {}) => {
+    if (typeof autoUpdate === 'boolean') {
+      savePrefs({autoUpdate});
+      if (!force && !checkOnly) return {ok: true, autoUpdate, state: shared.updater.readState()};
+    }
+    const result = await shared.updater.run({
+      force: force === true || checkOnly === true,
+      checkOnly: checkOnly === true,
+      onUpdated: async () => {
+        if (service.status().running && !service.isBusy?.()) {
+          await shared.bridge?.catalog?.({refresh: true}).catch(() => null);
+        }
+      },
+    });
+    return {ok: true, autoUpdate: prefs().autoUpdate !== false, ...result};
+  });
   if (!shared.booted) {
     shared.booted = true;
     // 不再随网关启动常驻 350MB 的 t3：按需启动，只在重启前仍有未交回的外部子任务时才续起。
     if (prefs().enabled === true && shared.tasks?.watched?.().length) {
       service.start().catch(error => service.log('warn', `resume autostart failed: ${error.message}`));
     }
-    process.once('exit', () => { try { service.stop(); } catch {} });
+    if (!process.env.PINKIE_DISABLE_ENGINE_AUTOUPDATE && !process.execArgv.includes('--test') && prefs().enabled === true && prefs().autoUpdate !== false) {
+      shared.updater.schedule({
+        delayMs: 30_000,
+        onUpdated: async () => {
+          if (service.status().running && !service.isBusy?.()) {
+            await shared.bridge?.catalog?.({refresh: true}).catch(() => null);
+          }
+        },
+      });
+    }
+    process.once('exit', () => { try { shared.updater?.stop(); service.stop(); } catch {} });
   }
   return service;
 }

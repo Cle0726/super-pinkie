@@ -78,7 +78,7 @@ html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run:is([data-kind="view"], 
 /* 命令组在步骤结束后仍可能带 data-active。只在底部确实显示执行命令时点亮。 */
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-active] i { animation: tr-breathe 1.4s ease-in-out infinite; }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="exec"] i { animation: none; }
-html:where(:not([data-pinkie-platform="windows"])):not(#p1):not(#p2):not(#p3) .pinkie-process[data-cle-run]:not([data-cle-ended]):has(> .pinkie-process__summary .cle-status[data-kind="exec"]) .cle-run[data-kind="exec"][data-active] i { animation: tr-exec 1.6s ease-in-out infinite; }
+html:where(:not([data-pinkie-platform="windows"]):not([data-pinkie-platform="macos"])):not(#p1):not(#p2):not(#p3) .pinkie-process[data-cle-run]:not([data-cle-ended]):has(> .pinkie-process__summary .cle-status[data-kind="exec"]) .cle-run[data-kind="exec"][data-active] i { animation: tr-exec 1.6s ease-in-out infinite; }
 @keyframes tr-breathe { 50% { opacity: .35; transform: scale(.7); } }
 .pinkie-process[data-cle-run]:not([data-cle-ended]) .cle-status[data-kind="exec"] { --cle-sweep: var(--tr-exec); }
 @keyframes tr-exec { 0%, 100% { opacity: .6; } 50% { opacity: 1; box-shadow: 0 0 5px var(--tr-exec); } }

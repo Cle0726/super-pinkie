@@ -3,15 +3,33 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {sanitizeHistoryText} from './feedback-sanitize.mjs';
 
-// Old engine records can contain dispatch credentials; fail closed on incomplete prefixes.
+// Old engine records can contain dispatch credentials, browser instructions, or session handoff wrappers; strip them for display.
 export function visibleEngineUserText(input) {
-  const text = String(input ?? '');
-  if (!text.startsWith('【Metre · 派活说明】')) return text;
-  const end = '这张令牌只在这段对话里有效，不要写进文件或发给别人。';
-  // sanitizeHistoryText applies NFKC to old history (including its comma).
-  const marker = text.includes(end) ? end : end.normalize('NFKC');
-  const at = text.indexOf(marker);
-  return at < 0 ? '' : text.slice(at + marker.length).replace(/^\r?\n\r?\n/, '');
+  let text = String(input ?? '');
+  for (let i = 0; i < 6; i += 1) {
+    if (text.startsWith('【Metre · 派活说明】')) {
+      const end = '这张令牌只在这段对话里有效，不要写进文件或发给别人。';
+      // sanitizeHistoryText applies NFKC to old history (including its comma).
+      const marker = text.includes(end) ? end : end.normalize('NFKC');
+      const at = text.indexOf(marker);
+      text = at < 0 ? '' : text.slice(at + marker.length).replace(/^\r?\n\r?\n/, '');
+      continue;
+    }
+    if (text.startsWith('【碧琪内置浏览器】')) {
+      const end = '【碧琪内置浏览器结束】';
+      const at = text.indexOf(end);
+      text = at < 0 ? '' : text.slice(at + end.length).replace(/^\r?\n\r?\n/, '');
+      continue;
+    }
+    if (text.startsWith('【碧琪对话接力】')) {
+      const end = '【碧琪对话接力结束】';
+      const at = text.indexOf(end);
+      text = at < 0 ? '' : text.slice(at + end.length).replace(/^\r?\n\r?\n/, '');
+      continue;
+    }
+    break;
+  }
+  return text;
 }
 
 const LIMIT = 256 * 1024;

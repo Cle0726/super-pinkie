@@ -167,6 +167,18 @@ class WorkspaceDockTests(unittest.TestCase):
         bridge = make_bridge("http://127.0.0.1:18789/chat?session=agent:learning:main")
         self.assertEqual(bridge._primary_mode(), "learning")
 
+    def test_the_primary_mode_recognizes_mode_sub_sessions(self):
+        bridge = make_bridge("http://127.0.0.1:18789/chat?session=agent:learning:topic-2")
+        self.assertEqual(bridge._primary_mode(), "learning")
+
+    def test_dock_url_rejects_other_mode_and_subagent_sessions(self):
+        bridge = make_bridge()
+        self.assertEqual(bridge._dock_url("learning", "agent:chat:main"), "")
+        self.assertEqual(bridge._dock_url("learning", "agent:learning:subagent:1"), "")
+        valid = bridge._dock_url("learning", "agent:learning:topic-9")
+        self.assertIn("session=agent%3Alearning%3Atopic-9", valid)
+        self.assertIn("laolao-dock=1", valid)
+
     def test_the_same_mode_cannot_be_split_against_itself(self):
         bridge = make_bridge()
         result = bridge.open_workspace_dock({"mode": "project"})
@@ -196,6 +208,56 @@ class WorkspaceDockTests(unittest.TestCase):
         payload = bridge._window.js[-1]
         self.assertIn("__pinkieWorkspaceDockState", payload)
         self.assertIn('"open": false', payload)
+
+    def test_split_pane_bounds_keeps_equal_halves_with_1px_overlap(self):
+        self.assertEqual(windows_desktop.split_pane_bounds(1280, 800), ((0, 0, 640, 800), (639, 0, 641, 800)))
+        self.assertEqual(windows_desktop.split_pane_bounds(1181, 650), ((0, 0, 590, 650), (589, 0, 592, 650)))
+
+    def test_split_window_bounds_expands_and_clamps_to_monitor_work_area(self):
+        # Already wide/tall enough: stays put.
+        bounds, minimum = windows_desktop.split_window_bounds((100, 80, 1280, 800), (0, 0, 1920, 1040), (1180, 650))
+        self.assertEqual(bounds, (100, 80, 1280, 800))
+        self.assertEqual(minimum, (1180, 650))
+
+        # Narrow window near right edge expands to split minimum and clamps inside monitor.
+        bounds, minimum = windows_desktop.split_window_bounds((1100, 400, 800, 560), (0, 0, 1920, 1040), (1180, 650))
+        self.assertEqual(bounds, (740, 355, 1180, 650))
+        self.assertEqual(minimum, (1180, 650))
+
+        # Small display clamps both bounds and minimum size to work area.
+        bounds, minimum = windows_desktop.split_window_bounds((20, 20, 800, 500), (0, 0, 1024, 600), (1180, 650))
+        self.assertEqual(bounds, (0, 0, 1024, 600))
+        self.assertEqual(minimum, (1024, 600))
+
+    def test_companion_rpc_blocks_private_and_attach_methods(self):
+        bridge = make_bridge()
+        for forbidden in ("_dock_url", "__init__", "attach", "not_a_method"):
+            with self.subTest(method=forbidden):
+                with self.assertRaises((PermissionError, AttributeError)):
+                    bridge._invoke_companion_rpc(forbidden, [])
+
+    def test_single_window_split_bridge_chrome_rules(self):
+        js = bridge_script()
+        # Primary sets attribute value "1" (matching Mac & CSS selectors), not empty string.
+        self.assertIn("root.setAttribute(name, '1')", js)
+        # Only one caption cluster at outer top-right (companion); primary hides its duplicate.
+        self.assertIn('html[data-pinkie-platform="windows"][data-laolao-workspace-split="1"] #pinkie-native-window-controls { display:none!important }', js)
+        # Inner seam resize handles are hidden on both halves.
+        self.assertIn('[data-laolao-workspace-split="1"] #pinkie-native-resize-handles :is([data-edge="e"],[data-edge="ne"],[data-edge="se"])', js)
+        self.assertIn('[data-laolao-workspace-dock="1"] #pinkie-native-resize-handles :is([data-edge="w"],[data-edge="nw"],[data-edge="sw"])', js)
+        # Companion drag strip can initiate native window move.
+        self.assertIn("call('begin_move')", js)
+        # Document-start script stamps dock flag and installs pywebview.api RPC proxy.
+        self.assertIn("data-laolao-workspace-dock", windows_desktop.COMPANION_INIT_SCRIPT)
+        self.assertIn("__pinkieCompanionRpc", windows_desktop.COMPANION_INIT_SCRIPT)
+
+    def test_begin_move_starts_htcaption_drag_and_refuses_when_maximized(self):
+        bridge = make_bridge()
+        with mock.patch.object(bridge, "_begin_nonclient_action", return_value=True) as nonclient:
+            self.assertTrue(bridge.begin_move())
+            nonclient.assert_called_once_with(2)
+            bridge.maximized = True
+            self.assertFalse(bridge.begin_move())
 
 
 class MaterialDescribeTests(unittest.TestCase):

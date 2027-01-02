@@ -41,6 +41,7 @@ extension AppDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation?) {
+        whiteboardWindows[ObjectIdentifier(webView)]?.window.close()
         if webView === self.webView { windowDragArea?.invalidateRegions() }
         if webView === browserWebView {
             browserFitWork?.cancel()
@@ -172,6 +173,27 @@ extension AppDelegate {
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
+        // Only the first-party chat may create a blank, same-origin drawing surface.
+        if WhiteboardWindow.matches(navigationAction.request.url) {
+            let source = navigationAction.sourceFrame
+            let origin = source.securityOrigin
+            guard navigationAction.targetFrame == nil,
+                  webView === self.webView || webView === companionWebView,
+                  trustedFrame(source), origin.protocol == Gateway.url.scheme,
+                  origin.host == Gateway.url.host, origin.port == Gateway.url.port else { return nil }
+            let id = ObjectIdentifier(webView)
+            if let existing = whiteboardWindows[id] {
+                if existing.window.isMiniaturized { existing.window.deminiaturize(nil) }
+                existing.window.makeKeyAndOrderFront(nil)
+                return nil
+            }
+            let board = WhiteboardWindow(configuration: configuration, downloads: self, owner: window) { [weak self] in
+                self?.whiteboardWindows.removeValue(forKey: id)
+            }
+            whiteboardWindows[id] = board
+            board.window.makeKeyAndOrderFront(nil)
+            return board.canvas
+        }
         guard navigationAction.targetFrame == nil,
               let url = navigationAction.request.url,
               ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else { return nil }
@@ -349,6 +371,23 @@ extension AppDelegate {
             if dark != nightAppearance || modeChanged {
                 nightAppearance = dark
                 applyNightAppearance()
+            }
+            return
+        }
+        if message.name == "pinkieWebCollabLogin",
+           let body = message.body as? [String: Any] {
+            let action = body["action"] as? String ?? "login"
+            if action == "status" {
+                browserDesk.allSignedInSessions { [weak self] sessions in
+                    self?.notifyWebCollabAuthStatus(sessions: sessions, justSignedIn: nil)
+                }
+                return
+            }
+            guard let provider = body["provider"] as? String, !provider.isEmpty else { return }
+            if action == "ensure-login" {
+                browserDesk.ensureSignedIn(provider)
+            } else {
+                browserDesk.signIn(provider, autoClose: body["autoClose"] as? Bool ?? false)
             }
             return
         }
@@ -534,6 +573,11 @@ extension AppDelegate {
 
         case "open", "preview":
             var payload = materialPreview.register(path: path)
+            payload["requestId"] = requestId
+            sendMaterialPreviewResult(payload, to: sourceWebView)
+
+        case "workspace":
+            var payload = materialPreview.registerWorkspacePreview(path: path, enhancedMarkdown: true)
             payload["requestId"] = requestId
             sendMaterialPreviewResult(payload, to: sourceWebView)
 
@@ -943,5 +987,117 @@ extension AppDelegate {
             completionHandler(answer.accept ? (answer.text ?? defaultText ?? "") : nil); return
         }
         browserDialog(webView, message: prompt, buttons: ["确定", "取消"], field: defaultText ?? "") { ok, text in completionHandler(ok ? (text ?? "") : nil) }
+    }
+}
+
+// The opener moves its live editor here. No second dashboard, gateway or native JS bridge.
+@MainActor
+final class WhiteboardWindow: NSObject, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate {
+    let window: NSWindow
+    let canvas: WKWebView
+    private weak var downloads: AppDelegate?
+    private let onClose: () -> Void
+    private var closing = false
+
+    static func matches(_ url: URL?) -> Bool {
+        // WebKit may escape the fragment separator when bridging about: URLs to NSURL.
+        url?.absoluteString == "about:blank#pinkie-whiteboard" ||
+        url?.absoluteString == "about:blank%23pinkie-whiteboard"
+    }
+
+    init(configuration: WKWebViewConfiguration, downloads: AppDelegate, owner: NSWindow? = nil, onClose: @escaping () -> Void) {
+        self.downloads = downloads
+        self.onClose = onClose
+        configuration.userContentController = WKUserContentController()
+        let size = NSRect(x: 0, y: 0, width: 920, height: 680)
+        canvas = WKWebView(frame: size, configuration: configuration)
+        window = NSWindow(contentRect: size, styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        super.init()
+        window.isReleasedWhenClosed = false
+        window.title = "白板"
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = .windowBackgroundColor
+        window.tabbingMode = .disallowed
+        window.level = .floating
+        window.collectionBehavior.insert([.moveToActiveSpace, .fullScreenAuxiliary])
+        window.contentMinSize = NSSize(width: 420, height: 320)
+        window.contentView = canvas
+        if !window.setFrameUsingName("PinkieWhiteboard") {
+            Self.placeBeside(window: window, owner: owner)
+        }
+        window.setFrameAutosaveName("PinkieWhiteboard")
+        window.delegate = self
+        canvas.uiDelegate = self
+        canvas.navigationDelegate = self
+    }
+
+    private static func placeBeside(window: NSWindow, owner: NSWindow?) {
+        guard let screen = owner?.screen ?? NSScreen.main else { window.center(); return }
+        let visible = screen.visibleFrame
+        let width = min(window.frame.width, max(420, visible.width - 32))
+        let height = min(window.frame.height, max(320, visible.height - 32))
+        var x = visible.midX - width / 2
+        var y = visible.midY - height / 2
+        if let owner {
+            let of = owner.frame
+            if of.maxX + 16 + width <= visible.maxX {
+                x = of.maxX + 16
+            } else if of.minX - 16 - width >= visible.minX {
+                x = of.minX - 16 - width
+            } else {
+                x = min(visible.maxX - width - 16, of.maxX - width * 0.45)
+            }
+            y = min(visible.maxY - height - 16, of.maxY - height)
+        }
+        x = max(visible.minX + 16, min(x, visible.maxX - width - 16))
+        y = max(visible.minY + 16, min(y, visible.maxY - height - 16))
+        window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: false)
+    }
+
+    /// Keeps the popped-out whiteboard visible above Pinkie's own main window while
+    /// chatting, without raising its level above other apps or stealing keyboard focus.
+    func keepAbove(_ owner: NSWindow?) {
+        guard window.isVisible, !window.isMiniaturized,
+              let owner, owner !== window, owner.isVisible, !owner.isMiniaturized,
+              window.level == owner.level, window.parent == nil,
+              NSApp.isActive, window.isOnActiveSpace else { return }
+        window.order(.above, relativeTo: owner.windowNumber)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        if #available(macOS 11.3, *), action.shouldPerformDownload, action.request.url?.scheme == "blob" {
+            decisionHandler(.download)
+            return
+        }
+        decisionHandler(Self.matches(action.request.url) ? .allow : .cancel)
+    }
+
+    @available(macOS 11.3, *)
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        downloads?.webView(webView, navigationAction: navigationAction, didBecome: download)
+    }
+
+    func webViewDidClose(_ webView: WKWebView) { window.close() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { window.close() }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // Let the opener commit text and reclaim its DOM before AppKit releases WebContent.
+        if closing { return true }
+        closing = true
+        canvas.evaluateJavaScript("window.dispatchEvent(new Event('pinkie:whiteboard-close'))") { [weak self] _, _ in
+            self?.window.close()
+        }
+        return false
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        window.delegate = nil
+        canvas.stopLoading()
+        canvas.uiDelegate = nil
+        canvas.navigationDelegate = nil
+        window.contentView = nil
+        onClose()
     }
 }

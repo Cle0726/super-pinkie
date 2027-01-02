@@ -102,8 +102,8 @@ export class ProjectSettings {
       lines: linesOf(own.instructions).map(text => ({text, mine: holds(own.mine || [], text)})), dropped: own.dropped || []};
   }
   // 碧琪写「指令」（clekk_memory 的 rules_add / rules_write，和答完以后自动整理的）。只写这段对话绑定的文件夹，每次留一份旧的。
-  // quiet：自动整理。只能换、删自己写过的行；用户删掉过的不加回来。
-  write(sessionKey, {action = 'rules_add', text = '', old = '', quiet = false} = {}) {
+  // quiet：自动整理。只能换、删自己写过的行；用户删掉过的不加回来。apart：字面像也各是各的（踩过的坑），不拿去换掉别的行。
+  write(sessionKey, {action = 'rules_add', text = '', old = '', quiet = false, apart = false} = {}) {
     const now = this.rules(sessionKey), body = String(text || '').trim();
     if (!now) throw new Error('这段对话还没有绑定项目文件夹，指令没有地方放；先存进记忆，用户要用指令就让他给项目选一个文件夹');
     if (/:(?:subagent|pinkie-child):/.test(sessionKey)) throw new Error('子会话不能改项目说明');
@@ -116,7 +116,7 @@ export class ProjectSettings {
     const line = bare(body.replace(/\s*\n\s*/g, '；'));
     if ([...line].length > RULE_LIMITS.text && quiet) return {ok: true, unchanged: true, instructions: now.text};
     const target = (old && now.lines.find(item => fold(item.text) === fold(old) && (item.mine || !quiet)))
-      || (!old && now.lines.find(item => item.mine && fold(item.text) !== fold(line) && near(item.text, line)));
+      || (!old && !apart && now.lines.find(item => item.mine && fold(item.text) !== fold(line) && near(item.text, line)));
     if (old && !target && !quiet) throw new Error('指令里没有 old 这一行，照上面【项目说明】里的原文给');
     const same = now.lines.find(item => fold(item.text) === fold(line));
     if ((same && !target) || (quiet && (holds(now.dropped, line) || (!target && mine.length >= RULE_LIMITS.mine)))) return {ok: true, instructions: now.text, unchanged: true};

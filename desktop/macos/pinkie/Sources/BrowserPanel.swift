@@ -146,6 +146,92 @@ final class DeskCardWindow: NSPanel {
         }
     }
 }
+private final class DeskTabPill: NSView {
+    private var tracking: NSTrackingArea?
+    private var inside = false
+    private let dot = NSView()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let closeBtn = NSButton()
+    var isSelected = false { didSet { updateFill() } }
+    var onSelect: () -> Void = {}
+    var onClose: () -> Void = {}
+
+    init(title: String, dotColor: NSColor, tooltip: String, selected: Bool) {
+        self.isSelected = selected
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 11
+        toolTip = tooltip
+
+        dot.wantsLayer = true
+        dot.layer?.cornerRadius = 3
+        dot.layer?.backgroundColor = dotColor.cgColor
+
+        titleLabel.stringValue = title
+        titleLabel.font = .systemFont(ofSize: 11.5, weight: selected ? .semibold : .medium)
+        titleLabel.textColor = selected ? .labelColor : .secondaryLabelColor
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.maximumNumberOfLines = 1
+
+        closeBtn.isBordered = false
+        closeBtn.bezelStyle = .regularSquare
+        closeBtn.focusRingType = .none
+        closeBtn.title = ""
+        closeBtn.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "关闭标签页")?
+            .withSymbolConfiguration(.init(pointSize: 8.5, weight: .bold))
+        closeBtn.contentTintColor = .secondaryLabelColor
+        closeBtn.toolTip = "关闭标签页"
+        closeBtn.target = self
+        closeBtn.action = #selector(closeTapped)
+
+        addSubview(dot)
+        addSubview(titleLabel)
+        addSubview(closeBtn)
+        updateFill()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    var idealWidth: CGFloat {
+        let textW = ceil((titleLabel.stringValue as NSString).size(withAttributes: [.font: titleLabel.font!]).width)
+        return min(156, max(72, textW + 44))
+    }
+
+    override func layout() {
+        super.layout()
+        dot.frame = NSRect(x: 8, y: (bounds.height - 6) / 2, width: 6, height: 6)
+        closeBtn.frame = NSRect(x: bounds.width - 20, y: (bounds.height - 16) / 2, width: 16, height: 16)
+        titleLabel.frame = NSRect(x: 18, y: (bounds.height - 15) / 2, width: max(16, bounds.width - 40), height: 15)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { inside = true; updateFill() }
+    override func mouseExited(with event: NSEvent) { inside = false; updateFill() }
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if closeBtn.frame.insetBy(dx: -2, dy: -2).contains(p) {
+            onClose()
+        } else {
+            onSelect()
+        }
+    }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); updateFill() }
+    @objc private func closeTapped() { onClose() }
+
+    private func updateFill() {
+        let alpha: CGFloat = isSelected ? 0.14 : inside ? 0.08 : 0.0
+        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(alpha).cgColor
+        layer?.borderWidth = isSelected ? 0.5 : 0
+        layer?.borderColor = NSColor.labelColor.withAlphaComponent(isSelected ? 0.16 : 0).cgColor
+    }
+}
+
 private final class CardContent:NSView {
     override var isFlipped:Bool { true }
     var resize:(NSRect)->Void = { _ in }
@@ -166,14 +252,22 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     private lazy var surface = glassSurface(radius:19,content:toolbar)
     private let avatar = NSImageView()
     // Keep a visible window's identity and close control outside page content.
-    private var pageTop: CGFloat { header }
+    private var tabBarHeight: CGFloat { folded ? 0 : 28 }
+    private var pageTop: CGFloat { header + tabBarHeight }
     private let dot = NSView()
+    private let back = DeskButton("返回上一页",symbol:"chevron.left")
+    private let forward = DeskButton("前进",symbol:"chevron.right")
     private let picker = DeskButton("切换网页")
     private let take = DeskButton("接管")
     private let pause = DeskButton("暂停",symbol:"pause.fill")
     private let more = DeskButton("更多",symbol:"ellipsis")
     private let fold = DeskButton("收起网页",symbol:"chevron.up")
     private let close = DeskButton("隐藏窗口，保留网页",symbol:"xmark")
+    private let tabBar = CardContent()
+    private let tabScroll = NSScrollView()
+    private let tabStrip = CardContent()
+    private let addTab = DeskButton("新建标签页",symbol:"plus")
+    private var tabSignature = ""
     private let preview = DeskPreview()
     private let canvas = NSView()
     private let hint = NSTextField(labelWithString:"")
@@ -243,9 +337,19 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         hint.font = .systemFont(ofSize:13,weight:.medium)
         canvas.addSubview(hint)
         canvas.addSubview(preview)
-        for item in [canvas,surface,avatar,dot] { chrome.addSubview(item) }
+        tabScroll.drawsBackground = false
+        tabScroll.borderType = .noBorder
+        tabScroll.hasHorizontalScroller = false
+        tabScroll.hasVerticalScroller = false
+        tabScroll.documentView = tabStrip
+        addTab.target = self
+        addTab.action = #selector(openAddress)
+        tabBar.addSubview(tabScroll)
+        tabBar.addSubview(addTab)
+        tabBar.resize = { [weak self] rect in self?.layoutTabBar(rect) }
+        for item in [canvas,tabBar,surface,avatar,dot] { chrome.addSubview(item) }
         toolbar.resize = { [weak self] rect in self?.layoutButtons(rect) }
-        for (button,handler) in [(picker,#selector(choose)),(take,#selector(takeOver)),(pause,#selector(togglePause)),
+        for (button,handler) in [(back,#selector(goBack)),(forward,#selector(goForward)),(picker,#selector(choose)),(take,#selector(takeOver)),(pause,#selector(togglePause)),
                                  (more,#selector(options)),(fold,#selector(collapse)),(close,#selector(hide))] {
             button.target = self
             button.action = handler
@@ -262,8 +366,27 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         toolbar.needsLayout = true
         avatar.frame = NSRect(x:bar.minX+5,y:bar.minY+5,width:28,height:28)
         dot.frame = NSRect(x:bar.minX+25,y:bar.minY+25,width:8,height:8)
+        tabBar.isHidden = folded
+        tabBar.frame = NSRect(x: inset + 4, y: header, width: max(0, rect.width - inset * 2 - 8), height: tabBarHeight)
+        tabBar.needsLayout = true
         canvas.frame = NSRect(x:inset,y:pageTop,width:rect.width-inset*2,height:max(0,rect.height-pageTop-inset))
         hint.frame = NSRect(x:0,y:canvas.bounds.midY-10,width:canvas.bounds.width,height:22)
+    }
+    private func layoutTabBar(_ rect:NSRect) {
+        guard !folded, rect.width > 0 else { return }
+        let addW: CGFloat = 24
+        addTab.frame = NSRect(x: max(0, rect.width - addW), y: 2, width: addW, height: 22)
+        tabScroll.frame = NSRect(x: 0, y: 0, width: max(0, rect.width - addW - 4), height: rect.height)
+        var x: CGFloat = 0
+        for case let pill as DeskTabPill in tabStrip.subviews {
+            let w = pill.idealWidth
+            pill.frame = NSRect(x: x, y: 2, width: w, height: 22)
+            x += w + 4
+        }
+        tabStrip.frame = NSRect(x: 0, y: 0, width: max(tabScroll.bounds.width, x), height: rect.height)
+        if let activePill = tabStrip.subviews.compactMap({ $0 as? DeskTabPill }).first(where: { $0.isSelected }) {
+            tabStrip.scrollToVisible(activePill.frame)
+        }
     }
     private func layoutButtons(_ rect:NSRect) {
         var right = rect.width - 5
@@ -274,8 +397,14 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
             button.frame = NSRect(x:right,y:5,width:width,height:28)
             right -= 2
         }
+        var left: CGFloat = 38
+        for button in [back, forward] {
+            if button.isHidden { continue }
+            button.frame = NSRect(x: left, y: 5, width: 26, height: 28)
+            left += 27
+        }
         let titleWidth = ceil((picker.title as NSString).size(withAttributes:[.font:picker.font!]).width) + 30
-        picker.frame = NSRect(x:39,y:4,width:min(titleWidth,max(32,right-45)),height:30)
+        picker.frame = NSRect(x:left + 1,y:4,width:min(titleWidth,max(32,right-left-6)),height:30)
     }
     private func applySize(animate:Bool = true) {
         guard let window else { return }
@@ -313,6 +442,16 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
             if frame.origin != window.frame.origin { window.setFrameOrigin(frame.origin) }
         }
     }
+    /// Keeps the visible browser card above Pinkie's own main window without
+    /// stealing keyboard focus, elevating window level, or lingering over other apps.
+    func keepAbove(_ owner: NSWindow?) {
+        guard presented, let window, window.isVisible, !window.isMiniaturized,
+              let owner, owner !== window, owner.isVisible, !owner.isMiniaturized,
+              window.level == owner.level, window.parent == nil,
+              NSApp.isActive, window.isOnActiveSpace else { return }
+        if window.alphaValue < 1 { window.alphaValue = 1 }
+        window.order(.above, relativeTo: owner.windowNumber)
+    }
     func show(selecting target:BrowserTask? = nil) {
         if window == nil { build() }
         if let target, !manual, target !== selected {
@@ -325,9 +464,11 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         guard let window else { return }
         let entering = !window.isVisible
         if entering && deskMotion { window.alphaValue = 0 }
+        else if !entering && window.alphaValue < 1 { window.alphaValue = 1 }
         presented = true
         if let fullScreenOwner { followFullScreen(fullScreenOwner) }
         window.orderFront(nil)
+        if fullScreenOwner == nil { keepAbove(desk.host?.window) }
         if entering {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = deskMotion ? 0.16 : 0
@@ -404,6 +545,12 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         }
         let tab = selected
         let paused = tab?.paused == true
+        let canBack = tab.map { $0.web != nil ? ($0.web?.canGoBack == true) : ($0.busy == nil) } ?? false
+        let canForward = tab.map { $0.web != nil ? ($0.web?.canGoForward == true) : false } ?? false
+        back.isHidden = folded || tab == nil
+        back.isEnabled = canBack
+        forward.isHidden = folded || tab == nil || !canForward
+        forward.isEnabled = canForward
         picker.isEnabled = !manual && tab != nil
         picker.title = reviewText ?? tab.map { (manual ? ($0.sharedInput ? "共同操作 · " : "接管中 · ") : paused ? "已暂停 · " : "") + title($0) } ?? "碧琪的网页"
         picker.toolTip = tab.map { engine($0) + " · " + ($0.web?.url?.host ?? URL(string:$0.lastURL)?.host ?? "") + " · " + $0.state }
@@ -422,9 +569,101 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         fold.toolTip = folded ? "展开网页" : "收成一条"
         fold.setAccessibilityLabel(folded ? "展开网页" : "收起网页")
         canvas.isHidden = folded
+        tabBar.isHidden = folded
+        rebuildTabBar()
         if tab == nil { hint.stringValue = "让碧琪打开网页，或点上方「打开」输入网址"; hint.isHidden = false }
         chrome.needsLayout = true
         toolbar.needsLayout = true
+    }
+    private func rebuildTabBar() {
+        let sig = desk.tabs.map { tab in
+            let sel = tab === selected ? "1" : "0"
+            return "\(tab.id)|\(sel)|\(tab.manual ? 1 : 0)|\(tab.paused ? 1 : 0)|\(tab.busy != nil ? 1 : 0)|\(title(tab))"
+        }.joined(separator: "\n")
+        guard sig != tabSignature else { return }
+        tabSignature = sig
+        tabStrip.subviews.forEach { $0.removeFromSuperview() }
+        for tab in desk.tabs {
+            let dotColor: NSColor = tab.manual ? .systemGreen : tab.paused ? .systemOrange : tab.busy == nil ? .systemGray : rose
+            let tip = "\(engine(tab)) · \(tab.web?.url?.host ?? URL(string: tab.lastURL)?.host ?? "") · \(tab.state)"
+            let pill = DeskTabPill(title: title(tab), dotColor: dotColor, tooltip: tip, selected: tab === selected)
+            pill.onSelect = { [weak self, weak tab] in
+                guard let self, let tab, !tab.stopped else { return }
+                self.switchToTab(tab)
+            }
+            pill.onClose = { [weak self, weak tab] in
+                guard let self, let tab, !tab.stopped else { return }
+                self.desk.remove(tab)
+            }
+            tabStrip.addSubview(pill)
+        }
+        tabBar.needsLayout = true
+    }
+    private func switchToTab(_ tab: BrowserTask) {
+        if tab === selected { return }
+        let keepLiveManual = selected?.manual == true && selected?.owner == "local-user"
+            && tab.owner == "local-user" && tab.busy == nil && tab.failedTarget == nil
+        if keepLiveManual, let current = selected {
+            // Swap live takeover tabs in-place without bouncing endTakeover/window size.
+            current.manual = false
+            preview.input = nil
+            preview.image = nil
+            if current.web != nil { current.park() }
+            desk.pause(current, current.panelPause(false))
+            selected = tab
+            fetching = nil
+            reviewText = nil
+            tab.manual = true
+            tab.safeRestore = nil
+            if !tab.sharedInput { desk.pause(tab, true) }
+            if let web = tab.web {
+                web.removeFromSuperview()
+                web.frame = canvas.bounds
+                canvas.addSubview(web)
+                window?.makeFirstResponder(web)
+            }
+            refresh()
+            schedule()
+            tab.record(tab.sharedInput ? "共同操作" : "本人接管")
+            return
+        }
+        if let current = selected, current.manual {
+            releaseTab(current, paused: false)
+        }
+        selected = tab
+        preview.image = nil
+        fetching = nil
+        reviewText = nil
+        refresh()
+        capture()
+    }
+    @objc private func goBack() {
+        guard let tab = selected, !tab.stopped else { return }
+        if let web = tab.web {
+            guard web.canGoBack else { return }
+            web.goBack()
+            refresh()
+            if !tab.manual { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.capture() } }
+        } else if tab.busy == nil {
+            desk.chromium.send(["action": "back", "tabId": tab.id]) { [weak self] _ in
+                self?.refresh()
+                self?.capture()
+            }
+        }
+    }
+    @objc private func goForward() {
+        guard let tab = selected, !tab.stopped else { return }
+        if let web = tab.web {
+            guard web.canGoForward else { return }
+            web.goForward()
+            refresh()
+            if !tab.manual { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.capture() } }
+        } else if tab.busy == nil {
+            desk.chromium.send(["action": "forward", "tabId": tab.id]) { [weak self] _ in
+                self?.refresh()
+                self?.capture()
+            }
+        }
     }
     @objc private func collapse() {
         guard !manual else { return }
@@ -457,13 +696,8 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         showMenu(menu,under:picker)
     }
     @objc private func selectTab(_ sender:NSMenuItem) {
-        guard !manual, let tab = desk.tabs.first(where:{$0.id == sender.representedObject as? String}) else { return }
-        selected = tab
-        preview.image = nil
-        fetching = nil
-        reviewText = nil
-        refresh()
-        capture()
+        guard let tab = desk.tabs.first(where:{$0.id == sender.representedObject as? String}) else { return }
+        switchToTab(tab)
     }
     @objc private func options() {
         let menu = NSMenu()
@@ -567,6 +801,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         desk.pause(tab,paused)
         applySize(animate: !closing)
         guard !closing else { return }
+        if fullScreenOwner == nil { keepAbove(desk.host?.window) }
         capture()
         schedule()
     }

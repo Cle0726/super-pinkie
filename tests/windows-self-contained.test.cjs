@@ -12,7 +12,8 @@ const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const readWindowsShell = () => [
   'app/windows_desktop.py', 'app/windows_ps_templates.py', 'app/windows_update_guard.py',
   'app/windows_updater.py', 'app/windows_elevated.py', 'app/windows_runtime.py',
-  'app/windows_gateway.py', 'app/windows_bridge.py', 'app/windows_bridge_scripts.py',
+  'app/windows_gateway.py', 'app/windows_workspace_split.py', 'app/windows_bridge.py',
+  'app/windows_bridge_scripts.py',
 ].map(read).join('\n');
 const pythonBin = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 

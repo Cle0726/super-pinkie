@@ -10,7 +10,7 @@
   const tuned = (key, fallback) => window.PinkieTuning ? window.PinkieTuning.num(key, fallback) : fallback;
   const maxCards = () => tuned("process.maxCards", MAX_CARDS);
   const maxText = () => tuned("process.maxText", MAX_TEXT);
-  const isWinWebView = () => typeof window.chrome?.webview !== "undefined" || document.documentElement.dataset?.pinkiePlatform === "windows";
+  const isWinWebView = () => typeof window.chrome?.webview !== "undefined" || typeof window.webkit?.messageHandlers !== "undefined" || ["windows", "macos"].includes(document.documentElement.dataset?.pinkiePlatform);
   const confettiRatio = () => isWinWebView() ? 1 : (window.PinkieTuning ? window.PinkieTuning.pixelRatio(Infinity) : devicePixelRatio);
   const STICKER = (state) => `/laolao-pinkie-status-${state}.png`;
   const PHRASE = {
@@ -550,7 +550,7 @@
     // At the live edge the native viewport already captures and restores the anchor.
     // Reuse that pending capture instead of forcing a second layout before it.
     if (!isNative && viewport?.preserve && pane?.state?.chatUserNearBottom === true &&
-        !pane.state.chatFollowLocked && document.documentElement?.dataset?.pinkiePlatform === 'windows') {
+        !pane.state.chatFollowLocked && ['windows', 'macos'].includes(document.documentElement?.dataset?.pinkiePlatform)) {
       return viewport.preserve(pane, change);
     }
     if (!thread || !thread.dataset || thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 2) {
