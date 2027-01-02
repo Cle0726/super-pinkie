@@ -293,6 +293,37 @@ def configure_native_corners(window):
 
 RESIZE_EDGES = ("n", "ne", "e", "se", "s", "sw", "w", "nw")
 WINDOW_MIN_SIZE = (760, 500)
+SPLIT_WINDOW_MIN_SIZE = (1180, 650)
+
+
+def split_pane_bounds(width, height):
+    """Return ((left_x, y, left_w, h), (right_x, y, right_w, h)) for a 50/50 split.
+
+    Mirrors macOS LauncherWorkspace: equal left/right halves with a 1 px inner
+    overlap so fractional DPI scaling never opens a hairline gap down the center.
+    """
+    width = max(2, int(width))
+    height = max(1, int(height))
+    left_w = max(1, width // 2)
+    right_x = max(0, left_w - 1)
+    right_w = max(1, width - right_x)
+    return (0, 0, left_w, height), (right_x, 0, right_w, height)
+
+
+def split_window_bounds(current, work, minimum):
+    """Expand a normal window to fit a side-by-side split without leaving the monitor."""
+    x, y, width, height = (int(v) for v in current)
+    work_left, work_top, work_w, work_h = (int(v) for v in work)
+    avail_w, avail_h = max(1, work_w), max(1, work_h)
+    min_w = min(max(1, int(minimum[0])), avail_w)
+    min_h = min(max(1, int(minimum[1])), avail_h)
+    target_w = min(avail_w, max(width, min_w))
+    target_h = min(avail_h, max(height, min_h))
+    target_x = x + (width - target_w) // 2
+    target_y = y + (height - target_h) // 2
+    target_x = max(work_left, min(target_x, work_left + avail_w - target_w))
+    target_y = max(work_top, min(target_y, work_top + avail_h - target_h))
+    return (target_x, target_y, target_w, target_h), (min_w, min_h)
 
 
 def resized_window_rect(start, origin, cursor, edge, minimum):
@@ -311,7 +342,7 @@ def resized_window_rect(start, origin, cursor, edge, minimum):
     return left, top, right, bottom
 
 
-def follow_native_resize(handle, edge, user=None, sleep=time.sleep, deadline=120.0):
+def follow_native_resize(handle, edge, user=None, sleep=time.sleep, deadline=120.0, minimum_size=None):
     """Move one window edge with the cursor until the mouse button is released."""
     import ctypes
 
@@ -341,7 +372,8 @@ def follow_native_resize(handle, edge, user=None, sleep=time.sleep, deadline=120
     start = (rect.left, rect.top, rect.right, rect.bottom)
     origin = (point.x, point.y)
     scale = (user.GetDpiForWindow(handle) or 96) / 96
-    minimum = (round(WINDOW_MIN_SIZE[0] * scale), round(WINDOW_MIN_SIZE[1] * scale))
+    base_min = WINDOW_MIN_SIZE if minimum_size is None else minimum_size
+    minimum = (round(base_min[0] * scale), round(base_min[1] * scale))
     # GetAsyncKeyState reads the physical button; honour swapped buttons.
     button = 0x02 if user.GetSystemMetrics(23) else 0x01  # SM_SWAPBUTTON
     flags = 0x0004 | 0x0010 | 0x0200  # NOZORDER | NOACTIVATE | NOOWNERZORDER
