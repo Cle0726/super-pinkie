@@ -341,9 +341,11 @@ final class MaterialPreviewFileAccess {
             return
         case .image:
             guard file.size <= 64 * 1024 * 1024 else { throw MaterialPreviewFileError.tooLarge("64 MB") }
-        case .pdf:
+        case .pdf, .html:
+            // Both PDF and sandboxed HTML are streamed directly to WebKit in 256 KB chunks.
             guard file.size <= 128 * 1024 * 1024 else { throw MaterialPreviewFileError.tooLarge("128 MB") }
-        case .html, .text:
+        case .text:
+            // Plain text and Markdown are loaded into Swift memory for escaping/rendering.
             guard file.size <= 16 * 1024 * 1024 else { throw MaterialPreviewFileError.tooLarge("16 MB") }
         case .external:
             throw MaterialPreviewFileError.unsupported
