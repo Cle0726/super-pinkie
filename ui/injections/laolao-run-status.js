@@ -16,6 +16,7 @@
   const PHRASE = {
     thinking: '碧琪在动小脑瓜…', working: '碧琪在抛气球干活…', writing: '碧琪在比划着回你…',
     asking: '碧琪在等你点头…', done: '完成啦！', stopped: '这一轮停下来了', interrupted: '这一轮中断了',
+    polish: '碧琪在挑自己的毛病', closing: '好，就用这版，碧琪看一眼能打开就交', hint: '哪里不满意直接说，碧琪马上改',
   };
   // 在干哪一类活（PLAN 2.8）。和舞台、话术、工具流三张表对齐（tests/tool-kind-words.test.cjs）。
   // 只是「在干活」时状态条照旧不出现（过程卡已经在说）；wait / review 是 Metre 一轮的整体状态，要显示。
@@ -26,17 +27,14 @@
     review: '在验收子会话交回来的活', manage: '碧琪在整理会话…', models: '碧琪在看可用模型…', memory: '在翻项目记忆…',
   };
   // Metre（PLAN 2.10）：平实说法，不带碧琪口吻；干哪一类活用和舞台同一张表（laolao-tool-kind.js 的 ING）。
-  const METRE_PHRASE = {thinking: '思考中', working: '在处理', writing: '正在回复', asking: '等你确认', done: '完成', stopped: '已停下', interrupted: '这一轮中断了'};
+  const METRE_PHRASE = {thinking: '思考中', working: '在处理', writing: '正在回复', asking: '等你确认', done: '完成', stopped: '已停下', interrupted: '这一轮中断了',
+    polish: '在挑成品的毛病', closing: '就用这版，确认能打开就交', hint: '哪里不满意直接说，马上改'};
   // 没细分类别的工具，Metre 按工具名给一句平实的说法（PLAN 2.10：「思考中」「正在读取」…）。
   const METRE_TOOL_WORD = [
-    [/^(?:read|workbench_read|code_search|code_refs|code_check|grep|glob|ls|find|pinkie_session_list|learning_library|clekk_memory)$/, '正在读取'],
-    [/^(?:web_search|web_fetch|pinkie_search|browser|app_browser|web_gpt_activity)$/, '正在搜索'],
-    [/^(?:web_gpt)$/, '在请网页 GPT 帮忙'],
-    [/^(?:write|edit|apply_patch|code_edit|multi_edit)$/, '正在修改'],
-    [/^(?:exec|bash|process|run_tests)$/, '正在执行命令'],
-    [/^(?:computer|computer_flow)$/, '正在操作电脑'],
-    [/^(?:pinkie_session_message)$/, '在给子会话发消息'],
-    [/^(?:plan_update)$/, '在更新计划'],
+    [/^(?:read|workbench_read|code_search|code_refs|code_check|grep|glob|ls|find|pinkie_session_list|learning_library|clekk_memory)$/, '正在读取'], [/^(?:web_search|web_fetch|pinkie_search|browser|app_browser|web_gpt_activity)$/, '正在搜索'],
+    [/^(?:web_gpt)$/, '在请网页 GPT 帮忙'], [/^(?:write|edit|apply_patch|code_edit|multi_edit)$/, '正在修改'],
+    [/^(?:exec|bash|process|run_tests)$/, '正在执行命令'], [/^(?:computer|computer_flow)$/, '正在操作电脑'],
+    [/^(?:pinkie_session_message)$/, '在给子会话发消息'], [/^(?:plan_update)$/, '在更新计划'],
   ];
   const metreToolWord = (name) => (METRE_TOOL_WORD.find(([re]) => re.test(String(name || ''))) || [null, ''])[1];
   const metreToolPhrase = (kind) => (kind === 'wait' ? '在等子会话' : kind === 'review' ? '在验收' : (window.__pinkieToolKind?.ING?.[kind] || ''));
@@ -53,32 +51,17 @@
   const QUIET_CHECK_MS = 30_000;   // 一轮在跑却 30 秒没有任何事件：去问原生会话记录还有没有在跑
   // 档位里各种「另做一版」的角色（后端缺口文字里带角色名），换成大白话。
   const ROLE_TEXT = [
-    [/独立起草|求解|起草/, 'alt', '另做一版对照', 'working'],
-    [/看图审稿|批评|真实验证|审稿|仲裁/, 'review', '审稿员在打开成品核对', 'thinking'],
-    [/独立复算|复算/, 'recheck', '另算一遍核对数字', 'working'],
-    [/用户视角试用|试用/, 'trial', '换成你的视角试一遍', 'working'],
+    [/独立起草|求解|起草/, 'alt', '另做一版对照', 'working'], [/看图审稿|批评|真实验证|审稿|仲裁/, 'review', '审稿员在打开成品核对', 'thinking'],
+    [/独立复算|复算/, 'recheck', '另算一遍核对数字', 'working'], [/用户视角试用|试用/, 'trial', '换成你的视角试一遍', 'working'],
   ];
   // 补做哪一步：后端缺口原文很长，这里只取能看懂的短说法。
   const REMEDY = [
-    [/手机宽度/, '手机宽度截图'],
-    [/测试/, '改完跑一遍测试'],
-    [/页面.*截图|截图.*页面/, '截图看改完的页面'],
-    [/运行起来|启动或运行|真的打开或运行/, '真的运行看一眼'],
-    [/抽帧/, '抽帧看成片'],
-    [/时长|文件大小/, '核对成片时长'],
-    [/页面图片|转成图片|交出去的文件/, '打开交付文件核对'],
-    [/程序算|计算输出|验算/, '用程序验算数字'],
-    [/图表|图片/, '打开图片看一眼'],
-    [/再跑一次/, '修完再跑一遍'],
-    [/复现/, '先把问题复现出来'],
-    [/公开地址/, '从外面打开网址'],
-    [/dry-run|测试文件夹/, '先试跑一次'],
-    [/定时|常驻/, '确认定时任务登记上了'],
-    [/尺寸和分辨率/, '核对印刷尺寸'],
-    [/检测或版本/, '跑一下电脑检测'],
-    [/来源/, '再找一个来源核对'],
-    [/验证证据/, '亲手验证一遍'],
-    [/没交代结果/, '把结果说清楚'],
+    [/手机宽度/, '手机宽度截图'], [/测试/, '改完跑一遍测试'], [/页面.*截图|截图.*页面/, '截图看改完的页面'],
+    [/运行起来|启动或运行|真的打开或运行/, '真的运行看一眼'], [/抽帧/, '抽帧看成片'], [/时长|文件大小/, '核对成片时长'],
+    [/页面图片|转成图片|交出去的文件/, '打开交付文件核对'], [/程序算|计算输出|验算/, '用程序验算数字'], [/图表|图片/, '打开图片看一眼'],
+    [/再跑一次/, '修完再跑一遍'], [/复现/, '先把问题复现出来'], [/公开地址/, '从外面打开网址'],
+    [/dry-run|测试文件夹/, '先试跑一次'], [/定时|常驻/, '确认定时任务登记上了'], [/尺寸和分辨率/, '核对印刷尺寸'],
+    [/检测或版本/, '跑一下电脑检测'], [/来源/, '再找一个来源核对'], [/验证证据/, '亲手验证一遍'], [/没交代结果/, '把结果说清楚'],
   ];
 
   function duration(ms) {
@@ -172,7 +155,12 @@
         sticker: stopped ? (metre && ended.outcome === 'error' ? 'error' : 'oops') : 'done', text: stopped ? P.stopped : P.done,
         meta: ended.ms ? `用了 ${duration(ended.ms)}` : ''};
     }
-
+    // 做好第一版、正在挑毛病改样子：只有这时候普通模式也出来，按钮一直看得见；点过「就用这版」按钮就收起。
+    if (status?.polish) {
+      const {phase: at, round, max} = status.polish, closing = at === 'closing';
+      return {...hidden, visible: true, kind: 'polish', tone: 'polish', sticker: 'working', text: closing ? P.closing : `${P.polish}，第 ${round} 轮`, meta: closing ? '' : `最多 ${max} 轮`,
+        hint: closing ? '' : P.hint, actions: closing ? [] : [{id: 'finish', label: '就用这版'}]};
+    }
     let kind = 'run', text = '', sticker = 'thinking';
     const review = status?.review?.phase || '';
     const role = ['working', 'dispatching'].includes(status?.phase) ? roleOf(status?.missing) : null;
@@ -388,7 +376,7 @@
             const out = textOf(data.result ?? data.partialResult ?? data.output);
             if (RUNNING.test(out)) live.bg = {startedAt: live.bg?.startedAt || Date.now()};
             else if (live.bg && EXITED.test(out)) live.bg = null;
-            if (/plan_update/.test(tool)) setTimeout(() => void refresh(key, {plan: true}), 200);
+            if (/plan_update|pinkie_critique/.test(tool)) setTimeout(() => void refresh(key, {plan: true}), 200);
           }
         }
       }
@@ -571,7 +559,14 @@
     }
     return true;
   }
-  function act(id) {
+  // 挑毛病这会儿，输入框里的灰字换成一句「随时能说」；过后还原。原生自己换过的字以它为准。
+  let hinted = null;
+  function hint(text) {
+    const box = text ? composer()?.querySelector('textarea') : null;
+    if (hinted && hinted.box !== box) { if (hinted.box.placeholder === hinted.text) hinted.box.placeholder = hinted.was; hinted = null; }
+    if (box && box.placeholder !== text) { hinted = {box, was: box.placeholder, text}; box.placeholder = text; }
+  }
+  function act(id, button) {
     const key = currentSession();
     if (id === 'stop') {
       const stop = document.querySelector('.agent-chat__input .chat-send-btn--stop');
@@ -589,6 +584,9 @@
       const target = document.querySelector('.laolao-ask button, .laolao-ask input, [class*="approval"] button');
       target?.scrollIntoView?.({block: 'nearest'});
       target?.focus?.();
+    } else if (id === 'finish') {
+      button.disabled = true;
+      request('pinkie.polish.finish', {sessionKey: key}).then(() => refresh(key), () => { button.textContent = '没点上，再点一次'; }).finally(() => { button.disabled = false; });
     }
   }
   function setActions(actions) {
@@ -598,7 +596,7 @@
     parts.actions.replaceChildren(...actions.map((a) => {
       const button = el('button', 'pk-run__btn', a.label); button.type = 'button';
       button.dataset.act = a.id;
-      button.addEventListener('click', () => act(a.id));
+      button.addEventListener('click', () => act(a.id, button));
       return button;
     }));
   }
@@ -607,6 +605,7 @@
     const key = currentSession();
     if (!SESSION.test(key)) {
       if (bar) { bar.hidden = true; window.__pinkieComposerDock?.track('run', bar); }
+      hint('');
       return;
     }
     const live = liveOf(key);
@@ -629,7 +628,8 @@
         live: {active: Boolean(live.active), state: live.state || '', tool: live.tool || '', toolName: live.toolName || '', toolError: live.toolError || 0},
         ended: endings.get(key) || null}}));
     } catch {}
-    if (!isMetre() || !view.visible) {
+    hint(view.hint);
+    if (!isMetre() && view.kind !== 'polish' || !view.visible) {
       if (bar && !bar.hidden) {
         bar.classList.remove('is-shown'); bar.hidden = true; open = false;
         window.__pinkieComposerDock?.track('run', bar);
@@ -640,7 +640,7 @@
     }
     if (!bar) build();
     const width = !isMetre() && (placeDirty ? composer()?.clientWidth : placed?.width);
-    const layout = layoutFor(width || window.innerWidth);
+    const layout = view.kind === 'polish' ? 'bar' : layoutFor(width || window.innerWidth);
     if (bar.dataset.layout !== layout) { bar.dataset.layout = layout; open = false; force = true; placeDirty = true; }
     if (bar.dataset.tone !== view.tone) bar.dataset.tone = view.tone;
     bar.classList.toggle('is-open', layout === 'dot' && open);

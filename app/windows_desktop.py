@@ -153,6 +153,7 @@ if _PYINSTALLER_DISCOVERY:
     from windows_elevated import (
         ElevatedProcess,
         RESIZE_EDGES,
+        SPLIT_WINDOW_MIN_SIZE,
         WINDOW_MIN_SIZE,
         configure_native_corners,
         configure_native_glass,
@@ -162,6 +163,8 @@ if _PYINSTALLER_DISCOVERY:
         place_startup_window,
         startup_monitor,
         resized_window_rect,
+        split_pane_bounds,
+        split_window_bounds,
         start_elevated,
     )
     from windows_runtime import (
@@ -176,7 +179,13 @@ if _PYINSTALLER_DISCOVERY:
         load_file_module,
         relay_command,
     )
-    from windows_bridge_scripts import BRIDGE_SCRIPT, NATIVE_READING_SCRIPT
+    from windows_bridge_scripts import BRIDGE_SCRIPT, COMPANION_INIT_SCRIPT, NATIVE_READING_SCRIPT
+    from windows_workspace_split import (
+        _EmbeddedWorkspacePane,
+        _on_ui_thread,
+        _primary_webview,
+        _window_dpi_scale,
+    )
     from windows_bridge import (
         NativeBridge,
         _describe_material,
@@ -584,6 +593,7 @@ if (urllib.parse.urlparse(GATEWAY_URL).port or DEFAULT_GATEWAY_PORT) != DEFAULT_
     BRIDGE_SCRIPT = BRIDGE_SCRIPT.replace(
         f"url.port === '{DEFAULT_GATEWAY_PORT}'", f"url.port === '{urllib.parse.urlparse(GATEWAY_URL).port}'"
     )
+_load_desktop_part("windows_workspace_split")
 _load_desktop_part("windows_bridge")
 
 
@@ -711,6 +721,13 @@ def install_native_bridge(window, updater, update_health_token=None, installed_n
         development = getattr(updater, "release_build", None) is False
         options = "(window.Pinkie ||= {}).releaseChecks = false;\n" if development else ""
         window.evaluate_js(NATIVE_READING_SCRIPT + options + BRIDGE_SCRIPT)
+        attached = getattr(window, "_pinkie_bridge", None)
+        if attached is not None:
+            attached._notify_dock_state()
+            attached._broadcast_window_state(
+                {"maximized": bool(attached.maximized), "fullscreen": bool(getattr(attached, "fullscreen", False))},
+                companion=False,
+            )
     except Exception as error:
         append_log("launcher", f"native bridge setup skipped: {error}")
 
@@ -1217,10 +1234,7 @@ def run_desktop(resource_root, prepare, update_health_token=None):
             append_log("launcher", f"gateway start failed: {error}")
 
     def tell_page(state):
-        try:
-            window.evaluate_js("window.__pinkieNativeWindowState?.(" + json.dumps(state) + ")")
-        except Exception:
-            pass
+        bridge._broadcast_window_state(state)
 
     def sync_window_state(maximized):
         bridge.maximized = bool(maximized)

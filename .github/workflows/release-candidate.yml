@@ -332,14 +332,13 @@ jobs:
       old_tag: ${{ inputs.old_tag || 'v2.5.56' }}
 
   windows-legacy-smoke:
-    # The tag workflow also exercises this older profile. Don't discover a
-    # legacy migration failure only after a tag has been pushed.
+    # Exercise upgrading from the oldest still-published legacy release profile.
     needs: windows
     uses: ./.github/workflows/windows-smoke.yml
     secrets: inherit
     with:
       app_artifact: windows-onedir
-      old_tag: v2.5.16
+      old_tag: v2.5.55
       evidence_suffix: '-legacy'
 
   windows-in-place-update:
@@ -351,15 +350,15 @@ jobs:
       from_tags: ${{ inputs.old_tag || 'v2.5.56' }}
 
   windows-live-channel-update:
-    # GitHub's /releases/latest was pinned to v2.5.32. Users following that
-    # channel must be able to update as well as users on the highest tag.
-    if: inputs.old_tag != 'v2.5.32'
+    # Users currently on the latest published release must be able to update
+    # in place cleanly alongside users upgrading from the 2.5.56 baseline.
+    if: inputs.old_tag != 'v2.5.61'
     needs: windows
     uses: ./.github/workflows/windows-update-probe.yml
     secrets: inherit
     with:
       candidate_artifact: windows-rc-portable
-      from_tags: v2.5.32
+      from_tags: v2.5.61
       evidence_suffix: '-live-channel'
 
   windows-data-migration:

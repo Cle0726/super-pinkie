@@ -39,16 +39,21 @@ test('pickDirections: fits the subject, avoids recent ones', () => {
   const again = pickDirections('做一个茶馆的网页', {count: 3, avoid: picked.map(item => item.id), random: () => 0.5});
   assert.ok(again.every(item => !picked.includes(item)));
 });
-test('block: different directions each time in a session, stricter in ideas mode, none for unrestricted', () => {
+test('block: different directions each time in a session, the same bar in all four modes, none for unrestricted', () => {
   forgetDirections();
   const first = designDirectionBlock(['web_ui'], '帮我做一个咖啡店的主页', {mode: 'project', sessionKey: 's'});
   const second = designDirectionBlock(['web_ui'], '帮我做一个咖啡店的主页', {mode: 'project', sessionKey: 's'});
   const names = block => [...block.matchAll(/^\d\. 「(.+?)」/gm)].map(match => match[1]);
-  assert.equal(names(first).length, 3);
+  assert.equal(names(first).length, 4);
   assert.ok(names(second).every(name => !names(first).includes(name)));
-  assert.match(first, /默认脸/); assert.match(first, /8 分/);
-  const ideas = designDirectionBlock(['web_ui'], '帮我做一个咖啡店的主页', {mode: 'ideas', sessionKey: 't'});
-  assert.equal(names(ideas).length, 4); assert.match(ideas, /想法模式的要求再高一级/);
+  assert.match(first, /默认脸/);
+  // 以前只有想法模式收到「第一版就完整、内容要丰富、备两个方向」，别的模式做出来就是比它差。
+  for (const mode of ['chat', 'project', 'ideas', 'learning']) {
+    const block = designDirectionBlock(['web_ui'], '帮我做一个咖啡店的主页', {mode, sessionKey: mode});
+    assert.equal(names(block).length, 4, mode);
+    for (const line of [/第一版就按主方向做到完整/, /内容也要丰富/, /备选方向/, /pinkie_critique.*最多三轮/]) assert.match(block, line, mode);
+    assert.doesNotMatch(block, /想法模式/, mode);
+  }
   assert.equal(designDirectionBlock(['web_ui'], '帮我做一个咖啡店的主页', {mode: 'none'}), '');
   assert.equal(designDirectionBlock(['web_ui'], '把标题改大', {mode: 'project'}), '');
 });
