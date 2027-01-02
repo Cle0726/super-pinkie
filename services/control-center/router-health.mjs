@@ -512,7 +512,7 @@ export function createRouterHealth({
     return false;
   }
 
-  function rankFallbacks(list, {scope = '', isLight = false, hasImages = false, hasTools = false, filterLive = true} = {}) {
+  function rankFallbacks(list, {scope = '', isLight = false, hasImages = false, hasTools = false, filterLive = true, fastestFirst = false} = {}) {
     const bucket0 = [];
     const bucket1 = [];
     const bucket2 = [];
@@ -525,6 +525,15 @@ export function createRouterHealth({
       if (isCooling(m)) bucket2.push(m);
       else if (isDegraded(m, {isLight})) bucket1.push(m);
       else bucket0.push(m);
+    }
+    if (fastestFirst && bucket0.length > 1) {
+      // 未采样模型给 2600ms 中性基线：已实测更快（<2.6s）的模型优先命中，偏慢模型（>2.6s）自动让位于未采样候选。
+      const UNMEASURED_TTFB_MS = 2600;
+      const speedOf = m => {
+        const s = stats.get(keyOf(m));
+        return (s && s.ok >= 1 && s.ewmaTtfbMs > 0) ? s.ewmaTtfbMs : UNMEASURED_TTFB_MS;
+      };
+      bucket0.sort((a, b) => speedOf(a) - speedOf(b));
     }
     return [...bucket0, ...bucket1, ...bucket2];
   }
